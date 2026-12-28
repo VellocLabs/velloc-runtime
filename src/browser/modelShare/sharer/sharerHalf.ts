@@ -8,14 +8,14 @@ import type { RuntimeContext } from '../../runtimeHub/types'
 import { createBridgeRoute, type BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
 import type { SocketSurface } from '../../runtimeTransport'
 import { withModelProviders } from '../../../models/drivers/driverTransport'
-import { attachRequestLogBridge, openRequestLog, recordRequest } from '../../../models/usage/requestLogWriter'
+import { attachRequestLogBridge, readRequestLog, recordRequest } from '../../../models/usage/requestLogWriter'
 import { stateFilesOver } from '../stateFiles'
 import { createModelSource } from './modelSource'
 import { createRelayLink, type RelayLinkState } from './relayLink'
 import type { ModelSource } from './sharedModels'
 import { createSharingActions } from './sharingActions'
 import { sharerView, type SharerView } from './sharerView'
-import { NO_SPENDING, dayEndOf, dayOf, dayStartOf, type Spending } from './spending'
+import { dayEndOf, dayOf, dayStartOf, type Spending } from './spending'
 import { ShareStore, type ShareFiles } from './shareStore'
 import { createSharingHub, type SharingHub } from './sharingHub'
 
@@ -86,16 +86,17 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
   const log = deps.log ?? (() => {})
   const store = await ShareStore.open(shareFilesOver(context))
   const send = modelPath(context)
+  const hostPort = () => context().webUiBridge?.directBridge
   if (store.state.spending === null) {
     const spending = await rebuildSpending(Date.now(), async (from, to) => {
-      send()
-      const answer = await (await openRequestLog())?.query({ from, to, by: 'person' })
-      return answer?.by === 'person' ? answer.people : []
+      const answer = await readRequestLog(hostPort, usage => usage.query({ from, to, by: 'person' }))
+      return answer.by === 'person' ? answer.people : []
     }).catch(error => {
       log(`[modelShare] rebuilding the day's costs failed: ${String(error)}`)
-      return NO_SPENDING
+      return null
     })
-    await store.change(state => ({ state: { ...state, spending }, value: null }))
+    // A record that could not be rebuilt stays missing, so the next start tries again.
+    if (spending) await store.change(state => ({ state: { ...state, spending: state.spending ?? spending }, value: null }))
   }
   const models = deps.models ?? createModelSource()
   let hub: SharingHub | null = null
@@ -163,10 +164,9 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
       copy: text => copyThrough(send(), text),
       retryRelay: () => relay?.retry(),
       usage: async from => {
-        send()
         const to = Date.now() + 1
-        const answer = await (await openRequestLog())?.query({ from, to, by: 'person_day', tzOffsetMinutes: -new Date().getTimezoneOffset() })
-        return answer?.by === 'person_day' ? answer.days : []
+        const answer = await readRequestLog(hostPort, log => log.query({ from, to, by: 'person_day', tzOffsetMinutes: -new Date().getTimezoneOffset() }))
+        return answer.by === 'person_day' ? answer.days : []
       },
       now: () => Date.now(),
     }),

@@ -10,9 +10,9 @@
  * and session titles. Any other app is refused.
  */
 
-import type { BrowserBridgeTransport } from '../../browser/bridge/browserBridgeProtocol'
 import { INSIGHT_BY, rankingOf, SEND_BY } from '../../models/usage/requestLogInsights'
 import type { RequestLogQuery, RequestLogQueryResult } from '../../models/usage/requestLogStore'
+import type { CurrentHostPort } from '../../models/usage/requestLogWriter'
 import type { SettingsAppBinding } from './appProviderCalls'
 import type { SessionFacts } from '../../browser/storage/SqliteSessionMetaStore'
 
@@ -82,14 +82,22 @@ export function readUsageQuery(value: unknown, grant: UsageGrant): RequestLogQue
   }
 }
 
-/** The usage log's read; the module is loaded only with the background runtime. */
+function unavailable(code?: string): Error {
+  return named('NotSupportedError', `$.usage.query: the usage log is not available${code ? ` (${code})` : ''}`)
+}
+
+/** The usage log's read through the host's current port; the module is loaded only with the background runtime. */
 export async function runtimeAppUsage(
   query: RequestLogQuery,
-  transport: BrowserBridgeTransport | undefined,
-): Promise<RequestLogQueryResult | undefined> {
-  const { openRequestLog, readSessionFacts } = await import('../../models/usage/requestLogWriter')
-  const answer = await (await openRequestLog(transport))?.query(query)
-  if (answer?.by !== 'session' || !transport) return answer
+  port: CurrentHostPort,
+): Promise<RequestLogQueryResult> {
+  const { readRequestLog, readSessionFacts, RequestLogUnavailableError } = await import('../../models/usage/requestLogWriter')
+  const answer = await readRequestLog(port, log => log.query(query)).catch((error: unknown) => {
+    if (error instanceof RequestLogUnavailableError) throw unavailable(error.code)
+    throw error
+  })
+  const transport = port()
+  if (answer.by !== 'session' || !transport) return answer
   return withSessionFacts(answer, await readSessionFacts(answer.sessions.map(row => row.sessionId), transport))
 }
 
@@ -112,6 +120,6 @@ export async function serveUsageCall(
   if (refused || !grant) throw notAllowed(refused ?? '$.usage is refused')
   const query = readUsageQuery(args[0], grant)
   const answer = await read?.(query)
-  if (!answer) throw named('NotSupportedError', '$.usage.query: the usage log is not available')
+  if (!answer) throw unavailable()
   return answer
 }

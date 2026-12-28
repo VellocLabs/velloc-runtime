@@ -319,6 +319,28 @@ describe('the stored file', () => {
     expect(second.state()).toEqual(first.state())
   })
 
+  it('keeps a lost record of the day\u2019s costs missing while the usage log cannot be read', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const files = hostFiles()
+      await (await startSharerHalf(files.context, { runtimeVersion: 't' })).dispose()
+      const [name] = [...files.disk.keys()]
+      files.disk.set(name!, new TextEncoder().encode(JSON.stringify({ ...(await freshState()), spending: null })))
+      const log = vi.fn()
+      const starting = startSharerHalf(files.context, { runtimeVersion: 't', log })
+      await vi.advanceTimersByTimeAsync(6_000)
+      const half = await starting
+      expect(half.state().spending).toBeNull()
+      const usage = expect(half.act('usage', { days: 7 })).rejects.toThrow('the usage log could not be opened')
+      await vi.advanceTimersByTimeAsync(6_000)
+      await usage
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('the usage log could not be opened (transport_disposed)'))
+      await half.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('copies through the host, and says so when the host cannot, never answers or is not there', async () => {
     const files = hostFiles()
     const write = vi.fn()

@@ -11,7 +11,13 @@
  * being written. An entry that arrives at a full queue is dropped; the first
  * drop of a run of drops is logged with the count so far. When the file
  * cannot be opened the waiting entries are dropped with one line, and the
- * open is tried again no sooner than `REOPEN_AFTER_MS` later.
+ * open is tried again no sooner than `REOPEN_AFTER_MS` later. A host port that
+ * ended while the file was being opened is no fault of the file: the open is
+ * tried again after each of `OPEN_RETRY_DELAYS_MS`, the entries still waiting;
+ * after the last, only the entries that go through that bridge are dropped.
+ *
+ * A reader (`readRequestLog`) follows the host's current port and outlives its
+ * replacement.
  *
  * The file is opened on first use. A file under its earlier name is renamed
  * before any open, its rollback journal first; when both names exist the
@@ -29,7 +35,8 @@ import type { RuntimeConfig } from '../../runtime/interfaces/RuntimeConfig'
 import { SqliteSessionMetaStore, type SessionFacts } from '../../browser/storage/SqliteSessionMetaStore'
 import { getSessionMetaDbPath, projectsHome, userDataRoot } from '../../utils/conversationStoragePaths'
 import { traceLine } from '../../utils/debugLog'
-import { resolveHomeDirViaBridge } from '../../utils/resolveHomeDirViaBridge'
+import { isFsTransportFailure } from '../../utils/fsTransportFailure'
+import { lookUpHostHome } from '../../utils/resolveHomeDirViaBridge'
 import { joinRuntimePath } from '../../utils/runtimePaths'
 import { DAY_MS } from './requestLogSchema'
 import { RequestLogStore, type FileOpRow, type RequestLogRow } from './requestLogStore'
@@ -37,6 +44,10 @@ import { projectKeyOf } from './sessionProjects'
 
 export const REQUEST_LOG_QUEUE_MAX = 256
 export const REOPEN_AFTER_MS = 60_000
+export const OPEN_RETRY_DELAYS_MS: readonly number[] = [250, 500, 1_000, 2_000]
+/** How long a reader whose host port ended keeps asking for a live one, and how often. */
+export const READ_PORT_WAIT_MS = 5_000
+export const READ_PORT_RETRY_MS = 100
 
 /** Rows of both tables together above which the oldest are deleted. */
 export const ROW_CAP = 5_000_000
@@ -72,12 +83,17 @@ let store: RequestLogStore | undefined
 /** The home the open store's file is under. */
 let storeHome: string | undefined
 let closedUntil = 0
+/** Opens in a row that a host port's end cut short. */
+let cutOpens = 0
 let queue: Waiting[] = []
 let draining: Promise<void> | undefined
 let dropped = 0
 let dropRun = false
-/** A reader's own view of the file, per reader bridge. */
-let readers = new WeakMap<BrowserBridgeTransport, RequestLogStore>()
+/** The host port that is current when asked; none between two. */
+export type CurrentHostPort = () => BrowserBridgeTransport | null | undefined
+
+/** A reader's own view of the file. */
+let readers = new WeakMap<CurrentHostPort, RequestLogStore>()
 /** The move of a file under its earlier name, shared by every open. */
 let named: Promise<void> | undefined
 let capTimer: ReturnType<typeof setTimeout> | undefined
@@ -101,11 +117,24 @@ function isAborted(error: unknown): boolean {
   return (error as { name?: unknown } | undefined)?.name === 'AbortError'
 }
 
-async function homeDir(transport: BrowserBridgeTransport): Promise<string | undefined> {
+/** A failure `isFsTransportFailure` recognizes: the port ended, the file was not reached. */
+function portEnded(what: string): Error {
+  return new Error(`transport_disposed: ${what}`)
+}
+
+function pause(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+/** Rejects when no home is known, as a port's end when the host gave no answer. */
+async function homeDir(transport: BrowserBridgeTransport): Promise<string> {
   // The runtime's own environment names the home when it has one; the host's
   // answer otherwise.
   const fromEnv = config?.getEnv('HOME') ?? config?.getEnv('USERPROFILE')
-  return fromEnv || (await resolveHomeDirViaBridge(transport)) || undefined
+  if (fromEnv) return fromEnv
+  const { home, answered } = await lookUpHostHome(transport)
+  if (home) return home
+  throw answered ? new Error('no home directory') : portEnded('the host did not answer for the home directory')
 }
 
 async function fsCall(
@@ -151,7 +180,6 @@ function fileNamed(transport: BrowserBridgeTransport, home: string): Promise<voi
 async function openStore(transport: BrowserBridgeTransport): Promise<RequestLogStore> {
   if (store) return store
   const home = await homeDir(transport)
-  if (!home) throw new Error('no home directory')
   await fileNamed(transport, home)
   const opened = new RequestLogStore({
     dbPath: requestLogPath(home),
@@ -168,24 +196,64 @@ async function openStore(transport: BrowserBridgeTransport): Promise<RequestLogS
   return opened
 }
 
-/** The open log, for a reader. `via`: the reader's own bridge, which every
- *  read then goes through; without it, the attached one. Undefined with no
- *  bridge at all, or when the file cannot be opened. */
-export async function openRequestLog(via?: BrowserBridgeTransport): Promise<RequestLogStore | undefined> {
-  try {
-    if (!via) return attached ? await openStore(attached) : undefined
-    let reader = readers.get(via)
-    if (!reader) {
-      const home = await homeDir(via)
-      if (!home) return undefined
-      await fileNamed(via, home)
-      reader = new RequestLogStore({ dbPath: requestLogPath(home), transport: () => via })
-      readers.set(via, reader)
+/** The file could not be opened or reached for a reader. `code` is the bridge's or the
+ *  engine's word for why, with no path in it; absent when there was none. */
+export class RequestLogUnavailableError extends Error {
+  readonly code: string | undefined
+  constructor(cause: unknown) {
+    const code = /^([A-Za-z_]+): /.exec(cause instanceof Error ? cause.message : '')?.[1]
+    super(`the usage log could not be opened${code ? ` (${code})` : ''}`, { cause })
+    this.name = 'RequestLogUnavailableError'
+    this.code = code
+  }
+}
+
+function livePort(port: CurrentHostPort): BrowserBridgeTransport {
+  const transport = port()
+  if (!transport) throw portEnded('no host port is attached')
+  return transport
+}
+
+async function openReader(port: CurrentHostPort): Promise<RequestLogStore> {
+  let reader = readers.get(port)
+  if (!reader) {
+    const via = livePort(port)
+    const home = await homeDir(via)
+    await fileNamed(via, home)
+    reader = new RequestLogStore({ dbPath: requestLogPath(home), transport: () => livePort(port) })
+    readers.set(port, reader)
+  }
+  await reader.ensureSchema()
+  return reader
+}
+
+/**
+ * Contract: what `read` answers from the open log, each call on the file going
+ * through the port that is current then. When a port ends under the open or under `read`, both
+ * are done again from the start on the next one, for `READ_PORT_WAIT_MS` after
+ * the first such failure; `read` must only read. Rejects with
+ * `RequestLogUnavailableError` when the file cannot be opened or no port came
+ * back, and with any other failure of `read` as it is. Pass the same `port` function each time: the open is
+ * kept per function.
+ */
+export async function readRequestLog<T>(port: CurrentHostPort, read: (log: RequestLogStore) => Promise<T>): Promise<T> {
+  let until: number | undefined
+  for (;;) {
+    let opened = false
+    try {
+      const log = await openReader(port)
+      opened = true
+      return await read(log)
+    } catch (error) {
+      until ??= Date.now() + READ_PORT_WAIT_MS
+      const ended = isFsTransportFailure(error)
+      if (!ended || Date.now() >= until) {
+        if (opened && !ended) throw error
+        warn('the file could not be reached for a read', error)
+        throw new RequestLogUnavailableError(error)
+      }
     }
-    await reader.ensureSchema()
-    return reader
-  } catch {
-    return undefined
+    await pause(READ_PORT_RETRY_MS)
   }
 }
 
@@ -243,7 +311,6 @@ export async function readSessionFacts(sessionIds: readonly string[], transport:
   if (sessionIds.length === 0) return new Map()
   try {
     const home = storeHome ?? (await homeDir(transport))
-    if (!home) return new Map()
     const facts = await new SqliteSessionMetaStore({ transport, dbPath: getSessionMetaDbPath(projectsHome(home)) }).readSessionFacts(sessionIds)
     // The project as the log keys it, so a row matches `by: 'project'` and the `project` filter.
     for (const [sessionId, fact] of facts) {
@@ -298,11 +365,26 @@ async function writeWaiting(): Promise<void> {
         if (lastWritten === transport) lastWritten = undefined
         continue
       }
+      if (isFsTransportFailure(error)) {
+        const delay = OPEN_RETRY_DELAYS_MS[cutOpens]
+        if (delay !== undefined) {
+          cutOpens += 1
+          await pause(delay)
+          continue
+        }
+        cutOpens = 0
+        const lost = queue.filter(entry => transportOf(entry) === transport)
+        warn(`the host connection ended while the file was opened, ${lost.length} row(s) dropped`, error)
+        dropWaiting(lost)
+        continue
+      }
+      cutOpens = 0
       closedUntil = Date.now() + REOPEN_AFTER_MS
       warn(`the file could not be opened, ${queue.length} row(s) dropped`, error)
       dropWaiting(queue)
       return
     }
+    cutOpens = 0
     queue.shift()
     try {
       if ('row' in next) await opened.record(next.row)
@@ -366,6 +448,11 @@ export function requestLogQueueLength(): number {
   return queue.length
 }
 
+/** Opens the file as the writer's first entry would. */
+export async function openRequestLogWriter(): Promise<void> {
+  if (attached) await openStore(attached)
+}
+
 export async function requestLogIdle(): Promise<void> {
   while (draining) await draining
 }
@@ -378,6 +465,7 @@ export function resetRequestLog(): void {
   store = undefined
   storeHome = undefined
   closedUntil = 0
+  cutOpens = 0
   queue = []
   dropped = 0
   dropRun = false

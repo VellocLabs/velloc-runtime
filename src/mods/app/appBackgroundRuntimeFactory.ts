@@ -81,7 +81,7 @@ export function createAppBackgroundRuntime(
       },
       dispose: reloads.dispose,
     },
-    usage: query => runtimeAppUsage(query, deps.transport() ?? undefined),
+    usage: query => runtimeAppUsage(query, deps.transport),
     readModule: loaders.readModule,
     ...(loaders.compile ? { compile: loaders.compile } : {}),
     ...(loaders.scan ? { scan: loaders.scan } : {}),

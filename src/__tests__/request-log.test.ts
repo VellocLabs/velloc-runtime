@@ -21,7 +21,8 @@ import { withRequestLog } from '../models/usage/requestLogTransport'
 import { publishStreamTimings, resetStreamTimings } from '../models/drivers/streamTiming'
 import {
   attachRequestLogBridge,
-  openRequestLog,
+  openRequestLogWriter,
+  readRequestLog,
   recordFileOps,
   recordRequest,
   REQUEST_LOG_QUEUE_MAX,
@@ -733,7 +734,8 @@ describe('the file under its earlier name', () => {
     const firstRename = bridge.requests.findIndex(r => r.action === 'rename')
     expect(bridge.requests.slice(0, firstRename).some(r => r.capability === 'sqlite')).toBe(false)
     // A reader on another bridge and a later row move nothing again.
-    await openRequestLog(makeBridge({ files }).transport)
+    const other = makeBridge({ files }).transport
+    await readRequestLog(() => other, async () => true)
     recordRequest(row())
     await requestLogIdle()
     expect(renames(bridge)).toHaveLength(2)
@@ -742,7 +744,7 @@ describe('the file under its earlier name', () => {
   it('is renamed by a reader that opens first', async () => {
     const files = new Set([`${dir}/requests.sqlite`])
     const reader = makeBridge({ files })
-    expect(await openRequestLog(reader.transport)).toBeDefined()
+    expect(await readRequestLog(() => reader.transport, async () => true)).toBe(true)
     expect(renames(reader)).toEqual([[`${dir}/requests.sqlite`, `${dir}/usage.sqlite`]])
     const firstSql = reader.requests.findIndex(r => r.capability === 'sqlite')
     expect(reader.requests.findIndex(r => r.action === 'rename')).toBeLessThan(firstSql)
@@ -767,7 +769,8 @@ describe('the file under its earlier name', () => {
     await requestLogIdle()
     expect(bridge.requests.some(r => r.capability === 'sqlite' || r.action === 'mkdir')).toBe(false)
     expect([...files]).toEqual([`${dir}/requests.sqlite`])
-    expect(await openRequestLog(makeBridge({ files, failRename: true }).transport)).toBeUndefined()
+    const other = makeBridge({ files, failRename: true }).transport
+    await expect(readRequestLog(() => other, async () => true)).rejects.toThrow('the usage log could not be opened (EBUSY)')
   })
 
   it('moves nothing when there is no earlier file', async () => {
@@ -797,7 +800,7 @@ describe('the row cap', () => {
     await new RequestLogStore({ transport: () => bridge.transport, dbPath: '/x/usage.sqlite' }).ensureSchema()
     for (const sql of statements) bridge.db.exec(sql)
     attachRequestLogBridge(bridge.transport)
-    expect(await openRequestLog()).toBeDefined()
+    await openRequestLogWriter()
     await requestLogIdle()
     return bridge
   }
@@ -873,7 +876,7 @@ describe('the row cap', () => {
     attachRequestLogBridge(bridge.transport)
     for (let i = 0; i < 4; i += 1) recordRequest(row())
     await requestLogIdle()
-    await openRequestLog()
+    await openRequestLogWriter()
     await requestLogIdle()
     expect(bridge.requests.filter(r => r.action === 'query' && String(r.payload.sql).includes('MAX(id)'))).toHaveLength(1)
   })
@@ -903,7 +906,7 @@ describe('the row cap', () => {
     let failing = true
     const bridge = makeBridge({ failQuery: sql => failing && sql.includes('MAX(id)') })
     attachRequestLogBridge(bridge.transport)
-    expect(await openRequestLog()).toBeDefined()
+    await openRequestLogWriter()
     await requestLogIdle()
     failing = false
     bridge.db.exec(send(1, T0))
@@ -925,12 +928,13 @@ describe('request log reader', () => {
     } as unknown as BrowserBridgeTransport
     attachRequestLogBridge(closed)
     const reader = makeBridge()
-    const log = await openRequestLog(reader.transport)
-    expect(log).toBeDefined()
-    await log!.query({ from: T0, to: T0 + HOUR_MS, by: 'hour', router: 'mod.pool.main' })
+    const port = () => reader.transport
+    const log = await readRequestLog(port, async opened => opened)
+    const answer = await readRequestLog(port, opened => opened.query({ from: T0, to: T0 + HOUR_MS, by: 'hour', router: 'mod.pool.main' }))
+    expect(answer).toMatchObject({ by: 'hour' })
     expect(reader.requests.some(r => r.action === 'query')).toBe(true)
     expect(closed.request).not.toHaveBeenCalled()
-    expect(await openRequestLog(reader.transport)).toBe(log)
+    expect(await readRequestLog(port, async opened => opened)).toBe(log)
   })
 })
 
