@@ -57,9 +57,12 @@ export const isSignatureDue = (ledger: ShareLedger | null, dailyAllowance: numbe
 export const statementOf = (ledger: ShareLedger | null): BillStatement | null =>
   ledger && { ledger: ledger.id, signed: ledger.signed, lines: ledger.lines }
 
-export function takeSigned(ledger: ShareLedger | null, bill: SignedBill): ShareLedger {
-  // This side's record was lost: what the person signed is where it goes on.
-  if (!ledger) return { id: bill.ledger, signed: bill, lines: [], refused: false }
+/**
+ * Null: a new ledger has to begin. That is so when this side's record is lost or older than what was signed: `bill`
+ * may not be the last one signed under its id either, and going on from it could give one number to two totals.
+ */
+export function takeSigned(ledger: ShareLedger | null, bill: SignedBill): ShareLedger | null {
+  if (!ledger) return null
   const from = ledger.signed?.seq ?? 0
   if (bill.ledger !== ledger.id || bill.seq <= from) return ledger
   const covered = ledger.lines.slice(0, bill.seq - from)
@@ -69,8 +72,7 @@ export function takeSigned(ledger: ShareLedger | null, bill: SignedBill): ShareL
   }
   // An older record was put back: the person has signed for more than it knows.
   // Security: taken only when it is worth all that is open here, or a made-up number would wipe that out.
-  if (bill.micros < (ledger.signed?.micros ?? 0) + unsignedMicros(ledger)) return ledger
-  return { id: ledger.id, signed: bill, lines: [], refused: false }
+  return bill.micros < (ledger.signed?.micros ?? 0) + unsignedMicros(ledger) ? ledger : null
 }
 
 /** The ledger in `raw`; null when there is none that can be read, and a new one is begun. */

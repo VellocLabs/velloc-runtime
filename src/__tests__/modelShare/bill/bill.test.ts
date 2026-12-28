@@ -77,7 +77,7 @@ describe('a statement', () => {
 describe('what the sharer keeps', () => {
   it('drops the lines a signature covers and keeps the later ones', async () => {
     const ledger = ledgerOf(10, 20, 30)
-    const after = takeSigned(ledger, await signed(ledger, 2))
+    const after = takeSigned(ledger, await signed(ledger, 2))!
     expect(after.signed?.seq).toBe(2)
     expect(after.lines.map(({ seq }) => seq)).toEqual([3])
     // The same again, or an older one, changes nothing.
@@ -93,10 +93,10 @@ describe('what the sharer keeps', () => {
     expect(takeSigned(ledger, { ...(await signed(ledger)), ledger: mint(16) })).toBe(ledger)
   })
 
-  it('goes on from what the person signed when its own record is lost or older, never for less', async () => {
+  it('begins anew when its own record is lost or older, never for less than what is open', async () => {
     const bill = await signed(ledgerOf(10, 20, 30))
-    expect(takeSigned(null, bill)).toMatchObject({ id: LEDGER, signed: bill, lines: [] })
-    expect(takeSigned(ledgerOf(10), bill)).toMatchObject({ signed: bill, lines: [] })
+    expect(takeSigned(null, bill)).toBeNull()
+    expect(takeSigned(ledgerOf(10), bill)).toBeNull()
     const owed = ledgerOf(10_000)
     expect(takeSigned(owed, bill)).toBe(owed)
   })

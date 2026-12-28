@@ -4,7 +4,7 @@
  * conversation it is from. It is sent alone only once nothing of that sharer's
  * is in use: soon after a turn that ended, and before the unused connection
  * would close after one that did not. Every request carries the latest one, so
- * a sharer that lost its record goes on from there.
+ * one that was lost on its way is made up for.
  */
 import { base64UrlEncode } from '../base64url'
 import { isSignedBy, readStatement, signBill, type BillParties, type SignedBill } from '../bill/bill'

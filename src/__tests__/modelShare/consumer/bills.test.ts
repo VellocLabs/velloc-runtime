@@ -249,14 +249,17 @@ describe('a sharer who states too much', () => {
 })
 
 describe('a record that is lost', () => {
-  it('on the sharer\u2019s side goes on from what the person signed, also when all of it was signed for', async () => {
+  it('on the sharer\u2019s side begins a new bill, which no number of the old one can be mixed up with', async () => {
     await exchange()
     await exchange()
-    await consumer.store.update(id, { bills: { ...book(), given: book().totals.seq } })
+    const old = ledger()!.id
     await sharer.store.keep(state => changeLedger(state, state.credentials[0]!.id, () => null))
     await exchange()
-    expect(ledger()).toMatchObject({ signed: { seq: 2, micros: 28 }, lines: [{ seq: 3 }] })
-    expect(book()).toMatchObject({ dispute: null, totals: { seq: 3, micros: 42 } })
+    expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1 }] })
+    expect(ledger()!.id).not.toBe(old)
+    expect(book()).toMatchObject({ ledger: ledger()!.id, dispute: null, totals: { seq: 1, micros: 14 } })
+    await exchange()
+    expect(ledger()).toMatchObject({ signed: { seq: 1, micros: 14 }, lines: [{ seq: 2 }] })
   })
 
   it('on the person\u2019s side goes on from what they signed, and takes the replies since', async () => {

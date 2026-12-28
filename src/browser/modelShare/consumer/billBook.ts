@@ -7,7 +7,8 @@
  * until the person accepts it or takes a new invite.
  *
  * What this side signed always holds, whether or not it still has the requests
- * behind it: a side that lost its record goes on from the last signed totals.
+ * behind it: when its record is lost, it goes on from the last totals it signed.
+ * A sharer whose record is lost begins a new ledger, and so do the totals here.
  *
  * Security: a line has to name a request that was sent and not billed yet, so
  * none is paid twice, and its price has to be one the sharer had on offer. A
