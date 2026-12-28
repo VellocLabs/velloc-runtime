@@ -6,9 +6,14 @@
  * not hold ends that: it becomes the dispute, and nothing more is added or sent
  * until the person accepts it or takes a new invite.
  *
+ * What this side signed always holds, whether or not it still has the requests
+ * behind it: a side that lost its record goes on from the last signed totals.
+ *
  * Security: a line has to name a request that was sent and not billed yet, so
  * none is paid twice, and its price has to be one the sharer had on offer. A
  * router's price depends on where the request went, and is taken as stated.
+ * Only a side whose own record is gone takes lines for requests it does not
+ * know: once, and together no more than may be used without a signature.
  */
 import {
   NO_TOTALS,
@@ -94,15 +99,19 @@ function counted(book: BillBook, line: BillLine): BillBook {
 /**
  * `isOwn`: this side signed `statement.signed`. `pricesOf`: what a model was on
  * offer at; null: its price is not known beforehand.
+ * `uncheckedMax`: millionths of a dollar taken for requests lost with the record.
  */
 export function takeStatement(
   before: BillBook,
   statement: BillStatement,
   isOwn: boolean,
   pricesOf: (row: string) => readonly EffectivePrice[] | null,
+  uncheckedMax: number,
 ): BillBook {
   const { ledger, signed, lines } = statement
   let book = before
+  const isLost = before.ledger === null || (before.ledger === ledger && signed !== null && signed.seq > before.totals.seq)
+  let unchecked = isLost ? uncheckedMax : 0
   if (signed) {
     if (!isOwn) return before
     // This side's record is older than what it signed last.
@@ -118,7 +127,10 @@ export function takeStatement(
     if (line.seq !== book.totals.seq + 1) continue
     const asked = book.asked.find(({ id }) => id === line.id)
     const reason = problemOf(line, asked, pricesOf(line.row))
-    if (reason) book = { ...book, dispute: { reason, line, most: asked ? { input: asked.input, output: asked.output } : null } }
+    if (reason === 'unknown_request' && !asked && line.micros === partsMicros(line.parts) && line.micros <= unchecked) {
+      unchecked -= line.micros
+      book = counted(book, line)
+    } else if (reason) book = { ...book, dispute: { reason, line, most: asked ? { input: asked.input, output: asked.output } : null } }
     else book = counted(book, line)
   }
   return book

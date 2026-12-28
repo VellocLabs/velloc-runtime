@@ -3,6 +3,11 @@
 /** Millionths of a dollar in a hundredth of a cent, the unit of limits. */
 export const MICROS_PER_UNIT = 100
 
+/** Part of a daily allowance that may be used without a signature. */
+const UNSIGNED_SHARE = 0.05
+/** The same in millionths of a dollar, of an allowance in hundredths of a cent. */
+export const unsignedMax = (dailyAllowance: number): number => dailyAllowance * MICROS_PER_UNIT * UNSIGNED_SHARE
+
 /** US dollars per million tokens. */
 export type SharePrice = { input: number; output: number; cacheRead: number }
 /** `cacheWrite` absent: a cache write costs what input does. */

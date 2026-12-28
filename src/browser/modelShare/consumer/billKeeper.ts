@@ -3,12 +3,13 @@
  * signatures to them. A signature goes with the next request, whichever
  * conversation it is from. It is sent alone only once nothing of that sharer's
  * is in use: soon after a turn that ended, and before the unused connection
- * would close after one that did not. One that is lost is made again.
+ * would close after one that did not. Every request carries the latest one, so
+ * a sharer that lost its record goes on from there.
  */
 import { base64UrlEncode } from '../base64url'
 import { isSignedBy, readStatement, signBill, type BillParties, type SignedBill } from '../bill/bill'
 import { estimateTokens, expectedInput } from '../bill/expected'
-import type { EffectivePrice } from '../bill/price'
+import { unsignedMax, type EffectivePrice } from '../bill/price'
 import type { ModelShareBillRequest, ModelShareChunk } from '../wire'
 import { acceptDisputed, isUnsigned, takeStatement, withAsked, withReply, withoutAsked, type BillBook } from './billBook'
 import type { DeviceKey } from './deviceKeys'
@@ -50,7 +51,7 @@ export type BilledRequest = {
 export type BillKeeper = {
   /** Null while the sharer's figures are disputed: nothing is sent then. */
   begin(providerId: string, row: string, request: Record<string, unknown>): BilledRequest | null
-  /** Once every statement that came is checked: the signature to send along, when the sharer may not have the latest. */
+  /** Once every statement that came is checked: the latest signature, to send along. */
   toSend(providerId: string): Promise<SignedBill | undefined>
   /** The sharer answered a request that `bill` went with. */
   delivered(providerId: string, bill: SignedBill): void
@@ -91,7 +92,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
 
   const sign = async (id: string): Promise<SignedBill | undefined> => {
     const record = ports.record(id)
-    if (!record || !isUnsigned(record.bills)) return undefined
+    if (!record || record.bills.totals.seq === 0) return undefined
     const key = await ports.key(record)
     const { ledger, totals } = record.bills
     return key && ledger !== null ? signBill(key.privateKey, partiesOf(record, key), ledger, totals, ports.now()) : undefined
@@ -115,7 +116,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
     const now = ports.record(id)
     // Another place meanwhile: this is about the last one.
     if (!now || now.credentialId !== record.credentialId) return
-    change(id, book => takeStatement(book, statement, isOwn, pricesOf(now)))
+    change(id, book => takeStatement(book, statement, isOwn, pricesOf(now), unsignedMax(now.offer?.dailyAllowance ?? 0)))
     if (!wasDisputed && bookOf(id)?.dispute) void settle(id)
     // Not after what a signature was answered with: a sharer that takes none would be sent it for ever.
     else if (!isAnswer) arm(id)

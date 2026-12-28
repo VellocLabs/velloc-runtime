@@ -123,19 +123,16 @@ describe('the signature', () => {
   })
 
   it('is asked for when too much is open, and the request then goes on by itself', async () => {
-    const [one, two] = [ask(long(RANGE)), ask()]
-    const first = await call(0)
-    const second = await call(1)
-    first.push([textDelta('Hi'), usageDelta(RANGE + 1, 0)], true)
-    await one.ended
-    second.push([textDelta('Hi'), usageDelta(1, 1)], true)
-    await two.ended
-    // As if the signature were lost on its way.
-    await consumer.store.update(id, { bills: { ...book(), given: book().totals.seq } })
+    const lost = ask(long(RANGE))
+    ;(await call(0)).push([textDelta('Half')])
+    await until(() => expect(lost.events.length).toBeGreaterThan(0))
+    sharer.relay.links.at(-1)!.cut()
+    await lost.ended
+    await until(() => expect(ledger()?.lines[0]?.micros).toBeGreaterThan(RANGE))
     const run = await exchange()
     expect(run.events.at(-1)?.type).toBe('finish')
-    expect(ledger()).toMatchObject({ signed: { seq: 2 }, lines: [{ seq: 3 }] })
-    expect(sharer.provider.calls).toHaveLength(3)
+    expect(ledger()).toMatchObject({ signed: { seq: 1 }, lines: [{ seq: 2 }] })
+    expect(sharer.provider.calls).toHaveLength(2)
   })
 })
 
@@ -169,10 +166,9 @@ describe('someone who does not sign', () => {
   it('gets nothing more once the open amount is over the range', async () => {
     await exchange(RANGE + 1, long(RANGE))
     const calls = sharer.provider.calls.length
-    // Says every time that the sharer has the signature.
     const save = consumer.store.update.bind(consumer.store)
-    consumer.store.update = (row, patch) => save(row, patch.bills ? { ...patch, bills: { ...patch.bills, given: patch.bills.totals.seq } } : patch)
-    await save(id, { bills: { ...book(), given: 1 } })
+    consumer.store.update = (row, patch) => save(row, patch.bills ? { ...patch, bills: { ...patch.bills, ledger: null, totals: NEW_BOOK.totals, dispute: null } } : patch)
+    await save(id, { bills: NEW_BOOK })
     const run = ask()
     await run.ended
     expect(failureOf(run)).toBe('busy')
@@ -237,7 +233,6 @@ describe('a sharer who states too much', () => {
   it.each<[string, (own: ShareLedger) => ShareLedger]>([
     ['price', own => ({ ...own, lines: own.lines.map(line => ({ ...line, micros: line.parts[0]!.tokens.input * 3, parts: [{ price: { input: 3, output: 0, cacheRead: 0 }, tokens: line.parts[0]!.tokens }] })) })],
     ['sum', own => ({ ...own, lines: own.lines.map(line => ({ ...line, micros: line.micros + 1 })) })],
-    ['unknown_request', own => ({ ...own, lines: own.lines.map(line => ({ ...line, id: own.id })) })],
   ])('is found out by the %s', async (reason, change) => {
     await unsettled(change)
     await until(() => expect(book().dispute?.reason).toBe(reason))
@@ -254,26 +249,49 @@ describe('a sharer who states too much', () => {
 })
 
 describe('a record that is lost', () => {
-  it('on the sharer\u2019s side goes on from what the person signed', async () => {
+  it('on the sharer\u2019s side goes on from what the person signed, also when all of it was signed for', async () => {
     await exchange()
     await exchange()
+    await consumer.store.update(id, { bills: { ...book(), given: book().totals.seq } })
     await sharer.store.keep(state => changeLedger(state, state.credentials[0]!.id, () => null))
     await exchange()
     expect(ledger()).toMatchObject({ signed: { seq: 2, micros: 28 }, lines: [{ seq: 3 }] })
     expect(book()).toMatchObject({ dispute: null, totals: { seq: 3, micros: 42 } })
   })
 
-  it('on the person\u2019s side goes on from what they signed before', async () => {
+  it('on the person\u2019s side goes on from what they signed, and takes the replies since', async () => {
     await exchange()
     await exchange()
-    const [{ seq }] = ledger()!.lines as [{ seq: number }]
-    expect(seq).toBe(2)
-    await consumer.store.update(id, { bills: { ...NEW_BOOK, asked: [] } })
-    // The reply it forgot is one it cannot check any more.
+    expect(ledger()).toMatchObject({ signed: { seq: 1 }, lines: [{ seq: 2 }] })
+    await consumer.store.update(id, { bills: NEW_BOOK })
+    await exchange()
+    expect(book()).toMatchObject({ dispute: null, totals: { seq: 3, micros: 42 } })
+    await exchange()
+    expect(ledger()).toMatchObject({ signed: { seq: 3, micros: 42 }, lines: [{ seq: 4 }] })
+  })
+
+  it('on the person\u2019s side does not take more unseen than may be used unsigned', async () => {
+    await exchange()
+    await exchange()
+    await forge(own => ({ ...own, lines: own.lines.map(line => {
+      const parts = line.parts.map(({ price, tokens }) => ({ price, tokens: { ...tokens, input: RANGE, output: 1 } }))
+      return { ...line, parts, micros: RANGE + 2 }
+    }) }))
+    await consumer.store.update(id, { bills: NEW_BOOK })
     const run = ask()
-    ;(await call(2)).push([textDelta('Hi'), usageDelta(1, 1)], true)
     await run.ended
-    await until(() => expect(book()).toMatchObject({ totals: { seq: 1, micros: 14 }, dispute: { reason: 'unknown_request', line: { seq: 2 } } }))
+    expect(failureOf(run)).toBe('bill_disputed')
+    expect(book()).toMatchObject({ totals: { seq: 1, micros: 14 }, dispute: { reason: 'unknown_request', line: { seq: 2 } } })
+  })
+
+  it('on both sides begins a new bill', async () => {
+    await exchange()
+    const first = ledger()!.id
+    await sharer.store.keep(state => changeLedger(state, state.credentials[0]!.id, () => null))
+    await consumer.store.update(id, { bills: NEW_BOOK })
+    await exchange()
+    expect(ledger()!.id).not.toBe(first)
+    expect(book()).toMatchObject({ dispute: null, totals: { seq: 1, micros: 14 } })
   })
 
   it('stays the same however often a statement comes', async () => {

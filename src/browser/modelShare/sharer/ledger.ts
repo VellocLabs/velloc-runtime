@@ -22,7 +22,7 @@ import {
   type BillStatement,
   type SignedBill,
 } from '../bill/bill'
-import { MICROS_PER_UNIT } from '../bill/price'
+import { unsignedMax } from '../bill/price'
 import type { ShareState } from './shareState'
 
 export type ShareLedger = {
@@ -34,9 +34,7 @@ export type ShareLedger = {
   refused: boolean
 }
 
-/** Part of the daily allowance that may be used without a signature. */
-export const UNSIGNED_SHARE = 0.05
-/** Replies that may be: many small ones would grow every statement. */
+/** Replies that may be unsigned: many small ones would grow every statement. */
 export const UNSIGNED_LINES = 100
 
 /** `ledger` with one more reply, in a new one under `newId` when there is none. A reply that used nothing gets no line. */
@@ -54,7 +52,7 @@ export const unsignedMicros = (ledger: ShareLedger | null): number =>
 /** Whether the person has to sign before anything else is served. */
 export const isSignatureDue = (ledger: ShareLedger | null, dailyAllowance: number): boolean =>
   ledger !== null &&
-  (ledger.lines.length >= UNSIGNED_LINES || unsignedMicros(ledger) > dailyAllowance * MICROS_PER_UNIT * UNSIGNED_SHARE)
+  (ledger.lines.length >= UNSIGNED_LINES || unsignedMicros(ledger) > unsignedMax(dailyAllowance))
 
 export const statementOf = (ledger: ShareLedger | null): BillStatement | null =>
   ledger && { ledger: ledger.id, signed: ledger.signed, lines: ledger.lines }
