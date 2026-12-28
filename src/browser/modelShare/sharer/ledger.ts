@@ -71,7 +71,7 @@ export function takeSigned(ledger: ShareLedger | null, bill: SignedBill): ShareL
     return sameTotals(covered.reduce(addLine, ledger.signed ?? NO_TOTALS), bill) ? { id: ledger.id, signed: bill, lines: rest, refused: false } : ledger
   }
   // An older record was put back: the person has signed for more than it knows.
-  // Security: taken only when it is worth all that is open here, or a made-up number would wipe that out.
+  // Security: ends this record only when it is worth all that is open here, or a made-up number would wipe that out.
   return bill.micros < (ledger.signed?.micros ?? 0) + unsignedMicros(ledger) ? ledger : null
 }
 
