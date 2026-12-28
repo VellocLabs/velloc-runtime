@@ -14,8 +14,9 @@ const loadCliSessionView = () => import('./terminal/CliSessionView')
 const loadImportDialog = () => import('./sessionImport/ImportDialog')
 const loadCustomizeScreen = () => import('./customize/CustomizeScreen')
 const loadSessionsPage = () => import('./SessionsPage')
-// Few people ever share a model, so the warm-up leaves this one out.
+// Few people ever share a model, so the warm-up leaves these two out.
 const loadModelSharingScreen = () => import('./modelSharing/ModelSharingScreen')
+const loadSharedInviteDialog = () => import('./sharedProviders/SharedInviteDialog')
 
 export const SettingsScreen = lazy(async () => {
   const module = await loadSettingsScreen()
@@ -60,6 +61,11 @@ export const SessionsPage = lazy(async () => {
 export const ModelSharingScreen = lazy(async () => {
   const module = await loadModelSharingScreen()
   return { default: module.ModelSharingScreen }
+})
+
+export const SharedInviteDialog = lazy(async () => {
+  const module = await loadSharedInviteDialog()
+  return { default: module.SharedInviteDialog }
 })
 
 /**

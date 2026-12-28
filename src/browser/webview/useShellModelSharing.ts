@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import type { ModelSharingConnection, ModelSharingSource } from './modelSharing/useModelSharing'
 import { useArrivingInvite } from './sharedProviders/arrivingInvite'
@@ -12,9 +12,6 @@ export interface ShellModelSharingInputs {
   closePage: () => void
   settingsOpen: boolean
   closeSettings: () => void
-  /** Settings shows its Models page. */
-  modelsOpen: boolean
-  openModels: () => void
   customizeOpen: boolean
   closeCustomize: () => void
 }
@@ -27,13 +24,27 @@ export function createShellHandleOpenModelSharing(closeWindow: (() => void) | nu
   }
 }
 
+/** The dialog that adds what another person shares; closing it lets go of the invite it showed. */
+export function createShellAddingShared(open: boolean, setOpen: (open: boolean) => void, letInviteGo: () => void) {
+  return {
+    open,
+    start: () => setOpen(true),
+    end: () => {
+      setOpen(false)
+      letInviteGo()
+    },
+  }
+}
+
 /** Model sharing's place in the shell (F-47): its page opens over the conversation and gives way to any other. */
 export function useShellModelSharing({
-  conn, remoteClient, shown, openPage, closePage, settingsOpen, closeSettings, modelsOpen, openModels,
-  customizeOpen, closeCustomize,
+  conn, remoteClient, shown, openPage, closePage, settingsOpen, closeSettings, customizeOpen, closeCustomize,
 }: ShellModelSharingInputs): ModelSharingSource | null {
   const nothingToShow = !conn || remoteClient
-  const arrival = useArrivingInvite({ conn: conn && !remoteClient ? conn : null, onModels: modelsOpen, openModels })
+  const arrival = useArrivingInvite(conn && !remoteClient ? conn : null)
+  const [addOpen, setAddOpen] = useState(false)
+  const { close: letGo } = arrival
+  const adding = useMemo(() => createShellAddingShared(addOpen, setAddOpen, letGo), [addOpen, letGo])
   const closeWindow = settingsOpen ? closeSettings : customizeOpen ? closeCustomize : null
   const mustClose = nothingToShow || closeWindow !== null
   useEffect(() => {
@@ -44,7 +55,7 @@ export function useShellModelSharing({
     [closeWindow, openPage],
   )
   return useMemo(
-    () => (conn && !remoteClient ? { conn, shown, open, close: closePage, arrival } : null),
-    [conn, remoteClient, shown, open, closePage, arrival],
+    () => (conn && !remoteClient ? { conn, shown, open, close: closePage, arrival, adding } : null),
+    [conn, remoteClient, shown, open, closePage, arrival, adding],
   )
 }

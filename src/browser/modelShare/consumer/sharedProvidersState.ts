@@ -43,7 +43,7 @@ export function viewOf(record: SharedProviderRecord, checking: boolean): SharedP
     checkedAt: record.checkedAt,
     onlineAt: record.onlineAt,
     redeemBy: record.waiting?.useBy ?? null,
-    severalPlaces: record.waiting?.name !== undefined,
+    severalPlaces: record.waiting?.several === true,
     autoRunAccepted: record.autoRunAccepted,
     allowance: offer && {
       tier: offer.tier,

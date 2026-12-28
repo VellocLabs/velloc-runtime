@@ -97,9 +97,7 @@ import {
 } from "./models/ProviderListRow";
 import type { ApiKeyRowState } from "./models/ApiKeyLabel";
 import { isSharedProviderId } from "../../../../config/sharedProviderId";
-import { AddSharedProvider } from "../../sharedProviders/AddSharedProvider";
 import { SharedProviderPage } from "../../sharedProviders/SharedProviderPage";
-import { addedText } from "../../sharedProviders/sharedTexts";
 import { useSharedProvidersConnection } from "../../sharedProviders/useSharedProviders";
 import { ModelSharingContext } from "../../modelSharing/useModelSharing";
 import { renderCustomProviderEditor } from "./models/CustomProviderEditor";
@@ -107,7 +105,6 @@ import { renderBuiltInProviderEditor } from "./models/BuiltInProviderEditor";
 import { providerStatusPresentation } from "./models/providerStatusPresentation";
 import { customProbeKey } from "./models/customProbeKey";
 import { renderProvidersHome } from "./models/ProviderHome";
-import { useArrivedInviteLanding } from "./models/arrivedInviteLanding";
 import { useModelsLanding, type ModelsLandingActions, type ModelsLandingRequest } from "./models/modelsPageLanding";
 import { renderProviderEditorHeader } from "./models/ProviderEditorHeader";
 import {
@@ -246,6 +243,7 @@ export function ModelsSection({
   // A dirty custom draft is blocking the way back to home.
   const [leaveConfirmOpen, setLeaveConfirmOpen] = React.useState(false);
   const sharedConn = useSharedProvidersConnection();
+  const startAddingShared = React.useContext(ModelSharingContext)?.adding?.start;
   const [addedNotice, setAddedNotice] = React.useState<string | null>(null);
   const [nameError, setNameError] = React.useState<string | null>(null);
 
@@ -672,23 +670,6 @@ export function ModelsSection({
     landingActions,
     editorHasUnsavedEdits,
   );
-  const arrivedInvite = useArrivedInviteLanding({
-    invite: React.useContext(ModelSharingContext)?.arrival?.invite ?? null,
-    ready: Boolean(bridge && configsLoaded && registryLoaded && catalog),
-    unsavedEdits: editorHasUnsavedEdits,
-    isListed: (id) => addedRows.some((row) => row.id === id),
-    askToLeave: () => setLeaveConfirmOpen(true),
-    go: (to) => {
-      setAddMenuOpen(false);
-      setAddedNotice(null);
-      if (to.page === "provider") landingActions.current?.edit(to.id);
-      else {
-        landingActions.current?.home();
-        setView("add-shared");
-      }
-    },
-  });
-
 
   if (!bridge) {
     return (
@@ -909,7 +890,6 @@ export function ModelsSection({
 
   /** Open one provider's editor — a home-page Settings click, or an add. */
   const openEditor = (id: string) => {
-    arrivedInvite.clear();
     setCreating(false);
     seededRecordId.current = null;
     setSelectedId(id);
@@ -922,7 +902,6 @@ export function ModelsSection({
    * reseed from its stored config instead of resuming a stale form.
    */
   const goHome = () => {
-    arrivedInvite.clear();
     setLeaveConfirmOpen(false);
     setCreating(false);
     setCreatePreset("blank");
@@ -958,7 +937,7 @@ export function ModelsSection({
       return;
     }
     if (value === USE_SHARED_MODEL_VALUE) {
-      setView("add-shared");
+      startAddingShared?.();
       return;
     }
     openRouterApp(value, openEditor, true);
@@ -1112,9 +1091,8 @@ export function ModelsSection({
 
   const renderEditorHeader = () =>
     renderProviderEditorHeader({
-      t, locale, addingShared: view === "add-shared", creating, selectedRecord,
+      t, locale, creating, selectedRecord,
       selectedProvider, selectedId, draft, catalog, requestBack,
-      titleRef: arrivedInvite.titleRef,
     });
 
   const renderCustomEditor = () =>
@@ -1144,35 +1122,11 @@ export function ModelsSection({
   );
 
   const labelOf = (id: string) => providers.find((p) => p.id === id)?.label;
-  const renderAddShared = () =>
-    sharedConn ? (
-      <AddSharedProvider
-        conn={sharedConn}
-        isNameTaken={(name) => isProviderNameTaken(name, configs, builtInLabels)}
-        labelOf={labelOf}
-        arrived={arrivedInvite.shown?.invite}
-        onCancel={goHome}
-        onAdded={(added) => {
-          goHome();
-          setAddedNotice(addedText(added, t));
-          void reload();
-        }}
-      />
-    ) : null;
   const renderSharedPage = (provider: BrowserLlmProvider, sharerName: string) => (
     <SharedProviderPage
-      key={`${provider.id}:${arrivedInvite.shown?.invite.seq ?? ""}`}
+      key={provider.id}
       id={provider.id}
       name={provider.label}
-      arrived={
-        arrivedInvite.shown?.to.page === "provider"
-          ? { text: arrivedInvite.shown.invite.text, replace: arrivedInvite.shown.to.replace }
-          : undefined
-      }
-      onAddSeparately={() => {
-        arrivedInvite.addSeparately();
-        setView("add-shared");
-      }}
       isNameTaken={(name) => isProviderNameTaken(name, configs, builtInLabels, provider.id)}
       labelOf={labelOf}
       onRename={(displayName) =>
@@ -1214,8 +1168,6 @@ export function ModelsSection({
 
         {view === "home"
           ? null
-          : view === "add-shared"
-            ? renderAddShared()
           : isCustomSelection
             ? renderCustomEditor()
           : selectedProvider?.shared

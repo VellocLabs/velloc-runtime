@@ -1,6 +1,7 @@
 /** Contract: what a person is told before and after they use somebody's models (F-47). */
 import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
+import { systemText, thisComputer } from '../../modelShare/thisComputer'
 import { allowanceNameKey } from '../modelSharing/allowance'
 import { money } from '../modelSharing/sharingFormat'
 
@@ -20,6 +21,18 @@ export function TrustParagraphs({ name }: { name: string }) {
         <p key={key}>{t(key, { name })}</p>
       ))}
     </>
+  )
+}
+
+/** What the sharer is told about this computer beside the person's name. */
+export function SystemNote({ name }: { name: string }) {
+  const t = useT()
+  const system = thisComputer()
+  if (!system) return null
+  return (
+    <p className="text-muted-foreground text-xs" data-testid="shared-system-note">
+      {t('settings.models.shared.systemSent', { name, system: systemText(system) })}
+    </p>
   )
 }
 

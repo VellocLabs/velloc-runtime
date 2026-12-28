@@ -247,6 +247,18 @@ describe('the people on the list', () => {
   })
 })
 
+it('shows what a person said about themselves and their computer', async () => {
+  await open({ roster: [
+    person({ ownName: 'dana77', system: { os: 'Windows 11 Pro 10.0.26200', arch: 'x86_64' } }),
+    person({ id: 'p2', name: 'Kim', standing: 'awaiting', system: { os: 'Ubuntu 26.04' } }),
+    person({ id: 'p3', name: 'Lee' }),
+  ] })
+  const about = (id: string) => screen.queryByTestId(`model-sharing-person-${id}-about`)?.textContent
+  expect(about('p1')).toBe('Calls themselves dana77 · Windows 11 Pro 10.0.26200 · x86_64')
+  expect(about('p2')).toBe('Ubuntu 26.04')
+  expect(about('p3')).toBeUndefined()
+})
+
 describe('inviting', () => {
   it('makes an invite with what was picked, and shows a link that hides its code but copies it whole', async () => {
     const { conn } = await open({}, { createInvite: MADE })

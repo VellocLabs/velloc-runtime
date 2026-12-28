@@ -20,6 +20,7 @@ import type { TranslateFn } from '../i18n/translate'
 import { TIER_AMOUNTS, TIER_LABELS } from './allowance'
 import { Field, Hint, NameField } from './fields'
 import { ActFailure, AmountField, ChoiceSelect } from './parts'
+import { useNameDraft } from './proposedName'
 import { day, money, typedAmount, unitsOf } from './sharingFormat'
 import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
 
@@ -209,7 +210,7 @@ export function InviteLinkView({
         data-testid="model-sharing-invite-link"
       />
       <Hint>
-        {places > 1 ? t('modelSharing.invite.createdBetaNotePlaces') : t('modelSharing.invite.createdBetaNote', { name })}
+        {places > 1 ? t('modelSharing.invite.createdNotePlaces') : t('modelSharing.invite.createdNote', { name })}
       </Hint>
       <DialogFooter>
         <Button variant="outline" size="sm" onClick={onDone} data-testid="model-sharing-invite-done">
@@ -250,7 +251,7 @@ export function CreateInviteDialog({
   const [allowance, setAllowance] = useState<AllowanceDraft>({ tier: 'regular', custom: typedAmount(TIER_AMOUNTS.regular) })
   const [ends, setEnds] = useState<EndsDraft>('30')
   const [needsApproval, setNeedsApproval] = useState(true)
-  const [from, setFrom] = useState(sharing.rules.sharerName)
+  const [from, setFrom] = useNameDraft(sharing.rules.sharerName)
   const [made, setMade] = useState<InviteLinkAnswer | null>(null)
   const placesId = useId()
   const approveId = useId()

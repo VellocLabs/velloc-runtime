@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createElement, useState } from 'react'
+import { createElement } from 'react'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -7,7 +7,7 @@ import { __setUiChannelForTest } from '../../../branding/updateChannels'
 import type { InvitePreview } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import {
   holdArrivingInvite,
-  inviteDestination,
+  providerToReplace,
   sameInvite,
   useArrivingInvite,
 } from '../../../browser/webview/sharedProviders/arrivingInvite'
@@ -41,11 +41,10 @@ async function shell(answers: Record<string, unknown> = {}) {
   const conn = fakeConnection(null, { takeInvite: { code: CODE }, preview: readable, ...answers })
   let close!: () => void
   function Shell() {
-    const [onModels, setOnModels] = useState(false)
-    close = () => setOnModels(false)
-    const arrival = useArrivingInvite({ conn, onModels, openModels: () => setOnModels(true) })
+    const arrival = useArrivingInvite(conn)
+    close = arrival.close
     return createElement('div', null,
-      createElement('p', { 'data-testid': 'shown' }, onModels ? (arrival.invite?.text ?? 'nothing') : 'closed'),
+      createElement('p', { 'data-testid': 'shown' }, arrival.invite?.text ?? 'closed'),
       createElement(InviteTroubleDialog, { arrival }))
   }
   await show(createElement(Shell))
@@ -54,7 +53,7 @@ async function shell(answers: Record<string, unknown> = {}) {
 const shown = () => screen.getByTestId('shown').textContent
 
 describe('an invite that arrives', () => {
-  it('opens the Models settings with it, having only read it', async () => {
+  it('is shown, having only been read', async () => {
     const { conn, close } = await shell()
     conn.publishWaiting('1')
     await later(0)
@@ -78,6 +77,17 @@ describe('an invite that arrives', () => {
     release()
     await later(300)
     expect(shown()).toBe(CODE)
+  })
+
+  it('does not wait for the dialog that shows an invite', async () => {
+    const { conn } = await shell()
+    const dialog = document.body.appendChild(document.createElement('div'))
+    dialog.setAttribute('role', 'alertdialog')
+    dialog.setAttribute('data-takes-invite', '')
+    conn.publishWaiting('1')
+    await later(300)
+    expect(shown()).toBe(CODE)
+    dialog.remove()
   })
 
   it('is left to the window in use first', async () => {
@@ -123,17 +133,14 @@ describe('an invite that arrives', () => {
   })
 })
 
-describe('where an invite is shown', () => {
-  const listed = (id: string) => id === SHARED_ID
-  it.each<[string, InvitePreview, object]>([
-    ['new', readable, { page: 'add' }],
-    ['from the sharer of one provider', { ...readable, sameSharer: [SHARED_ID] }, { page: 'provider', id: SHARED_ID, replace: true }],
-    ['from the sharer of several', { ...readable, sameSharer: [SHARED_ID, 'shared.2'] }, { page: 'add' }],
-    ['added already', { ok: false, problem: 'already_added', providerId: SHARED_ID }, { page: 'provider', id: SHARED_ID, replace: false }],
-    ['added as a provider the page does not list', { ok: false, problem: 'already_added', providerId: 'shared.2' }, { page: 'add' }],
-    ['unreadable', { ok: false, problem: 'incomplete' }, { page: 'add' }],
-  ])('%s', (_case, preview, to) => {
-    expect(inviteDestination(preview, listed)).toEqual(to)
+describe('an invite', () => {
+  it.each<[string, InvitePreview, object | null]>([
+    ['new', readable, null],
+    ['from the sharer of one provider', { ...readable, sameSharer: [SHARED_ID] }, { id: SHARED_ID, sharerName: 'Sam' }],
+    ['from the sharer of several', { ...readable, sameSharer: [SHARED_ID, 'shared.2'] }, null],
+    ['added already', { ok: false, problem: 'already_added', providerId: SHARED_ID }, null],
+  ])('%s: which provider it can go to', (_case, preview, to) => {
+    expect(providerToReplace(preview)).toEqual(to)
   })
 
   it('knows the same invite in a link and in a message', () => {

@@ -52,7 +52,7 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
   const person: ShareCredential = {
     id: mint(16), kind: 'invite', inviteId: mint(16), name: 'Ada', deviceKey: null, knock: null, tier: 'regular',
     dailyAllowance: 1_000_000_000, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0,
-    nameTyped: false, isNew: false, group: null, redeemedAt: NOW, lastUsedAt: 0, hidden: false,
+    nameTyped: false, ownName: null, system: null, isNew: false, group: null, redeemedAt: NOW, lastUsedAt: 0, hidden: false,
   }
   const model = sharedModel()
   const clock = { ms: NOW * 1000 }

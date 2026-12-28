@@ -20,7 +20,7 @@ export type OAuthState = {
 };
 
 /** Which of the page's two views is showing — see the component doc. */
-export type PageView = "home" | "edit" | "add-shared";
+export type PageView = "home" | "edit";
 
 /** A provider listed on the home page. */
 export type AddedProviderRow = {

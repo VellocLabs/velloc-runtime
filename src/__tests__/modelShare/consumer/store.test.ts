@@ -41,9 +41,14 @@ describe('the stored providers', () => {
   })
 
   it('hold either a place or a waiting invite', () => {
-    const waiting = { redeemCode: mint(16), useBy: 1_800_000_000 }
+    const waiting = { redeemCode: mint(16), useBy: 1_800_000_000, several: false }
     expect(readSharedProvider(record({ credentialId: null, waiting, deviceKeyId: null, status: 'waiting' }))).not.toBeNull()
     expect(readSharedProvider(record({ waiting }))).toBeNull()
+    const read = (more: object) => readSharedProvider({
+      ...record({ credentialId: null, status: 'waiting' }), waiting: { ...waiting, several: undefined, ...more },
+    })?.waiting?.several
+    // A file from before it was kept says it by the name.
+    expect([read({}), read({ name: 'Ada' }), read({ name: 'Ada', several: false })]).toEqual([false, true, false])
     expect(readSharedProvider(record({ credentialId: null }))).toBeNull()
     expect(readSharedProvider(record({ deviceKeyId: null }))).toBeNull()
   })

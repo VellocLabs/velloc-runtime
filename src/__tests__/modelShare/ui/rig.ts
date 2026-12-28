@@ -14,7 +14,7 @@ export const DAY = 86_400
 export const DOLLAR = 10_000
 
 export const person = (patch: Partial<PersonView> = {}): PersonView => ({
-  id: 'p1', name: 'Dana', nameTyped: false, isNew: false, group: null, standing: 'active', paused: false, using: false,
+  id: 'p1', name: 'Dana', nameTyped: false, ownName: null, system: null, isNew: false, group: null, standing: 'active', paused: false, using: false,
   tier: 'regular', dailyAllowance: 3 * DOLLAR, usedToday: 0, lastUsedAt: 0, joinedAt: NOW - 2 * DAY, redeemedAt: NOW - 2 * DAY,
   sharingEnds: NOW + 30 * DAY, endedAt: 0, invite: null, ...patch,
 })

@@ -76,6 +76,7 @@ describe('a shared provider in the runtime', () => {
   it('takes a name with the invite, and keeps that tools may run unasked', async () => {
     const added = (await half.act('add', { text: (await sharer.invite()).link, displayName: 'My friend' })) as AddOutcome & { ok: true }
     expect(row(added.id)).toMatchObject({ label: 'My friend' })
+    expect(half.state()).toMatchObject({ providers: [{ autoRunAccepted: false }] })
     await half.act('acceptAutoRun', { id: added.id })
     expect(half.state()).toMatchObject({ providers: [{ autoRunAccepted: true }] })
     half.dispose()
@@ -157,6 +158,11 @@ describe('a shared provider in the runtime', () => {
     const stored = { providers: { configs: { 'shared.0a1b2c3d4e5f': { source: 'shared', displayName: 'Sam' } } } }
     expect(normalizeSettings(stored as never).providers?.configs?.['shared.0a1b2c3d4e5f']).toMatchObject({ source: 'shared', displayName: 'Sam' })
   })
+})
+
+it('takes the agreed risk with the invite', async () => {
+  await half.act('add', { text: (await sharer.invite()).link, name: 'Ada', riskAccepted: true })
+  expect(half.state()).toMatchObject({ providers: [{ autoRunAccepted: true }] })
 })
 
 it('refuses a payload an action does not take', async () => {

@@ -50,7 +50,7 @@ describe('reading the stored state', () => {
   })
 
   it('keeps a credential written before there was a list', () => {
-    const { nameTyped: _a, isNew: _b, group: _c, redeemedAt: _d, lastUsedAt: _e, hidden: _f, ...older } = full.credentials[0]!
+    const { nameTyped: _a, isNew: _b, group: _c, redeemedAt: _d, lastUsedAt: _e, hidden: _f, ownName: _g, system: _h, ...older } = full.credentials[0]!
     expect(readShareState({ ...full, credentials: [older] })!.credentials).toEqual(full.credentials)
   })
 

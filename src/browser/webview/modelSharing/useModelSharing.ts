@@ -22,6 +22,8 @@ export type ModelSharingSource = {
   close: () => void
   /** The invite link that was opened on this computer, if any. */
   arrival?: InviteArrival
+  /** The dialog that adds what another person shares: whether the person opened it, and how. */
+  adding?: { open: boolean; start: () => void; end: () => void }
 }
 
 /** Null: this window has no part in sharing (a remote client's page). */

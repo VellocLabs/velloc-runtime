@@ -30,6 +30,7 @@ import { sha256 } from '../channel/handshake'
 import { readShareState } from '../sharer/shareState'
 import { stateFilesOver, type StateFiles } from '../stateFiles'
 import type { SharedProvidersHalf } from '../sharedProvidersGate'
+import { thisComputer } from '../thisComputer'
 import { createDeviceKeys, indexedDbDeviceKeyRecords, type DeviceKeys } from './deviceKeys'
 import { modelsOfOffer } from './offerReader'
 import {
@@ -118,6 +119,7 @@ export async function startConsumerHalf(
     writeEntry: writeSharedProviderEntry,
     ownFingerprint: () => fingerprintIn(sharerFiles),
     onChange: () => options.publish(),
+    system: thisComputer,
     log,
     ...(options.now ? { now: options.now } : {}),
     ...(options.timeouts ? { timeouts: options.timeouts } : {}),
@@ -190,10 +192,13 @@ export async function startConsumerHalf(
   return {
     state: () => ({ providers: service.present().map(record => viewOf(record, service.isChecking(record.id))) }),
     async act(action, payload) {
-      const { id, text, name, displayName } = (payload ?? {}) as Record<'id' | 'text' | 'name' | 'displayName', unknown>
+      const { id, text, name, displayName, riskAccepted } =
+        (payload ?? {}) as Record<'id' | 'text' | 'name' | 'displayName' | 'riskAccepted', unknown>
       const given = isText(name) ? name : undefined
       if (action === 'preview' && isText(text)) return service.preview(text)
-      if (action === 'add' && isText(text)) return service.add(text, given, isText(displayName) ? displayName : undefined)
+      if (action === 'add' && isText(text)) {
+        return service.add(text, given, isText(displayName) ? displayName : undefined, riskAccepted === true)
+      }
       if (action === 'check' && isText(id)) return service.check(id)
       if (action === 'acceptAutoRun' && isText(id)) return service.acceptAutoRun(id).then(() => ({ ok: true }))
       if (action === 'replaceInvite' && isText(id) && isText(text)) return service.replaceInvite(id, text, given)

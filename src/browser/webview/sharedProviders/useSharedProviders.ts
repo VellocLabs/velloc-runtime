@@ -38,5 +38,5 @@ export function useSharedProvidersConnection(): ModelSharingConnection | null {
 /** Longer than the runtime can take to reach the relay and the sharer twice, so that its own answer is the one shown. */
 const ANSWER_TIMEOUT_MS = 120_000
 
-export const askSharedProviders = <T,>(conn: ModelSharingConnection, action: string, payload: Record<string, string>): Promise<T> =>
+export const askSharedProviders = <T,>(conn: ModelSharingConnection, action: string, payload: Record<string, string | boolean>): Promise<T> =>
   conn.request<T>(`${SHARED_PROVIDERS_CAPABILITY}.${action}`, payload, { timeoutMs: ANSWER_TIMEOUT_MS })

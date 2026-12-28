@@ -9,7 +9,7 @@
  */
 import { isDisplayText } from '../invite/inviteBody'
 import { DAILY_ALLOWANCE_MAX, PEOPLE_LIMIT_MAX } from './limits'
-import { SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, type ShareTier } from '../wire'
+import { SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, readShareSystem, type ShareSystem, type ShareTier } from '../wire'
 import { NO_SPENDING, type Spending } from './spending'
 
 export const PEOPLE_LIMIT_DEFAULT = 5
@@ -34,6 +34,10 @@ export type ShareCredential = {
   name: string
   /** The person typed the name themselves and the sharer has not changed it. */
   nameTyped: boolean
+  /** What the person last called themselves when they took an invite; null when they did not say. */
+  ownName: string | null
+  /** The system of the computer in use now, as it said itself; null when it did not. */
+  system: ShareSystem | null
   /** Joined without being let in one by one, and the sharer has not seen it yet. */
   isNew: boolean
   /** The invite with several places this person first came by; a later invite of their own keeps it. */
@@ -169,6 +173,8 @@ export function readCredential(raw: unknown): ShareCredential | null {
     id, kind: 'invite', inviteId, name, tier, dailyAllowance, status: known, paused, sharingEnds, joinedAt, endedAt,
     // What the list shows and no access depends on; absent in a file written before there was a list.
     nameTyped: raw.nameTyped === true,
+    ownName: isDisplayText(raw.ownName, SHARE_NAME_MAX) ? raw.ownName : null,
+    system: readShareSystem(raw.system),
     isNew: raw.isNew === true,
     group: isId(raw.group) ? raw.group : null,
     redeemedAt: isTime(raw.redeemedAt) ? raw.redeemedAt : joinedAt,

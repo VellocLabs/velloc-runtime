@@ -6,7 +6,7 @@
  * Security: no key, knock value, redeem code or link is in it, and nothing of
  * what anyone sent.
  */
-import type { ShareTier } from '../wire'
+import type { ShareSystem, ShareTier } from '../wire'
 import { hasEnded, isExpired, isOpen, openReplacement, peopleCount } from './people'
 import type { RelayLinkState } from './relayLink'
 import type { RefusingProvider, RunningReply } from './sharingHub'
@@ -23,6 +23,9 @@ export type PersonView = {
   id: string
   name: string
   nameTyped: boolean
+  /** What they call themselves, when that is not `name`. */
+  ownName: string | null
+  system: ShareSystem | null
   isNew: boolean
   /** The invite with several places they came by. */
   group: string | null
@@ -117,9 +120,10 @@ export function sharerView(input: SharerViewInput): SharerView {
 
   const roster = listed.map((credential): PersonView => {
     const waiting = openReplacement(state, credential.id, now)
-    const { id, name, nameTyped, isNew, group, paused, tier, dailyAllowance, lastUsedAt, joinedAt, redeemedAt, sharingEnds, endedAt } = credential
+    const { id, name, nameTyped, system, isNew, group, paused, tier, dailyAllowance, lastUsedAt, joinedAt, redeemedAt, sharingEnds, endedAt } = credential
     return {
-      id, name, nameTyped, isNew, group, paused, tier, dailyAllowance, lastUsedAt, joinedAt, redeemedAt, sharingEnds, endedAt,
+      id, name, nameTyped, system, isNew, group, paused, tier, dailyAllowance, lastUsedAt, joinedAt, redeemedAt, sharingEnds, endedAt,
+      ownName: credential.ownName === name ? null : credential.ownName,
       standing: standingFor(credential, waiting, now),
       using: busy.has(id),
       usedToday: units(today.of(identityOf(credential))),

@@ -120,6 +120,7 @@ import {
   ImportDialog,
   SessionsPage,
   ModelSharingScreen,
+  SharedInviteDialog,
   SettingsScreen,
   prefetchColdUi,
 } from './coldUi'
@@ -1528,11 +1529,6 @@ export function MultiSessionShell({
     conn: terminalConnection, remoteClient: remoteHost !== undefined, shown: sharingPageOpen,
     openPage: openSharingPage, closePage: closeSharingPage,
     settingsOpen: settingsSection !== null, closeSettings, customizeOpen, closeCustomize: handleCloseCustomize,
-    modelsOpen: settingsSection === 'models',
-    openModels: () => {
-      setProviderSettingsRequest(null)
-      setSettingsSection('models')
-    },
   })
 
   // The session a voice conversation is in, or is to start in (F-24), over whatever is on screen.
@@ -1565,6 +1561,16 @@ export function MultiSessionShell({
     <SettingsSessionContext.Provider value={activeSessionId ?? null}>
     <ModelSharingContext.Provider value={sharingSource}>
     {sharingSource?.arrival ? <InviteTroubleDialog arrival={sharingSource.arrival} /> : null}
+    {sharingSource?.adding && (sharingSource.adding.open || sharingSource.arrival?.invite) ? (
+      <Suspense fallback={null}>
+        <SharedInviteDialog
+          conn={sharingSource.conn}
+          arrived={sharingSource.arrival?.invite ?? null}
+          catalog={displayCatalog}
+          onClose={sharingSource.adding.end}
+        />
+      </Suspense>
+    ) : null}
     <ShellThemeProviders shellTheme={shellTheme}>
     <main
       data-mod-shell=""

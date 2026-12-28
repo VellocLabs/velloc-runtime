@@ -21,7 +21,7 @@ const FAST: ShareRequestLimits = { ...SHARE_REQUEST_LIMITS, waitMs: 60, gatherMs
 const credential = (patch: Partial<ShareCredential> = {}): ShareCredential => ({
   id: mint(16), kind: 'invite', inviteId: mint(16), name: 'Ada', deviceKey: null, knock: null, tier: 'regular',
   dailyAllowance: 30_000, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0,
-  nameTyped: false, isNew: false, group: null, redeemedAt: NOW, lastUsedAt: 0, hidden: false, ...patch,
+  nameTyped: false, ownName: null, system: null, isNew: false, group: null, redeemedAt: NOW, lastUsedAt: 0, hidden: false, ...patch,
 })
 
 type World = {

@@ -44,7 +44,9 @@ export type WaitingInvite = {
   redeemCode: string
   /** Unix seconds. */
   useBy: number
-  /** What the person calls themselves, for an invite with several places. */
+  /** The invite was made for several people. */
+  several: boolean
+  /** What the person calls themselves. */
   name?: string
 }
 
@@ -87,7 +89,9 @@ function readWaiting(raw: unknown): WaitingInvite | null {
   const { redeemCode, useBy, name } = raw
   if (!isTime(useBy) || useBy > TIME_MAX) return null
   if (name !== undefined && !isDisplayText(name, SHARE_NAME_MAX)) return null
-  return { redeemCode, useBy, ...(name !== undefined ? { name } : {}) }
+  // A file written before `several` was kept holds a name for such an invite only.
+  const several = typeof raw.several === 'boolean' ? raw.several : name !== undefined
+  return { redeemCode, useBy, several, ...(name !== undefined ? { name } : {}) }
 }
 
 export function readSharedProvider(raw: unknown): SharedProviderRecord | null {

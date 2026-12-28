@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { writeClipboard } from '@/utils/clipboard'
 
 import type { InviteView, PersonStanding, PersonView, SharerView } from '../../modelShare/sharer/sharerView'
+import { systemText } from '../../modelShare/thisComputer'
 import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
 import { SettingsCard, SettingsSection } from '../settings/SettingsSubpageLayout'
@@ -340,6 +341,11 @@ function PersonRow({
   const locale = useLocale()
   const { id, name, standing, usedToday, dailyAllowance } = person
   const testId = `model-sharing-person-${id}`
+  /** What they said about themselves: another name than the one on the list, and their computer. */
+  const about = [
+    ...(person.ownName !== null ? [t('modelSharing.people.callsThemselves', { name: person.ownName })] : []),
+    ...(person.system ? [systemText(person.system)] : []),
+  ].join(' · ')
   const joined = (key: MessageKey, at: number): string => t(key, { when: dayOrClock(at, now, locale) })
 
   if (standing === 'awaiting') {
@@ -351,6 +357,7 @@ function PersonRow({
         status={t('modelSharing.people.statusWaiting')}
         indented={indented}
         detail={[joined('modelSharing.people.asked', person.joinedAt), ...(person.nameTyped ? [t('modelSharing.people.nameTypedHint')] : [])].join(' · ')}
+        about={about}
         end={
           <div className="flex shrink-0 gap-2">
             <Button
@@ -410,6 +417,7 @@ function PersonRow({
       using={person.using}
       status={status}
       detail={detail}
+      about={about}
       indented={indented}
       note={note}
       end={menu}
@@ -430,6 +438,7 @@ function Row({
   name,
   status,
   detail,
+  about = '',
   end,
   children,
   note = null,
@@ -443,6 +452,7 @@ function Row({
   name: string
   status: string | null
   detail?: string | null
+  about?: string
   end: ReactNode
   children?: ReactNode
   /** What came of the last press, for a moment. */
@@ -474,6 +484,7 @@ function Row({
         </div>
         {children}
         {detail ? <p className="text-muted-foreground text-xs">{detail}</p> : null}
+        {about ? <p className="text-muted-foreground text-xs" data-testid={`${testId}-about`}>{about}</p> : null}
       </div>
       <span role="status" className="self-center text-muted-foreground text-xs">
         {note}

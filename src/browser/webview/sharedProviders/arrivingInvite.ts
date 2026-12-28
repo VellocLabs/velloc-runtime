@@ -1,6 +1,6 @@
 /**
- * Contract: an invite link opened on this computer, on its way to the page
- * that shows it (F-47). One window takes it: the one in use, once no dialog
+ * Contract: an invite link opened on this computer, on its way to the
+ * dialog that shows it (F-47). One window takes it: the one in use, once no dialog
  * and no running request is in the way. The invite is only read; nothing is
  * sent before the person presses the button.
  */
@@ -25,12 +25,17 @@ export type InviteArrival = {
   trouble: InviteTrouble | null
   retry: () => void
   dismiss: () => void
+  /** The person is done with `invite`. */
+  close: () => void
 }
 
 const LOOK_EVERY_MS = 250
 /** How long a window that is on screen but not in use leaves it to the one that is. */
 const YIELD_MS = 1_500
 const BLOCKING = '[data-aria-hidden="true"], [data-slot="dialog-content"], [role="alertdialog"], [aria-modal="true"]'
+
+/** A dialog that shows an invite shows the next one as well. */
+const TAKES_INVITE = '[data-takes-invite]'
 
 let holds = 0
 
@@ -48,7 +53,7 @@ const mayShow = (waitedMs: number): boolean =>
   document.visibilityState === 'visible' &&
   (document.hasFocus() || waitedMs >= YIELD_MS) &&
   holds === 0 &&
-  document.querySelector(BLOCKING) === null
+  (document.querySelector(TAKES_INVITE) !== null || document.querySelector(BLOCKING) === null)
 
 /** The id of the invite that waits at the runtime. */
 function useWaitingInvite(conn: ModelSharingConnection | null): string | null {
@@ -74,23 +79,12 @@ function useWaitingInvite(conn: ModelSharingConnection | null): string | null {
   return waiting
 }
 
-export function useArrivingInvite({
-  conn,
-  onModels,
-  openModels,
-}: {
-  /** Null on a page that has no part in sharing. */
-  conn: ModelSharingConnection | null
-  /** False once Settings shows another section or is closed: the invite is let go. */
-  onModels: boolean
-  openModels: () => void
-}): InviteArrival {
+/** `conn`: null on a page that has no part in sharing. */
+export function useArrivingInvite(conn: ModelSharingConnection | null): InviteArrival {
   const waiting = useWaitingInvite(conn)
   const [invite, setInvite] = useState<ArrivedInvite | null>(null)
   const [failed, setFailed] = useState<{ trouble: InviteTrouble; text: string } | null>(null)
   const seq = useRef(0)
-  const open = useRef(openModels)
-  open.current = openModels
 
   const read = useCallback(async (from: ModelSharingConnection, text: string): Promise<void> => {
     if (currentUiChannel() !== 'beta') return setFailed({ trouble: 'needsBeta', text: '' })
@@ -98,7 +92,6 @@ export function useArrivingInvite({
     if (!preview) return setFailed({ trouble: 'unavailable', text })
     seq.current += 1
     setInvite({ seq: seq.current, text, preview })
-    open.current()
   }, [])
 
   useEffect(() => {
@@ -119,36 +112,22 @@ export function useArrivingInvite({
     return () => clearInterval(timer)
   }, [conn, waiting, read])
 
-  useEffect(() => {
-    if (!onModels) setInvite(null)
-  }, [onModels])
-
   const retry = useCallback(() => {
     if (!failed || !conn) return
     setFailed(null)
     void read(conn, failed.text)
   }, [failed, conn, read])
   const dismiss = useCallback(() => setFailed(null), [])
+  const close = useCallback(() => setInvite(null), [])
   const trouble = failed?.trouble ?? null
-  return useMemo(() => ({ invite, trouble, retry, dismiss }), [invite, trouble, retry, dismiss])
+  return useMemo(() => ({ invite, trouble, retry, dismiss, close }), [invite, trouble, retry, dismiss, close])
 }
 
-export type InviteDestination =
-  /** The page that adds it, or says why it cannot be added. */
-  | { page: 'add' }
-  /** This provider came from the same invite. */
-  | { page: 'provider'; id: string; replace: false }
-  /** The one provider from the same sharer, whose invite this can replace. */
-  | { page: 'provider'; id: string; replace: true }
-
-/** Where an invite is shown; `listed`: whether Settings shows that provider. */
-export function inviteDestination(preview: InvitePreview, listed: (id: string) => boolean): InviteDestination {
-  if (preview.ok) {
-    const [id, ...others] = preview.sameSharer
-    return id !== undefined && others.length === 0 && listed(id) ? { page: 'provider', id, replace: true } : { page: 'add' }
-  }
-  const id = preview.problem === 'already_added' ? preview.providerId : undefined
-  return id !== undefined && listed(id) ? { page: 'provider', id, replace: false } : { page: 'add' }
+/** The one provider this person has from the same sharer, whose invite this one can replace. */
+export function providerToReplace(preview: InvitePreview): { id: string; sharerName: string } | null {
+  if (!preview.ok) return null
+  const [id, ...others] = preview.sameSharer
+  return id !== undefined && others.length === 0 ? { id, sharerName: preview.sharerName } : null
 }
 
 /** Whether two texts hold the same invite, however each was handed over. */

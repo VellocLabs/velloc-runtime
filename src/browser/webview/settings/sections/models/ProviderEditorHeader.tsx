@@ -16,7 +16,6 @@ import {
   type CustomProviderRecord,
 } from "../../customProviderHelpers";
 import { modProviderName } from "../ModProviderEditor";
-import { SHARED_PROVIDER_ICON_SVG } from "../../../../../config/sharedProviderId";
 
 /**
  * The editor's header: the way back to home, and WHICH provider this is.
@@ -29,7 +28,6 @@ import { SHARED_PROVIDER_ICON_SVG } from "../../../../../config/sharedProviderId
 export function renderProviderEditorHeader({
   t,
   locale,
-  addingShared,
   creating,
   selectedRecord,
   selectedProvider,
@@ -37,12 +35,9 @@ export function renderProviderEditorHeader({
   draft,
   catalog,
   requestBack,
-  titleRef,
 }: {
   t: TranslateFn;
   locale: ReturnType<typeof useLocale>;
-  /** The page is the one that adds what another person shares (F-47). */
-  addingShared: boolean;
   creating: boolean;
   selectedRecord: CustomProviderRecord | undefined;
   selectedProvider: BrowserLlmProvider | undefined;
@@ -50,21 +45,15 @@ export function renderProviderEditorHeader({
   draft: CustomProviderDraft;
   catalog: BrowserLlmCatalog | null | undefined;
   requestBack: () => void;
-  /** Focused by code only: where an opened invite link leaves the focus. */
-  titleRef?: React.Ref<HTMLHeadingElement>;
 }) {
-  const editingName = addingShared
-    ? t("settings.models.shared.addTitle")
-    : creating
+  const editingName = creating
     ? t("settings.models.addCustomProviderTitle")
     : selectedRecord
       ? selectedRecord.displayName
       : selectedProvider?.mod
         ? modProviderName(selectedProvider, locale)
         : (selectedProvider?.label ?? selectedId);
-  const editingIconSvg = addingShared
-    ? SHARED_PROVIDER_ICON_SVG
-    : creating
+  const editingIconSvg = creating
     ? resolveCustomProviderIconSvg(draft.providerIcon, catalog)
     : selectedRecord
       ? resolveCustomProviderIconSvg(selectedRecord.providerIcon, catalog)
@@ -83,9 +72,7 @@ export function renderProviderEditorHeader({
         {t("settings.models.backToProviders")}
       </Button>
       <h1
-        ref={titleRef}
-        tabIndex={-1}
-        className={cn("flex items-center gap-2.5 outline-none", settingsText.pageTitle)}
+        className={cn("flex items-center gap-2.5", settingsText.pageTitle)}
         data-testid="models-editing-provider"
       >
         <ProviderIcon svg={editingIconSvg} />

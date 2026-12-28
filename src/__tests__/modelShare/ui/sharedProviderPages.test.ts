@@ -3,6 +3,7 @@ import { createElement, type ReactElement } from 'react'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { forgetHostFactsForTesting, rememberHostFacts } from '../../../browser/bridge/hostFacts'
 import { __setUiChannelForTest } from '../../../branding/updateChannels'
 import type { InvitePreview, SharedProviderView } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import { ModelSharingContext } from '../../../browser/webview/modelSharing/useModelSharing'
@@ -17,6 +18,7 @@ import { DAY, DOLLAR, NOW, SHARED_ID, fakeConnection, sharedProvider, show, type
 beforeEach(() => __setUiChannelForTest('beta'))
 afterEach(() => {
   cleanup()
+  forgetHostFactsForTesting()
   __setUiChannelForTest(null)
 })
 
@@ -31,6 +33,7 @@ const names = (conn: FakeConnection) => conn.asked.map(([action]) => action)
 const field = (id: string) => screen.getByTestId(id) as HTMLInputElement
 const enter = (id: string, value: string) => act(async () => { fireEvent.change(field(id), { target: { value } }) })
 const press = (id: string) => act(async () => { fireEvent.click(screen.getByTestId(id)) })
+const accept = () => press('shared-risk-accept')
 const problem = () => screen.queryByTestId('shared-invite-problem')?.textContent ?? null
 
 describe('adding what somebody shares', () => {
@@ -47,7 +50,7 @@ describe('adding what somebody shares', () => {
     const { conn } = await open({ preview: readable({ modelCount: 5, needsApproval: true }) })
     expect(field('shared-add-confirm').disabled).toBe(true)
     await enter('shared-invite', LINK)
-    const page = screen.getByTestId('shared-add-page').textContent!
+    const page = screen.getByTestId('shared-add-dialog').textContent!
     for (const said of ['Acme Large, Acme Small and 3 more', 'About $3.00 of use a day', 'What you are trusting Sam with',
       'Sam lets you in before you can use these models.']) expect(page).toContain(said)
     expect(names(conn)).toEqual(['preview'])
@@ -64,46 +67,73 @@ describe('adding what somebody shares', () => {
     await enter('shared-invite', LINK)
     expect(field('shared-provider-name').value).toBe('Sam')
     await enter('shared-provider-name', ' Sam at work ')
+    await enter('shared-your-name', 'Ada')
+    await accept()
     await press('shared-add-confirm')
-    expect(conn.asked.at(-1)).toEqual(['add', { text: LINK, displayName: 'Sam at work' }])
-    expect(onAdded).toHaveBeenCalledWith({ ok: true, id: SHARED_ID, status: 'online', name: 'Sam at work', sharerName: 'Sam' })
+    expect(conn.asked.at(-1)).toEqual(['add', { text: LINK, displayName: 'Sam at work', name: 'Ada', riskAccepted: true }])
+    expect(onAdded).toHaveBeenCalledWith({ ok: true, id: SHARED_ID, status: 'online', name: 'Sam at work', sharerName: 'Sam', text: LINK })
   })
 
-  it('asks who the person is when the invite has several places', async () => {
+  it('adds nothing until the risk was agreed to, for the invite on screen', async () => {
+    const { conn } = await open({ preview: readable() })
+    await enter('shared-invite', LINK)
+    await enter('shared-your-name', 'Ada')
+    expect(screen.getByTestId('shared-trust').textContent).toContain('can run commands or edit files on this computer')
+    expect(field('shared-add-confirm').disabled).toBe(true)
+    await act(async () => { fireEvent.submit(screen.getByTestId('shared-add-confirm').closest('form')!) })
+    expect(names(conn)).not.toContain('add')
+    await accept()
+    expect(field('shared-add-confirm').disabled).toBe(false)
+    await act(async () => { fireEvent.paste(field('shared-invite'), { clipboardData: { getData: () => `${LINK}other` } }) })
+    expect(field('shared-risk-accept').checked).toBe(false)
+    expect(field('shared-add-confirm').disabled).toBe(true)
+  })
+
+  it('asks who the person is, and says it when the places are gone', async () => {
     const { conn } = await open({ preview: readable({ nameNeeded: true }), add: { ok: false, refusal: 'no_places_left' } })
     await enter('shared-invite', LINK)
+    await accept()
     await press('shared-add-confirm')
     expect(names(conn)).not.toContain('add')
-    expect(screen.getByTestId('shared-add-page').textContent).toContain('Enter your name.')
+    expect(screen.getByTestId('shared-add-dialog').textContent).toContain('Enter your name.')
     await enter('shared-your-name', 'Ada')
     await press('shared-add-confirm')
-    expect(conn.asked.at(-1)).toEqual(['add', { text: LINK, displayName: 'Sam', name: 'Ada' }])
+    expect(conn.asked.at(-1)).toEqual(['add', { text: LINK, displayName: 'Sam', name: 'Ada', riskAccepted: true }])
     expect(problem()).toBe('This invite has no places left. Ask Sam for a new one.')
   })
 
   it('waits longer than the runtime may need, and cannot be cancelled once the sharer is asked', async () => {
     let answer!: (outcome: unknown) => void
-    const { conn } = await open({ preview: readable(), add: new Promise(resolve => { answer = resolve }) })
+    const onCancel = vi.fn()
+    const { conn } = await open({ preview: readable(), add: new Promise(resolve => { answer = resolve }) }, { onCancel })
     await enter('shared-invite', LINK)
+    await enter('shared-your-name', 'Ada')
+    await accept()
     await press('shared-add-confirm')
+    fireEvent.keyDown(screen.getByTestId('shared-add-dialog'), { key: 'Escape' })
+    expect(onCancel).not.toHaveBeenCalled()
     expect(conn.waits.at(-1)).toBeGreaterThan(90_000)
     expect(field('shared-add-cancel').disabled).toBe(true)
     await act(async () => answer({ ok: false, refusal: 'relay_unreachable' }))
     expect(field('shared-add-cancel').disabled).toBe(false)
   })
 
-  it('proposes the name from the profile, which can be changed', async () => {
-    const conn = fakeConnection(null, { preview: readable({ nameNeeded: true }) })
-    const bridge = {
-      request: async () => ({ values: { callName: 'Ada' }, source: 'file' }), subscribeEvents: () => () => {},
-    } as unknown as NexusSettingsBridge
+  it.each<[string, Record<string, string>, string]>([
+    ['the profile', { callName: 'Ada', fullName: 'Ada Lovelace' }, 'Ada'],
+    ['the full name in the profile', { callName: '', fullName: 'Ada Lovelace' }, 'Ada Lovelace'],
+    ['the account on this computer', { callName: '', fullName: '' }, 'ada77'],
+  ])('proposes the name from %s, which can be changed or emptied', async (_from, values, proposed) => {
+    rememberHostFacts({ home: 'C:\\Users\\ada77', osVersion: 'Windows 11 Pro 10.0.26200' })
+    const conn = fakeConnection(null, { preview: readable() })
+    const bridge = { request: async () => ({ values, source: 'file' }), subscribeEvents: () => () => {} } as unknown as NexusSettingsBridge
     await show(createElement(SettingsBridgeContext.Provider, { value: bridge }, createElement(AddSharedProvider, {
       conn, isNameTaken: () => false, labelOf: () => undefined, onCancel: () => {}, onAdded: () => {},
     })))
     await enter('shared-invite', LINK)
-    expect(field('shared-your-name').value).toBe('Ada')
-    await enter('shared-your-name', 'Ada L.')
-    expect(field('shared-your-name').value).toBe('Ada L.')
+    expect(field('shared-your-name').value).toBe(proposed)
+    expect(screen.getByTestId('shared-system-note').textContent).toContain("Sam also sees this computer's system: Windows 11 Pro 10.0.26200")
+    await enter('shared-your-name', '')
+    expect(field('shared-your-name').value).toBe('')
   })
 
   it('takes no name another provider has', async () => {
@@ -130,6 +160,8 @@ describe('adding what somebody shares', () => {
   it('says so when the runtime cannot be asked', async () => {
     const { onAdded } = await open({ preview: readable(), add: new Error('gone') })
     await enter('shared-invite', LINK)
+    await enter('shared-your-name', 'Ada')
+    await accept()
     await press('shared-add-confirm')
     expect(problem()).not.toBeNull()
     expect(onAdded).not.toHaveBeenCalled()
@@ -203,8 +235,9 @@ describe('the page of a shared provider', () => {
     })
     await press('shared-replace')
     await enter('shared-invite', LINK)
+    await enter('shared-your-name', 'Ada')
     await press('shared-replace-confirm')
-    expect(conn.asked.at(-1)).toEqual(['replaceInvite', { id: SHARED_ID, text: LINK }])
+    expect(conn.asked.at(-1)).toEqual(['replaceInvite', { id: SHARED_ID, text: LINK, name: 'Ada' }])
     expect(problem()).toBe('This invite is from someone else. Add it as a new provider instead.')
     conn.answers.replaceInvite = { ok: true, id: SHARED_ID, status: 'online' }
     await press('shared-replace-confirm')

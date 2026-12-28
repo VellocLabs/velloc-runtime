@@ -18,7 +18,7 @@ import { SHARED_PROVIDER_ID_PREFIX } from '../../../config/sharedProviderId'
 import { base64UrlEncode } from '../base64url'
 import { isDisplayText } from '../invite/inviteBody'
 import { readInvite, type Invite } from '../invite/inviteCode'
-import { MODEL_SHARE_LEAVE_ACTION, SHARE_NAME_MAX, type ModelShareOffer, type ShareRefusal } from '../wire'
+import { MODEL_SHARE_LEAVE_ACTION, SHARE_NAME_MAX, type ModelShareOffer, type ShareRefusal, type ShareSystem } from '../wire'
 import type { DeviceKey, DeviceKeys } from './deviceKeys'
 import { statusOfFailure, statusOfOffer, statusOfRedeemRefusal, type SharedFailure } from './failures'
 import { redeemOver } from './redeem'
@@ -39,6 +39,8 @@ export type SharedProvidersPorts = {
   /** This runtime's own fingerprint as a sharer, if it has one. */
   ownFingerprint(): Promise<string | null>
   onChange(): void
+  /** What the sharer is told about this computer when a place is taken. */
+  system?(): ShareSystem | null
   now?(): number
   timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number }
   log?(message: string): void
@@ -50,8 +52,11 @@ export type SharedProvidersService = {
   present(): SharedProviderRecord[]
   isChecking(id: string): boolean
   preview(text: string): Promise<InvitePreview>
-  /** `name`: what the person calls themselves to the sharer. `displayName`: what they call this provider. */
-  add(text: string, name?: string, displayName?: string): Promise<AddOutcome>
+  /**
+   * `name`: what the person calls themselves to the sharer. `displayName`: what they call this provider.
+   * `riskAccepted`: they agreed that replies may run tools here unasked, as `acceptAutoRun` records it.
+   */
+  add(text: string, name?: string, displayName?: string, riskAccepted?: boolean): Promise<AddOutcome>
   check(id: string): Promise<CheckOutcome>
   replaceInvite(id: string, text: string, name?: string): Promise<AddOutcome>
   /** The person agreed to run tools without being asked on this sharer's replies. */
@@ -214,10 +219,11 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       key = await keys.create()
       await store.update(id, { deviceKeyId: key.id })
     }
+    const system = ports.system?.() ?? null
     try {
       const reply = await redeemOver(await dial(place), {
         ...place,
-        request: { deviceKey: key.publicText, ...(name !== undefined ? { name } : {}) },
+        request: { deviceKey: key.publicText, ...(name !== undefined ? { name } : {}), ...(system ? { system } : {}) },
         ...(ports.timeouts?.replyMs !== undefined ? { replyTimeoutMs: ports.timeouts.replyMs } : {}),
       })
       // Busy is no answer to the invite: it is asked again later, as if the sharer were not there.
@@ -335,9 +341,9 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
 
   /** The name to redeem with, or null when one is needed and none that will do was given. */
   const nameFor = (invite: Invite, name: string | undefined): { name?: string } | null => {
-    if (invite.snapshot.places === 1) return {}
     const given = name?.trim()
-    return isDisplayText(given, SHARE_NAME_MAX) ? { name: given } : null
+    if (isDisplayText(given, SHARE_NAME_MAX)) return { name: given }
+    return invite.snapshot.places === 1 ? {} : null
   }
 
   const forget = async (record: SharedProviderRecord): Promise<void> => {
@@ -349,7 +355,9 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   const newId = (): string =>
     SHARED_PROVIDER_ID_PREFIX + Array.from(crypto.getRandomValues(new Uint8Array(6)), byte => byte.toString(16).padStart(2, '0')).join('')
 
-  const add = async (text: string, name: string | undefined, displayName: string | undefined): Promise<AddOutcome> => {
+  const add = async (
+    text: string, name: string | undefined, displayName: string | undefined, riskAccepted: boolean,
+  ): Promise<AddOutcome> => {
     const usable = await read(text)
     if (!usable.ok) {
       return { ok: false, refusal: usable.problem, ...(usable.providerId !== undefined ? { providerId: usable.providerId } : {}) }
@@ -369,14 +377,16 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         clientId: base64UrlEncode(crypto.getRandomValues(new Uint8Array(16))),
         deviceKeyId: null,
         credentialId: null,
-        waiting: { redeemCode, useBy, ...named },
+        waiting: { redeemCode, useBy, several: invite.snapshot.places > 1, ...named },
         sharerName,
         offer: null,
         status: 'waiting',
         checkedAt: null,
         onlineAt: null,
-        autoRunAccepted: false,
+        autoRunAccepted: riskAccepted,
       })
+    } else if (riskAccepted) {
+      await store.update(id, { autoRunAccepted: true })
     }
     const record = store.get(id)!
     if (record.waiting) {
@@ -467,7 +477,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         sameSharer: present().filter(record => record.sharerFingerprint === usable.place.sharerFingerprint).map(({ id }) => id),
       }
     },
-    add: (text, name, displayName) => withModels(inTurn(() => add(text, name, displayName))),
+    add: (text, name, displayName, riskAccepted = false) => withModels(inTurn(() => add(text, name, displayName, riskAccepted))),
     replaceInvite: (id, text, name) => withModels(inTurn(() => replaceInvite(id, text, name))),
     check,
     acceptAutoRun: id => store.update(id, { autoRunAccepted: true }),

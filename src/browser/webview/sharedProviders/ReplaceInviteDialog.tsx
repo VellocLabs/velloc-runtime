@@ -3,7 +3,7 @@
  * The provider stays, so sessions keep their model; the old place is let go
  * only once the new invite was taken.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -14,7 +14,10 @@ import { SHARE_NAME_MAX } from '../../modelShare/wire'
 import { useLocale, useT } from '../i18n'
 import { NameField } from '../modelSharing/fields'
 import { useNow } from '../modelSharing/parts'
+import { useNameDraft } from '../modelSharing/proposedName'
 import type { ModelSharingConnection } from '../modelSharing/useModelSharing'
+import { holdArrivingInvite } from './arrivingInvite'
+import { SystemNote } from './facts'
 import { InviteField, useInviteReading } from './InviteField'
 import { inviteProblem, refusalText } from './sharedTexts'
 import { askSharedProviders } from './useSharedProviders'
@@ -26,6 +29,7 @@ export function ReplaceInviteDialog({
   labelOf,
   arrivedText,
   onAddSeparately,
+  onReplaced,
   onClose,
 }: {
   id: string
@@ -36,6 +40,8 @@ export function ReplaceInviteDialog({
   arrivedText?: string
   /** Adds that invite as a provider of its own instead. */
   onAddSeparately?: () => void
+  /** In place of `onClose`, once the new invite is in use. */
+  onReplaced?: () => void
   onClose: () => void
 }) {
   const t = useT()
@@ -44,23 +50,24 @@ export function ReplaceInviteDialog({
   const words = { t, locale, now }
   const reading = useInviteReading(conn, arrivedText)
   const { text, preview } = reading
-  const [own, setOwn] = useState('')
+  const [own, setOwn] = useNameDraft()
   const [contacting, setContacting] = useState(false)
   const [refused, setRefused] = useState<{ text: string; said: string } | null>(null)
+  useEffect(() => (contacting ? holdArrivingInvite() : undefined), [contacting])
   const readable = preview?.ok ? preview : null
   const nameNeeded = readable?.nameNeeded === true
   const ownFits = isDisplayText(own.trim(), SHARE_NAME_MAX)
 
   const replace = async (): Promise<void> => {
-    if (!readable || contacting || (nameNeeded && !ownFits)) return
+    if (!readable || contacting || !ownFits) return
     setContacting(true)
     setRefused(null)
     const outcome = await askSharedProviders<AddOutcome>(conn, 'replaceInvite', {
       id,
       text,
-      ...(nameNeeded ? { name: own.trim() } : {}),
+      name: own.trim(),
     }).catch(() => null)
-    if (outcome?.ok) return onClose()
+    if (outcome?.ok) return (onReplaced ?? onClose)()
     setContacting(false)
     setRefused({
       text,
@@ -76,7 +83,11 @@ export function ReplaceInviteDialog({
   const fromLink = arrivedText !== undefined
   return (
     <Dialog open onOpenChange={open => { if (!open && !contacting) onClose() }}>
-      <DialogContent data-testid="shared-replace-dialog">
+      <DialogContent
+        data-testid="shared-replace-dialog"
+        {...(arrivedText !== undefined ? { 'data-takes-invite': '' } : {})}
+        onInteractOutside={event => event.preventDefault()}
+      >
         <form
           className="flex flex-col gap-4"
           onSubmit={event => {
@@ -91,16 +102,15 @@ export function ReplaceInviteDialog({
             </DialogDescription>
           </DialogHeader>
           <InviteField reading={reading} hint="" problem={problem} disabled={contacting} autoFocus={!fromLink} />
-          {nameNeeded ? (
-            <NameField
-              label={t('settings.models.shared.yourNameLabel')}
-              hint={t('settings.models.shared.yourNameHint', { name: sharerName })}
-              value={own}
-              onChange={setOwn}
-              problem={own.trim() !== '' && !ownFits ? t('settings.models.shared.yourNameTooLong') : null}
-              testId="shared-your-name"
-            />
-          ) : null}
+          <NameField
+            label={t('settings.models.shared.yourNameLabel')}
+            hint={t('settings.models.shared.yourNameHint', { name: sharerName })}
+            value={own}
+            onChange={setOwn}
+            problem={own.trim() !== '' && !ownFits ? t('settings.models.shared.yourNameTooLong') : null}
+            testId="shared-your-name"
+          />
+          <SystemNote name={sharerName} />
           <DialogFooter className="flex-wrap items-center">
             <span role="status" className="mr-auto text-muted-foreground text-sm">
               {contacting ? t('settings.models.shared.contacting', { name: sharerName }) : null}
@@ -124,7 +134,7 @@ export function ReplaceInviteDialog({
             <Button
               type="submit"
               size="sm"
-              disabled={!readable || contacting || (nameNeeded && !ownFits)}
+              disabled={!readable || contacting || !ownFits}
               data-testid="shared-replace-confirm"
             >
               {t('settings.models.shared.replaceConfirm')}

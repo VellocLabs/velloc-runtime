@@ -61,7 +61,7 @@ const PAYLOAD_TEXT_MAX = 64 * 1024
 const isActionPayload = (payload: unknown): boolean =>
   typeof payload === 'object' &&
   payload !== null &&
-  Object.values(payload).every(value => typeof value === 'string' && value.length <= PAYLOAD_TEXT_MAX)
+  Object.values(payload).every(value => typeof value === 'boolean' || (typeof value === 'string' && value.length <= PAYLOAD_TEXT_MAX))
 
 export function createSharedProvidersGate(
   registry: CapabilityRegistry,

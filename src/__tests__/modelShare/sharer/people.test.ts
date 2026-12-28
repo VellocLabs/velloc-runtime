@@ -322,6 +322,18 @@ describe('what the list keeps of a person', () => {
     expect(withPerson(empty).person).toMatchObject({ nameTyped: false, isNew: false, group: null })
   })
 
+  it('is what they call themselves and their computer, also under a name the sharer gave', () => {
+    const system = { os: 'Windows 11 Pro 10.0.26200', arch: 'x86_64' }
+    const made = must(createInvite(empty, at(NOW), draft({ label: 'Dana' })))
+    const { state, value } = redeemPlace(made.state, at(NOW), made.value.id, { deviceKey: deviceKeyText(1), name: 'dana77', system })
+    if (!value.ok) throw new Error(value.refusal)
+    expect(value.credential).toMatchObject({ name: 'Dana', nameTyped: false, ownName: 'dana77', system })
+    const moved = must(replaceDevice(state, at(NOW), value.credential.id))
+    const back = redeemPlace(moved.state, at(NOW), moved.value.id, { deviceKey: deviceKeyText(2) })
+    // The computer is another one, which said nothing of itself; the person is the same.
+    expect(back.value).toMatchObject({ ok: true, credential: { ownName: 'dana77', system: null } })
+  })
+
   it('numbers a name someone on the list already has, within the longest a name may be', () => {
     const made = team()
     const long = 'x'.repeat(40)

@@ -250,7 +250,9 @@ export function redeemPlace(
   if (own) return hasEnded(own) ? refuse('revoked') : { state, value: { ok: true, credential: own } }
   if (invite.used >= invite.places) return refuse('no_places_left')
 
-  const device = { deviceKey: request.deviceKey, knock: ctx.random(16), inviteId, redeemedAt: ctx.now }
+  const device = {
+    deviceKey: request.deviceKey, knock: ctx.random(16), inviteId, redeemedAt: ctx.now, system: request.system ?? null,
+  }
   const taken = withInvite(state, inviteId, { used: invite.used + 1 })
 
   if (invite.forCredential !== null) {
@@ -259,6 +261,7 @@ export function redeemPlace(
     const credential: ShareCredential = {
       ...person,
       ...device,
+      ownName: request.name ?? person.ownName,
       status: hasEnded(person) ? 'active' : person.status,
       endedAt: 0,
       hidden: false,
@@ -275,6 +278,7 @@ export function redeemPlace(
     kind: 'invite',
     name,
     nameTyped: several,
+    ownName: request.name ?? null,
     isNew: several && !invite.needsApproval,
     group: several ? inviteId : null,
     tier: invite.tier,

@@ -161,7 +161,7 @@ describe('the page over the conversation', () => {
     const calls = { openPage: vi.fn(), closePage: vi.fn(), closeSettings: vi.fn(), closeCustomize: vi.fn() }
     const none = { settingsOpen: false, customizeOpen: false, remoteClient: false }
     const { result, rerender } = renderHook(
-      (props: typeof none) => useShellModelSharing({ conn, shown: false, modelsOpen: false, openModels: vi.fn(), ...calls, ...props }),
+      (props: typeof none) => useShellModelSharing({ conn, shown: false, ...calls, ...props }),
       { initialProps: none },
     )
     const counts = () => [calls.openPage, calls.closePage, calls.closeSettings, calls.closeCustomize].map(call => call.mock.calls.length)
@@ -176,5 +176,18 @@ describe('the page over the conversation', () => {
     expect(counts()).toEqual([3, 2, 1, 1])
     rerender({ ...none, remoteClient: true })
     expect(result.current).toBeNull()
+  })
+
+  it('opens and closes the dialog that adds shared models', () => {
+    const conn = fakeConnection(sharing())
+    const { result } = renderHook(() => useShellModelSharing({
+      conn, shown: false, remoteClient: false, settingsOpen: true, customizeOpen: false,
+      openPage: vi.fn(), closePage: vi.fn(), closeSettings: vi.fn(), closeCustomize: vi.fn(),
+    }))
+    expect(result.current!.adding!.open).toBe(false)
+    act(() => result.current!.adding!.start())
+    expect(result.current!.adding!.open).toBe(true)
+    act(() => result.current!.adding!.end())
+    expect(result.current!.adding!.open).toBe(false)
   })
 })

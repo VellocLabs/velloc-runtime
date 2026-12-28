@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createDeviceKeys } from '../../../browser/modelShare/consumer/deviceKeys'
+import { viewOf } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import { approve, cancelInvite, replaceDevice, revoke, setPaused } from '../../../browser/modelShare/sharer/people'
 import { inviteLinks } from '../../../browser/modelShare/sharer/sharingActions'
 import { quiet, until } from '../channel/harness'
@@ -46,6 +47,23 @@ describe('adding a provider from an invite', () => {
     expect(only()).toMatchObject({ sharerName: 'Sam', autoRunAccepted: false })
     await consumer.service.acceptAutoRun(only().id)
     expect(only().autoRunAccepted).toBe(true)
+  })
+
+  it('records an agreed risk at once, also for a place that was left without its settings entry', async () => {
+    const { link } = await sharer.invite()
+    await consumer.service.add(link, 'Ada', undefined, true)
+    expect(only().autoRunAccepted).toBe(true)
+    await consumer.store.update(only().id, { autoRunAccepted: false })
+    consumer.entries.clear()
+    expect(await consumer.service.add(link, 'Ada', undefined, true)).toMatchObject({ ok: true })
+    expect(only().autoRunAccepted).toBe(true)
+  })
+
+  it('tells the sharer the name and the system of this computer, also for one place', async () => {
+    const system = { os: 'Ubuntu 26.04', arch: 'x86_64' }
+    const own = await consumerRig(sharer, { system: () => system })
+    await own.service.add((await sharer.invite({ label: 'Dana' })).link, ' Ada ')
+    expect(sharer.hub.state().credentials[0]).toMatchObject({ name: 'Dana', ownName: 'Ada', system })
   })
 
   it.each(['   ', 'x'.repeat(101)])('is called like the sharer when the name given will not do', async displayName => {
@@ -145,11 +163,19 @@ describe('a sharer who is not there', () => {
     sharer.relay.sharerThere = false
     const added = await consumer.service.add(link)
     expect(added).toMatchObject({ ok: true, status: 'waiting' })
-    expect(only().waiting).toEqual({ redeemCode: row.redeemCode, useBy: row.useBy })
+    expect(only().waiting).toEqual({ redeemCode: row.redeemCode, useBy: row.useBy, several: false })
     const key = only().deviceKeyId
     sharer.relay.sharerThere = true
     expect(await consumer.service.check(only().id)).toEqual({ status: 'online' })
     expect(only()).toMatchObject({ waiting: null, deviceKeyId: key })
+  })
+
+  it.each([[1, false], [3, true]])('knows whether the waiting invite of %i is for several people, whoever gave a name', async (places, several) => {
+    const { link } = await sharer.invite({ places })
+    sharer.relay.sharerThere = false
+    await consumer.service.add(link, 'Ada')
+    expect(only().waiting).toMatchObject({ name: 'Ada', several })
+    expect(viewOf(only(), false).severalPlaces).toBe(several)
   })
 
   it('finds the place it took again when the answer got lost', async () => {

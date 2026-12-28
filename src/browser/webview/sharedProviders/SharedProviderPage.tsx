@@ -17,7 +17,7 @@ import { Fold, UseBar, useNow } from '../modelSharing/parts'
 import { compact, day } from '../modelSharing/sharingFormat'
 import { ModelSharingContext, type ModelSharingConnection } from '../modelSharing/useModelSharing'
 import { usePlanResetText } from '../planUsageLabels'
-import { SettingsNotice, SettingsSection } from '../settings/SettingsSubpageLayout'
+import { SettingsSection } from '../settings/SettingsSubpageLayout'
 import { AllowanceLines, TrustParagraphs } from './facts'
 import { ReplaceInviteDialog } from './ReplaceInviteDialog'
 import { ToneDot } from './SharedRow'
@@ -29,9 +29,6 @@ export type SharedProviderPageProps = {
   name: string
   isNameTaken: (name: string) => boolean
   labelOf: (id: string) => string | undefined
-  /** The page was opened by an invite link: this provider has that invite already, or it can take it. */
-  arrived?: { text: string; replace: boolean }
-  onAddSeparately?: () => void
   onRename: (name: string) => void
   onRemove: () => void
 }
@@ -42,11 +39,6 @@ export function SharedProviderPage(props: SharedProviderPageProps) {
   const view = useSharedProvider(props.id)
   return (
     <div className="flex flex-col gap-6" data-testid="shared-provider-page">
-      {props.arrived && !props.arrived.replace ? (
-        <SettingsNotice testId="shared-link-duplicate">
-          <span role="status">{t('settings.models.shared.inviteDuplicate', { name: props.name })}</span>
-        </SettingsNotice>
-      ) : null}
       {conn && view ? <State {...props} conn={conn} view={view} /> : null}
       <RenameField {...props} />
       <div className="flex justify-end">
@@ -64,15 +56,13 @@ export function SharedProviderPage(props: SharedProviderPageProps) {
   )
 }
 
-function State({ id, conn, view, labelOf, arrived, onAddSeparately }: SharedProviderPageProps & { conn: ModelSharingConnection; view: SharedProviderView }) {
+function State({ id, conn, view, labelOf }: SharedProviderPageProps & { conn: ModelSharingConnection; view: SharedProviderView }) {
   const t = useT()
   const locale = useLocale()
   const now = useNow()
   const resetText = usePlanResetText()
   const [failed, setFailed] = useState(false)
-  const offered = arrived?.replace ? arrived.text : undefined
-  /** The dialog is open: with an invite that arrived, or empty. */
-  const [replacing, setReplacing] = useState<false | { text?: string }>(offered === undefined ? false : { text: offered })
+  const [replacing, setReplacing] = useState(false)
   const check = useCallback(() => {
     setFailed(false)
     askSharedProviders(conn, 'check', { id }).catch(() => setFailed(true))
@@ -88,7 +78,7 @@ function State({ id, conn, view, labelOf, arrived, onAddSeparately }: SharedProv
   const current = allowance !== null && showsModels(view)
   const used = allowance && allowance.resetsAt > now ? Math.round(allowance.usedPercent) : null
   const pasteNew = (
-    <Button variant="outline" size="sm" onClick={() => setReplacing({})} data-testid="shared-replace">
+    <Button variant="outline" size="sm" onClick={() => setReplacing(true)} data-testid="shared-replace">
       {t('settings.models.shared.replaceInvite')}
     </Button>
   )
@@ -160,8 +150,6 @@ function State({ id, conn, view, labelOf, arrived, onAddSeparately }: SharedProv
           sharerName={name}
           conn={conn}
           labelOf={labelOf}
-          arrivedText={replacing.text}
-          onAddSeparately={replacing.text === undefined ? undefined : onAddSeparately}
           onClose={() => setReplacing(false)}
         />
       ) : null}

@@ -46,11 +46,26 @@ export const SHARE_NAME_MAX = 40
 export const REDEEM_MESSAGE_MAX = 4096
 const DEVICE_KEY_BYTES = 65
 
+/** Longest OS name or processor type a consumer reports, in code points. */
+const SHARE_SYSTEM_TEXT_MAX = 80
+
+/** The system of the computer a place is used on. The sharer only shows it: it is what the other side says, unproved. */
+export type ShareSystem = { os: string; arch?: string }
+
+/** The system in `value`, or null when there is none that can be shown. */
+export function readShareSystem(value: unknown): ShareSystem | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { os, arch } = value as Record<string, unknown>
+  if (!isDisplayText(os, SHARE_SYSTEM_TEXT_MAX)) return null
+  return { os, ...(isDisplayText(arch, SHARE_SYSTEM_TEXT_MAX) ? { arch } : {}) }
+}
+
 export type RedeemRequest = {
   /** The raw P-256 public key of the device, base64url. */
   deviceKey: string
   /** What the person calls themselves; needed when the invite has several places. */
   name?: string
+  system?: ShareSystem
 }
 
 export type RedeemReply =
@@ -81,9 +96,13 @@ export function isDeviceKeyText(value: unknown): value is string {
 export function readRedeemRequest(text: unknown): RedeemRequest | null {
   const value = parseObject(text)
   if (!value || !isDeviceKeyText(value.deviceKey)) return null
-  if (value.name === undefined) return { deviceKey: value.deviceKey }
-  if (!isDisplayText(value.name, SHARE_NAME_MAX)) return null
-  return { deviceKey: value.deviceKey, name: value.name }
+  if (value.name !== undefined && !isDisplayText(value.name, SHARE_NAME_MAX)) return null
+  const system = readShareSystem(value.system)
+  return {
+    deviceKey: value.deviceKey,
+    ...(value.name !== undefined ? { name: value.name } : {}),
+    ...(system ? { system } : {}),
+  }
 }
 
 /** The reply in `text`, or null when it is not one. */

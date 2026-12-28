@@ -92,13 +92,14 @@ describe('an invite link that was opened', () => {
 })
 
 describe('what a client may ask', () => {
-  it('needs the full scope and a payload of texts', async () => {
+  it('needs the full scope and a payload of texts and yes-or-no values', async () => {
     const { hub, half } = rig()
     for (const action of ['preview', 'add', 'check', 'replaceInvite', 'takeInvite']) {
       const { spec } = hub.registry.resolve('sharedProviders', action)!
       expect(spec.scope, action).toBe('full')
       const conn = {} as never
-      expect([{ text: 'a' }, { text: 5 }, null, { text: 'a'.repeat(70_000) }].map(payload => spec.guard!(payload, conn, conn))).toEqual([true, false, false, false])
+      expect([{ text: 'a', riskAccepted: true }, { text: 5 }, { text: {} }, null, { text: 'a'.repeat(70_000) }].map(payload => spec.guard!(payload, conn, conn)))
+        .toEqual([true, false, false, false, false])
     }
     await hub.client.hello({ scopeCeiling: 'manager' })
     expect(await hub.client.request('sharedProviders.add', { text: 'x' })).toMatchObject({ ok: false, error: { code: 'forbidden_scope' } })

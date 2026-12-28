@@ -1,0 +1,38 @@
+import { afterEach, expect, it, vi } from 'vitest'
+
+import { forgetHostFactsForTesting, rememberHostFacts } from '../../browser/bridge/hostFacts'
+import { systemText, thisComputer } from '../../browser/modelShare/thisComputer'
+import { readRedeemRequest, readShareSystem } from '../../browser/modelShare/wire'
+import { deviceKeyText } from './sharer/fixtures'
+
+afterEach(() => {
+  forgetHostFactsForTesting()
+  vi.unstubAllGlobals()
+})
+
+it('is what the host says of its system, with the processor type', () => {
+  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36' })
+  expect(thisComputer()).toBeNull()
+  rememberHostFacts({ home: '/home/ada', osVersion: 'Ubuntu 26.04 LTS' })
+  const system = thisComputer()
+  expect(system).toMatchObject({ os: 'Ubuntu 26.04 LTS', arch: expect.any(String) })
+  expect(systemText(system!)).toBe(`Ubuntu 26.04 LTS · ${system!.arch}`)
+  expect(systemText({ os: 'Ubuntu' })).toBe('Ubuntu')
+})
+
+it.each<[unknown, object | null]>([
+  [{ os: 'Windows 11', arch: 'x86_64', more: 1 }, { os: 'Windows 11', arch: 'x86_64' }],
+  [{ os: 'Windows 11', arch: 7 }, { os: 'Windows 11' }],
+  [{ os: 'x'.repeat(81) }, null],
+  [{ os: 'a\nb' }, null],
+  ['Windows', null],
+  [undefined, null],
+])('is read from a person as plain text or not at all: %j', (sent, read) => {
+  expect(readShareSystem(sent)).toEqual(read)
+})
+
+it('refuses no request for its system', () => {
+  const deviceKey = deviceKeyText(4)
+  expect(readRedeemRequest(JSON.stringify({ deviceKey, name: 'Ada', system: { os: 'Windows 11' } }))).toEqual({ deviceKey, name: 'Ada', system: { os: 'Windows 11' } })
+  expect(readRedeemRequest(JSON.stringify({ deviceKey, system: { os: '\u202E' } }))).toEqual({ deviceKey })
+})
