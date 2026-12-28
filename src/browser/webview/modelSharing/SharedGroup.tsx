@@ -3,7 +3,7 @@
  * link, how it runs, and the people who joined it, with what each one used
  * today and what can be done about each.
  */
-import { CopyIcon, EllipsisIcon, PauseIcon, PlayIcon } from 'lucide-react'
+import { CalendarClockIcon, EllipsisIcon, PauseIcon, PlayIcon } from 'lucide-react'
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui'
 import { useState, type ReactNode } from 'react'
 
@@ -18,9 +18,11 @@ import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
 import type { TranslateFn } from '../i18n/translate'
 import { SettingsCard, SettingsSection } from '../settings/SettingsSubpageLayout'
+import { CopyButton, CopyNote, copyOut, messageOf, useCopyResult } from './copying'
+import { NewInviteDialog, type InviteLinkAnswer } from './InviteLink'
 import { ActFailure, Fold, UseBar } from './parts'
 import { DeleteShareDialog, RenameDialog, StopDialog } from './PersonDialogs'
-import { copyInvite, NewInviteDialog, ShareDialog, type InviteLinkAnswer } from './ShareDialog'
+import { ShareDialog } from './ShareDialog'
 import { ago, day, dayOrClock, listed, money, regionName } from './sharingFormat'
 import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
 
@@ -34,7 +36,7 @@ const OVER: Record<Over, MessageKey> = {
 const isOver = (person: PersonView): person is PersonView & { standing: Over } => person.standing in OVER
 
 /** The share whose dialog is open: `new`, or the id of the one that is changed. */
-export type OpenShare = 'new' | { id: string } | null
+export type OpenShare = 'new' | { id: string; extend?: boolean } | null
 
 type Asking =
   | { kind: 'again' | 'rename' | 'stop'; person: PersonView }
@@ -89,22 +91,26 @@ export function SharedGroup({
   const locale = useLocale()
   const { act, failed } = useSharingAct(conn, true)
   const [asking, setAsking] = useState<Asking | null>(null)
-  const [copied, setCopied] = useState<{ id: string; ok: boolean } | null>(null)
+  const [result, copy] = useCopyResult()
+  /** The full shares whose link was copied here: they say that it lets nobody new in. */
+  const [copiedFull, setCopiedFull] = useState<ReadonlySet<string>>(new Set())
   const { people, roster, shares } = sharing
 
   const noRoom = people >= PEOPLE_LIMIT_MAX ? t('modelSharing.people.inviteAtMax', { max: PEOPLE_LIMIT_MAX }) : null
   const edited = openShare !== null && openShare !== 'new' ? shares.find(share => share.id === openShare.id) : undefined
   const close = (): void => setAsking(null)
 
-  /** `row` says what came of it. */
-  const copyLink = async (row: string, id: string): Promise<void> => {
-    const answer = await act<InviteLinkAnswer>('inviteLink', { id })
-    if (!answer) return
-    setCopied({ id: row, ok: await copyInvite(conn, answer.link, sharing.sharerName, t) })
-    setTimeout(() => setCopied(null), 2000)
+  /** `place` says what came of it. */
+  const copyInvite = (place: string, id: string, asMessage = false): Promise<boolean> =>
+    copy(place, async () => {
+      const answer = await act<InviteLinkAnswer>('inviteLink', { id })
+      return answer !== null && copyOut(conn, asMessage ? messageOf(answer.link, sharing.sharerName, t) : answer.link)
+    })
+  const resultAt = (place: string): boolean | null => (result?.of === place ? result.ok : null)
+  const copyShare = async ({ id, link }: ShareView, asMessage = false): Promise<void> => {
+    const ok = await copyInvite(asMessage ? `menu-${id}` : id, id, asMessage)
+    if (ok && link === 'full') setCopiedFull(full => new Set(full).add(id))
   }
-  const note = (id: string): string | null =>
-    copied?.id === id ? t(copied.ok ? 'modelSharing.invite.copied' : 'modelSharing.invite.copyFailed') : null
 
   const actionsOf = (person: PersonView, share: ShareView): MenuAction[] => {
     const { id, name, standing, paused, invite } = person
@@ -129,7 +135,7 @@ export function SharedGroup({
           }]
         : []),
       { id: 'rename', label: t('modelSharing.people.rename'), run: () => setAsking({ kind: 'rename', person }) },
-      ...(invite ? [{ id: 'copy', label: t('modelSharing.people.copyInvite'), run: () => void copyLink(id, invite.id) }] : []),
+      ...(invite ? [{ id: 'copy', label: t('modelSharing.people.copyInvite'), run: () => void copyInvite(id, invite.id) }] : []),
       again,
       { id: 'stop', label: t('modelSharing.people.stop', { name }), danger: true, run: () => setAsking({ kind: 'stop', person }) },
     ]
@@ -154,14 +160,19 @@ export function SharedGroup({
             share={share}
             run={runOf(share, on, current.some(person => person.using), now, locale, t)}
             now={now}
-            note={note(id)}
-            onCopy={() => void copyLink(id, id)}
+            copied={resultAt(id)}
+            note={<CopyNote ok={resultAt(`menu-${id}`)} />}
+            fullSaid={share.link === 'full' && copiedFull.has(id)}
+            onCopy={() => void copyShare(share)}
+            onExtend={() => setOpenShare({ id, extend: true })}
+            onRaise={() => setOpenShare({ id })}
             onPause={() => void act('pauseShare', { id, paused: !paused })}
             menu={
               <RowMenu
                 label={t('modelSharing.people.actionsAria', { name: label })}
                 testId={`model-sharing-menu-${id}`}
                 actions={[
+                  ...(share.ended ? [] : [{ id: 'message', label: t('modelSharing.invite.copyMessage'), run: () => void copyShare(share, true) }]),
                   { id: 'edit', label: t('modelSharing.shares.edit'), run: () => setOpenShare({ id }) },
                   {
                     id: 'restart',
@@ -179,7 +190,7 @@ export function SharedGroup({
               key={person.id}
               person={person}
               now={now}
-              note={note(person.id)}
+              note={<CopyNote ok={resultAt(person.id)} />}
               onAnswer={allow => void act('answerPerson', { id: person.id, allow })}
               menu={menuOf(person, share)}
             />
@@ -241,6 +252,7 @@ export function SharedGroup({
         <ShareDialog
           key={edited?.id ?? 'new'}
           share={edited ?? null}
+          extend={openShare !== 'new' && openShare?.extend === true}
           sharing={sharing}
           conn={conn}
           now={now}
@@ -262,23 +274,31 @@ function ShareRow({
   share,
   run,
   now,
+  copied,
   note,
+  fullSaid,
   onCopy,
+  onExtend,
+  onRaise,
   onPause,
   menu,
 }: {
   share: ShareView
   run: ShareRun
   now: number
-  note: string | null
+  /** What came of the last press of the copy button, for a moment. */
+  copied: boolean | null
+  note: ReactNode
+  fullSaid: boolean
   onCopy: () => void
+  onExtend: () => void
+  onRaise: () => void
   onPause: () => void
   menu: ReactNode
 }) {
   const t = useT()
   const locale = useLocale()
-  const { id, label, places, used, models, dailyAllowance, totalLimit, spent, sharingEnds, paused, ended, link } = share
-  const noCopy = ended ? t('modelSharing.shares.endedFirst') : link === 'full' ? t('modelSharing.shares.linkFull') : null
+  const { id, label, places, used, models, dailyAllowance, totalLimit, spent, sharingEnds, paused, ended } = share
   const about = [
     t('modelSharing.shares.joined', { used, total: places }),
     models.length === 1 ? t('modelSharing.shares.modelsOne') : t('modelSharing.shares.models', { count: models.length }),
@@ -304,25 +324,31 @@ function ShareRow({
             : t('modelSharing.limits.totalUsed', { ...total, date: day(spent.since, now, locale) })}
         />
         <p className="text-muted-foreground text-xs">{about}</p>
+        {fullSaid ? (
+          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-sm text-warning" data-testid={`model-sharing-full-${id}`}>
+            {t('modelSharing.shares.linkFull')}
+            <Button variant="outline" size="xs" onClick={onRaise} data-testid={`model-sharing-raise-${id}`}>
+              {t('modelSharing.shares.raise')}
+            </Button>
+          </div>
+        ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        <span role="status" className="text-muted-foreground text-xs">
-          {note}
-        </span>
-        <span title={noCopy ?? undefined}>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={noCopy !== null}
-            aria-label={t('modelSharing.shares.copyAria', { name: label })}
-            aria-description={noCopy ?? undefined}
+        {note}
+        {ended ? (
+          <Button variant="outline" size="sm" onClick={onExtend} data-testid={`model-sharing-extend-${id}`}>
+            <CalendarClockIcon className="size-4" />
+            {t('modelSharing.shares.extend')}
+          </Button>
+        ) : (
+          <CopyButton
+            label={t('modelSharing.invite.copyLink')}
+            result={copied}
+            aria-label={copied === null ? t('modelSharing.shares.copyAria', { name: label }) : undefined}
             onClick={onCopy}
             data-testid={`model-sharing-copy-${id}`}
-          >
-            <CopyIcon className="size-4" />
-            {t('modelSharing.invite.copyLink')}
-          </Button>
-        </span>
+          />
+        )}
         <Button
           variant="outline"
           size="sm"
@@ -348,7 +374,7 @@ function PersonRow({
 }: {
   person: PersonView
   now: number
-  note: string | null
+  note: ReactNode
   menu: ReactNode
   onAnswer: (allow: boolean) => void
 }) {
@@ -419,7 +445,11 @@ function PersonRow({
     ? t('modelSharing.people.statusActive')
     : usedToday >= dailyAllowance
       ? t('modelSharing.people.statusUsedUp')
-      : person.lastUsedAt > 0 ? t('modelSharing.people.lastUsed', { when: ago(person.lastUsedAt, now, locale) }) : null
+      : person.lastUsedAt === 0
+        ? null
+        : now - person.lastUsedAt < 60
+          ? t('modelSharing.people.lastUsedNow')
+          : t('modelSharing.people.lastUsed', { when: ago(person.lastUsedAt, now, locale) })
   const detail = joined('modelSharing.people.joined', person.joinedAt)
   return (
     <Row
@@ -467,7 +497,7 @@ function Row({
   end: ReactNode
   children?: ReactNode
   /** What came of the last press, for a moment. */
-  note?: string | null
+  note?: ReactNode
   paused?: boolean
   isNew?: boolean
   using?: boolean
@@ -493,12 +523,15 @@ function Row({
           ) : null}
         </div>
         {children}
-        {detail ? <p className="text-muted-foreground text-xs">{detail}</p> : null}
-        {about ? <p className="text-muted-foreground text-xs" data-testid={`${testId}-about`}>{about}</p> : null}
+        {detail || about ? (
+          <p className="text-muted-foreground text-xs">
+            {detail}
+            {detail && about ? ' · ' : null}
+            {about ? <span data-testid={`${testId}-about`}>{about}</span> : null}
+          </p>
+        ) : null}
       </div>
-      <span role="status" className="self-center text-muted-foreground text-xs">
-        {note}
-      </span>
+      {note}
       {end}
     </div>
   )

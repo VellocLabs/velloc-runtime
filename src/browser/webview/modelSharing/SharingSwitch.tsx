@@ -42,7 +42,7 @@ export function SharingSwitch({
   const linkUp = useSharingLinkUp(conn)
   const { act, busy, failed } = useSharingAct(conn)
   const [asking, setAsking] = useState<'on' | 'off' | null>(null)
-  /** How many were using it when the question came up. */
+  /** How many had a reply in progress when the question came up. */
   const [people, setPeople] = useState(0)
   const switchRef = useRef<HTMLButtonElement>(null)
   const errorId = useId()
@@ -53,10 +53,10 @@ export function SharingSwitch({
     if (done && on) onTurnedOn?.()
   }
   const press = (on: boolean): void => {
-    const using = state.sharing?.using.people ?? 0
-    setPeople(using)
+    const replying = state.sharing?.using.replying ?? 0
+    setPeople(replying)
     if (on && !state.noticeRead) setAsking('on')
-    else if (!on && using > 0) setAsking('off')
+    else if (!on && replying > 0) setAsking('off')
     else void turn(on)
   }
   const cancel = (

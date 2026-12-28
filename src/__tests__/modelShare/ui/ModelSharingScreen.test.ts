@@ -116,7 +116,7 @@ describe('the switch', () => {
   })
 
   it('asks before cutting someone off, and not when nobody is being served', async () => {
-    const { conn } = await open({ using: { people: 2, only: null } })
+    const { conn } = await open({ using: { people: 3, replying: 2, only: null } })
     await press('model-sharing-switch')
     expect(screen.getByTestId('model-sharing-confirm-off').textContent).toContain('2 people')
     conn.publish(sharing({ sharing: view() }))
@@ -175,6 +175,7 @@ describe('the people on the list', () => {
         person({ id: 'busy', using: true, usedToday: DOLLAR }),
         person({ id: 'spent', usedToday: 3 * DOLLAR, lastUsedAt: NOW - 60 }),
         person({ id: 'idle', paused: true, lastUsedAt: NOW - 7_300 }),
+        person({ id: 'held', paused: true, lastUsedAt: NOW - 5 }),
         person({ id: 'waiting', standing: 'invited', invite: { id: 'i5', useBy: NOW + DAY } }),
         person({ id: 'missed', standing: 'lapsed' }),
       ],
@@ -183,6 +184,7 @@ describe('the people on the list', () => {
     expect(text('busy')).toContain('$1.00 of $3.00 today')
     expect(text('spent')).toContain('Allowance used up for today')
     expect(text('idle')).toMatch(/Paused.*Last used 2 hours ago/)
+    expect(text('held')).toMatch(/Paused.*Used just now/)
     expect(text('waiting')).toContain('Invite not used yet')
     expect(text('waiting')).not.toContain('$')
     expect(text('missed')).toContain('Invite was not used in time')
@@ -245,7 +247,7 @@ it('shows what a person said about themselves and their computer', async () => {
     person({ id: 'p5', name: 'Noa', infoTakenBack: true }),
   ] })
   const about = (id: string) => screen.queryByTestId(`model-sharing-person-${id}-about`)?.textContent
-  expect(about('p1')).toBe('Calls themselves dana77 · Windows 11 Pro 10.0.26200 · x86_64 · New Zealand · 203.0.113.7')
+  expect(about('p1')).toBe('Calls themselves dana77 · Windows 11 Pro 10.0.26200 · x64 · New Zealand · 203.0.113.7')
   expect(about('p2')).toBe('Ubuntu 26.04')
   expect(about('p3')).toBeUndefined()
   expect(about('p4')).toBe('Probably the same computer as Lee, Kim')
@@ -287,9 +289,9 @@ describe('creating an invite', () => {
       dailyAllowance: 3 * DOLLAR, totalLimit: 50 * DOLLAR, effortCapped: true, spotCount: 8, asks: ['system'],
     })
     expect(Math.abs(draft.sharingEnds - (NOW + 30 * DAY))).toBeLessThan(120)
-    expect(clipboard.writeClipboard.mock.calls.map(([text]) => text.split('\n')[1])).toEqual([LINK])
-    const box = screen.getByTestId('model-sharing-invite-link') as HTMLTextAreaElement
-    expect(box.value).toContain('https://share.example/s#vshare1.')
+    // The address alone, so that it can be pasted as one.
+    expect(clipboard.writeClipboard.mock.calls).toEqual([[LINK]])
+    expect(screen.getByTestId('model-sharing-invite-link').textContent).toContain('https://share.example/s#vshare1.')
     expect(document.body.innerHTML).not.toContain('SECRETCODE')
   })
 
@@ -309,7 +311,7 @@ describe('creating an invite', () => {
     await press(`model-sharing-tick-${KEY}`)
     await press('model-sharing-invite-create')
     const [, sent] = conn.asked.find(([action]) => action === 'copyText')!
-    expect((sent as { text: string }).text.split('\n')[1]).toBe(LINK)
+    expect(sent).toEqual({ text: LINK })
     expect(clipboard.writeClipboard).not.toHaveBeenCalled()
     expect(screen.getByTestId('model-sharing-invite-created').dataset.copied).toBe('true')
   })
@@ -321,8 +323,35 @@ describe('creating an invite', () => {
     await press('model-sharing-invite-create')
     const made = () => screen.getByTestId('model-sharing-invite-created').dataset.copied
     expect(made()).toBe('false')
+    const button = () => screen.getByTestId('model-sharing-invite-copy').dataset.copy
+    expect(button()).toBe('idle')
     await press('model-sharing-invite-copy')
     expect(made()).toBe('true')
+    expect(button()).toBe('copied')
+    clipboard.writeClipboard.mockResolvedValueOnce(false)
+    await press('model-sharing-invite-copy')
+    expect(button()).toBe('failed')
+  })
+
+  it('copies a message with the link only when that is asked for', async () => {
+    await dialog()
+    await press(`model-sharing-tick-${KEY}`)
+    await press('model-sharing-invite-create')
+    await press('model-sharing-invite-copy-message')
+    expect(clipboard.writeClipboard.mock.lastCall![0]).toMatch(/^Sam is sharing models.*\nhttps:/)
+    expect(clipboard.writeClipboard.mock.lastCall![0].endsWith(`\n${LINK}`)).toBe(true)
+    expect(screen.getByTestId('model-sharing-invite-copy-message').dataset.copy).toBe('copied')
+    expect(screen.getByTestId('model-sharing-invite-copy').dataset.copy).toBe('idle')
+  })
+
+  it('says what is still missing', async () => {
+    await dialog()
+    const missing = () => screen.getByTestId('model-sharing-missing').textContent
+    expect(missing()).toBe('Choose at least one model.')
+    await press(`model-sharing-tick-${KEY}`)
+    expect(missing()).toBe('')
+    type('model-sharing-invite-name', ' ')
+    expect(missing()).toBe('Enter a title.')
   })
 
   it('asks before each person of an invite for several, and for fewer at once, only when it is for several', async () => {
@@ -400,12 +429,73 @@ describe('the shares', () => {
     await press('model-sharing-copy-s1')
     await waitFor(() => expect(clipboard.writeClipboard).toHaveBeenCalledTimes(1))
     expect(changes(conn)).toEqual([['inviteLink', { id: 's1' }]])
-    expect(row().textContent).toContain('Copied')
+    expect(clipboard.writeClipboard).toHaveBeenLastCalledWith(LINK)
+    expect(screen.getByTestId('model-sharing-copy-s1').dataset.copy).toBe('copied')
   })
 
-  it.each([{ link: 'full' as const }, { ended: true }])('have no link to copy when nobody could use it (%#)', async patch => {
-    await open({ shares: [share(patch)] })
-    expect(isDisabled('model-sharing-copy-s1')).toBe(true)
+  it('can have it copied again and again, and the button is itself again after a moment', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await open({}, { inviteLink: MADE })
+      const button = () => screen.getByTestId('model-sharing-copy-s1').dataset.copy
+      for (const times of [1, 2]) {
+        await press('model-sharing-copy-s1')
+        expect(clipboard.writeClipboard).toHaveBeenCalledTimes(times)
+        expect(button()).toBe('copied')
+        act(() => { vi.advanceTimersByTime(3_000) })
+        expect(button()).toBe('idle')
+        expect(isDisabled('model-sharing-copy-s1')).toBe(false)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('copy both what was pressed twice and what was pressed before the first was done', async () => {
+    await open({}, { inviteLink: MADE })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('model-sharing-copy-s1'))
+      fireEvent.click(screen.getByTestId('model-sharing-copy-s1'))
+    })
+    await waitFor(() => expect(screen.getByTestId('model-sharing-copy-s1').dataset.copy).toBe('copied'))
+    expect(clipboard.writeClipboard.mock.calls).toEqual([[LINK], [LINK]])
+  })
+
+  it('say so when the link could not be had or copied', async () => {
+    const { conn } = await open({}, { inviteLink: { ok: false, reason: 'people_limit' } })
+    const button = () => screen.getByTestId('model-sharing-copy-s1').dataset.copy
+    await press('model-sharing-copy-s1')
+    expect(button()).toBe('failed')
+    conn.answers.inviteLink = MADE
+    clipboard.writeClipboard.mockResolvedValueOnce(false)
+    await press('model-sharing-copy-s1')
+    expect(button()).toBe('failed')
+  })
+
+  it('copy the link with every place taken too, and offer room for more people then', async () => {
+    await open({ shares: [share({ link: 'full', used: 3 })] }, { inviteLink: MADE })
+    expect(screen.queryByTestId('model-sharing-full-s1')).toBeNull()
+    await press('model-sharing-copy-s1')
+    expect(clipboard.writeClipboard).toHaveBeenLastCalledWith(LINK)
+    expect(screen.getByTestId('model-sharing-full-s1').textContent).toMatch(/Every place of this link is taken.*copy it again/)
+    await press('model-sharing-raise-s1')
+    expect(screen.getByTestId('model-sharing-edit-dialog')).toBeTruthy()
+  })
+
+  it('offer a new end date in place of the link once they ended', async () => {
+    const { conn } = await open({ shares: [share({ ended: true, sharingEnds: NOW - DAY })] })
+    expect(screen.queryByTestId('model-sharing-copy-s1')).toBeNull()
+    await press('model-sharing-extend-s1')
+    await press('model-sharing-edit-save')
+    const [[, sent]] = changes(conn) as [[string, { sharingEnds: number }]]
+    expect(Math.abs(sent.sharingEnds - (NOW + 30 * DAY))).toBeLessThan(120)
+  })
+
+  it('copy a message for a mail or a chat from their menu', async () => {
+    await open({}, { inviteLink: MADE })
+    await fromMenu('s1', 'message')
+    expect(clipboard.writeClipboard.mock.lastCall![0]).toContain('is sharing models with you')
+    expect(row().textContent).toContain('Copied')
   })
 
   it('pause and go on with one press, and are deleted only after a yes', async () => {
@@ -445,9 +535,7 @@ describe('the shares', () => {
   it('are changed with everything as it was but what was picked, and never to fewer people than joined', async () => {
     const { conn } = await open({ shares: [share({ used: 2, spotCount: 2 })] }, list(model()))
     await fromMenu('s1', 'edit')
-    fireEvent.pointerDown(screen.getByTestId('model-sharing-places'))
-    fireEvent.click(screen.getByTestId('model-sharing-places'))
-    await screen.findByTestId('model-sharing-places-2')
+    expect(screen.getByTestId('model-sharing-places-2')).toBeTruthy()
     expect(screen.queryByTestId('model-sharing-places-1')).toBeNull()
     await act(async () => { fireEvent.click(screen.getByTestId('model-sharing-places-4')) })
     await press('model-sharing-edit-save')
@@ -479,7 +567,38 @@ describe('picking models', () => {
   it('shows what each model is counted at', async () => {
     const other = model({ modelId: 'acme-small', displayName: 'Acme Small', listPrice: null, price: { input: 0.15, output: 0.6, cacheRead: 0.01 } })
     const { text } = await picker(model(), other)
-    expect(text()).toMatch(/\$1\.00 in.*\$2\.00 out.*List price.*\$0\.15 in.*\$0\.60 out.*Default price/)
+    expect(text()).toMatch(/\$1\.00 in · \$2\.00 out(?! · default).*\$0\.15 in · \$0\.60 out · default/)
+  })
+
+  it('ticks and unticks all models of a provider', async () => {
+    const { conn } = await picker(model(), model({ modelId: 'b' }), model({ providerId: 'other', modelId: 'd' }))
+    expect(screen.queryByTestId('model-sharing-all-other')).toBeNull()
+    await press('model-sharing-tick-other-d')
+    await press('model-sharing-all-acme')
+    expect(screen.getByTestId('model-sharing-chosen').textContent).toBe('3 chosen')
+    await press('model-sharing-all-acme')
+    expect(screen.getByTestId('model-sharing-chosen').textContent).toBe('1 chosen')
+    await press('model-sharing-invite-create')
+    expect(changes(conn)[0]![1]).toMatchObject({ models: [{ providerId: 'other', modelId: 'd' }] })
+  })
+
+  it('can be searched once there are many, and keeps what was ticked', async () => {
+    const { text } = await picker(...Array.from({ length: 9 }, (_, index) => model({ modelId: `m${index}`, displayName: `Model ${index}` })))
+    await press('model-sharing-tick-acme-m1')
+    type('model-sharing-search', 'model 7')
+    expect(text()).toContain('Model 7')
+    expect(text()).not.toContain('Model 1')
+    expect(screen.getByTestId('model-sharing-chosen').textContent).toBe('1 chosen')
+    type('model-sharing-search', 'nothing like it')
+    expect(text()).toContain('No model matches.')
+  })
+
+  it('ties to each tick what the use is counted at', async () => {
+    await picker(model(), model({ providerId: 'hub', modelId: 'r', router: true }))
+    const said = (key: string) => screen.getByTestId(`model-sharing-tick-${key}`).getAttribute('aria-describedby')!
+      .split(' ').map(id => document.getElementById(id)!.textContent).join(' ')
+    expect(said(KEY)).toContain('$1.00 in')
+    expect(said('hub-r')).toContain('Counted at the price of the model')
   })
 
   it('offers the routes of a router, and says what their use is counted at', async () => {

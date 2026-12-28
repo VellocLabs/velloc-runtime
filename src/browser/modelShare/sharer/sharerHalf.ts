@@ -14,7 +14,7 @@ import { createModelSource } from './modelSource'
 import { createRelayLink, type RelayLinkState } from './relayLink'
 import type { ModelSource } from './sharedModels'
 import { createSharingActions } from './sharingActions'
-import { sharerView, type SharerView } from './sharerView'
+import { nextQuiet, sharerView, type SharerView } from './sharerView'
 import { dayEndOf, dayOf, dayStartOf, type Spending } from './spending'
 import { ShareStore, type ShareFiles } from './shareStore'
 import { createSharingHub, type SharingHub } from './sharingHub'
@@ -133,6 +133,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     serving: relay !== null,
     relay: relay?.state ?? 'off',
     running: running.running(),
+    lastModel: running.lastModel,
     refusing: running.refusing(),
     offered: share => running.offered(share).length,
   })
@@ -141,9 +142,10 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     const now = JSON.stringify(view())
     if (now !== told) deps.onView?.()
     told = now
-    // A day that ends changes it with nothing happening.
+    // A day that ends changes it with nothing happening, and so does a person who has gone quiet.
     clearTimeout(later)
-    later = setTimeout(changed, dayEndOf(Date.now()) - Date.now() + 1)
+    const nowMs = Date.now()
+    later = setTimeout(changed, Math.min(dayEndOf(nowMs), nextQuiet(running.state(), nowMs) ?? Infinity) - nowMs + 1)
   }
   function changed(): void {
     if (!stopped) telling ??= setTimeout(tell, VIEW_DELAY_MS)

@@ -71,14 +71,14 @@ export function ModelSharingScreen({ source, transport, onOpenSettings }: ModelS
       onKeyDown={onKeyDown}
       className="@container h-full min-w-0 flex-1 overflow-y-auto bg-background"
     >
-      <header className="sticky top-0 z-10 border-b bg-background">
-        <div className="mx-auto flex w-full max-w-[860px] flex-col gap-1 px-6 py-4">
+      <header className="sticky top-0 z-10 mx-auto w-full max-w-[860px] bg-background px-6">
+        <div className="flex flex-col gap-1 border-b py-4">
           <div className="flex items-center gap-3">
             <h1
               ref={titleRef}
               id="model-sharing-title"
               tabIndex={-1}
-              className="min-w-0 flex-1 truncate font-semibold text-[22px] leading-tight tracking-tight outline-none"
+              className="min-w-0 truncate font-semibold text-[22px] leading-tight tracking-tight outline-none"
             >
               {t('modelSharing.title')}
             </h1>
@@ -90,7 +90,15 @@ export function ModelSharingScreen({ source, transport, onOpenSettings }: ModelS
                 <SharingSwitch state={state} conn={conn} label={t('modelSharing.enable')} testId="model-sharing-switch" />
               </>
             ) : null}
-            <Button variant="ghost" size="icon-sm" onClick={close} aria-label={t('modelSharing.close')} data-testid="model-sharing-close">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="ms-auto"
+              onClick={close}
+              aria-label={t('modelSharing.close')}
+              title={t('modelSharing.close')}
+              data-testid="model-sharing-close"
+            >
               <XIcon className="size-4" />
             </Button>
           </div>

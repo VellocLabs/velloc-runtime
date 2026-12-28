@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
-  changeShare, decline, deleteShare, forgetInfo, hide, pauseShare, redeemPlace, replaceDevice, revoke, setPaused,
+  changeShare, decline, deleteShare, forgetInfo, hide, markUsed, pauseShare, redeemPlace, replaceDevice, revoke, setPaused,
 } from '../../../browser/modelShare/sharer/people'
-import { sharerView, type SharerView, type SharerViewInput } from '../../../browser/modelShare/sharer/sharerView'
+import { IN_USE_MS } from '../../../browser/modelShare/sharer/limits'
+import { nextQuiet, sharerView, type SharerView, type SharerViewInput } from '../../../browser/modelShare/sharer/sharerView'
 import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { addCost } from '../../../browser/modelShare/sharer/spending'
 import { DAY, NOW, at, deviceKeyText, freshState, must, shared, sharedModel } from './fixtures'
@@ -26,7 +27,7 @@ const joinTo = (id: string, name = 'Mia'): string => {
 }
 const join = (patch = {}, name?: string): string => joinTo(share(patch), name)
 const look = (patch: Partial<SharerViewInput> = {}): SharerView => sharerView({
-  state, nowMs: NOW * 1000, serving: true, relay: 'online', running: [], refusing: [], offered: () => 1, ...patch,
+  state, nowMs: NOW * 1000, serving: true, relay: 'online', running: [], lastModel: () => 'Acme Large', refusing: [], offered: () => 1, ...patch,
 })
 const standing = (id: string, nowMs = NOW * 1000) => look({ nowMs }).roster.find(person => person.id === id)?.standing
 
@@ -130,10 +131,44 @@ describe('who is using it now', () => {
   it('names one person and their model, and only counts several', () => {
     const [ada, bob] = [join({}, 'Ada'), join({}, 'Bob')]
     const reply = (credentialId: string) => ({ credentialId, modelName: 'Acme Large' })
-    expect(look({ running: [reply(ada), reply(ada)] }).using).toEqual({ people: 1, only: { name: 'Ada', modelName: 'Acme Large' } })
+    expect(look({ running: [reply(ada), reply(ada)] }).using).toEqual({ people: 1, replying: 1, only: { name: 'Ada', modelName: 'Acme Large' } })
     const both = look({ running: [reply(ada), reply(bob)] })
-    expect(both.using).toEqual({ people: 2, only: null })
+    expect(both.using).toEqual({ people: 2, replying: 2, only: null })
     expect(both.roster.map(person => person.using)).toEqual([true, true])
+  })
+
+  it('still counts someone between two replies, until they were quiet for a while', () => {
+    const ada = join({}, 'Ada')
+    state = markUsed(state, NOW, ada)
+    const after = (ms: number, patch = {}) => look({ nowMs: NOW * 1000 + ms, ...patch })
+    expect(after(IN_USE_MS - 1)).toMatchObject({
+      using: { people: 1, replying: 0, only: { name: 'Ada', modelName: 'Acme Large' } }, roster: [{ using: true }],
+    })
+    expect(after(0, { lastModel: () => null }).using.only).toEqual({ name: 'Ada', modelName: null })
+    expect(after(IN_USE_MS)).toMatchObject({ using: { people: 0, replying: 0, only: null }, roster: [{ using: false }] })
+    expect(nextQuiet(state, NOW * 1000)).toBe(NOW * 1000 + IN_USE_MS)
+    expect(nextQuiet(state, NOW * 1000 + IN_USE_MS)).toBeNull()
+  })
+
+  it('does not count someone who cannot go on, unless a reply is still in progress', () => {
+    const team = share()
+    const ada = joinTo(team, 'Ada')
+    state = markUsed(state, NOW, ada)
+    const using = (patch = {}) => look(patch).using.people
+    const before = state
+    expect(using()).toBe(1)
+    expect(using({ serving: false })).toBe(0)
+    state = must(setPaused(before, ada, true)).state
+    expect(using()).toBe(0)
+    expect(using({ running: [{ credentialId: ada, modelName: 'Acme Large' }] })).toBe(1)
+    state = must(pauseShare(before, team, true)).state
+    expect(using()).toBe(0)
+    state = must(revoke(before, NOW, ada)).state
+    expect(using()).toBe(0)
+    state = must(changeShare(before, at(NOW), team, { totalLimit: 0 })).state
+    expect(using()).toBe(0)
+    state = must(changeShare(before, at(NOW), team, { dailyAllowance: 0 })).state
+    expect(using()).toBe(0)
   })
 })
 

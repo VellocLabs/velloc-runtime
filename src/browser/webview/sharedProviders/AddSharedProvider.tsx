@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 import { needsAgreement, type AddOutcome, type InvitePreview } from '../../modelShare/consumer/sharedProvidersState'
 import { isDisplayText } from '../../modelShare/invite/inviteBody'
@@ -22,6 +22,7 @@ import { Fold, useNow } from '../modelSharing/parts'
 import { useNameDraft } from '../modelSharing/proposedName'
 import { day, listed } from '../modelSharing/sharingFormat'
 import type { ModelSharingConnection } from '../modelSharing/useModelSharing'
+import { Halves, WideDialogContent } from '../modelSharing/WideDialog'
 import { SettingsNotice } from '../settings/SettingsSubpageLayout'
 import { AllowanceLines, AskedInfo, TrustParagraphs } from './facts'
 import { holdArrivingInvite, sameInvite, type ArrivedInvite } from './arrivingInvite'
@@ -121,8 +122,7 @@ export function AddSharedProvider({
   const fromLink = arrived !== undefined && sameInvite(arrived.text, text)
   return (
     <Dialog open onOpenChange={open => { if (!open && !contacting) onCancel() }}>
-      <DialogContent
-        className="max-h-[90vh] max-w-lg overflow-y-auto"
+      <WideDialogContent
         data-testid="shared-add-dialog"
         data-takes-invite=""
         onInteractOutside={event => event.preventDefault()}
@@ -132,14 +132,8 @@ export function AddSharedProvider({
           event.preventDefault()
           title.current?.focus()
         }}
-      >
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={event => {
-            event.preventDefault()
-            void add()
-          }}
-        >
+        onSubmit={() => void add()}
+        header={
           <DialogHeader>
             <DialogTitle ref={title} tabIndex={-1} className="outline-none" data-testid="shared-add-title">
               {t('settings.models.shared.addTitle')}
@@ -148,50 +142,9 @@ export function AddSharedProvider({
               {t(fromLink ? 'settings.models.shared.linkOpened' : 'settings.models.shared.inviteHint')}
             </DialogDescription>
           </DialogHeader>
-          {fromLink ? (
-            <InviteProblem said={reading.failed ? t('modelSharing.actionFailed') : problem} />
-          ) : (
-            <InviteField reading={reading} hint="" problem={problem} disabled={contacting} autoFocus />
-          )}
-          {arrived ? <Announced key={arrived.seq} text={t('settings.models.shared.linkOpened')} /> : null}
-          {readable ? (
-            <>
-              <Preview preview={readable} now={now} />
-              <NameField
-                label={t('settings.models.shared.nameLabel')}
-                hint={t('settings.models.shared.nameHint')}
-                value={names.provider}
-                maxLength={PROVIDER_NAME_MAX}
-                onChange={names.setProvider}
-                problem={nameProblem}
-                placeholder={readable.sharerName}
-                testId="shared-provider-name"
-              />
-              <NameField
-                label={t('settings.models.shared.yourNameLabel')}
-                hint={t('settings.models.shared.yourNameHint', { name: readable.sharerName })}
-                value={names.own}
-                onChange={names.setOwn}
-                problem={ownProblem}
-                testId="shared-your-name"
-              />
-              <AskedInfo
-                name={readable.sharerName}
-                asks={readable.asks}
-                cannotTell={readable.cannotTell}
-                agreed={infoAgreed}
-                disabled={contacting}
-                onAgree={yes => setInfoFor(yes ? text : '')}
-              />
-              <Risk
-                name={readable.sharerName}
-                accepted={accepted}
-                disabled={contacting}
-                onAccept={yes => setRiskTaken(yes ? text : '')}
-              />
-            </>
-          ) : null}
-          <DialogFooter className="flex-wrap items-center">
+        }
+        footer={
+          <>
             <span role="status" className="mr-auto text-muted-foreground text-sm">
               {contacting && readable ? t('settings.models.shared.contacting', { name: readable.sharerName }) : null}
             </span>
@@ -206,9 +159,57 @@ export function AddSharedProvider({
             >
               {t('settings.models.shared.addConfirm')}
             </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
+          </>
+        }
+      >
+        {fromLink ? (
+          <InviteProblem said={reading.failed ? t('modelSharing.actionFailed') : problem} />
+        ) : (
+          <InviteField reading={reading} hint="" problem={problem} disabled={contacting} autoFocus />
+        )}
+        {arrived ? <Announced key={arrived.seq} text={t('settings.models.shared.linkOpened')} /> : null}
+        {readable ? (
+          <>
+            <Halves>
+              <Preview preview={readable} now={now} />
+              <div className="flex min-w-0 flex-col gap-5">
+                <NameField
+                  label={t('settings.models.shared.nameLabel')}
+                  hint={t('settings.models.shared.nameHint')}
+                  value={names.provider}
+                  maxLength={PROVIDER_NAME_MAX}
+                  onChange={names.setProvider}
+                  problem={nameProblem}
+                  placeholder={readable.sharerName}
+                  testId="shared-provider-name"
+                />
+                <NameField
+                  label={t('settings.models.shared.yourNameLabel')}
+                  hint={t('settings.models.shared.yourNameHint', { name: readable.sharerName })}
+                  value={names.own}
+                  onChange={names.setOwn}
+                  problem={ownProblem}
+                  testId="shared-your-name"
+                />
+                <AskedInfo
+                  name={readable.sharerName}
+                  asks={readable.asks}
+                  cannotTell={readable.cannotTell}
+                  agreed={infoAgreed}
+                  disabled={contacting}
+                  onAgree={yes => setInfoFor(yes ? text : '')}
+                />
+              </div>
+            </Halves>
+            <Risk
+              name={readable.sharerName}
+              accepted={accepted}
+              disabled={contacting}
+              onAccept={yes => setRiskTaken(yes ? text : '')}
+            />
+          </>
+        ) : null}
+      </WideDialogContent>
     </Dialog>
   )
 }

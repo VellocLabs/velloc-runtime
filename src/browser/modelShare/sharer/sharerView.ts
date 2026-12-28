@@ -7,7 +7,8 @@
  * nothing of what anyone sent.
  */
 import type { ShareInfo, ShareTier } from '../wire'
-import { hasEnded, isExpired, isOpen, openReplacement, peopleCount } from './people'
+import { hasEnded, isExpired, isOpen, openReplacement, peopleCount, shareOf, standingOf } from './people'
+import { IN_USE_MS } from './limits'
 import type { RelayLinkState } from './relayLink'
 import type { RefusingProvider, RunningReply } from './sharingHub'
 import type { ModelChoice } from './sharedModels'
@@ -36,7 +37,7 @@ export type PersonView = {
   share: string
   standing: PersonStanding
   paused: boolean
-  /** A reply is in progress. */
+  /** A reply is in progress, or ended a moment ago and another one can follow. */
   using: boolean
   dailyAllowance: number
   usedToday: number
@@ -75,7 +76,8 @@ export type SharerAttention =
 
 export type SharerView = {
   relay: RelayLinkState
-  using: { people: number; only: { name: string; modelName: string } | null }
+  /** `replying`: those of `people` with a reply in progress. `only`: the one person, and their latest model when it is known. */
+  using: { people: number; replying: number; only: { name: string; modelName: string | null } | null }
   /** Most pressing first. Empty while sharing is off. */
   attention: SharerAttention[]
   /** What the people see; empty before the first share. */
@@ -96,6 +98,7 @@ export type SharerViewInput = {
   serving: boolean
   relay: RelayLinkState
   running: readonly RunningReply[]
+  lastModel(credentialId: string): string | null
   refusing: readonly RefusingProvider[]
   /** How many models of a share its people can use now. */
   offered(share: string): number
@@ -112,11 +115,26 @@ function standingFor(credential: ShareCredential, waiting: ShareInvite | undefin
   return credential.status
 }
 
+/** The next moment at which someone stops counting as using the models with nothing happening, or null. */
+export function nextQuiet(state: ShareState, nowMs: number): number | null {
+  const moments = state.credentials.map(({ lastUsedAt }) => lastUsedAt * 1000 + IN_USE_MS).filter(moment => moment > nowMs)
+  return moments.length === 0 ? null : Math.min(...moments)
+}
+
 export function sharerView(input: SharerViewInput): SharerView {
   const { state, nowMs, running } = input
   const now = Math.floor(nowMs / 1000)
   const today = spentToday(state, nowMs)
-  const busy = new Set(running.map(reply => reply.credentialId))
+  const replying = new Set(running.map(reply => reply.credentialId))
+  /** Used it a moment ago, and nothing keeps them from going on. */
+  const isRecent = (credential: ShareCredential): boolean => {
+    if (nowMs - credential.lastUsedAt * 1000 >= IN_USE_MS || standingOf(state, credential, now) !== 'usable') return false
+    const rules = shareOf(state, credential.share)
+    return rules !== null && !limitReached(rules) && units(today(identityOf(credential))) < credential.dailyAllowance
+  }
+  const busy = input.serving
+    ? new Set([...replying, ...state.credentials.filter(isRecent).map(({ id }) => id)])
+    : replying
   const listed = state.credentials.filter(credential => !credential.hidden)
 
   const roster = listed.map((credential): PersonView => {
@@ -161,11 +179,10 @@ export function sharerView(input: SharerViewInput): SharerView {
     for (const provider of input.refusing) attention.push({ kind: 'provider', ...provider })
   }
 
-  const only = busy.size === 1 ? running[running.length - 1]! : null
-  const onlyName = only && state.credentials.find(credential => credential.id === only.credentialId)?.name
+  const only = busy.size === 1 ? state.credentials.find(({ id }) => busy.has(id)) : undefined
   return {
     relay: input.relay,
-    using: { people: busy.size, only: only && onlyName ? { name: onlyName, modelName: only.modelName } : null },
+    using: { people: busy.size, replying: replying.size, only: only ? { name: only.name, modelName: input.lastModel(only.id) } : null },
     attention,
     sharerName: state.sharerName,
     people: peopleCount(state, now),

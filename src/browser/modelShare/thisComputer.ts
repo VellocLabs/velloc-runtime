@@ -13,5 +13,10 @@ export function thisComputer(): ShareSystem | null {
   return readShareSystem({ os: hostFacts().osVersion?.trim(), ...(arch ? { arch } : {}) })
 }
 
-/** One line: `Windows 11 Pro 10.0.26200 · x86_64`. */
-export const systemText = ({ os, arch }: ShareSystem): string => (arch ? `${os} · ${arch}` : os)
+/** Windows names its kernel and not its edition: 11 starts at build 22000. */
+const productName = (os: string): string =>
+  os.replace(/^Windows NT (?=10\.0\.(\d+))/, (_, build: string) => `Windows ${Number(build) >= 22_000 ? 11 : 10} `)
+
+/** One line: `Windows 11 10.0.26200 · x64`. */
+export const systemText = ({ os, arch }: ShareSystem): string =>
+  [productName(os), ...(arch ? [arch === 'x86_64' ? 'x64' : arch] : [])].join(' · ')

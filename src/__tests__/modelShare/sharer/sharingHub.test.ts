@@ -479,6 +479,8 @@ describe('spots', () => {
     hub.endReply(ada.id, 'r1')
     hub.endReply(ada.id, 'r2')
     expect(hub.running()).toEqual([])
+    expect(hub.lastModel(ada.id)).toBe('Acme Large')
+    expect(hub.lastModel('x')).toBeNull()
   })
 })
 

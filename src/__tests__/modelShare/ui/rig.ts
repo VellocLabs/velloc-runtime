@@ -28,7 +28,7 @@ export const share = (patch: Partial<ShareView> = {}): ShareView => ({
 
 export const view = (patch: Partial<SharerView> = {}): SharerView => ({
   relay: 'online',
-  using: { people: 0, only: null },
+  using: { people: 0, replying: 0, only: null },
   attention: [],
   sharerName: 'Sam',
   people: 3,
