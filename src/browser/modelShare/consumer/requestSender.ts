@@ -14,11 +14,13 @@ import type { RequestBase, RequestBases } from '../delta/requestBases'
 import { writeDelta } from '../delta/requestDelta'
 import { PIECE_BYTES, inPieces } from '../delta/requestPieces'
 import { MODEL_SHARE_STREAM_START_ACTION, type ModelShareStreamStartReply } from '../wire'
-import { isMore, isNeedFull, isNeedPieces, readStartReply } from './replyReader'
+import { isNeedFull, isNeedPieces, readMore, readStartReply } from './replyReader'
 import type { LiveConnection } from './sharerConnection'
 
 /** Longer than a sharer lets a request wait for its turn. */
 const START_TIMEOUT_MS = 60_000
+/** Longest wait between two pieces, whatever the sharer asks for. */
+const PIECE_WAIT_MAX_MS = 240_000
 
 export type Outgoing = {
   person: string
@@ -30,6 +32,18 @@ export type Outgoing = {
 }
 
 export class PiecesInterrupted extends Error {}
+
+const waitFor = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise(resolve => {
+    const done = (): void => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal.addEventListener('abort', done)
+    if (signal.aborted) done()
+  })
 
 async function sendPayload(live: LiveConnection, outgoing: Outgoing, payload: unknown, encoded: Uint8Array, signal: AbortSignal): Promise<unknown> {
   const send = (part: unknown): Promise<unknown> => live.request(MODEL_SHARE_STREAM_START_ACTION, part, { timeoutMs: START_TIMEOUT_MS, signal })
@@ -47,12 +61,17 @@ async function sendPayload(live: LiveConnection, outgoing: Outgoing, payload: un
       if (last || signal.aborted || live.failureOf(error) !== 'sharer_offline') throw error
       throw new PiecesInterrupted()
     }
-    if (isNeedPieces(answer) && !restarted) {
+    const more = last ? null : readMore(answer)
+    if (isNeedPieces(answer)) {
+      // Lost twice in one go: later may work.
+      if (restarted) return { ok: false, refusal: 'busy' }
       restarted = true
       piece = 1
-    } else if (last || !isMore(answer)) return answer
+    } else if (!more) return answer
     else piece += 1
     outgoing.next = { message, piece }
+    if (more?.waitSeconds) await waitFor(Math.min(more.waitSeconds * 1000, PIECE_WAIT_MAX_MS), signal)
+    signal.throwIfAborted()
   }
 }
 

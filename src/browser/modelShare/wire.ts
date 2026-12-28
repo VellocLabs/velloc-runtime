@@ -198,8 +198,11 @@ export type ModelShareStreamStartReply = (
 ) & { kept?: true }
 /** Only to a change: the request was not taken and is wanted whole. */
 export type ModelShareNeedFull = { ok: false; needFull: true }
-/** To a piece that is not the last: it is here, nothing else was done. */
-export type ModelShareMorePieces = { ok: true; more: true }
+/**
+ * To a piece that is not the last: it is here, nothing else was done. The next
+ * one is wanted `waitSeconds` from now; sooner it may be refused as too fast.
+ */
+export type ModelShareMorePieces = { ok: true; more: true; waitSeconds?: number }
 /** To a piece whose earlier ones are gone, or that made another whole than meant: wanted again from the first. */
 export type ModelShareNeedPieces = { ok: false; needPieces: true }
 export type ModelShareStreamStartAnswer = ModelShareStreamStartReply | ModelShareNeedFull | ModelShareMorePieces | ModelShareNeedPieces

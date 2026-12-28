@@ -47,6 +47,9 @@ import { addCost, costMicros, cumulativeReached, reserve, type TokenCounts } fro
 export type ShareRequestLimits = RequestGateLimits & RequestIntakeLimits & {
   /** How long a start waits for the same person's last one to be answered. */
   lineWaitMs: number
+  /** Longest the answer to a start and to a read is held back for the rate. All waits of a start together stay well under what the consumer waits. */
+  startHoldMs: number
+  readHoldMs: number
   /** How fast one person may send and receive; absent: no limit. */
   upload?: Rate
   download?: Rate
@@ -67,9 +70,11 @@ export const SHARE_REQUEST_LIMITS: ShareRequestLimits = {
   waiting: 1,
   waitMs: 15_000,
   lineWaitMs: 15_000,
+  startHoldMs: 10_000,
+  readHoldMs: 10_000,
   requestBytes: 12 * 1024 * 1024,
   piecesBytes: 32 * 1024 * 1024,
-  pieceIdleMs: 60_000,
+  pieceIdleMs: 300_000,
   readWaitMs: 20_000,
   gatherMs: 50,
   unreadMs: 30_000,
@@ -83,9 +88,6 @@ const STOP_WAIT_MS = 2_000
 /** What a reply without a usage report is charged by. */
 const BYTES_PER_TOKEN = 3
 const BUSY_RETRY_SECONDS = 5
-/** Longest an answer is held back for the rate. With the other waits of a start it stays under what the consumer waits. */
-const SEND_HOLD_MS = 20_000
-const READ_HOLD_MS = 10_000
 
 export type ShareRequestPorts = {
   state(): ShareState
@@ -183,8 +185,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   const sessions = new Map<string, string>()
   const counting = new Set<Promise<void>>()
   const line = createRequestGate({ perMinute: Infinity, perPerson: 1, total: Infinity, waiting: 1, waitMs: limits.lineWaitMs }, () => ports.now())
-  const sending = createPace(limits.upload, SEND_HOLD_MS, () => ports.now())
-  const receiving = createPace(limits.download, READ_HOLD_MS, () => ports.now())
+  const sending = createPace(limits.upload, limits.startHoldMs, () => ports.now())
+  const receiving = createPace(limits.download, limits.readHoldMs, () => ports.now())
   let disposed = false
 
   const hold = (identity: string, micros: number): (() => void) => {
@@ -358,19 +360,29 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     const first = checkCaller(caller.credentialId)
     if ('refusal' in first) return refuse(first.refusal)
     const identity = identityOf(first.credential)
+    const received = (): void => {
+      if (limits.upload) sending.spend(identity, utf8(JSON.stringify(payload)).byteLength)
+    }
     const leaveLine = await line.admit(identity, caller.signal)
-    if (!leaveLine) return refuse('busy')
+    if (!leaveLine) {
+      received()
+      return refuse('busy')
+    }
     try {
       const tooSoonMs = await sending.wait(identity, caller.signal)
       if (tooSoonMs > 0 || disposed || caller.signal.aborted) return refuse('busy', tooSoonMs)
-      if (limits.upload) sending.spend(identity, utf8(JSON.stringify(payload)).byteLength)
+      received()
       const now = checkCaller(caller.credentialId)
       if ('refusal' in now) return refuse(now.refusal)
       // Before the payload is read or rebuilt: that is the costly part of refusing it.
       const goesOn = isStreamStartPiece(payload) && payload.piece > 1
       if (!goesOn && !gate.countRequest(identity)) return refuse('busy')
       const taken = await intake.take(caller.credentialId, payload)
-      if ('answer' in taken) return taken.answer
+      if ('answer' in taken) {
+        const waitSeconds = Math.ceil(sending.owedMs(identity) / 1000)
+        // Refused as too fast, the next piece would have the whole request start again.
+        return 'more' in taken.answer && waitSeconds > 0 ? { ...taken.answer, waitSeconds } : taken.answer
+      }
       if ('refusal' in taken) return refuse(taken.refusal)
       const reply = await serve(caller, identity, taken.request)
       return taken.kept ? { ...reply, kept: true } : reply

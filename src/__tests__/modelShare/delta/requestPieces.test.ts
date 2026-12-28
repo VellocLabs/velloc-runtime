@@ -64,6 +64,11 @@ describe('collecting', () => {
     await vi.advanceTimersByTimeAsync(1_001)
     expect(await collector.collect('ada', two!)).toBe('missing')
     await collector.collect('ada', one!)
+    await vi.advanceTimersByTimeAsync(900)
+    expect(await collector.collect('ada', one!)).toBe('more')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(await collector.collect('ada', two!)).toBe('missing')
+    await collector.collect('ada', one!)
     await collector.collect('ada', other!)
     expect(await collector.collect('ada', two!)).toBe('missing')
     await collector.collect('ada', one!)
@@ -157,6 +162,49 @@ describe('a large request', () => {
     expect(pair.provider.calls).toHaveLength(0)
   })
 
+  it('waits between its pieces as long as the sharer asks for, and is refused nothing', async () => {
+    // About 5 MiB over the limit at a time, paid back in a second or two.
+    pair = await pairOf({ upload: { bytesPerSecond: 4 * 1024 * 1024, burstBytes: 1024 } })
+    const from = pair.clock.ms
+    const realFrom = performance.now()
+    const ticking = setInterval(() => { pair.clock.ms = from + performance.now() - realFrom }, 5)
+    const waits: unknown[] = []
+    pair.between = async (_payload, pass) => {
+      const answer = (await pass()) as Record<string, unknown>
+      if (answer.more) waits.push(answer.waitSeconds)
+      return answer
+    }
+    const sent = await pair.send({ messages: large('i') })
+    clearInterval(ticking)
+    expect(sent).toMatchObject({ exact: true, failure: null })
+    expect(waits.length).toBe(sent.payloads.length - 1)
+    expect(waits.every(seconds => Number(seconds) >= 1)).toBe(true)
+  }, 20_000)
+
+  it('is one that is over 2 MiB, not one that is exactly that', async () => {
+    const of = (length: number): Conversation => ({ messages: [{ role: 'user', content: 'x'.repeat(length) }] as Conversation['messages'] })
+    const { wholeBytes } = await pair.send(of(1))
+    const room = 2 * 1024 * 1024 - wholeBytes + 1
+    expect((await (await pairOf()).send(of(room))).how).toEqual(['whole'])
+    expect((await (await pairOf()).send(of(room + 1))).how).toEqual(['piece', 'piece'])
+  })
+
+  it('is busy, not another version, when its pieces are lost again and again', async () => {
+    pair.between = async (payload, pass) => (payload.piece === 2 ? { ok: false, needPieces: true } : pass())
+    expect((await pair.send({ messages: large('j') })).failure).toBe('busy')
+  })
+
+  it('leaves no piece behind when the access ends', async () => {
+    const caller = { connectionId: 'c', credentialId: pair.credentialId, signal: new AbortController().signal }
+    const message = await hashOf(['some', 'text'])
+    expect(await pair.requests().start(caller, { message, piece: 1, pieces: 2, text: '["some",' })).toEqual({ ok: true, more: true })
+    const before = pair.state
+    pair.state = { ...before, credentials: before.credentials.map(row => ({ ...row, status: 'revoked' as const, endedAt: 1 })) }
+    pair.requests().peopleChanged()
+    pair.state = before
+    expect(await pair.requests().start(caller, { message, piece: 2, pieces: 2, text: '"text"]' })).toEqual({ ok: false, needPieces: true })
+  })
+
   it('counts as one request, and text that is no request is refused', async () => {
     pair = await pairOf({ perMinute: 2 })
     expect((await pair.send({ messages: large('g') })).failure).toBeNull()
@@ -166,5 +214,31 @@ describe('a large request', () => {
     expect(await pair.requests().start(caller, { message, piece: 1, pieces: 2, text: one })).toEqual({ ok: true, more: true })
     await expect(pair.requests().start(caller, { message, piece: 2, pieces: 2, text: two })).rejects.toMatchObject({ code: 'bad_payload' })
     expect((await pair.send({ messages: large('h') })).failure).toBe('busy')
+  })
+})
+
+describe('two requests at the same time', () => {
+  const said = (...lines: string[]): Conversation => ({ messages: lines.map(content => ({ role: 'user', content })) as Conversation['messages'] })
+  const first = 'The same beginning. '.repeat(200)
+
+  it('go one after the other, the second as a change of the first', async () => {
+    const pair = await pairOf()
+    const [, both] = await Promise.all([pair.send(said(first)), pair.send(said(first, 'And more'))])
+    expect(both.how).toEqual(['whole', 'change'])
+    expect(pair.provider.calls).toHaveLength(2)
+  })
+
+  it('do not wait for one that was given up while it was sent', async () => {
+    const pair = await pairOf()
+    pair.between = () => new Promise(() => undefined)
+    const abort = new AbortController()
+    const given = pair.send(said('One'), abort.signal)
+    await vi.waitFor(() => expect(pair.between).not.toBeNull())
+    const next = pair.send(said('Two'))
+    pair.between = (payload, pass) => (JSON.stringify(payload).includes('One') ? new Promise(() => undefined) : pass())
+    abort.abort()
+    await given
+    expect((await next).failure).toBeNull()
+    expect(pair.provider.calls).toHaveLength(1)
   })
 })

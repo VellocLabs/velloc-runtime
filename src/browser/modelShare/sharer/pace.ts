@@ -16,6 +16,8 @@ export type Rate = {
 export type Pace = {
   spend(person: string, bytes: number): void
   wait(person: string, signal: AbortSignal): Promise<number>
+  /** Milliseconds until the person is within the rate again. */
+  owedMs(person: string): number
 }
 
 export function createPace(rate: Rate | undefined, maxWaitMs: number, nowMs: () => number): Pace {
@@ -31,15 +33,17 @@ export function createPace(rate: Rate | undefined, maxWaitMs: number, nowMs: () 
     return now
   }
 
+  const owedMs = (person: string): number =>
+    rate ? Math.max(0, (-account(person, rate).left / rate.bytesPerSecond) * 1000) : 0
+
   return {
+    owedMs,
     spend(person, bytes) {
       if (rate) account(person, rate).left -= bytes
     },
     async wait(person, signal) {
-      if (!rate) return 0
-      const { left } = account(person, rate)
-      if (left >= 0) return 0
-      const needed = (-left / rate.bytesPerSecond) * 1000
+      const needed = owedMs(person)
+      if (needed === 0) return 0
       if (signal.aborted) return needed
       await new Promise<void>(resolve => {
         const done = (): void => {

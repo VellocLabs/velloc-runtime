@@ -130,7 +130,11 @@ export function readStreamReply(value: unknown, row: string): ModelShareStreamRe
 
 export const isNeedFull = (value: unknown): boolean => isDict(value) && value.ok === false && value.needFull === true
 
-export const isMore = (value: unknown): boolean => isDict(value) && value.ok === true && value.more === true
+/** How long to wait before the next piece when the answer asks for one; null for any other answer. */
+export function readMore(value: unknown): { waitSeconds: number } | null {
+  if (!isDict(value) || value.ok !== true || value.more !== true) return null
+  return { waitSeconds: secondsOf(value.waitSeconds) ?? 0 }
+}
 export const isNeedPieces = (value: unknown): boolean => isDict(value) && value.ok === false && value.needPieces === true
 
 export function readStartReply(value: unknown): ModelShareStreamStartReply | null {

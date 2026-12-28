@@ -1,8 +1,9 @@
 /**
  * Contract: collects the pieces of a person's large request (F-47). One
- * unfinished request per person; it goes after a while without a next piece,
- * or when a piece of another request comes. A piece that is already here is
- * taken as read, so that sending goes on after a lost connection.
+ * unfinished request per person; it goes after a while without a new piece, or
+ * when a piece of another request comes. A piece that is already here is taken
+ * as read, so that sending goes on after a lost connection, but keeps nothing
+ * alive.
  *
  * Security: nothing is known of the text until it is whole; its size is
  * limited per request and for everyone, and its hash has to match.
@@ -51,12 +52,10 @@ export function createPieceCollector(limits: PieceLimits): PieceCollector {
         }
         mine.parts.push(part)
         mine.bytes += part.byteLength
-      }
-      if (mine.parts.length < pieces) {
         clearTimeout(mine.timer)
         mine.timer = setTimeout(() => drop(person), limits.idleMs)
-        return 'more'
       }
+      if (mine.parts.length < pieces) return 'more'
       drop(person)
       const whole = concatBytes(...mine.parts)
       return (await requestHash(whole)) === message ? { text: new TextDecoder().decode(whole) } : 'missing'

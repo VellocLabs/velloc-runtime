@@ -29,7 +29,7 @@ export type Sent = {
 }
 
 export type Pair = {
-  send(conversation: Conversation): Promise<Sent>
+  send(conversation: Conversation, signal?: AbortSignal): Promise<Sent>
   state: ShareState
   credentialId: string
   provider: FakeProvider
@@ -77,7 +77,7 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
   const caller = { connectionId: 'c', credentialId: person.id, signal: new AbortController().signal }
 
   const live: LiveConnection = {
-    async request(action, payload) {
+    async request(action, payload, { signal }) {
       const received = JSON.parse(text(payload)) as Record<string, unknown>
       if (action !== 'streamStart') return sharer[action === 'streamRead' ? 'read' : 'cancel'](caller, received)
       sent.how.push('piece' in received ? 'piece' : 'diff' in received ? 'change' : 'whole')
@@ -91,7 +91,10 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
           throw new RuntimeRequestError(error as WireError, 'modelShare.streamStart')
         }
       }
-      const answer = await (pair.between ? pair.between(received, pass) : pass())
+      const gone = new Promise<never>((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new RuntimeRequestError({ code: 'cancelled', message: 'aborted' } as WireError, 'modelShare.streamStart')))
+      })
+      const answer = await Promise.race([pair.between ? pair.between(received, pass) : pass(), gone])
       for (const call of pair.provider.calls.slice(before)) call.push([usageDelta(1, 1)], true)
       return answer
     },
@@ -109,12 +112,12 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
       await sharer.dispose()
       sharer = make()
     },
-    async send(conversation) {
+    async send(conversation, signal = new AbortController().signal) {
       sent = { how: [], bytes: 0, wholeBytes: 0, payloads: [], failure: null, exact: false }
       let whole: unknown
       const before = pair.provider.calls.length
       await source.run({ providerId: 'shared.1', model: model.row, ...conversation } as never, model.row, {
-        signal: new AbortController().signal,
+        signal,
         checkOutgoing: body => { whole = JSON.parse(new TextDecoder().decode(body)) },
         answered: () => undefined,
         push: () => undefined,

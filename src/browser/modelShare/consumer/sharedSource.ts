@@ -2,8 +2,8 @@
  * Contract: sends one model request to a sharer and passes the reply on
  * (F-47). It is the consumer's end of `modelShare.streamStart`, `streamRead`
  * and `streamCancel`. A reply that breaks off is an error, never a short
- * answer. A connection found dead before the request goes out is replaced
- * once; a request that went out is never sent again, since the sharer may have
+ * answer. A connection found dead before the request goes out is
+ * replaced; a request that went out is never sent again, since the sharer may have
  * taken it, unless the sharer says that it did not (`sendRequest`).
  *
  * One person's requests go out one after the other, from every conversation:
@@ -29,8 +29,8 @@ import type { SharedProviderRecord } from './sharedProviders'
 
 /** What the sharer accepts in one request; checked here so that a larger one is not sent for nothing. */
 const REQUEST_BYTES_MAX = 12 * 1024 * 1024
-/** Lost connections a request in pieces goes on after. */
-const RESUMES_MAX = 3
+/** Lost connections a request goes on after while nothing of it can have been taken. */
+const RECONNECTS_MAX = 3
 const READ_WAIT_MS = 15_000
 const READ_TIMEOUT_MS = 40_000
 const CANCEL_TIMEOUT_MS = 5_000
@@ -146,26 +146,16 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       if (exchange.signal.aborted) return
       const outgoing: Outgoing = { person: record.credentialId, row, request, whole }
 
-      let replaced = false
-      for (let resumes = 0; ; ) {
+      for (let reconnects = 0; ; reconnects += 1) {
         let ending: Ending | 'not_started' | 'interrupted'
-        let fresh = true
         try {
-          ending = await ports.connection(providerId).use((live, made) => {
-            fresh = made
-            return exchangeOver(live, made, outgoing, exchange)
-          })
+          ending = await ports.connection(providerId).use((live, fresh) => exchangeOver(live, fresh, outgoing, exchange))
         } catch (error) {
           if (!(error instanceof LinkError)) throw error
           ending = { failure: error.failure }
         }
-        if (ending === 'interrupted' && resumes < RESUMES_MAX && !exchange.signal.aborted) {
-          resumes += 1
-          continue
-        }
         if (ending !== 'not_started' && ending !== 'interrupted') return finish(ending)
-        if (ending === 'interrupted' || fresh || replaced || exchange.signal.aborted) return finish({ failure: 'sharer_offline' })
-        replaced = true
+        if (reconnects === RECONNECTS_MAX || exchange.signal.aborted) return finish({ failure: 'sharer_offline' })
       }
     },
   }
