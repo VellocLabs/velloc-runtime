@@ -4290,7 +4290,7 @@ export const fr: Messages = {
   'modelSharing.enable': 'Partager des modèles',
   'modelSharing.statusOn': 'Activé',
   'modelSharing.statusOffShort': 'Désactivé',
-  'modelSharing.close': 'Fermer Partage de modèles',
+  'modelSharing.close': 'Fermer cette page',
   'modelSharing.statusOffKept': 'Le partage de modèles est désactivé. Les personnes que vous avez invitées pourront de nouveau utiliser vos modèles quand vous l’activerez.',
   'modelSharing.offReturnHint': 'Après avoir fermé cet écran, activez le partage dans Paramètres, sous Fournisseurs de modèles, pour revenir ici.',
   'modelSharing.statusStarting': 'Connexion au relais…',

@@ -4265,7 +4265,7 @@ export const es: Messages = {
   'modelSharing.enable': 'Compartir modelos',
   'modelSharing.statusOn': 'Activado',
   'modelSharing.statusOffShort': 'Desactivado',
-  'modelSharing.close': 'Cerrar Uso compartido de modelos',
+  'modelSharing.close': 'Cerrar esta página',
   'modelSharing.statusOffKept': 'El uso compartido de modelos está desactivado. Las personas que invitó podrán volver a usar sus modelos cuando lo active.',
   'modelSharing.offReturnHint': 'Cuando cierre esta pantalla, active el uso compartido en Configuración, en Proveedores de modelos, para volver aquí.',
   'modelSharing.statusStarting': 'Conectando con el servidor de retransmisión…',

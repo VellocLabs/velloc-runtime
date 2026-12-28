@@ -4193,7 +4193,7 @@ export const ja: Messages = {
   'modelSharing.enable': 'モデルを共有',
   'modelSharing.statusOn': 'オン',
   'modelSharing.statusOffShort': 'オフ',
-  'modelSharing.close': 'モデル共有を閉じる',
+  'modelSharing.close': 'このページを閉じる',
   'modelSharing.statusOffKept': 'モデル共有はオフです。オンにすると、招待した人が再びあなたのモデルを使えるようになります。',
   'modelSharing.offReturnHint': 'この画面を閉じた後に戻るには、「設定」の「モデルプロバイダ」で共有をオンにしてください。',
   'modelSharing.statusStarting': '中継サーバーに接続しています…',

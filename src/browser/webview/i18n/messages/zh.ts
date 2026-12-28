@@ -4133,7 +4133,7 @@ export const zh: Messages = {
   'modelSharing.enable': '共享模型',
   'modelSharing.statusOn': '已开启',
   'modelSharing.statusOffShort': '已关闭',
-  'modelSharing.close': '关闭模型共享界面',
+  'modelSharing.close': '关闭此页面',
   'modelSharing.statusOffKept': '模型共享已关闭。重新开启后，你邀请过的人可以再次使用你的模型。',
   'modelSharing.offReturnHint': '关闭此界面后，如需回到这里，请在“设置”的“模型服务商”中开启共享。',
   'modelSharing.statusStarting': '正在连接中继服务器…',

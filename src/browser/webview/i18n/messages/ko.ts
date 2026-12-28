@@ -4181,7 +4181,7 @@ export const ko: Messages = {
   'modelSharing.enable': '모델 공유하기',
   'modelSharing.statusOn': '켜짐',
   'modelSharing.statusOffShort': '꺼짐',
-  'modelSharing.close': '모델 공유 닫기',
+  'modelSharing.close': '이 페이지 닫기',
   'modelSharing.statusOffKept': '모델 공유가 꺼져 있습니다. 다시 켜면 초대한 사람이 내 모델을 다시 사용할 수 있습니다.',
   'modelSharing.offReturnHint': '이 화면을 닫은 뒤 다시 돌아오려면 설정의 "모델 제공업체"에서 공유를 켜세요.',
   'modelSharing.statusStarting': '중계 서버에 연결하는 중…',

@@ -4266,7 +4266,7 @@ export const de: Messages = {
   'modelSharing.enable': 'Modelle teilen',
   'modelSharing.statusOn': 'An',
   'modelSharing.statusOffShort': 'Aus',
-  'modelSharing.close': 'Modell-Sharing schließen',
+  'modelSharing.close': 'Diese Seite schließen',
   'modelSharing.statusOffKept': 'Das Modell-Sharing ist aus. Eingeladene Personen können deine Modelle wieder verwenden, sobald du es aktivierst.',
   'modelSharing.offReturnHint': 'Wenn du diese Ansicht geschlossen hast, aktiviere das Teilen in den Einstellungen unter „Modellanbieter“, um hierher zurückzukehren.',
   'modelSharing.statusStarting': 'Verbindung zum Relay wird hergestellt …',

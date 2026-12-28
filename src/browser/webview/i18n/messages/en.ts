@@ -4322,7 +4322,7 @@ export const en = {
   'modelSharing.enable': 'Share models',
   'modelSharing.statusOn': 'On',
   'modelSharing.statusOffShort': 'Off',
-  'modelSharing.close': 'Close Model sharing',
+  'modelSharing.close': 'Close this page',
   'modelSharing.statusOffKept':
     'Model sharing is off. People you invited can use your models again when you turn it on.',
   'modelSharing.offReturnHint':

@@ -78,7 +78,7 @@ export function ModelSharingScreen({ source, transport, onOpenSettings }: ModelS
               ref={titleRef}
               id="model-sharing-title"
               tabIndex={-1}
-              className="min-w-0 flex-1 truncate font-semibold text-[22px] leading-tight tracking-tight outline-none"
+              className="min-w-0 truncate font-semibold text-[22px] leading-tight tracking-tight outline-none"
             >
               {t('modelSharing.title')}
             </h1>
@@ -90,7 +90,15 @@ export function ModelSharingScreen({ source, transport, onOpenSettings }: ModelS
                 <SharingSwitch state={state} conn={conn} label={t('modelSharing.enable')} testId="model-sharing-switch" />
               </>
             ) : null}
-            <Button variant="ghost" size="icon-sm" onClick={close} aria-label={t('modelSharing.close')} data-testid="model-sharing-close">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="ms-auto"
+              onClick={close}
+              aria-label={t('modelSharing.close')}
+              title={t('modelSharing.close')}
+              data-testid="model-sharing-close"
+            >
               <XIcon className="size-4" />
             </Button>
           </div>
