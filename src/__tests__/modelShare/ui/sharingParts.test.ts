@@ -3,11 +3,16 @@ import { describe, expect, it } from 'vitest'
 import type { SharedUsageRow } from '../../../browser/modelShare/sharer/usageRows'
 import { createTranslate } from '../../../browser/webview/i18n/translate'
 import { allowanceDraft, allowanceUnits, endsAt, endsDraft, nameProblem, shareTextOf } from '../../../browser/webview/modelSharing/InviteDialogs'
-import { ago, dayOrClock, money, unitsOf } from '../../../browser/webview/modelSharing/sharingFormat'
+import { ago, dayOrClock, listed, money, unitsOf } from '../../../browser/webview/modelSharing/sharingFormat'
 import { usageByPerson } from '../../../browser/webview/modelSharing/UsageGroup'
 import { DAY, DOLLAR, NOW } from './rig'
 
 const t = createTranslate('en')
+
+it('names stand apart in every language', () => {
+  expect(listed(['Acme Large', 'Acme Small'], 'de')).toBe('Acme Large, Acme Small')
+  expect(listed(['Acme Large', 'Acme Small'], 'zh-CN')).toBe('Acme Large、Acme Small')
+})
 
 describe('amounts', () => {
   it('reads a typed amount, and refuses what is not one', () => {

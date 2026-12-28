@@ -159,7 +159,7 @@ function A2uiFeeder({
   boardModel?: Record<string, unknown>
   onBoardTouched: () => void
   messages: readonly Message[]
-  submitActionMessage?: (prompt: string) => Promise<void>
+  submitActionMessage?: (prompt: string) => Promise<boolean | void>
   busy: boolean
   actionHandlerRef: React.MutableRefObject<SurfaceActionHandler | null>
 }) {
@@ -449,7 +449,7 @@ export const A2uiProviderHost = memo(function A2uiProviderHost({
 }: {
   sessionId: string
   messages: readonly Message[]
-  submitActionMessage?: (prompt: string) => Promise<void>
+  submitActionMessage?: (prompt: string) => Promise<boolean | void>
   busy: boolean
   /** An app session's surfaces (F-40); undefined for any other session. */
   appBoard?: AppBoard

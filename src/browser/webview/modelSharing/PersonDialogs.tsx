@@ -8,8 +8,9 @@ import type { InviteView, SharerView } from '../../modelShare/sharer/sharerView'
 import type { ShareTier } from '../../modelShare/wire'
 import { useT } from '../i18n'
 import {
-  AllowanceField, allowanceDraft, allowanceUnits, endsAt, endsDraft, EndsField, NameField, nameProblem, namesTaken, type EndsDraft,
+  AllowanceField, allowanceDraft, allowanceUnits, endsAt, endsDraft, EndsField, nameProblem, namesTaken, type EndsDraft,
 } from './InviteDialogs'
+import { NameField } from './fields'
 import { ActFailure } from './parts'
 import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
 

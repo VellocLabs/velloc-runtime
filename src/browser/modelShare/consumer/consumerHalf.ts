@@ -20,6 +20,7 @@ import {
 } from '../../../models/drivers/runtimeProviders'
 import { putProviderUsage } from '../../../models/drivers/providerUsageService'
 import { setSharedModelSource } from '../../../models/drivers/sharedModelStream'
+import { SHARED_PROVIDER_ICON_SVG } from '../../../config/sharedProviderId'
 import type { PlanUsageSnapshot } from '../../../models/usage/planUsage'
 import type { RuntimeContext } from '../../runtimeHub/types'
 import { wireError } from '../../runtimeProtocol'
@@ -128,6 +129,7 @@ export async function startConsumerHalf(
     return {
       config: { providerId: id, filterMode: 'passthrough', models: [] },
       label,
+      iconSvg: SHARED_PROVIDER_ICON_SVG,
       sharedBy,
       runtimeOnly: true,
       shareable: false,
@@ -188,11 +190,12 @@ export async function startConsumerHalf(
   return {
     state: () => ({ providers: service.present().map(record => viewOf(record, service.isChecking(record.id))) }),
     async act(action, payload) {
-      const { id, text, name } = (payload ?? {}) as { id?: unknown; text?: unknown; name?: unknown }
+      const { id, text, name, displayName } = (payload ?? {}) as Record<'id' | 'text' | 'name' | 'displayName', unknown>
       const given = isText(name) ? name : undefined
       if (action === 'preview' && isText(text)) return service.preview(text)
-      if (action === 'add' && isText(text)) return service.add(text, given)
+      if (action === 'add' && isText(text)) return service.add(text, given, isText(displayName) ? displayName : undefined)
       if (action === 'check' && isText(id)) return service.check(id)
+      if (action === 'acceptAutoRun' && isText(id)) return service.acceptAutoRun(id).then(() => ({ ok: true }))
       if (action === 'replaceInvite' && isText(id) && isText(text)) return service.replaceInvite(id, text, given)
       throw wireError('bad_payload', `sharedProviders.${action}: not a request this action takes`)
     },

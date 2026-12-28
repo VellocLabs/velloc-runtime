@@ -21,8 +21,11 @@ export type SharedProviderView = {
   onlineAt: number | null
   /** Set while the invite is still to be redeemed; unix seconds. */
   redeemBy: number | null
+  /** The invite still to be redeemed has several places. */
+  severalPlaces: boolean
+  autoRunAccepted: boolean
   allowance: { tier: ShareTier; perDay: number; usedPercent: number; resetsAt: number; sharingEnds: number } | null
-  models: { row: string; displayName: string; contextLength: number }[]
+  models: { row: string; displayName: string; contextLength: number; effortCapped: boolean }[]
 }
 export type SharedProvidersState = { providers: SharedProviderView[] }
 
@@ -36,6 +39,8 @@ export function viewOf(record: SharedProviderRecord, checking: boolean): SharedP
     checkedAt: record.checkedAt,
     onlineAt: record.onlineAt,
     redeemBy: record.waiting?.useBy ?? null,
+    severalPlaces: record.waiting?.name !== undefined,
+    autoRunAccepted: record.autoRunAccepted,
     allowance: offer && {
       tier: offer.tier,
       perDay: offer.dailyAllowance,
@@ -43,7 +48,7 @@ export function viewOf(record: SharedProviderRecord, checking: boolean): SharedP
       resetsAt: offer.resetsAt,
       sharingEnds: offer.sharingEnds,
     },
-    models: (offer?.models ?? []).map(({ row, displayName, contextLength }) => ({ row, displayName, contextLength })),
+    models: (offer?.models ?? []).map(({ row, displayName, contextLength, effortCapped }) => ({ row, displayName, contextLength, effortCapped })),
   }
 }
 

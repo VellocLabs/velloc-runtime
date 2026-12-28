@@ -347,7 +347,9 @@ export const ComposerAction: FC<{ enterSends?: boolean; isForeground?: boolean }
               // transcript's last message was nothing it knows how to resume),
               // re-arm — the click accomplished nothing, and a permanently dead
               // button would be worse than a re-clickable one.
-              Promise.resolve(onContinueConversation?.()).catch(() => {
+              Promise.resolve(onContinueConversation?.()).then(sent => {
+                if (sent === false) setContinuePending(false);
+              }).catch(() => {
                 setContinuePending(false);
               });
             }}

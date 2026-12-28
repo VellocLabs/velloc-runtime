@@ -154,6 +154,7 @@ import { ThreadErrorBanner } from './ThreadErrorBanner'
 import { hasGenerativeToolParts } from './generativeToolParts'
 import { useThreadApprovalContexts } from './useThreadApprovalContexts'
 import { useComposerSubmit } from './useComposerSubmit'
+import { useAskedFirst, useSharedAutoApproveNotice } from './sharedProviders/useSharedAutoApproveNotice'
 import { useThreadTranscriptMessages } from './useThreadTranscriptMessages'
 import { useThreadPanelContexts } from './useThreadPanelContexts'
 import { usePendingMessageJumpReveal } from './usePendingMessageJumpReveal'
@@ -462,6 +463,24 @@ function InteractiveAssistantUiThread({
     sessionCardsPopoverOpen,
     onSessionCardsPopoverClose,
   })
+  const configuredCatalog = useMemo(
+    () =>
+      state.snapshot
+        ? createConfiguredModelCatalog(state.snapshot.modelCatalog)
+        : undefined,
+    [state.snapshot],
+  )
+  const { confirmSend, notice: sharedAutoApproveNotice } = useSharedAutoApproveNotice({
+    providerId: state.snapshot?.currentSelection?.providerId,
+    catalog: configuredCatalog,
+    permissionMode: state.snapshot?.currentPermissionMode,
+    isForeground: activeSessionId == null || state.snapshot?.sessionId === activeSessionId,
+  })
+  const resubmitPrompt = useAskedFirst(confirmSend, submitPrompt)
+  const sendActionMessage = useAskedFirst(confirmSend, submitActionMessage)
+  // `BrowserRuntimeClient.continueConversation` submits a hidden `isMeta` continuation, never
+  // a visible user turn. Absent ⇒ Continue stays hidden.
+  const handleContinueConversation = useAskedFirst(confirmSend, continueConversation)
   const {
     continueInCodeCall,
     setContinueInCodeCall,
@@ -474,8 +493,8 @@ function InteractiveAssistantUiThread({
     state,
     readOnly,
     onUnarchive,
-    submitPrompt,
-    submitActionMessage,
+    submitPrompt: resubmitPrompt ?? submitPrompt,
+    submitActionMessage: sendActionMessage,
     onContinueInCode,
     onForkFromMessage,
     onForkAfterMessage,
@@ -495,13 +514,6 @@ function InteractiveAssistantUiThread({
   const clearRestoreComposerText = useCallback(
     () => setRestoreComposerText(null),
     [],
-  )
-  const configuredCatalog = useMemo(
-    () =>
-      state.snapshot
-        ? createConfiguredModelCatalog(state.snapshot.modelCatalog)
-        : undefined,
-    [state.snapshot],
   )
   const hasValidProvider =
     state.snapshot !== null &&
@@ -627,6 +639,8 @@ function InteractiveAssistantUiThread({
     state,
     activeSessionId: sendSessionId,
   })
+  const giveBackRef = useRef<(text: string, files: readonly File[]) => void>(() => {})
+  const giveBack = useCallback((text: string, files: readonly File[]) => giveBackRef.current(text, files), [])
   const {
     passageStore,
     onNew,
@@ -647,6 +661,8 @@ function InteractiveAssistantUiThread({
     setProviderPrompt,
     setRestoreComposerText,
     sendHold: composerSendHold,
+    confirmSend,
+    giveBack,
   })
 
   const messages = useThreadTranscriptMessages({
@@ -825,11 +841,13 @@ function InteractiveAssistantUiThread({
 
   const {
     removeInjectMessageRestoringFiles,
+    giveBackMessage,
   } = useInjectRestoreFiles({
     state,
     runtime,
     onRemoveInjectMessage,
   })
+  giveBackRef.current = giveBackMessage
 
   const {
     handleOpenSettings,
@@ -841,10 +859,6 @@ function InteractiveAssistantUiThread({
     openSettings,
     t,
   })
-
-  // `BrowserRuntimeClient.continueConversation` submits a hidden `isMeta` continuation, never
-  // a visible user turn. Absent ⇒ Continue stays hidden.
-  const handleContinueConversation = continueConversation
 
   // Compute if conversation is resumable using helper from sessionStorage
   const isResumable = useMemo(() => {
@@ -913,6 +927,7 @@ function InteractiveAssistantUiThread({
                 onCancel={handleBypassCancel}
               />
             ) : null}
+            {sharedAutoApproveNotice}
             {/* Plan approval lives in the composer footer (PlanApprovalFooterControl) and the
                 right-side PlanDetailsPanel. */}
             <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
@@ -1024,7 +1039,7 @@ function InteractiveAssistantUiThread({
                         <A2uiProviderHost
                           sessionId={sessionId}
                           messages={state.transcriptMessages}
-                          submitActionMessage={onUnarchive ? undefined : submitActionMessage}
+                          submitActionMessage={onUnarchive ? undefined : sendActionMessage}
                           busy={state.status === 'submitting'}
                           appBoard={appBoard}
                         >

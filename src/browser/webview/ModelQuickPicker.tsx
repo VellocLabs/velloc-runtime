@@ -37,6 +37,7 @@ import {
 import { activeModelLabel, findActiveModel } from "./activeModel";
 import { useProviderUsage } from "./providerUsageStore";
 import { ProviderIcon } from "./ProviderIcon";
+import { SharedOfflineMark } from "./sharedProviders/SharedRow";
 import { isRouterProvider, routeMemberName } from "./routeDisplay";
 import { isPickableProvider } from "../../models/drivers/providerRouter";
 import { CUSTOM_PROVIDER_ID_PREFIX } from "../../config/customProviderRegistry";
@@ -514,6 +515,9 @@ function ModelQuickPickerImpl({
                   {t("settings.models.customBadge")}
                 </Badge>
               ) : null}
+              {active?.provider.shared ? (
+                <SharedBadge testId={`${testIdPrefix}-model-picker-shared-badge`} />
+              ) : null}
               {selection?.thinkingTier ? (
                 <Badge variant="muted" size="sm">
                   {tierLabel(selection.thinkingTier)}
@@ -620,6 +624,12 @@ function ModelQuickPickerImpl({
                     >
                       {t("settings.models.customBadge")}
                     </Badge>
+                  ) : null}
+                  {provider.shared ? (
+                    <>
+                      <SharedBadge testId={`${testIdPrefix}-provider-shared-badge-${provider.id}`} />
+                      <SharedOfflineMark id={provider.id} testId={`${testIdPrefix}-provider-offline-${provider.id}`} />
+                    </>
                   ) : null}
                   {providerMenu ? (
                     <ProviderHeaderMenu
@@ -770,6 +780,16 @@ function ModelQuickPickerImpl({
  * Footer description of the hovered (else active) model: name, context window and price,
  * then its provider's quota. Unknowns are left out; only provider usage is fetched.
  */
+/** The models are another person's (F-47). */
+function SharedBadge({ testId }: { testId: string }) {
+  const t = useT();
+  return (
+    <Badge variant="muted" size="sm" data-testid={testId}>
+      {t("modelPicker.sharedBadge")}
+    </Badge>
+  );
+}
+
 function ModelDetail({
   provider,
   model,

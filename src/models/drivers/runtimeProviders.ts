@@ -727,6 +727,7 @@ function toCatalogModel(info: ProviderModelInfo): BrowserLlmModel {
   if (row.supportsImageInput === false) model.supportsImageInput = false
   if (info.price) model.price = { ...info.price }
   if (info.free) model.free = true
+  if (info.effortCapped) model.effortCapped = true
   return model
 }
 

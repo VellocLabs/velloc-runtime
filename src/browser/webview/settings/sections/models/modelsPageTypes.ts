@@ -20,7 +20,7 @@ export type OAuthState = {
 };
 
 /** Which of the page's two views is showing — see the component doc. */
-export type PageView = "home" | "edit";
+export type PageView = "home" | "edit" | "add-shared";
 
 /** A provider listed on the home page. */
 export type AddedProviderRow = {
@@ -30,12 +30,14 @@ export type AddedProviderRow = {
   custom: boolean;
   /** Built-ins only — custom providers carry no live verification state. */
   connected: boolean;
-  /** The line under the name: subscription, API key, plugin, router, local or custom. */
+  /** The line under the name: subscription, API key, plugin, router, local, custom or shared. */
   kind: ProviderConnectionKind;
+  /** Who shares it, for a provider of somebody else's (F-47). */
+  sharerName?: string;
 };
 
 /** The provider a Remove / Delete confirmation is for. */
-export type DeleteTarget = { id: string; name: string; custom: boolean };
+export type DeleteTarget = { id: string; name: string; custom: boolean; sharerName?: string };
 
 export type ProviderStatus = "idle" | "verifying" | "ready" | "draft" | "error";
 

@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ProviderIcon } from "../../../ProviderIcon";
+import { SharedRowFacts, SharedRowStatus } from "../../../sharedProviders/SharedRow";
 
 import type { BrowserLlmCatalog } from "../../../../bridge/protocol/nexus_llm";
 import {
@@ -36,6 +37,7 @@ export const CONNECTION_KIND_KEY = {
   router: "settings.models.mod.kindRouter",
   local: "settings.models.kindLocal",
   custom: "settings.models.kindCustom",
+  shared: "settings.models.kindShared",
 } as const satisfies Record<ProviderConnectionKind, string>;
 
 export type ProviderModelCountContext = {
@@ -233,12 +235,12 @@ export function renderProviderListRow(
           >
             {t(CONNECTION_KIND_KEY[row.kind])}
           </span>
-          {renderModelCount(row)}
+          {row.kind === "shared" ? <SharedRowFacts id={row.id} /> : renderModelCount(row)}
         </div>
       </div>
       {/* Connected is the normal state, so it is said quietly (a dot and
           muted text); only a provider that is NOT connected is flagged. */}
-      {row.custom ? null : row.connected ? (
+      {row.kind === "shared" ? <SharedRowStatus id={row.id} /> : row.custom ? null : row.connected ? (
         <span
           className="flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs"
           data-testid={`models-provider-status-${row.id}`}
@@ -351,6 +353,7 @@ export function renderProviderRowMenu(
                 id: row.id,
                 name: row.label,
                 custom: row.custom,
+                sharerName: row.sharerName,
               })
             }
           >

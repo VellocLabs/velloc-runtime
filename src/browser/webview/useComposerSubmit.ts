@@ -29,6 +29,8 @@ export function useComposerSubmit({
   setProviderPrompt,
   setRestoreComposerText,
   sendHold,
+  confirmSend,
+  giveBack,
 }: {
   state: AssistantUiThreadProps['state']
   readOnly: boolean
@@ -46,6 +48,10 @@ export function useComposerSubmit({
   setProviderPrompt: Dispatch<SetStateAction<string | null>>
   setRestoreComposerText: Dispatch<SetStateAction<string | null>>
   sendHold?: ComposerSendHold
+  /** Asked before a message goes out; false hands it back to the composer. */
+  confirmSend?: () => Promise<boolean>
+  /** Puts a message into the composer, beside what was written since it was sent. */
+  giveBack?: (text: string, files: readonly File[]) => void
 }) {
 
   // The composer's quote cards; one store per mounted thread (threads are
@@ -94,6 +100,14 @@ export function useComposerSubmit({
       const handBack = (text: string) => {
         passageStore.restore(takenPassages)
         setRestoreComposerText(text)
+      }
+      if (confirmSend && !(await confirmSend())) {
+        passageStore.restore(takenPassages)
+        giveBack?.(
+          extractTextFromAppendMessage(message),
+          (message.attachments ?? []).flatMap(({ file }) => (file instanceof File ? [file] : [])),
+        )
+        return
       }
       const decision = resolveComposerSendGate({
         snapshot: snapshotRef.current,
@@ -176,6 +190,8 @@ export function useComposerSubmit({
       activeSessionId,
       onSendInForkedSession,
       state.transcriptMessages,
+      confirmSend,
+      giveBack,
     ],
   )
 

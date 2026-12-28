@@ -2,6 +2,7 @@ import { createElement, type ReactElement } from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
 
 import type { ModelSharingState } from '../../../browser/modelShare/modelSharingState'
+import { SHARED_PROVIDERS_TOPIC, type SharedProvidersState, type SharedProviderView } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import type { InviteView, PersonView, SharerView } from '../../../browser/modelShare/sharer/sharerView'
 import { I18nProvider } from '../../../browser/webview/i18n'
 import type { ModelSharingConnection } from '../../../browser/webview/modelSharing/useModelSharing'
@@ -45,11 +46,23 @@ export const sharing = (patch: Partial<ModelSharingState> = {}): ModelSharingSta
   on: true, phase: 'running', noticeRead: true, sharing: view(), ...patch,
 })
 
+export const SHARED_ID = 'shared.0a1b2c3d4e5f'
+export const sharedProvider = (patch: Partial<SharedProviderView> = {}): SharedProviderView => ({
+  id: SHARED_ID, sharerName: 'Sam', status: 'online', checking: false, checkedAt: NOW * 1000, onlineAt: NOW * 1000, redeemBy: null,
+  severalPlaces: false, autoRunAccepted: false,
+  allowance: { tier: 'regular', perDay: 3 * DOLLAR, usedPercent: 38, resetsAt: NOW + 3_600, sharingEnds: NOW + 30 * DAY },
+  models: [{ row: 'r1', displayName: 'Acme Large', contextLength: 200_000, effortCapped: false }], ...patch,
+})
+
 export type FakeConnection = ModelSharingConnection & {
   /** Every request, in order: the action's name and what it was sent. */
   asked: Array<[action: string, payload: unknown]>
   answers: Record<string, unknown>
+  /** How long each request was willing to wait, in the order of `asked`. */
+  waits: Array<number | undefined>
   publish(state: ModelSharingState): void
+  /** What other people share with this person. */
+  publishShared(...providers: SharedProviderView[]): void
   /** The link to the runtime went down or came back. */
   link(status: 'ready' | 'reconnecting'): void
 }
@@ -57,11 +70,15 @@ export type FakeConnection = ModelSharingConnection & {
 /** A runtime that publishes `state` and answers each action from `answers`, else `{ ok: true }`; an Error is thrown. */
 export function fakeConnection(state: ModelSharingState | null, answers: Record<string, unknown> = {}, granted = true): FakeConnection {
   let current = state
+  let shared: SharedProvidersState = { providers: [] }
   const handlers = new Set<(event: { payload: unknown }) => void>()
+  const sharedHandlers = new Set<(event: { payload: unknown }) => void>()
   const watchers = new Set<() => void>()
   const asked: FakeConnection['asked'] = []
+  const waits: FakeConnection['waits'] = []
   const conn = {
     asked,
+    waits,
     answers: { listModels: { models: [], medianPrice: null }, usage: { rows: [] }, ...answers } as Record<string, unknown>,
     state: { status: 'ready' },
     can: () => granted,
@@ -69,14 +86,20 @@ export function fakeConnection(state: ModelSharingState | null, answers: Record<
       watchers.add(watcher)
       return () => watchers.delete(watcher)
     },
-    subscribe: (_topic: string, handler: (event: { payload: unknown }) => void) => {
+    subscribe: (topic: string, handler: (event: { payload: unknown }) => void) => {
+      if (topic === SHARED_PROVIDERS_TOPIC) {
+        sharedHandlers.add(handler)
+        handler({ payload: shared })
+        return () => sharedHandlers.delete(handler)
+      }
       handlers.add(handler)
       if (current) handler({ payload: current })
       return () => handlers.delete(handler)
     },
-    request: async (route: string, payload: unknown) => {
-      const action = route.replace('modelSharing.', '')
+    request: async (route: string, payload: unknown, options?: { timeoutMs?: number }) => {
+      const action = route.slice(route.indexOf('.') + 1)
       asked.push([action, payload])
+      waits.push(options?.timeoutMs)
       const answer = conn.answers[action] ?? { ok: true }
       if (answer instanceof Error) throw answer
       return answer
@@ -84,6 +107,10 @@ export function fakeConnection(state: ModelSharingState | null, answers: Record<
     link(status: 'ready' | 'reconnecting') {
       conn.state = { status }
       act(() => { for (const watcher of [...watchers]) watcher() })
+    },
+    publishShared(...providers: SharedProviderView[]) {
+      shared = { providers }
+      act(() => { for (const handler of [...sharedHandlers]) handler({ payload: shared }) })
     },
     publish(next: ModelSharingState) {
       current = next

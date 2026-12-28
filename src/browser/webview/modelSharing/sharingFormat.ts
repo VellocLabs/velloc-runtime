@@ -54,5 +54,8 @@ export function ago(at: number, now: number, locale: string): string {
   return words.format(-Math.floor(seconds / 86_400), 'day')
 }
 
+/** Names one after the other; no word for "and", so a count can follow. */
+export const listed = (names: readonly string[], locale: string): string => names.join(/^(zh|ja)/.test(locale) ? '、' : ', ')
+
 export const compact = (value: number, locale: string): string =>
   new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(value)

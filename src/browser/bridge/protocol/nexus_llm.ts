@@ -79,6 +79,8 @@ export type BrowserLlmModel = {
   /** The listing prices the model at zero (a gateway's free models).
    *  Guest-internal, like `price`. */
   free?: boolean
+  /** Whoever shares the model leaves its highest thinking tiers out (F-47). Guest-internal. */
+  effortCapped?: boolean
   /**
    * Set by the runtime on a MODEL ENTRY row (config/nexusModelConfig/
    * modelEntries.ts): the row's id is a virtual `<family>@<version>`, and this

@@ -115,6 +115,8 @@ export type ProviderModelInfo = {
   /** The listing's base price, USD per million tokens. Absent = the listing
    *  states none (or a variable one). */
   price?: { input: number; output: number }
+  /** Whoever shares the model leaves its highest thinking tiers out (F-47). */
+  effortCapped?: boolean
   /** One line about the model, shown under its name on the Add models page. */
   description?: LocalizedText
   /** The provider has retired or is retiring the model: the page marks it. */

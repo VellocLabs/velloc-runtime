@@ -6,10 +6,10 @@
  */
 import { createContext, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
-import { currentUiChannel } from '@/branding/updateChannels'
 import type { RuntimeConnection } from '@/browser/runtimeClient/RuntimeConnection'
 
 import { MODEL_SHARING_CAPABILITY, MODEL_SHARING_TOPIC, type ModelSharingState } from '../../modelShare/modelSharingState'
+import { NO_STORE, topicStores, type TopicStore } from './topicStore'
 
 export type ModelSharingConnection = Pick<RuntimeConnection, 'subscribe' | 'request' | 'can' | 'watchLinkState' | 'state'>
 
@@ -19,58 +19,12 @@ export type ModelSharingSource = { conn: ModelSharingConnection; shown: boolean;
 /** Null: this window has no part in sharing (a remote client's page). */
 export const ModelSharingContext = createContext<ModelSharingSource | null>(null)
 
-type Store = { get(): ModelSharingState | null; subscribe(listener: () => void): () => void }
-
-const stores = new WeakMap<ModelSharingConnection, Store>()
-const noStore: Store = { get: () => null, subscribe: () => () => {} }
-
 const isState = (value: unknown): value is ModelSharingState =>
   typeof value === 'object' && value !== null && 'phase' in value && 'sharing' in value
 
-/**
- * One subscription per connection, shared by every reader: the connection
- * replays its snapshot to a topic's first subscriber only. The grant is known
- * once the welcome has landed, so the subscription waits for it.
- */
-function storeFor(conn: ModelSharingConnection): Store {
-  const existing = stores.get(conn)
-  if (existing) return existing
-  let state: ModelSharingState | null = null
-  const listeners = new Set<() => void>()
-  let unsubscribe: (() => void) | undefined
-  let unwatch: (() => void) | undefined
-  const attach = (): void => {
-    if (unsubscribe || !conn.can(MODEL_SHARING_CAPABILITY, 'setOn')) return
-    unsubscribe = conn.subscribe(MODEL_SHARING_TOPIC, event => {
-      if (!isState(event.payload)) return
-      state = event.payload
-      for (const listener of [...listeners]) listener()
-    })
-  }
-  const store: Store = {
-    get: () => state,
-    subscribe(listener) {
-      listeners.add(listener)
-      if (listeners.size === 1) {
-        attach()
-        unwatch = conn.watchLinkState(attach)
-      }
-      return () => {
-        listeners.delete(listener)
-        if (listeners.size > 0) return
-        unwatch?.()
-        unsubscribe?.()
-        unwatch = unsubscribe = undefined
-        state = null
-      }
-    },
-  }
-  stores.set(conn, store)
-  return store
-}
-
-const storeOf = (conn: ModelSharingConnection | null | undefined): Store =>
-  conn && currentUiChannel() === 'beta' ? storeFor(conn) : noStore
+const stores = topicStores(MODEL_SHARING_TOPIC, conn => conn.can(MODEL_SHARING_CAPABILITY, 'setOn'), isState)
+const storeOf = (conn: ModelSharingConnection | null | undefined): TopicStore<ModelSharingState> =>
+  conn ? stores(conn) : NO_STORE
 
 export function useModelSharing(conn: ModelSharingConnection | null | undefined): ModelSharingState | null {
   const store = storeOf(conn)

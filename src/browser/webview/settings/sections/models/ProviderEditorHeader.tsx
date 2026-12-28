@@ -16,6 +16,7 @@ import {
   type CustomProviderRecord,
 } from "../../customProviderHelpers";
 import { modProviderName } from "../ModProviderEditor";
+import { SHARED_PROVIDER_ICON_SVG } from "../../../../../config/sharedProviderId";
 
 /**
  * The editor's header: the way back to home, and WHICH provider this is.
@@ -28,6 +29,7 @@ import { modProviderName } from "../ModProviderEditor";
 export function renderProviderEditorHeader({
   t,
   locale,
+  addingShared,
   creating,
   selectedRecord,
   selectedProvider,
@@ -38,6 +40,8 @@ export function renderProviderEditorHeader({
 }: {
   t: TranslateFn;
   locale: ReturnType<typeof useLocale>;
+  /** The page is the one that adds what another person shares (F-47). */
+  addingShared: boolean;
   creating: boolean;
   selectedRecord: CustomProviderRecord | undefined;
   selectedProvider: BrowserLlmProvider | undefined;
@@ -46,14 +50,18 @@ export function renderProviderEditorHeader({
   catalog: BrowserLlmCatalog | null | undefined;
   requestBack: () => void;
 }) {
-  const editingName = creating
+  const editingName = addingShared
+    ? t("settings.models.shared.addTitle")
+    : creating
     ? t("settings.models.addCustomProviderTitle")
     : selectedRecord
       ? selectedRecord.displayName
       : selectedProvider?.mod
         ? modProviderName(selectedProvider, locale)
         : (selectedProvider?.label ?? selectedId);
-  const editingIconSvg = creating
+  const editingIconSvg = addingShared
+    ? SHARED_PROVIDER_ICON_SVG
+    : creating
     ? resolveCustomProviderIconSvg(draft.providerIcon, catalog)
     : selectedRecord
       ? resolveCustomProviderIconSvg(selectedRecord.providerIcon, catalog)

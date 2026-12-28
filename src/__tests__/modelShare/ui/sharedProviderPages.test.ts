@@ -1,0 +1,260 @@
+// @vitest-environment happy-dom
+import { createElement, type ReactElement } from 'react'
+import { act, cleanup, fireEvent, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { __setUiChannelForTest } from '../../../branding/updateChannels'
+import type { InvitePreview, SharedProviderView } from '../../../browser/modelShare/consumer/sharedProvidersState'
+import { ModelSharingContext } from '../../../browser/webview/modelSharing/useModelSharing'
+import { SettingsBridgeContext, type NexusSettingsBridge } from '../../../browser/webview/nexusSettingsBridge'
+import { AddSharedProvider } from '../../../browser/webview/sharedProviders/AddSharedProvider'
+import { SharedProviderPage } from '../../../browser/webview/sharedProviders/SharedProviderPage'
+import { createTranslate } from '../../../browser/webview/i18n/translate'
+import { endsSoon } from '../../../browser/webview/sharedProviders/sharedTexts'
+import { SharedOfflineMark, SharedRowFacts, SharedRowStatus } from '../../../browser/webview/sharedProviders/SharedRow'
+import { DAY, DOLLAR, NOW, SHARED_ID, fakeConnection, sharedProvider, show, type FakeConnection } from './rig'
+
+beforeEach(() => __setUiChannelForTest('beta'))
+afterEach(() => {
+  cleanup()
+  __setUiChannelForTest(null)
+})
+
+const LINK = 'https://share.velloc.app/#vshare1.secretsecret'
+const readable = (patch: Partial<Extract<InvitePreview, { ok: true }>> = {}): InvitePreview => ({
+  ok: true, sharerName: 'Sam', modelNames: ['Acme Large', 'Acme Small'], modelCount: 2, perDay: 3 * DOLLAR, useBy: NOW + 5 * DAY,
+  sharingEnds: NOW + 30 * DAY, nameNeeded: false, needsApproval: false, sameSharer: [], ...patch,
+})
+const within = (conn: FakeConnection, child: ReactElement) =>
+  createElement(ModelSharingContext.Provider, { value: { conn, shown: false, open: () => {}, close: () => {} } }, child)
+const names = (conn: FakeConnection) => conn.asked.map(([action]) => action)
+const field = (id: string) => screen.getByTestId(id) as HTMLInputElement
+const enter = (id: string, value: string) => act(async () => { fireEvent.change(field(id), { target: { value } }) })
+const press = (id: string) => act(async () => { fireEvent.click(screen.getByTestId(id)) })
+const problem = () => screen.queryByTestId('shared-invite-problem')?.textContent ?? null
+
+describe('adding what somebody shares', () => {
+  const open = async (answers: Record<string, unknown>, patch: Partial<Parameters<typeof AddSharedProvider>[0]> = {}) => {
+    const conn = fakeConnection(null, answers)
+    const onAdded = vi.fn()
+    await show(within(conn, createElement(AddSharedProvider, {
+      conn, isNameTaken: name => name === 'Taken', labelOf: () => 'My Sam', onCancel: () => {}, onAdded, ...patch,
+    })))
+    return { conn, onAdded }
+  }
+
+  it('shows what the invite says and stops there', async () => {
+    const { conn } = await open({ preview: readable({ modelCount: 5, needsApproval: true }) })
+    expect(field('shared-add-confirm').disabled).toBe(true)
+    await enter('shared-invite', LINK)
+    const page = screen.getByTestId('shared-add-page').textContent!
+    for (const said of ['Acme Large, Acme Small and 3 more', 'About $3.00 of use a day', 'What you are trusting Sam with',
+      'Sam lets you in before you can use these models.']) expect(page).toContain(said)
+    expect(names(conn)).toEqual(['preview'])
+  })
+
+  it('does not leave the invite readable in the box', async () => {
+    await open({ preview: readable() })
+    await enter('shared-invite', LINK)
+    expect(field('shared-invite').value).not.toContain('secret')
+  })
+
+  it('contacts the sharer once it is pressed, and says how it went', async () => {
+    const { conn, onAdded } = await open({ preview: readable(), add: { ok: true, id: SHARED_ID, status: 'online' } })
+    await enter('shared-invite', LINK)
+    expect(field('shared-provider-name').value).toBe('Sam')
+    await enter('shared-provider-name', ' Sam at work ')
+    await press('shared-add-confirm')
+    expect(conn.asked.at(-1)).toEqual(['add', { text: LINK, displayName: 'Sam at work' }])
+    expect(onAdded).toHaveBeenCalledWith({ ok: true, id: SHARED_ID, status: 'online', name: 'Sam at work', sharerName: 'Sam' })
+  })
+
+  it('asks who the person is when the invite has several places', async () => {
+    const { conn } = await open({ preview: readable({ nameNeeded: true }), add: { ok: false, refusal: 'no_places_left' } })
+    await enter('shared-invite', LINK)
+    await press('shared-add-confirm')
+    expect(names(conn)).not.toContain('add')
+    expect(screen.getByTestId('shared-add-page').textContent).toContain('Enter your name.')
+    await enter('shared-your-name', 'Ada')
+    await press('shared-add-confirm')
+    expect(conn.asked.at(-1)).toEqual(['add', { text: LINK, displayName: 'Sam', name: 'Ada' }])
+    expect(problem()).toBe('This invite has no places left. Ask Sam for a new one.')
+  })
+
+  it('waits longer than the runtime may need, and cannot be cancelled once the sharer is asked', async () => {
+    let answer!: (outcome: unknown) => void
+    const { conn } = await open({ preview: readable(), add: new Promise(resolve => { answer = resolve }) })
+    await enter('shared-invite', LINK)
+    await press('shared-add-confirm')
+    expect(conn.waits.at(-1)).toBeGreaterThan(90_000)
+    expect(field('shared-add-cancel').disabled).toBe(true)
+    await act(async () => answer({ ok: false, refusal: 'relay_unreachable' }))
+    expect(field('shared-add-cancel').disabled).toBe(false)
+  })
+
+  it('proposes the name from the profile, which can be changed', async () => {
+    const conn = fakeConnection(null, { preview: readable({ nameNeeded: true }) })
+    const bridge = {
+      request: async () => ({ values: { callName: 'Ada' }, source: 'file' }), subscribeEvents: () => () => {},
+    } as unknown as NexusSettingsBridge
+    await show(createElement(SettingsBridgeContext.Provider, { value: bridge }, createElement(AddSharedProvider, {
+      conn, isNameTaken: () => false, labelOf: () => undefined, onCancel: () => {}, onAdded: () => {},
+    })))
+    await enter('shared-invite', LINK)
+    expect(field('shared-your-name').value).toBe('Ada')
+    await enter('shared-your-name', 'Ada L.')
+    expect(field('shared-your-name').value).toBe('Ada L.')
+  })
+
+  it('takes no name another provider has', async () => {
+    await open({ preview: readable() })
+    await enter('shared-invite', LINK)
+    await enter('shared-provider-name', 'Taken')
+    expect(field('shared-add-confirm').disabled).toBe(true)
+  })
+
+  it.each<[InvitePreview, string]>([
+    [{ ok: false, problem: 'notAnInvite' }, "This isn't a sharing invite."],
+    [{ ok: false, problem: 'incomplete' }, 'This invite link is incomplete.'],
+    [{ ok: false, problem: 'newerVersion' }, 'This invite needs a newer version of'],
+    [{ ok: false, problem: 'own_invite', sharerName: 'Sam' }, 'This invite was made on this computer.'],
+    [{ ok: false, problem: 'already_added', sharerName: 'Sam', providerId: SHARED_ID }, 'You already added this invite as My Sam.'],
+    [{ ok: false, problem: 'past_deadline', sharerName: 'Sam', useBy: NOW - DAY }, 'This invite was not used in time.'],
+  ])('says what is wrong with %o', async (preview, said) => {
+    await open({ preview })
+    await enter('shared-invite', LINK)
+    expect(problem()).toContain(said)
+    expect(field('shared-add-confirm').disabled).toBe(true)
+  })
+
+  it('says so when the runtime cannot be asked', async () => {
+    const { onAdded } = await open({ preview: readable(), add: new Error('gone') })
+    await enter('shared-invite', LINK)
+    await press('shared-add-confirm')
+    expect(problem()).not.toBeNull()
+    expect(onAdded).not.toHaveBeenCalled()
+  })
+})
+
+describe('the page of a shared provider', () => {
+  const open = async (provider: SharedProviderView, answers: Record<string, unknown> = {}) => {
+    const conn = fakeConnection(null, answers)
+    conn.publishShared(provider)
+    const onRename = vi.fn()
+    await show(within(conn, createElement(SharedProviderPage, {
+      id: SHARED_ID, name: 'Sam', isNameTaken: name => name === 'Taken', labelOf: () => undefined, onRename, onRemove: () => {},
+    })))
+    return { conn, onRename }
+  }
+  const state = () => screen.getByTestId('shared-state').textContent!
+
+  it('checks once when it opens and then only when asked to', async () => {
+    const { conn } = await open(sharedProvider())
+    expect(conn.asked).toEqual([['check', { id: SHARED_ID }]])
+    conn.publishShared(sharedProvider({ status: 'offline' }))
+    expect(names(conn)).toEqual(['check'])
+    await press('shared-refresh')
+    expect(names(conn)).toEqual(['check', 'check'])
+  })
+
+  it('shows the allowance as a part, the end and the models', async () => {
+    await open(sharedProvider({ models: [{ row: 'r1', displayName: 'Acme Large', contextLength: 200_000, effortCapped: true }] }))
+    expect(state()).toContain('Sam is online.')
+    expect(state()).toContain('38% used')
+    expect(state()).toContain('Shared until')
+    expect(screen.getByTestId('shared-models').textContent).toContain('Acme Large')
+    expect(screen.getByTestId('shared-provider-page').textContent).toContain('Sam limits the effort these models can use.')
+  })
+
+  it.each<[Partial<SharedProviderView>, string, boolean]>([
+    [{ status: 'offline' }, 'is not running.', false],
+    [{ status: 'paused' }, "Sam's sharing is paused.", false],
+    [{ status: 'awaiting_approval' }, 'Sam has not let you in yet.', false],
+    [{ status: 'waiting', redeemBy: NOW + DAY, allowance: null, models: [], checkedAt: null }, 'Waiting for Sam.', false],
+    [{ status: 'relay_unreachable' }, "Can't reach the relay.", false],
+    [{ status: 'version_mismatch' }, 'is a different version.', false],
+    [{ status: 'ended' }, 'Sharing ended', false],
+    [{ status: 'stopped' }, 'Sam stopped sharing with you.', true],
+    [{ status: 'invite_used' }, 'This invite was already used.', true],
+    [{ status: 'invite_used', severalPlaces: true }, 'This invite has no places left.', true],
+    [{ status: 'invite_invalid' }, 'This invite is not valid.', true],
+    [{ status: 'invite_lapsed', redeemBy: NOW - DAY }, 'This invite was not used in time.', true],
+  ])('says what %o means, and offers a new invite first where only that helps', async (patch, said, replace) => {
+    await open(sharedProvider(patch))
+    expect(state()).toContain(said)
+    expect(screen.getByTestId('shared-state').contains(screen.getByTestId('shared-replace'))).toBe(replace)
+  })
+
+  it('counts the days to the end by the calendar', () => {
+    const at = (day: number, hour: number) => Math.floor(new Date(2027, 2, day, hour).getTime() / 1000)
+    const said = (ends: number) => {
+      const provider = sharedProvider()
+      return endsSoon({ ...provider, allowance: { ...provider.allowance!, sharingEnds: ends } }, { t: createTranslate('en'), locale: 'en', now: at(10, 22) })
+    }
+    expect(said(at(10, 23))).toContain('ends today')
+    expect(said(at(11, 1))).toContain('ends tomorrow')
+    expect(said(at(12, 1))).toContain('ends in 2 days')
+    expect(said(at(18, 1))).toBeNull()
+  })
+
+  it('keeps the provider when its invite is replaced', async () => {
+    const { conn } = await open(sharedProvider({ status: 'stopped' }), {
+      preview: readable(), replaceInvite: { ok: false, refusal: 'other_sharer' },
+    })
+    await press('shared-replace')
+    await enter('shared-invite', LINK)
+    await press('shared-replace-confirm')
+    expect(conn.asked.at(-1)).toEqual(['replaceInvite', { id: SHARED_ID, text: LINK }])
+    expect(problem()).toBe('This invite is from someone else. Add it as a new provider instead.')
+    conn.answers.replaceInvite = { ok: true, id: SHARED_ID, status: 'online' }
+    await press('shared-replace-confirm')
+    expect(screen.queryByTestId('shared-replace-dialog')).toBeNull()
+  })
+
+  it('saves another name when the field is left, but none that is taken or empty', async () => {
+    const { onRename } = await open(sharedProvider())
+    for (const name of ['Taken', '  ', 'Sam at work']) {
+      await enter('shared-provider-name', name)
+      fireEvent.blur(field('shared-provider-name'))
+    }
+    expect(onRename.mock.calls).toEqual([['Sam at work']])
+  })
+})
+
+describe('the row and the mark in the picker', () => {
+  const row = async (provider: SharedProviderView) => {
+    const conn = fakeConnection(null)
+    conn.publishShared(provider)
+    const { container } = await show(within(conn, createElement('div', null,
+      createElement(SharedRowFacts, { id: SHARED_ID }), createElement(SharedRowStatus, { id: SHARED_ID }),
+      createElement(SharedOfflineMark, { id: SHARED_ID, testId: 'offline' }))))
+    return { conn, text: container.textContent! }
+  }
+
+  it('say what the last check found and start none', async () => {
+    const { conn, text } = await row(sharedProvider())
+    expect(text).toContain('62% left today')
+    expect(text).toContain('Online · checked')
+    expect(conn.asked).toEqual([])
+  })
+
+  it.each<[Partial<SharedProviderView>, string]>([
+    [{ status: 'allowance_used_up' }, 'Used up for today'],
+    [{ status: 'waiting', checkedAt: null }, 'Waiting for Sam'],
+    [{ status: 'awaiting_approval' }, 'Waiting for Sam to let you in'],
+    [{ status: 'paused' }, 'Paused · checked'],
+    [{ status: 'stopped' }, 'Sharing ended'],
+    [{ checkedAt: null }, 'Not checked yet'],
+    [{ checking: true }, 'Checking…'],
+  ])('say %o in words', async (patch, said) => {
+    expect((await row(sharedProvider(patch))).text).toContain(said)
+  })
+
+  it('call a sharer offline in the picker only while that is recent', async () => {
+    await row(sharedProvider({ status: 'offline' }))
+    expect(screen.queryByTestId('offline')).not.toBeNull()
+    cleanup()
+    await row(sharedProvider({ status: 'offline', checkedAt: (NOW - 1_200) * 1000 }))
+    expect(screen.queryByTestId('offline')).toBeNull()
+  })
+})

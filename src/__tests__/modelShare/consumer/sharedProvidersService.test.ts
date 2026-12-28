@@ -39,6 +39,20 @@ describe('adding a provider from an invite', () => {
     expect(sharer.relay.urls.every(url => url.startsWith(`${RELAY_BASE}/r/`))).toBe(true)
   })
 
+  it('is called what this person called it, and remembers their answer about running tools', async () => {
+    const { link } = await sharer.invite()
+    await consumer.service.add(link, undefined, "  Sam's desk ")
+    expect(consumer.entries.get(only().id)).toBe("Sam's desk")
+    expect(only()).toMatchObject({ sharerName: 'Sam', autoRunAccepted: false })
+    await consumer.service.acceptAutoRun(only().id)
+    expect(only().autoRunAccepted).toBe(true)
+  })
+
+  it.each(['   ', 'x'.repeat(101)])('is called like the sharer when the name given will not do', async displayName => {
+    await consumer.service.add((await sharer.invite()).link, undefined, displayName)
+    expect(consumer.entries.get(only().id)).toBe('Sam')
+  })
+
   it('keeps neither the redeem code nor any private key in the file', async () => {
     const { link, row } = await sharer.invite()
     await consumer.service.add(link)

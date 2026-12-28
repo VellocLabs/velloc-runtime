@@ -37,7 +37,7 @@ describe('useComposerSubmit — a command the shell takes', () => {
       runConfig: undefined,
     }) as unknown as AppendMessage
 
-  function submitHook(intercept: (text: string) => boolean) {
+  function submitHook(intercept: (text: string) => boolean, asked: Partial<Parameters<typeof useComposerSubmit>[0]> = {}) {
     const submitComposerMessage = vi.fn(async () => {})
     const setRestoreComposerText = vi.fn()
     const interceptComposerText = vi.fn(intercept)
@@ -58,6 +58,7 @@ describe('useComposerSubmit — a command the shell takes', () => {
         findViewport: () => null,
         setProviderPrompt: vi.fn(),
         setRestoreComposerText,
+        ...asked,
       }),
     )
     return { onNew: result.current.onNew, submitComposerMessage, setRestoreComposerText, interceptComposerText }
@@ -68,6 +69,16 @@ describe('useComposerSubmit — a command the shell takes', () => {
     await hook.onNew(message('/marketplace add acme/tools'))
     expect(hook.interceptComposerText).toHaveBeenCalledWith('/marketplace add acme/tools')
     expect(hook.submitComposerMessage).not.toHaveBeenCalled()
+    expect(hook.setRestoreComposerText).not.toHaveBeenCalled()
+  })
+
+  it('a message the person takes back is not sent, and returns with its files', async () => {
+    const giveBack = vi.fn()
+    const file = new File(['x'], 'shot.png', { type: 'image/png' })
+    const hook = submitHook(() => false, { confirmSend: async () => false, giveBack })
+    await hook.onNew(message('look at this', [{ id: 'a1', file }]))
+    expect(hook.submitComposerMessage).not.toHaveBeenCalled()
+    expect(giveBack).toHaveBeenCalledWith('look at this', [file])
     expect(hook.setRestoreComposerText).not.toHaveBeenCalled()
   })
 

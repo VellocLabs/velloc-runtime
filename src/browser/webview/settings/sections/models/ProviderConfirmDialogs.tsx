@@ -101,7 +101,9 @@ export function renderDeleteProviderDialog({
                 })}
           </DialogTitle>
           <DialogDescription>
-            {deleteTarget?.custom === false
+            {deleteTarget?.sharerName !== undefined
+              ? t("settings.models.shared.removeBody", { name: deleteTarget.sharerName })
+              : deleteTarget?.custom === false
               ? t("settings.models.removeProviderDescription", {
                   name: deleteTarget.name,
                 })

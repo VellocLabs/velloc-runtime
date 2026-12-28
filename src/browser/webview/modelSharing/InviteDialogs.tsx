@@ -3,11 +3,10 @@
  * whoever holds it join, so it is copied and never drawn in full.
  */
 import { CopyIcon } from 'lucide-react'
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { writeClipboard } from '@/utils/clipboard'
 
@@ -18,22 +17,13 @@ import type { SharerView } from '../../modelShare/sharer/sharerView'
 import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
 import type { TranslateFn } from '../i18n/translate'
+import { TIER_AMOUNTS, TIER_LABELS } from './allowance'
+import { Field, Hint, NameField } from './fields'
 import { ActFailure, AmountField, ChoiceSelect } from './parts'
-import { day, money, typedAmount, UNITS_PER_DOLLAR, unitsOf } from './sharingFormat'
+import { day, money, typedAmount, unitsOf } from './sharingFormat'
 import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
 
 const DAY_SECONDS = 86_400
-const TIER_AMOUNTS = {
-  light: 1 * UNITS_PER_DOLLAR,
-  regular: 3 * UNITS_PER_DOLLAR,
-  generous: 10 * UNITS_PER_DOLLAR,
-} as const satisfies Partial<Record<ShareTier, number>>
-const TIER_LABELS: Record<ShareTier, MessageKey> = {
-  light: 'modelSharing.allowance.light',
-  regular: 'modelSharing.allowance.regular',
-  generous: 'modelSharing.allowance.generous',
-  custom: 'modelSharing.limits.custom',
-}
 const TIERS: readonly ShareTier[] = ['light', 'regular', 'generous', 'custom']
 
 // ---- a daily allowance -------------------------------------------------------
@@ -164,62 +154,6 @@ export function nameProblem(name: string, taken: ReadonlySet<string>, t: Transla
   if (!isDisplayText(name, SHARE_NAME_MAX)) return t('modelSharing.people.nameTooLong')
   return taken.has(name) ? t(takenKey, { name }) : null
 }
-
-export function NameField({
-  label,
-  hint,
-  value,
-  onChange,
-  problem,
-  placeholder,
-  testId,
-}: {
-  label: string
-  hint: string
-  value: string
-  onChange: (value: string) => void
-  problem: string | null
-  placeholder?: string
-  testId: string
-}) {
-  const id = useId()
-  return (
-    <Field id={id} label={label}>
-      <Input
-        id={id}
-        value={value}
-        autoComplete="off"
-        placeholder={placeholder}
-        onChange={event => onChange(event.target.value)}
-        aria-invalid={problem !== null}
-        aria-describedby={`${id}-hint`}
-        data-testid={testId}
-      />
-      {problem ? (
-        <p id={`${id}-hint`} role="alert" className="text-destructive text-xs">
-          {problem}
-        </p>
-      ) : (
-        <p id={`${id}-hint`} className="text-muted-foreground text-xs">
-          {hint}
-        </p>
-      )}
-    </Field>
-  )
-}
-
-function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="font-medium text-sm">
-        {label}
-      </label>
-      {children}
-    </div>
-  )
-}
-
-const Hint = ({ children }: { children: ReactNode }) => <p className="text-muted-foreground text-xs">{children}</p>
 
 // ---- the link -----------------------------------------------------------------------
 

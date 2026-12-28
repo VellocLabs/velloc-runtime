@@ -25,8 +25,8 @@ export function useThreadMessageActions({
   state: AssistantUiThreadProps['state']
   readOnly: boolean
   onUnarchive: AssistantUiThreadProps['onUnarchive']
-  submitPrompt: AssistantUiThreadProps['submitPrompt']
-  submitActionMessage: AssistantUiThreadProps['submitActionMessage']
+  submitPrompt: (prompt: string) => Promise<boolean | void>
+  submitActionMessage: ((prompt: string) => Promise<boolean | void>) | undefined
   onContinueInCode: AssistantUiThreadProps['onContinueInCode']
   onForkFromMessage: AssistantUiThreadProps['onForkFromMessage']
   onForkAfterMessage: AssistantUiThreadProps['onForkAfterMessage']
@@ -42,7 +42,7 @@ export function useThreadMessageActions({
   // resubmitting the prompt: resubmitting appended a duplicate user bubble
   // (and payload turn) on every retry. See resolveProviderApiErrorRetryAction.
   const handleRetryProviderApiError = useCallback(
-    async (retryPrompt: string) => {
+    async (retryPrompt: string): Promise<boolean | void> => {
       if (readOnly) return
       if (
         resolveProviderApiErrorRetryAction(
@@ -50,12 +50,11 @@ export function useThreadMessageActions({
           retryPrompt,
         ) === 'resume'
       ) {
-        await (submitActionMessage ?? submitPrompt)(
+        return await (submitActionMessage ?? submitPrompt)(
           PROVIDER_API_ERROR_RESUME_PROMPT,
         )
-        return
       }
-      await submitPrompt(retryPrompt)
+      return await submitPrompt(retryPrompt)
     },
     [state.transcriptMessages, submitActionMessage, submitPrompt],
   )

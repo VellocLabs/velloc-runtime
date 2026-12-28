@@ -73,7 +73,7 @@ export const ProviderApiErrorCard: FC = () => {
 
   // Disable the button the instant it's clicked: the retry resubmits the
   // prompt as a new turn, and a second click before that turn's state lands
-  // would double-submit. No need to re-enable — once the retried turn
+  // would double-submit. Re-enabled only when nothing was sent — once the retried turn
   // streams, this card is superseded and unmounts (the adapter renders only
   // the trailing API-error card), taking this state with it.
   const [retrying, setRetrying] = useState(false);
@@ -82,7 +82,9 @@ export const ProviderApiErrorCard: FC = () => {
     if (!retryPrompt || retrying) return;
     setRetrying(true);
     if (onRetryProviderApiError) {
-      void onRetryProviderApiError(retryPrompt);
+      void Promise.resolve(onRetryProviderApiError(retryPrompt)).then((sent) => {
+        if (sent === false) setRetrying(false);
+      });
       return;
     }
     composer.setText(retryPrompt);

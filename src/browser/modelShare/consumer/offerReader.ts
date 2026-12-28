@@ -104,6 +104,7 @@ export function modelsOfOffer(offer: ModelShareOffer | null): ProviderModelInfo[
     supportsPdfInput: row.pdfs,
     ...(row.thinkingTiers.length > 0 ? { thinkingTiers: [...row.thinkingTiers] } : {}),
     ...(row.defaultThinkingTier !== null ? { defaultThinkingTier: row.defaultThinkingTier } : {}),
+    ...(row.effortCapped ? { effortCapped: true } : {}),
     ...(row.price ? { price: { input: row.price.input, output: row.price.output } } : {}),
   }))
 }

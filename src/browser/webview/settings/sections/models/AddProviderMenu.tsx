@@ -33,6 +33,9 @@ export const ADD_CUSTOM_PROVIDER_VALUE = "__add_custom_provider__";
  */
 export const ADD_OPENCODE_ZEN_VALUE = "__add_opencode_zen__";
 
+/** Dropdown value for "+ Use a shared model…": it opens the page an invite is pasted on (F-47). */
+export const USE_SHARED_MODEL_VALUE = "__use_shared_model__";
+
 export type AddProviderMenuContext = {
   addFromMenu: (value: string) => void;
   addMenuOpen: boolean;
@@ -44,6 +47,8 @@ export type AddProviderMenuContext = {
   addableGateways: BrowserLlmProvider[];
   addablePlugins: BrowserLlmProvider[];
   locale: Locale;
+  /** Whether models other people share can be added here. */
+  canAddShared: boolean;
 };
 
 /**
@@ -55,7 +60,7 @@ export type AddProviderMenuContext = {
 export function renderAddProviderMenu(
   {
     addFromMenu, addMenuOpen, setAddMenuOpen, setHighlightAddMenu, t,
-    highlightAddMenu, addableVendors, addableGateways, addablePlugins, locale
+    highlightAddMenu, addableVendors, addableGateways, addablePlugins, locale, canAddShared
   }: AddProviderMenuContext,
 ) {
   return (
@@ -127,6 +132,14 @@ export function renderAddProviderMenu(
         >
           {t("settings.models.addCustomProvider")}
         </SelectItem>
+        {canAddShared ? (
+          <SelectItem
+            value={USE_SHARED_MODEL_VALUE}
+            data-testid="models-add-shared"
+          >
+            {t("settings.models.shared.addMenu")}
+          </SelectItem>
+        ) : null}
         {OPENCODE_ZEN_ENABLED ? (
           <SelectItem
             value={ADD_OPENCODE_ZEN_VALUE}

@@ -23,6 +23,7 @@ import {
   createProvidersReadGate,
   isProvidersChangedEvent,
   providersRemove,
+  providersUpsert,
   providersSetActive,
   providersFreshModelIds,
 } from "../clients";
@@ -78,6 +79,7 @@ import {
 import {
   ADD_CUSTOM_PROVIDER_VALUE,
   ADD_OPENCODE_ZEN_VALUE,
+  USE_SHARED_MODEL_VALUE,
   renderAddProviderMenu,
 } from "./models/AddProviderMenu";
 import type {
@@ -94,6 +96,11 @@ import {
   renderProviderRowMenu,
 } from "./models/ProviderListRow";
 import type { ApiKeyRowState } from "./models/ApiKeyLabel";
+import { isSharedProviderId } from "../../../../config/sharedProviderId";
+import { AddSharedProvider } from "../../sharedProviders/AddSharedProvider";
+import { SharedProviderPage } from "../../sharedProviders/SharedProviderPage";
+import { addedText } from "../../sharedProviders/sharedTexts";
+import { useSharedProvidersConnection } from "../../sharedProviders/useSharedProviders";
 import { renderCustomProviderEditor } from "./models/CustomProviderEditor";
 import { renderBuiltInProviderEditor } from "./models/BuiltInProviderEditor";
 import { providerStatusPresentation } from "./models/providerStatusPresentation";
@@ -236,6 +243,7 @@ export function ModelsSection({
   );
   // A dirty custom draft is blocking the way back to home.
   const [leaveConfirmOpen, setLeaveConfirmOpen] = React.useState(false);
+  const sharedConn = useSharedProvidersConnection();
   const [addedNotice, setAddedNotice] = React.useState<string | null>(null);
   const [nameError, setNameError] = React.useState<string | null>(null);
 
@@ -371,7 +379,9 @@ export function ModelsSection({
   // broker's evidence too.
   const isProviderAdded = React.useCallback(
     (p: BrowserLlmProvider) =>
-      p.mod
+      p.shared
+        ? true
+        : p.mod
         ? p.mod.state === "plugin-missing" || isModProviderAdded(configs[p.id])
         : isBuiltInProviderAdded(configs[p.id], registry[p.id]),
     [configs, registry],
@@ -385,10 +395,15 @@ export function ModelsSection({
           label: p.mod ? modProviderName(p, locale) : p.label,
           iconSvg: p.iconSvg,
           custom: false,
-          connected: p.mod
+          sharerName: p.shared?.sharerName,
+          connected: p.shared
+            ? true
+            : p.mod
             ? isModProviderConnected(configs[p.id])
             : isBuiltInProviderConnected(configs[p.id], registry[p.id]),
-          kind: isRouterMod(p.mod)
+          kind: p.shared
+            ? ("shared" as const)
+            : isRouterMod(p.mod)
             ? ("router" as const)
             : p.mod
               ? ("plugin" as const)
@@ -424,6 +439,8 @@ export function ModelsSection({
     if (view !== "home" || !bridge || !configsLoaded || !addedIdsKey) return;
     let cancelled = false;
     for (const id of addedIdsKey.split("\n")) {
+      // Its row says what the last check found; showing the page asks nobody.
+      if (isSharedProviderId(id)) continue;
       void providersFreshModelIds(bridge, id)
         .catch(
           (error): FreshModelIds => ({
@@ -920,6 +937,10 @@ export function ModelsSection({
       beginCreate("opencode-zen");
       return;
     }
+    if (value === USE_SHARED_MODEL_VALUE) {
+      setView("add-shared");
+      return;
+    }
     openRouterApp(value, openEditor, true);
   };
   const openProvider = (id: string) => openRouterApp(id, openEditor);
@@ -958,9 +979,12 @@ export function ModelsSection({
     // built-in. A custom id is unknown to the host, so the route is a no-op
     // there — but it costs nothing and covers a build that DOES know the id
     // natively.
-    await providerAuthReset(transport, target.id).catch(() => {
-      /* route not in this binary — settings.json removal below still runs */
-    });
+    // A shared provider has none: its key is the sharer's.
+    if (!isSharedProviderId(target.id)) {
+      await providerAuthReset(transport, target.id).catch(() => {
+        /* route not in this binary — settings.json removal below still runs */
+      });
+    }
     await providersRemove(bridge, target.id);
     // The stored config is gone, so there is nothing left to enforce — see
     // `doReset`.
@@ -1000,7 +1024,7 @@ export function ModelsSection({
       {
         addFromMenu, addMenuOpen, setAddMenuOpen, setHighlightAddMenu, t,
         highlightAddMenu, addableVendors, addableGateways, addablePlugins,
-        locale
+        locale, canAddShared: sharedConn !== null
       },
     );
 
@@ -1068,8 +1092,8 @@ export function ModelsSection({
 
   const renderEditorHeader = () =>
     renderProviderEditorHeader({
-      t, locale, creating, selectedRecord, selectedProvider, selectedId,
-      draft, catalog, requestBack,
+      t, locale, addingShared: view === "add-shared", creating, selectedRecord,
+      selectedProvider, selectedId, draft, catalog, requestBack,
     });
 
   const renderCustomEditor = () =>
@@ -1095,6 +1119,37 @@ export function ModelsSection({
       onChanged={reload}
       peers={routerPeers}
       onConnectProvider={connectAnotherProvider}
+    />
+  );
+
+  const labelOf = (id: string) => providers.find((p) => p.id === id)?.label;
+  const renderAddShared = () =>
+    sharedConn ? (
+      <AddSharedProvider
+        conn={sharedConn}
+        isNameTaken={(name) => isProviderNameTaken(name, configs, builtInLabels)}
+        labelOf={labelOf}
+        onCancel={goHome}
+        onAdded={(added) => {
+          goHome();
+          setAddedNotice(addedText(added, t));
+          void reload();
+        }}
+      />
+    ) : null;
+  const renderSharedPage = (provider: BrowserLlmProvider, sharerName: string) => (
+    <SharedProviderPage
+      key={provider.id}
+      id={provider.id}
+      name={provider.label}
+      isNameTaken={(name) => isProviderNameTaken(name, configs, builtInLabels, provider.id)}
+      labelOf={labelOf}
+      onRename={(displayName) =>
+        void providersUpsert(bridge, provider.id, { source: "shared", displayName }).finally(reload)
+      }
+      onRemove={() =>
+        setDeleteTarget({ id: provider.id, name: provider.label, custom: false, sharerName })
+      }
     />
   );
 
@@ -1128,8 +1183,12 @@ export function ModelsSection({
 
         {view === "home"
           ? null
+          : view === "add-shared"
+            ? renderAddShared()
           : isCustomSelection
             ? renderCustomEditor()
+          : selectedProvider?.shared
+            ? renderSharedPage(selectedProvider, selectedProvider.shared.sharerName)
             : selectedId
               ? renderBuiltInEditor()
               : null}

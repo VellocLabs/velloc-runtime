@@ -73,6 +73,23 @@ describe('a shared provider in the runtime', () => {
     expect(JSON.stringify(half.state())).not.toMatch(/knock|room|credential|redeemCode/)
   })
 
+  it('takes a name with the invite, and keeps that tools may run unasked', async () => {
+    const added = (await half.act('add', { text: (await sharer.invite()).link, displayName: 'My friend' })) as AddOutcome & { ok: true }
+    expect(row(added.id)).toMatchObject({ label: 'My friend' })
+    await half.act('acceptAutoRun', { id: added.id })
+    expect(half.state()).toMatchObject({ providers: [{ autoRunAccepted: true }] })
+    half.dispose()
+    half = await start()
+    expect(half.state()).toMatchObject({ providers: [{ autoRunAccepted: true }] })
+  })
+
+  it('says of a model whether its highest thinking tiers were left out', async () => {
+    const id = await add()
+    const offered = half.state().providers[0]!.models[0]!
+    expect(row(id)!.models[0]!.effortCapped ?? false).toBe(offered.effortCapped)
+    expect(offered.effortCapped).toBe(true)
+  })
+
   it('follows a name the person gives it', async () => {
     const id = await add()
     setRuntimeProviderConfigs({ [id]: { source: 'shared', displayName: 'My friend' } })

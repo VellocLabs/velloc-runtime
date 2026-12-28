@@ -1,0 +1,207 @@
+/**
+ * Contract: one shared provider's own page (F-47). Opening it checks once;
+ * after that only *Refresh* does, so the relay does not see this person there
+ * all the time. There is nothing to set up: whose key and which provider
+ * answers is the sharer's, and is not known here.
+ */
+import { TriangleAlertIcon } from 'lucide-react'
+import { useCallback, useContext, useEffect, useState } from 'react'
+
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+
+import type { SharedProviderView } from '../../modelShare/consumer/sharedProvidersState'
+import { useLocale, useT } from '../i18n'
+import { NameField } from '../modelSharing/fields'
+import { Fold, UseBar, useNow } from '../modelSharing/parts'
+import { compact, day } from '../modelSharing/sharingFormat'
+import { ModelSharingContext, type ModelSharingConnection } from '../modelSharing/useModelSharing'
+import { usePlanResetText } from '../planUsageLabels'
+import { SettingsSection } from '../settings/SettingsSubpageLayout'
+import { AllowanceLines, TrustParagraphs } from './facts'
+import { ReplaceInviteDialog } from './ReplaceInviteDialog'
+import { ToneDot } from './SharedRow'
+import { checkedLine, endsSoon, showsModels, stateCard } from './sharedTexts'
+import { askSharedProviders, useSharedProvider } from './useSharedProviders'
+
+export type SharedProviderPageProps = {
+  id: string
+  name: string
+  isNameTaken: (name: string) => boolean
+  labelOf: (id: string) => string | undefined
+  onRename: (name: string) => void
+  onRemove: () => void
+}
+
+export function SharedProviderPage(props: SharedProviderPageProps) {
+  const t = useT()
+  const conn = useContext(ModelSharingContext)?.conn
+  const view = useSharedProvider(props.id)
+  return (
+    <div className="flex flex-col gap-6" data-testid="shared-provider-page">
+      {conn && view ? <State {...props} conn={conn} view={view} /> : null}
+      <RenameField {...props} />
+      <div className="flex justify-end">
+        <Button
+          variant="outline"
+          size="sm"
+          className="text-destructive"
+          onClick={props.onRemove}
+          data-testid="shared-remove"
+        >
+          {t('settings.models.shared.remove')}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function State({ id, conn, view, labelOf }: SharedProviderPageProps & { conn: ModelSharingConnection; view: SharedProviderView }) {
+  const t = useT()
+  const locale = useLocale()
+  const now = useNow()
+  const resetText = usePlanResetText()
+  const [failed, setFailed] = useState(false)
+  const [replacing, setReplacing] = useState(false)
+  const check = useCallback(() => {
+    setFailed(false)
+    askSharedProviders(conn, 'check', { id }).catch(() => setFailed(true))
+  }, [conn, id])
+  useEffect(check, [check])
+
+  const words = { t, locale, now }
+  const name = view.sharerName
+  const card = stateCard(view, words)
+  const line = checkedLine(view, words)
+  const soon = endsSoon(view, words)
+  const { allowance } = view
+  const current = allowance !== null && showsModels(view)
+  const used = allowance && allowance.resetsAt > now ? Math.round(allowance.usedPercent) : null
+  const pasteNew = (
+    <Button variant="outline" size="sm" onClick={() => setReplacing(true)} data-testid="shared-replace">
+      {t('settings.models.shared.replaceInvite')}
+    </Button>
+  )
+  return (
+    <>
+      <section
+        className={cn(
+          'flex flex-col gap-4 rounded-xl border px-4 py-3.5 text-sm',
+          card.tone === 'warn' ? 'border-warning/30 bg-warning/10' : 'border-border/70 bg-card',
+        )}
+        data-testid="shared-state"
+        data-status={view.status}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-1 basis-64 gap-2.5" role="status">
+            {card.tone === 'warn'
+              ? <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+              : <ToneDot tone={card.tone} className="mt-1.5" />}
+            <div className="min-w-0">
+              <p>{card.text}</p>
+              {line ? <p className="text-muted-foreground text-xs">{line}</p> : null}
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            {card.replace ? pasteNew : null}
+            <Button variant="outline" size="sm" disabled={view.checking} onClick={check} data-testid="shared-refresh">
+              {t('settings.models.shared.refresh')}
+            </Button>
+          </div>
+        </div>
+        {failed ? <p role="alert" className="text-destructive text-xs">{t('modelSharing.actionFailed')}</p> : null}
+        {current ? (
+          <div className="flex flex-col gap-2">
+            <h3 className="font-medium">{t('settings.models.shared.allowanceTitle')}</h3>
+            {used !== null ? (
+              <UseBar
+                used={allowance.usedPercent}
+                limit={100}
+                text={[t('settings.models.shared.allowanceUsed', { pct: used }), resetText(allowance.resetsAt * 1000, now * 1000)]
+                  .filter(Boolean)
+                  .join(' · ')}
+              />
+            ) : null}
+            <AllowanceLines units={allowance.perDay} />
+          </div>
+        ) : null}
+        {current && allowance.sharingEnds > 0 ? (
+          <div>
+            <p>{t('settings.models.shared.sharedUntil', { date: day(allowance.sharingEnds, now, locale) })}</p>
+            {soon ? <p className="text-warning text-xs">{soon}</p> : null}
+          </div>
+        ) : null}
+      </section>
+      <SettingsSection title={t('settings.models.shared.previewModels')} description={t('settings.models.shared.modelsHint', { name })}>
+        <Models view={view} />
+      </SettingsSection>
+      <div className="flex flex-col gap-1 text-muted-foreground text-sm">
+        <p>{t('settings.models.shared.trustSummary', { name })}</p>
+        <Fold title={t('settings.models.shared.trustTitle', { name })} testId="shared-trust-open">
+          <div className="flex flex-col gap-2">
+            <TrustParagraphs name={name} />
+          </div>
+        </Fold>
+      </div>
+      {card.replace ? null : <div>{pasteNew}</div>}
+      {replacing ? (
+        <ReplaceInviteDialog id={id} sharerName={name} conn={conn} labelOf={labelOf} onClose={() => setReplacing(false)} />
+      ) : null}
+    </>
+  )
+}
+
+function Models({ view }: { view: SharedProviderView }) {
+  const t = useT()
+  const locale = useLocale()
+  if (view.models.length === 0) {
+    return (
+      <p className="text-muted-foreground text-sm">
+        {view.allowance && showsModels(view)
+          ? t('settings.models.shared.modelsEmpty', { name: view.sharerName })
+          : t('settings.models.shared.modelsUnknown')}
+      </p>
+    )
+  }
+  return (
+    <>
+      <ul className="divide-y divide-border/60 rounded-xl border border-border/70 bg-card text-sm" data-testid="shared-models">
+        {view.models.map(({ row, displayName, contextLength }) => (
+          <li key={row} className="flex items-center justify-between gap-4 px-4 py-2.5">
+            <span className="min-w-0 truncate" title={displayName}>{displayName}</span>
+            <span className="shrink-0 text-muted-foreground text-xs">
+              {t('settings.models.contextLabel', { value: compact(contextLength, locale) })}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {view.models.some(model => model.effortCapped) ? (
+        <p className="text-muted-foreground text-xs">{t('settings.models.shared.effortCapped', { name: view.sharerName })}</p>
+      ) : null}
+    </>
+  )
+}
+
+/** Saved when the field is left; an empty one goes back to the name in force. */
+function RenameField({ name, isNameTaken, onRename }: SharedProviderPageProps) {
+  const t = useT()
+  const [draft, setDraft] = useState(name)
+  useEffect(() => setDraft(name), [name])
+  const given = draft.trim()
+  const taken = given !== name && isNameTaken(given)
+  return (
+    <NameField
+      label={t('settings.models.shared.nameLabel')}
+      hint={t('settings.models.shared.nameHint')}
+      value={draft}
+      maxLength={100}
+      onChange={setDraft}
+      onBlur={() => {
+        if (given === '') setDraft(name)
+        else if (given !== name && !taken) onRename(given)
+      }}
+      problem={taken ? t('settings.models.providerNameExists', { name: given }) : null}
+      testId="shared-provider-name"
+    />
+  )
+}

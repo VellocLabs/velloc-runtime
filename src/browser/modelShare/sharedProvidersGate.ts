@@ -50,7 +50,7 @@ export function sharedProviderRemoved(providerId: string): void {
   if (isSharedProviderId(providerId)) onRemoved?.(providerId)
 }
 
-const ACTIONS = ['preview', 'add', 'check', 'replaceInvite'] as const
+const ACTIONS = ['preview', 'add', 'check', 'replaceInvite', 'acceptAutoRun'] as const
 /** An invite link in a longer message still fits; nothing a person pastes is longer. */
 const PAYLOAD_TEXT_MAX = 64 * 1024
 

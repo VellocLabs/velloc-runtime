@@ -50,9 +50,12 @@ export type SharedProvidersService = {
   present(): SharedProviderRecord[]
   isChecking(id: string): boolean
   preview(text: string): Promise<InvitePreview>
-  add(text: string, name?: string): Promise<AddOutcome>
+  /** `name`: what the person calls themselves to the sharer. `displayName`: what they call this provider. */
+  add(text: string, name?: string, displayName?: string): Promise<AddOutcome>
   check(id: string): Promise<CheckOutcome>
   replaceInvite(id: string, text: string, name?: string): Promise<AddOutcome>
+  /** The person agreed to run tools without being asked on this sharer's replies. */
+  acceptAutoRun(id: string): Promise<void>
   /** This person removed the provider. */
   removed(id: string): Promise<void>
   dispose(): void
@@ -63,6 +66,8 @@ type Redeemed = { ok: true; status: SharedProviderStatus } | { ok: false; failur
 type Place = Pick<SharedProviderRecord, 'room' | 'sharerFingerprint' | 'knock' | 'inviteId'> & { redeemCode: string }
 
 const LEAVE_TIMEOUT_MS = 5_000
+/** Longest name this person gives a provider, in code points. */
+const PROVIDER_NAME_MAX = 100
 
 const placeOf = (invite: Invite): Place => ({
   room: base64UrlEncode(invite.room),
@@ -344,7 +349,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   const newId = (): string =>
     SHARED_PROVIDER_ID_PREFIX + Array.from(crypto.getRandomValues(new Uint8Array(6)), byte => byte.toString(16).padStart(2, '0')).join('')
 
-  const add = async (text: string, name: string | undefined): Promise<AddOutcome> => {
+  const add = async (text: string, name: string | undefined, displayName: string | undefined): Promise<AddOutcome> => {
     const usable = await read(text)
     if (!usable.ok) {
       return { ok: false, refusal: usable.problem, ...(usable.providerId !== undefined ? { providerId: usable.providerId } : {}) }
@@ -370,6 +375,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         status: 'waiting',
         checkedAt: null,
         onlineAt: null,
+        autoRunAccepted: false,
       })
     }
     const record = store.get(id)!
@@ -382,7 +388,8 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         return { ok: false, refusal: refusalOf(redeemed.failure) }
       }
     }
-    await ports.writeEntry(id, sharerName)
+    const given = displayName?.trim()
+    await ports.writeEntry(id, isDisplayText(given, PROVIDER_NAME_MAX) ? given : sharerName)
     ports.onChange()
     return { ok: true, id, status: store.get(id)?.status ?? 'waiting' }
   }
@@ -460,9 +467,10 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         sameSharer: present().filter(record => record.sharerFingerprint === usable.place.sharerFingerprint).map(({ id }) => id),
       }
     },
-    add: (text, name) => withModels(inTurn(() => add(text, name))),
+    add: (text, name, displayName) => withModels(inTurn(() => add(text, name, displayName))),
     replaceInvite: (id, text, name) => withModels(inTurn(() => replaceInvite(id, text, name))),
     check,
+    acceptAutoRun: id => store.update(id, { autoRunAccepted: true }),
     removed: id =>
       inTurn(async () => {
         const record = store.get(id)

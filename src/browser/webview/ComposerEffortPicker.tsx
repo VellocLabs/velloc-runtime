@@ -131,6 +131,7 @@ export function ComposerEffortPicker({
   const ctx = React.useContext(SessionEffortContext);
   const t = useT();
   const [open, setOpen] = React.useState(false);
+  const cappedId = React.useId();
   const stopRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
   // The stop the keyboard last moved to. `currentIndex` only advances once the
   // worker re-publishes the snapshot, so a second arrow press before that must
@@ -210,6 +211,9 @@ export function ComposerEffortPicker({
   };
 
   const count = tiers.length;
+  const cappedBy = shown?.provider.shared && shown.model.effortCapped
+    ? shown.provider.shared.sharerName
+    : null;
 
   // A click between stops picks the nearest one.
   const onTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -287,6 +291,7 @@ export function ComposerEffortPicker({
           <div
             role="radiogroup"
             aria-label={t("composerEffort.label")}
+            aria-describedby={cappedBy ? cappedId : undefined}
             tabIndex={-1}
             onKeyDown={onKeyDown}
             onClick={onTrackClick}
@@ -364,6 +369,11 @@ export function ComposerEffortPicker({
                 {t("composerEffort.recommended")}
               </button>
             </div>
+          ) : null}
+          {cappedBy ? (
+            <p id={cappedId} className="mt-2 text-caption text-muted-foreground" data-testid="composer-effort-capped">
+              {t("composerEffort.sharedCapped", { name: cappedBy })}
+            </p>
           ) : null}
         </PopoverContent>
       </Popover>

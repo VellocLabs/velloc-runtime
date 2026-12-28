@@ -71,7 +71,8 @@ export const SessionPhaseProvider = SessionPhaseContext.Provider;
 // composer's send button (`ComposerAction`): while resumable and empty, Send is
 // replaced by "Continue".
 export const ContinueConversationContext = createContext<{
-  onContinueConversation?: () => void | Promise<void>;
+  /** Resolves false when nothing was sent. */
+  onContinueConversation?: () => void | Promise<boolean | void>;
 }>({});
 export const IsResumableContext = createContext<boolean>(false);
 export const LastTerminalReasonContext = createContext<string | undefined>(undefined);

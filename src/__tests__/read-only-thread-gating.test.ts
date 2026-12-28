@@ -124,7 +124,7 @@ describe('AssistantUiThread read-only gating (shutdown tab)', () => {
     expect(THREAD).toMatch(/SnapshotNeedsAnswerProvider value=\{snapshotNeedsAnswer\(state\.snapshot\)\s*\|\|\s*!!onUnarchive\}/)
     expect(MESSAGE_ACTIONS).toContain('onRewindToMessage: readOnly || archived ? undefined : onRewindToMessage')
     expect(MESSAGE_ACTIONS).toContain('onRetryProviderApiError: readOnly || archived ? undefined : handleRetryProviderApiError')
-    expect(THREAD).toContain('submitActionMessage={onUnarchive ? undefined : submitActionMessage}')
+    expect(THREAD).toContain('submitActionMessage={onUnarchive ? undefined : sendActionMessage}')
     expect(THREAD).toContain('<ArchivedSessionProvider value={onUnarchive ? { onUnarchive } : null}>')
     expect(interactivePropsBlock()).toContain('onUnarchive={readOnly ? undefined : onUnarchive}')
     const SHELL = readFileSync(join(SRC, 'browser', 'webview', 'shellSessionThread.tsx'), 'utf8')
