@@ -114,6 +114,12 @@ export type ProviderModHostOptions = {
    * restart starts no worker. Rejections are logged.
    */
   refreshListing?: (providerId: string) => Promise<void>
+  /**
+   * The FIRST scan registered an instance of an `autoCreate` definition: list
+   * its models if it was never listed (just made, or its first listing
+   * failed), since nobody else asks for them. Rejections are logged.
+   */
+  listNeverListed?: (providerId: string) => Promise<void>
   report: (line: string) => void
   /**
    * Whether the person approved a registry- or https-installed plugin's grant.
@@ -514,11 +520,14 @@ ${plugin.name}`
     }
     await this.dropOrphanedBorrows(installed, previousScan, configs)
     await this.dropDepartedSignIns(installed, previousScan, configs)
-    // A provider that came in while the app runs is listed now (never at
-    // boot). Not awaited: the sync must not wait on a module's cold start.
-    if (!first && options.refreshListing) {
+    // A provider that came in while the app runs is listed now; at boot only
+    // a ready-made instance is, once. Not awaited: the sync must not wait on
+    // a module's cold start.
+    const list = first ? options.listNeverListed : options.refreshListing
+    if (list) {
       for (const [id] of adopted) {
-        options.refreshListing(id).catch(error => {
+        if (first && this.registrations.get(id)?.manifest.autoCreate !== true) continue
+        list(id).catch(error => {
           options.report(`${id}: its models could not be listed after it was added: ${error instanceof Error ? error.message : String(error)}`)
         })
       }

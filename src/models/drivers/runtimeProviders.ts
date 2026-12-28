@@ -121,7 +121,8 @@ const inFlight = new Map<string, { task: Promise<RefreshOutcome>; access: string
 /** The last failed listing fetch per provider, cleared by a success or by a
  *  change to what the listing is asked with (`listingAccess`). */
 const failures = new Map<string, { at: number; error: string }>()
-const cacheLoaded = new Set<string>()
+/** The one read of each provider's listing cache; a second caller waits for it. */
+const cacheLoads = new Map<string, Promise<void>>()
 let configs: Record<string, NexusProviderConfig> = {}
 /** settings.json's provider configs have been read (`setRuntimeProviderConfigs`
  *  ran): only then can an entry be written without clobbering a stored one. */
@@ -419,12 +420,19 @@ export async function writeSharedProviderEntry(providerId: string, displayName: 
   await host.writeProviderConfig(providerId, { source: 'shared', displayName })
 }
 
-async function loadCachedListing(providerId: string): Promise<void> {
-  if (isSharedProviderId(providerId)) return
-  if (cacheLoaded.has(providerId) || !host) return
-  cacheLoaded.add(providerId)
+function loadCachedListing(providerId: string): Promise<void> {
+  if (isSharedProviderId(providerId) || !host) return Promise.resolve()
+  let load = cacheLoads.get(providerId)
+  if (!load) {
+    load = readCachedListing(host, providerId)
+    cacheLoads.set(providerId, load)
+  }
+  return load
+}
+
+async function readCachedListing(from: RuntimeProvidersHost, providerId: string): Promise<void> {
   try {
-    const text = await host.readCache(providerId)
+    const text = await from.readCache(providerId)
     if (!text || listings.has(providerId)) return
     const parsed = JSON.parse(text) as Partial<Listing>
     if (!Array.isArray(parsed.models) || typeof parsed.fetchedAt !== 'number') return
@@ -666,6 +674,12 @@ export async function refreshRuntimeProviderModels(
   }
   task.then(clear, clear)
   return task
+}
+
+/** Whether the provider was never listed: no listing in memory or cached, and no model entries. */
+export async function isNeverListed(providerId: string): Promise<boolean> {
+  await loadCachedListing(providerId)
+  return !listings.has(providerId) && providerEntries(providerId).length === 0
 }
 
 /**
@@ -1146,7 +1160,7 @@ export function resetRuntimeProviders(): void {
   resetListedFigures()
   resetProviderModelPool()
   inFlight.clear()
-  cacheLoaded.clear()
+  cacheLoads.clear()
   configs = {}
   host = undefined
   for (const id of runtimeOnlyProviderIds()) {

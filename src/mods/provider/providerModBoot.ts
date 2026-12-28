@@ -7,6 +7,7 @@ import type { ProviderModUpdateService } from '../../pluginHost/providerModUpdat
 import type { BrowserBridgeTransport } from '../../browser/bridge/browserBridgeProtocol'
 import { providerWireBaseUrl } from '../../models/drivers/driverRegistry'
 import {
+  isNeverListed,
   isProviderSetUp,
   onRuntimeProviderConfigsChanged,
   refreshRuntimeProviderModels,
@@ -241,6 +242,11 @@ export async function bootProviderMods(deps: ProviderModBootDeps): Promise<void>
     peers: providerId => (routerIds().includes(providerId) ? runtimePeersTable(providerId) : undefined),
     report,
   })
+  const refreshListing = async (providerId: string): Promise<void> => {
+    const transport = deps.transport?.()
+    if (!transport || !isProviderSetUp(providerId)) return
+    await refreshRuntimeProviderModels(transport, providerId, { pickDefaults: true })
+  }
   host.configure({
     report,
     readText: path => deps.fs.readFile(path, { encoding: 'utf-8' }),
@@ -271,10 +277,9 @@ export async function bootProviderMods(deps: ProviderModBootDeps): Promise<void>
     listModels: calls.listModels,
     verify: calls.verify,
     usage: calls.usage,
-    refreshListing: async providerId => {
-      const transport = deps.transport?.()
-      if (!transport || !isProviderSetUp(providerId)) return
-      await refreshRuntimeProviderModels(transport, providerId, { pickDefaults: true })
+    refreshListing,
+    listNeverListed: async providerId => {
+      if (await isNeverListed(providerId)) await refreshListing(providerId)
     },
   })
   // A router lists its rows over its peers: a change to the set-up providers

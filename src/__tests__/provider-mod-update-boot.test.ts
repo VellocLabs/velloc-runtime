@@ -26,6 +26,8 @@ const fakeService = {
   subscribe: vi.fn(() => () => {}),
 }
 const createService = vi.fn((_deps: unknown) => fakeService)
+/** What a provider module answers to an event raised in it. */
+const moduleCall = vi.fn(async (_providerId: string, _event: string): Promise<{ raised: boolean; value?: unknown }> => ({ raised: false }))
 
 vi.mock('../pluginHost/loadPlugins', async importOriginal => ({
   ...(await importOriginal<typeof import('../pluginHost/loadPlugins')>()),
@@ -55,9 +57,11 @@ vi.mock('../mods/provider/providerModRuntimeFactory', () => ({
     unregister: () => {},
     dispose: () => {},
     status: () => [],
+    call: (providerId: string, event: string) => moduleCall(providerId, event),
   }),
 }))
 
+import { checkPluginDescriptor } from '../pluginHost/manifestValidator'
 import { resetModProviderDefinitions } from '../config/nexusModelConfig/providers'
 import { resetCustomProviderRecords } from '../config/customProviderRegistry'
 import {
@@ -70,7 +74,12 @@ import {
 } from '../mods/provider/providerModBoot'
 import { getProviderModHost } from '../mods/provider/providerModHost'
 import { lendProviderHostSources, resetProviderHostSources } from '../mods/provider/providerHostSources'
-import { resetRuntimeProviders, setRuntimeProviderConfigs } from '../models/drivers/runtimeProviders'
+import {
+  configureRuntimeProviders,
+  isNeverListed,
+  resetRuntimeProviders,
+  setRuntimeProviderConfigs,
+} from '../models/drivers/runtimeProviders'
 import { wipeSettingsMemos } from '../settings/settingsStore'
 import { NEXUS_SETTINGS_VERSION, type NexusProviderConfig } from '../settings/settingsTypes'
 import {
@@ -292,15 +301,16 @@ describe('the ready-made instance a managed definition asks for', () => {
 
   function router(): ActivePlugin {
     const path = '/home/u/.velloc/plugins/acme'
-    const providers = { router: ROUTER, free: FREE }
+    const { manifest, errors } = checkPluginDescriptor({ name: 'acme', version: '1.0.0', providers: { router: ROUTER, free: FREE } })
+    expect(errors).toEqual([])
     return {
       name: 'acme',
-      manifest: { name: 'acme', version: '1.0.0', providers: providers as never },
+      manifest: manifest!,
       path,
       source: 'marketplace:acme@shop',
       installIdentifier: 'acme@shop',
       enabled: true,
-      providers: resolveProviders('acme', path, providers as never),
+      providers: resolveProviders('acme', path, manifest!.providers!),
     }
   }
 
@@ -359,5 +369,108 @@ describe('the ready-made instance a managed definition asks for', () => {
     setRuntimeProviderConfigs({})
     await bootProviderMods({ homeDir: '/home/u', fs: fs as never, transport: () => null })
     expect(writes).toEqual([])
+  })
+
+  describe('its first listing', () => {
+    const POOL = 'mod.acme.free.ab12'
+    const POOL_CONFIG: NexusProviderConfig = {
+      source: 'mod',
+      modOwner: 'acme@shop',
+      modVersion: '1.0.0',
+      definition: 'mod.acme.free',
+      createdAt: 1,
+      credentialMode: 'anonymous',
+    }
+    const transport = { request: vi.fn(async () => ({ ok: false })) } as never
+    const caches = new Map<string, string>()
+
+    /** A run of the app over what `stored` and `caches` hold, settings.json read before the scan. */
+    async function run(readCache = async (id: string) => caches.get(id), beforeBoot = (): void => {}): Promise<void> {
+      scanResult = { enabled: [router()], disabled: [], errors: [] }
+      configureRuntimeProviders({
+        writeProviderConfig: async (id, config) => {
+          stored = { ...stored, [id]: config }
+          setRuntimeProviderConfigs(stored)
+        },
+        readCache,
+        writeCache: async (id, text) => void caches.set(id, text),
+      })
+      setRuntimeProviderConfigs(stored)
+      beforeBoot()
+      await bootProviderMods({ homeDir: '/home/u', fs: settingsFs({}) as never, transport: () => transport })
+      expect(getProviderModHost().registered().map(each => each.definition)).toEqual(['mod.acme.router', 'mod.acme.free'])
+    }
+
+    const listed = (): string[] => moduleCall.mock.calls.filter(([, event]) => event === 'provider.models').map(([id]) => id)
+    const settle = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 20))
+
+    beforeEach(() => {
+      caches.clear()
+      moduleCall.mockImplementation(async () => ({ raised: true, value: [{ id: 'm', supportsTools: true }] }))
+    })
+
+    it('comes with the instance when the plugin is already enabled at the first start', async () => {
+      await run()
+      expect(writes).toHaveLength(1)
+      const id = writes[0]!.id
+      await vi.waitFor(() => expect(caches.has(id)).toBe(true))
+      expect(JSON.parse(caches.get(id)!)).toMatchObject({ models: [{ id: 'm' }] })
+      expect(listed()).toEqual([id])
+      expect(await isNeverListed(id)).toBe(false)
+    })
+
+    it('is asked for again at the next start when it failed', async () => {
+      moduleCall.mockImplementation(async () => {
+        throw new Error('no network')
+      })
+      await run()
+      const id = writes[0]!.id
+      await vi.waitFor(() => expect(listed()).toEqual([id]))
+      await settle()
+      expect(caches.has(id)).toBe(false)
+
+      // The next start: a new realm over the same settings and cache.
+      disposeProviderModBoot()
+      getProviderModHost().dispose()
+      resetModProviderDefinitions()
+      resetCustomProviderRecords()
+      resetRuntimeProviders()
+      moduleCall.mockImplementation(async () => ({ raised: true, value: [{ id: 'm', supportsTools: true }] }))
+      await run()
+      await vi.waitFor(() => expect(caches.has(id)).toBe(true))
+      expect(listed()).toEqual([id, id])
+      expect(writes).toHaveLength(1)
+    })
+
+    it('is not asked for at a start that has it in the cache, however old, also while that cache is still being read', async () => {
+      stored = { [POOL]: POOL_CONFIG }
+      caches.set(POOL, JSON.stringify({ models: [{ id: 'm', supportsTools: true }], fetchedAt: 1 }))
+      let release = (): void => {}
+      const held = new Promise<void>(resolve => {
+        release = resolve
+      })
+      let earlier: Promise<boolean> | undefined
+      await run(
+        async id => {
+          await held
+          return caches.get(id)
+        },
+        () => {
+          earlier = isNeverListed(POOL)
+        },
+      )
+      await settle()
+      release()
+      expect(await earlier).toBe(false)
+      await settle()
+      expect(listed()).toEqual([])
+    })
+
+    it('is not asked for when the instance has models picked', async () => {
+      stored = { [POOL]: { ...POOL_CONFIG, modelEntries: [{ family: 'm', version: 'latest', id: 'm' }] } }
+      await run()
+      await settle()
+      expect(listed()).toEqual([])
+    })
   })
 })

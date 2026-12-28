@@ -3,7 +3,7 @@
  * it (F-27 RP-18, `autoCreate`): what is planned, when the provider host
  * stores it, and that it is made once.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { providersHandlers } from '../browser/bridge/adapter/providersBridgeAdapter'
 import { resetCustomProviderRecords } from '../config/customProviderRegistry'
 import { resetModProviderDefinitions } from '../config/nexusModelConfig/providers'
@@ -223,6 +223,33 @@ describe('the provider host', () => {
     await host.resync()
     expect(stores).toEqual([id])
     expect(ids()).toEqual([ROUTER, id])
+  })
+
+  it('asks for the first listing of the instance the first scan made, and of no other provider', async () => {
+    const refreshListing = vi.fn(async () => {})
+    // Never settles: the sync must not wait for a listing.
+    const listNeverListed = vi.fn(() => new Promise<void>(() => {}))
+    const { host, configs, stores } = rig({}, { refreshListing, listNeverListed })
+    configs[`${KEYED}.k1k1`] = { source: 'mod', modOwner: OWNER, definition: KEYED, createdAt: NOW, hasApiKey: true }
+    const scan = { enabled: [plugin()], disabled: [] }
+    const { registered } = await host.sync(scan)
+    expect(registered).toEqual(expect.arrayContaining([ROUTER, `${KEYED}.k1k1`, stores[0]]))
+    expect(listNeverListed.mock.calls).toEqual([[stores[0]]])
+    await host.sync(scan)
+    expect(listNeverListed).toHaveBeenCalledTimes(1)
+    expect(refreshListing).not.toHaveBeenCalled()
+  })
+
+  it('asks for it again at the first scan of a later run, and reports a failure without failing the sync', async () => {
+    const listNeverListed = vi.fn(async () => {
+      throw new Error('no network')
+    })
+    const { host, configs, report, stores } = rig({}, { listNeverListed })
+    configs[`${FREE}.f1f1`] = { source: 'mod', modOwner: OWNER, definition: FREE, createdAt: NOW, credentialMode: 'anonymous' }
+    await host.sync({ enabled: [plugin()], disabled: [] })
+    expect(stores).toEqual([])
+    expect(listNeverListed.mock.calls).toEqual([[`${FREE}.f1f1`]])
+    await vi.waitFor(() => expect(report.join('\n')).toMatch(/f1f1: its models could not be listed.*no network/))
   })
 
   it('does not bring back an instance the person removed, in this run or a later one', async () => {
