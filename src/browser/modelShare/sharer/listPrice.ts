@@ -7,20 +7,24 @@ import { MODEL_MAKER_KEYS } from '../../../catalog/snapshotProviders'
 import { findConfiguredModel } from '../../../config/nexusModelConfig/findConfiguredModel'
 import { getModelPricing } from '../../../engine/usageCost'
 import type { PeerCostDeps } from '../../../mods/provider/nouns/peerModelCost'
-import type { EffectivePrice } from './spending'
+import { DEFAULT_PRICE, type EffectivePrice } from './spending'
 
 async function pricedAt(prices: PeerCostDeps, key: string, modelId: string): Promise<EffectivePrice | null> {
   const cost = (await prices.lookup(key, modelId).catch(() => undefined))?.cost
   if (!cost || !Number.isFinite(cost.input) || !Number.isFinite(cost.output) || !(cost.input + cost.output > 0)) return null
   // The catalog has no figure for writing to a cache; where one is known, it follows this provider's input price.
   const known = getModelPricing(modelId)
+  const input = Math.max(cost.input, DEFAULT_PRICE.input)
   return {
-    input: cost.input,
-    output: cost.output,
-    cacheRead: cost.cacheRead ?? cost.input,
-    ...(known ? { cacheWrite: (cost.input * known.cacheCreate) / known.input } : {}),
+    input,
+    output: Math.max(cost.output, DEFAULT_PRICE.output),
+    cacheRead: Math.max(cost.cacheRead ?? input, DEFAULT_PRICE.cacheRead),
+    ...(known ? { cacheWrite: (input * known.cacheCreate) / known.input } : {}),
   }
 }
+
+const isDefault = (price: EffectivePrice): boolean =>
+  price.input === DEFAULT_PRICE.input && price.output === DEFAULT_PRICE.output && price.cacheRead === DEFAULT_PRICE.cacheRead
 
 /**
  * The ids a maker may sell a provider's model under, best first: a plan can
@@ -35,13 +39,11 @@ function idsAtTheMaker(definition: string, modelId: string): string[] {
   return [...new Set(ids)]
 }
 
-/** The price of a provider's model; null when neither the provider nor the model's maker has one. */
-export async function listPriceOf(
-  prices: PeerCostDeps | undefined,
+async function foundPrice(
+  prices: PeerCostDeps,
   definition: string,
   modelId: string,
 ): Promise<EffectivePrice | null> {
-  if (!prices) return null
   const named = prices.keysOf(definition)
   for (const key of named.length > 0 ? named : [definition]) {
     const price = await pricedAt(prices, key, modelId)
@@ -54,4 +56,17 @@ export async function listPriceOf(
     }
   }
   return null
+}
+
+/**
+ * The price of a provider's model, no part of it below the default one; null
+ * when neither the provider nor the model's maker has a price above that.
+ */
+export async function listPriceOf(
+  prices: PeerCostDeps | undefined,
+  definition: string,
+  modelId: string,
+): Promise<EffectivePrice | null> {
+  const price = prices ? await foundPrice(prices, definition, modelId) : null
+  return price && !isDefault(price) ? price : null
 }

@@ -173,7 +173,17 @@ describe('what is read of a model', () => {
     world.prices.set(`${MODEL_MAKER_KEYS[1]}/m-1`, { input: 2, output: 4, cacheRead: 0.5 })
     expect((await source.find('made-up', 'm-1'))!.listPrice).toEqual({ input: 2, output: 4, cacheRead: 0.5 })
     world.prices.set('made-up/m-1', { input: 1, output: 0 })
-    expect((await source.find('made-up', 'm-1'))!.listPrice).toEqual({ input: 1, output: 0, cacheRead: 1 })
+    expect((await source.find('made-up', 'm-1'))!.listPrice).toEqual({ input: 1, output: 0.6, cacheRead: 1 })
+  })
+
+  it.each([
+    [{ input: 0, output: 0, cacheRead: 0 }, null],
+    [{ input: 0.1, output: 0.4, cacheRead: 0 }, null],
+    [{ input: 0.1, output: 3 }, { input: 0.15, output: 3, cacheRead: 0.15 }],
+    [{ input: 0.1, output: 3, cacheRead: 0.002 }, { input: 0.15, output: 3, cacheRead: 0.01 }],
+  ])('counts no part of a price below the default: %o', async (cost, counted) => {
+    world.prices.set('made-up/m-1', cost)
+    expect((await createModelSource().find('made-up', 'm-1'))!.listPrice).toEqual(counted)
   })
 
   it.each([
