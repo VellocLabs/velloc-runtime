@@ -103,6 +103,14 @@ describe('acting on a share', () => {
     expect(state).toMatchObject({ sharerName: 'Kim', invites: [{ id: made.inviteId, label: 'Dana', places: 2, rules: { totalLimit: 7, models: [LARGE] } }] })
   })
 
+  it('asks for nothing when that is not said, and goes on asking for the same when a change does not say', async () => {
+    const { inviteId } = await share({ asks: undefined })
+    expect(rules().asks).toEqual([])
+    await act('changeShare', { id: inviteId, asks: ['country', 'ip'] })
+    await act('changeShare', { id: inviteId, label: 'Mia' })
+    expect(rules().asks).toEqual(['country', 'ip'])
+  })
+
   it.each([
     [{ models: [] }, 'bad_value'], [{ sharerName: '' }, 'bad_value'], [{ label: '' }, 'bad_value'],
     [{ models: [{ ...LARGE, modelId: 'gone' }] }, 'wrong_state'],
@@ -186,6 +194,9 @@ describe('what is asked for', () => {
     ['changeShare', { id: 'x', tier: 'huge' }],
     ['changeShare', { id: 'x', places: '2' }],
     ['changeShare', { id: 'x', paused: true }],
+    ['changeShare', { id: 'x', asks: 'ip' }],
+    ['changeShare', { id: 'x', asks: ['ip', 'country'] }],
+    ['createShare', { ...draft(), sharerName: 'Sam', models: [LARGE], asks: ['serial'] }],
     ['changeShare', { id: 'x', models: [{ providerId: 'acme' }] }],
     ['pauseShare', { id: 'x' }],
     ['inviteAgain', { id: 'x', sharingEnds: 1 }],

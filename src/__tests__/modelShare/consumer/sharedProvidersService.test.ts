@@ -62,8 +62,133 @@ describe('adding a provider from an invite', () => {
   it('tells the sharer the name and the system of this computer, and is listed under it', async () => {
     const system = { os: 'Ubuntu 26.04', arch: 'x86_64' }
     const own = await consumerRig(sharer, { system: () => system })
-    await own.service.add((await sharer.invite({ label: 'Dana' })).link, ' Ada ')
-    expect(sharer.hub.state().credentials[0]).toMatchObject({ name: 'Ada', ownName: 'Ada', system })
+    await own.service.add((await sharer.invite({ label: 'Dana', asks: ['system'] })).link, ' Ada ')
+    expect(sharer.hub.state().credentials[0]).toMatchObject({ name: 'Ada', ownName: 'Ada', info: { system } })
+  })
+
+  describe('what the sharer asks for', () => {
+    const code = { code: 'A'.repeat(43), source: 'tpm' as const }
+    const system = { os: 'Ubuntu 26.04' }
+    const NOTHING = { system: null, device: null, country: null, ip: null }
+    const rigged = async (patch: Parameters<typeof consumerRig>[1] = {}) => {
+      const made: string[] = []
+      const rig = await consumerRig(sharer, {
+        system: () => system,
+        device: { available: () => true, codeFor: async fingerprint => (made.push(fingerprint), code) },
+        ...patch,
+      })
+      return { rig, made, held: () => sharer.hub.state().credentials.map(({ info }) => info), mine: () => rig.store.all()[0]! }
+    }
+    const ALL = ['system', 'device', 'country', 'ip'] as const
+
+    it('is shown first, and nothing of it is made or sent when nothing is asked', async () => {
+      const { rig, made, held, mine } = await rigged()
+      const plain = await sharer.invite()
+      expect(await rig.service.preview((await sharer.invite({ asks: ALL })).link)).toMatchObject({ asks: ALL, cannotTell: [] })
+      expect(await rig.service.preview(plain.link)).toMatchObject({ asks: [] })
+      await rig.service.add(plain.link, 'Ada', undefined, true, true)
+      expect([made, held(), mine().told, sharer.relay.asked]).toEqual([[], [NOTHING], [], 0])
+      rig.service.dispose()
+    })
+
+    it('is refused without the agreement, before anyone is contacted', async () => {
+      const { rig, made } = await rigged()
+      const { link } = await sharer.invite({ asks: ['country'] })
+      expect(await rig.service.add(link, 'Ada', undefined, true)).toEqual({ ok: false, refusal: 'info_not_agreed' })
+      expect([made, rig.store.all(), sharer.relay.urls]).toEqual([[], [], []])
+      rig.service.dispose()
+    })
+
+    it('is sent once agreed, not written down here, and deleted there when taken back', async () => {
+      const { rig, made, held, mine } = await rigged()
+      await rig.service.add((await sharer.invite({ asks: ALL })).link, 'Ada', undefined, true, true)
+      expect([made, held(), mine().told]).toEqual([[sharer.fingerprint], [{ system, device: code, country: 'NZ', ip: '203.0.113.7' }], ALL])
+      const stored = JSON.stringify(storedJson(rig.files))
+      for (const secret of [code.code, '203.0.113.7']) expect(stored).not.toContain(secret)
+      await rig.service.takeBackInfo(mine().id)
+      expect([held(), mine().told]).toEqual([[NOTHING], []])
+      expect(sharer.hub.state().credentials[0]).toMatchObject({ infoTakenBack: true, status: 'active' })
+      rig.service.dispose()
+    })
+
+    it('is not sent in part: what cannot be told ends the try', async () => {
+      const { rig, held } = await rigged({ device: { available: () => false, codeFor: async () => null } })
+      const { link } = await sharer.invite({ asks: ['system', 'device'] })
+      expect(await rig.service.preview(link)).toMatchObject({ cannotTell: ['device'] })
+      expect(await rig.service.add(link, 'Ada', undefined, true, true)).toEqual({ ok: false, refusal: 'info_needed' })
+      sharer.relay.where = { ip: '203.0.113.7', country: 'XX' }
+      expect(await rig.service.add((await sharer.invite({ asks: ['country'] })).link, 'Ada', undefined, true, true))
+        .toEqual({ ok: false, refusal: 'info_needed' })
+      expect(held()).toEqual([])
+      rig.service.dispose()
+    })
+
+    describe('is deleted once the sharer, who was away, is reached', () => {
+      const takenBackWhileAway = async () => {
+        const rigs = await rigged()
+        const added = await rigs.rig.service.add((await sharer.invite({ asks: ['ip'] })).link, 'Ada', undefined, true, true)
+        if (!added.ok) throw new Error(added.refusal)
+        for (const link of sharer.relay.links) link.consumer.arriveClose(1006)
+        sharer.relay.sharerThere = false
+        await rigs.rig.service.takeBackInfo(added.id)
+        expect([rigs.held()[0]!.ip, rigs.mine().tellToForget]).toEqual(['203.0.113.7', true])
+        sharer.relay.sharerThere = true
+        const deleted = () => until(() => expect([rigs.held(), rigs.mine().told, rigs.mine().tellToForget]).toEqual([[NOTHING], [], false]))
+        return { ...rigs, id: added.id, deleted }
+      }
+
+      it('by a check', async () => {
+        const { rig, id, deleted } = await takenBackWhileAway()
+        await rig.service.check(id)
+        await deleted()
+        rig.service.dispose()
+      })
+
+      it('by a request, which goes on', async () => {
+        const { rig, id, deleted } = await takenBackWhileAway()
+        const abort = new AbortController()
+        const failed: unknown[] = []
+        const ended = rig.service.source.run({ providerId: id, model: MODEL_ROW, messages: [{ role: 'user', content: 'Hi' }] }, MODEL_ROW, {
+          signal: abort.signal, checkOutgoing: () => undefined, answered: () => undefined,
+          push: events => void failed.push(...events.filter(event => event.type === 'error')),
+        })
+        await deleted()
+        await until(() => expect(sharer.provider.calls).toHaveLength(1))
+        expect(failed).toEqual([])
+        abort.abort()
+        await ended
+        rig.service.dispose()
+      })
+
+      it('by the next start', async () => {
+        const { rig, deleted } = await takenBackWhileAway()
+        rig.service.dispose()
+        const next = await consumerRig(sharer, { store: rig.store, keys: createDeviceKeys(rig.keyRecords) })
+        await deleted()
+        next.service.dispose()
+      })
+    })
+
+    it('is sent when a waiting invite is redeemed later', async () => {
+      const { rig, held } = await rigged()
+      sharer.relay.sharerThere = false
+      const added = await rig.service.add((await sharer.invite({ asks: ['device'] })).link, 'Ada', undefined, true, true)
+      if (!added.ok) throw new Error(added.refusal)
+      sharer.relay.sharerThere = true
+      await rig.service.check(added.id)
+      expect(held()[0]!.device).toEqual(code)
+      rig.service.dispose()
+    })
+
+    it('is asked anew by an invite that replaces another', async () => {
+      const { rig, held, mine } = await rigged()
+      await rig.service.add((await sharer.invite()).link, 'Ada', undefined, true)
+      const { link } = await sharer.invite({ asks: ['country'], label: 'Other' })
+      expect(await rig.service.replaceInvite(mine().id, link, 'Ada')).toEqual({ ok: false, refusal: 'info_not_agreed' })
+      expect(await rig.service.replaceInvite(mine().id, link, 'Ada', true)).toMatchObject({ ok: true })
+      expect([held().at(-1)!.country, mine().told]).toEqual(['NZ', ['country']])
+      rig.service.dispose()
+    })
   })
 
   it.each(['   ', 'x'.repeat(101)])('is called like the sharer when the name given will not do', async displayName => {
@@ -298,7 +423,7 @@ describe('a new invite for a provider', () => {
     const id = await addShared(sharer, consumer)
     const made = await sharer.hub.change((state, ctx) => replaceDevice(state, ctx, only().credentialId!))
     if (!made.ok) throw new Error(made.reason)
-    const { link } = await inviteLinks(sharer.hub.state(), made.value, [], sharer.store.longTermKey.publicKey)
+    const { link } = await inviteLinks(sharer.hub.state(), made.value, [], [], sharer.store.longTermKey.publicKey)
     expect(await consumer.service.replaceInvite(id, link)).toEqual({ ok: true, id, status: 'online' })
     expect(only()).toMatchObject({ id, inviteId: made.value.id })
   })

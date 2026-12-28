@@ -831,6 +831,10 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
       requirePrimitive('appInfo.takeShareInvite')
       return send('appInfo.takeShareInvite', 'appInfo', 'takeShareInvite', {})
     },
+    async getDeviceCode(audience: string): Promise<BrowserBridgeResult<'appInfo', 'getDeviceCode'>> {
+      requirePrimitive('appInfo.getDeviceCode')
+      return send('appInfo.getDeviceCode', 'appInfo', 'getDeviceCode', { audience })
+    },
   }
 
   const systemPrefs = {

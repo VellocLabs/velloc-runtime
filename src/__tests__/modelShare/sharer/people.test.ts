@@ -4,6 +4,7 @@ import {
   ENDED_ANSWER_SECONDS,
   KNOCKS_MAX,
   approve,
+  forgetInfo,
   changeShare,
   createShare,
   decline,
@@ -25,6 +26,8 @@ import {
   standingOf,
 } from '../../../browser/modelShare/sharer/people'
 import { INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX } from '../../../browser/modelShare/sharer/limits'
+import type { ShareAsk } from '../../../browser/modelShare/invite/inviteBody'
+import { NO_SHARE_INFO } from '../../../browser/modelShare/wire'
 import type { ShareInvite, ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { addCost } from '../../../browser/modelShare/sharer/spending'
 import { DAY, NOW, at, deviceKeyText, draft, freshState, must, shared, sharedModel } from './fixtures'
@@ -144,8 +147,8 @@ describe('making a share', () => {
     const first = shared(empty, { totalLimit: 7, spotCount: 2 }, [one])
     const second = shared(first.state, { effortCapped: false }, [two])
     expect(second.state.invites.map(({ rules }) => rules)).toEqual([
-      { models: [one], effortCapped: true, totalLimit: 7, spotCount: 2, paused: false, spent: 0, since: 0 },
-      { models: [two], effortCapped: false, totalLimit: 500_000, spotCount: 8, paused: false, spent: 0, since: 0 },
+      { models: [one], asks: [], effortCapped: true, totalLimit: 7, spotCount: 2, paused: false, spent: 0, since: 0 },
+      { models: [two], asks: [], effortCapped: false, totalLimit: 500_000, spotCount: 8, paused: false, spent: 0, since: 0 },
     ])
   })
 
@@ -483,14 +486,63 @@ describe('what the list keeps of a person', () => {
 
   it('is what they call themselves and their computer, also under a name the sharer gave', () => {
     const system = { os: 'Windows 11 Pro 10.0.26200', arch: 'x86_64' }
-    const made = shared(empty)
+    const made = shared(empty, { asks: ['system'] })
     const { state, value } = redeemPlace(made.state, at(NOW), made.value.id, { deviceKey: deviceKeyText(1), name: 'dana77', system })
     if (!value.ok) throw new Error(value.refusal)
     const named = must(rename(state, value.credential.id, 'Dana')).state
-    expect(personIn(named, value.credential.id)).toMatchObject({ name: 'Dana', ownName: 'dana77', system })
+    expect(personIn(named, value.credential.id)).toMatchObject({ name: 'Dana', ownName: 'dana77', info: { system } })
     const moved = must(replaceDevice(named, at(NOW), value.credential.id))
-    // The computer is another one, which said nothing of itself; the person is the same.
-    expect(join(moved.state, moved.value.id, 2, null).person).toMatchObject({ name: 'Dana', ownName: 'dana77', system: null })
+    // The computer is another one; the person is the same.
+    const other = { os: 'Ubuntu 26.04' }
+    const again = redeemPlace(moved.state, at(NOW), moved.value.id, { deviceKey: deviceKeyText(2), system: other })
+    expect(personIn(again.state, value.credential.id)).toMatchObject({ name: 'Dana', ownName: 'dana77', info: { system: other } })
+  })
+
+  describe('what a share asks for', () => {
+    const device = { code: 'A'.repeat(43), source: 'tpm' as const }
+    const all = { system: { os: 'Ubuntu 26.04' }, device, country: 'NZ', ip: '203.0.113.7' }
+    const redeem = (state: ShareState, invite: string, given: object, key = 1) =>
+      redeemPlace(state, at(NOW), invite, { deviceKey: deviceKeyText(key), name: 'Mia', ...given })
+    const joined = (asks: readonly ShareAsk[]) => {
+      const made = shared(empty, { places: 3, asks })
+      const { state, value } = redeem(made.state, made.value.id, all)
+      if (!value.ok) throw new Error(value.refusal)
+      return { state, share: made.value.id, id: value.credential.id }
+    }
+
+    it('is all that is kept, and nobody joins without it', () => {
+      const { state, share, id } = joined(['country', 'ip'])
+      expect(personIn(state, id).info).toEqual({ system: null, device: null, country: 'NZ', ip: '203.0.113.7' })
+      const { ip: _ip, ...partial } = all
+      const turnedAway = redeem(state, share, partial, 2)
+      expect(turnedAway.value).toEqual({ ok: false, refusal: 'info_needed' })
+      expect(turnedAway.state).toBe(state)
+      // Whoever holds a place gets the same answer again without it.
+      expect(redeem(state, share, {}).value).toMatchObject({ ok: true })
+      expect(joined([]).state.credentials[0]!.info).toEqual(NO_SHARE_INFO)
+    })
+
+    it('is deleted when the person asks, leaves or is taken off the list', () => {
+      const { state, share, id } = joined(['device'])
+      const kept = (after: ShareState) => personIn(after, id).info.device
+      expect(kept(state)).toEqual(device)
+      expect(personIn(forgetInfo(state, id), id)).toMatchObject({ info: NO_SHARE_INFO, infoTakenBack: true, status: 'active' })
+      expect(kept(leave(state, NOW, id))).toBeNull()
+      const stopped = must(revoke(state, NOW, id)).state
+      expect(kept(stopped)).toEqual(device)
+      expect(kept(leave(stopped, NOW, id))).toBeNull()
+      expect(kept(must(hide(stopped, NOW, id)).state)).toBeNull()
+      expect(kept(must(deleteShare(state, NOW, share)).state)).toBeNull()
+    })
+
+    it('holds for who joins after a change, and deletes what is asked for no more', () => {
+      const { state, share, id } = joined(['system', 'device'])
+      const changed = must(changeShare(state, at(NOW), share, { asks: ['system', 'country'] })).state
+      expect(personIn(changed, id).info).toEqual({ ...NO_SHARE_INFO, system: all.system })
+      expect(redeem(changed, share, { system: all.system }, 2).value).toEqual({ ok: false, refusal: 'info_needed' })
+      expect(redeem(changed, share, all, 2).value).toMatchObject({ ok: true })
+      expect(changeShare(state, at(NOW), share, { asks: ['ip', 'system'] })).toMatchObject({ ok: false, reason: 'bad_value' })
+    })
   })
 
   it('numbers a name someone on the list already has, within the longest a name may be', () => {

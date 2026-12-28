@@ -60,6 +60,11 @@ export type ShareInviteHost = {
   createRequestId(): string
 }
 
+let shareHost: ShareInviteHost | null = null
+
+/** The host as `followShareInvites` was last given it. */
+export const currentShareHost = (): ShareInviteHost | null => shareHost
+
 /** The host port that is followed, and how to stop. */
 let followed: { transport: BrowserBridgeTransport; stop: () => void } | null = null
 
@@ -68,6 +73,7 @@ let followed: { transport: BrowserBridgeTransport; stop: () => void } | null = n
  * every port attach and manifest; one port is followed at a time.
  */
 export function followShareInvites(host: ShareInviteHost): void {
+  shareHost = host
   const manifest = host.manifest()
   const transport = manifest?.primitives?.includes(TAKE_SHARE_INVITE_PRIMITIVE) ? host.transport() : null
   if ((followed?.transport ?? null) === transport) return

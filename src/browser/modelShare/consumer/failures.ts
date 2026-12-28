@@ -33,6 +33,7 @@ const KIND_OF: Record<Exclude<SharedFailure, 'context_too_long'>, SharedFailureK
   no_places_left: 'stopped',
   invite_invalid: 'stopped',
   name_needed: 'version_mismatch',
+  info_needed: 'stopped',
 }
 
 const RETRIED: readonly SharedFailureKind[] = ['busy', 'sharer_provider_failed']

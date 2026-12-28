@@ -170,6 +170,8 @@ export function refusalText(
       return t('settings.models.shared.invitePaused', { name })
     case 'other_sharer':
       return t('settings.models.shared.replaceMismatch')
+    case 'info_needed':
+      return t('settings.models.shared.infoNeeded', { name })
     case 'name_needed':
       return t('settings.models.shared.yourNameRequired')
     default:

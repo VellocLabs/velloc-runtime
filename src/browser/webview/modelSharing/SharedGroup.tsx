@@ -21,7 +21,7 @@ import { SettingsCard, SettingsSection } from '../settings/SettingsSubpageLayout
 import { ActFailure, Fold, UseBar } from './parts'
 import { DeleteShareDialog, RenameDialog, StopDialog } from './PersonDialogs'
 import { copyInvite, NewInviteDialog, ShareDialog, type InviteLinkAnswer } from './ShareDialog'
-import { ago, day, dayOrClock, money } from './sharingFormat'
+import { ago, day, dayOrClock, listed, money, regionName } from './sharingFormat'
 import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
 
 type Over = Extract<PersonStanding, 'expired' | 'revoked' | 'declined' | 'left'>
@@ -359,7 +359,13 @@ function PersonRow({
   /** What they said about themselves: another name than the one on the list, and their computer. */
   const about = [
     ...(person.ownName !== null ? [t('modelSharing.people.callsThemselves', { name: person.ownName })] : []),
-    ...(person.system ? [systemText(person.system)] : []),
+    ...(person.info.system ? [systemText(person.info.system)] : []),
+    ...(person.info.country ? [regionName(person.info.country, locale)] : []),
+    ...(person.info.ip ? [person.info.ip] : []),
+    ...(person.infoTakenBack ? [t('modelSharing.people.infoDeleted')] : []),
+    ...(person.sameComputer.length > 0
+      ? [t('modelSharing.people.sameComputer', { names: listed(person.sameComputer, locale) })]
+      : []),
   ].join(' · ')
   const joined = (key: MessageKey, at: number): string => t(key, { when: dayOrClock(at, now, locale) })
 

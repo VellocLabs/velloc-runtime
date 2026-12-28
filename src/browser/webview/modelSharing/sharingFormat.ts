@@ -57,6 +57,15 @@ export function ago(at: number, now: number, locale: string): string {
   return words.format(-Math.floor(seconds / 86_400), 'day')
 }
 
+/** A country or region by its two-letter code; the code itself when it has no name here. */
+export function regionName(code: string, locale: string): string {
+  try {
+    return new Intl.DisplayNames(locale, { type: 'region' }).of(code) ?? code
+  } catch {
+    return code
+  }
+}
+
 /** Names one after the other; no word for "and", so a count can follow. */
 export const listed = (names: readonly string[], locale: string): string => names.join(/^(zh|ja)/.test(locale) ? '、' : ', ')
 

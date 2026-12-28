@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Switch } from '@/components/ui/switch'
 import { writeClipboard } from '@/utils/clipboard'
 
-import { isDisplayText } from '../../modelShare/invite/inviteBody'
+import { isDisplayText, SHARE_ASKS, type ShareAsk } from '../../modelShare/invite/inviteBody'
 import { INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, SPOT_HOLD_MS } from '../../modelShare/sharer/limits'
 import type { ModelChoice } from '../../modelShare/sharer/sharedModels'
 import type { PersonView, SharerView, ShareView } from '../../modelShare/sharer/sharerView'
@@ -20,6 +20,7 @@ import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
 import type { TranslateFn } from '../i18n/translate'
 import { TIER_AMOUNTS, TIER_LABELS } from './allowance'
+import { ASK_TEXTS, askNames } from './askTexts'
 import { Field, Hint, NameField } from './fields'
 import { ModelPicker } from './ModelPicker'
 import { ActFailure, AmountField, ChoiceSelect, Fold } from './parts'
@@ -238,6 +239,7 @@ export function ShareDialog({
   const [ends, setEnds] = useState<string>(share ? 'keep' : '30')
   const [needsApproval, setNeedsApproval] = useState(share && share.places > 1 ? share.needsApproval : true)
   const [effortCapped, setEffortCapped] = useState(share?.effortCapped ?? true)
+  const [asks, setAsks] = useState<readonly ShareAsk[]>(share?.asks ?? ['system'])
   const [atOnce, setAtOnce] = useState(share?.spotCount ?? PEOPLE_LIMIT_MAX)
   const [from, setFrom] = useNameDraft(sharing.sharerName)
   const [made, setMade] = useState<Made | null>(null)
@@ -252,6 +254,7 @@ export function ShareDialog({
   const approveId = useId()
   const effortId = useId()
   const onceId = useId()
+  const asksId = useId()
 
   const several = places > 1
   const spotCount = Math.min(atOnce, places, PEOPLE_LIMIT_MAX)
@@ -271,7 +274,7 @@ export function ShareDialog({
     const sharingEnds = Math.floor(Date.now() / 1000) + Number(ends) * DAY_SECONDS
     const tier: ShareTier = NAMED_TIERS.find(name => name === allowance.pick) ?? 'custom'
     const rules = {
-      label, models, places, needsApproval: several && needsApproval, tier, dailyAllowance, totalLimit, effortCapped,
+      label, models, places, needsApproval: several && needsApproval, tier, dailyAllowance, totalLimit, effortCapped, asks,
       // Picked as everyone, it follows the number of people later on.
       spotCount: spotCount === places ? PEOPLE_LIMIT_MAX : spotCount,
       ...(ends === 'keep' ? {} : { sharingEnds }),
@@ -376,6 +379,25 @@ export function ShareDialog({
               />
               <Hint>{t('modelSharing.invite.endsHint', { count: INVITE_USE_BY_SECONDS / DAY_SECONDS })}</Hint>
             </Field>
+            <Fold
+              title={t('modelSharing.asks.title', { items: asks.length > 0 ? askNames(asks, t, locale) : t('modelSharing.asks.none') })}
+              testId="model-sharing-asks"
+            >
+              <div className="flex flex-col gap-4">
+                <Hint>{t(share ? 'modelSharing.asks.editHint' : 'modelSharing.asks.hint')}</Hint>
+                {SHARE_ASKS.map(ask => (
+                  <Toggle
+                    key={ask}
+                    id={`${asksId}-${ask}`}
+                    label={t(ASK_TEXTS[ask].name)}
+                    checked={asks.includes(ask)}
+                    onChange={on => setAsks(SHARE_ASKS.filter(one => (one === ask ? on : asks.includes(one))))}
+                    hint={t(ASK_TEXTS[ask].hint)}
+                    testId={`model-sharing-ask-${ask}`}
+                  />
+                ))}
+              </div>
+            </Fold>
             <Fold title={t('modelSharing.invite.more')} testId="model-sharing-more">
               <div className="flex flex-col gap-4">
                 <Toggle

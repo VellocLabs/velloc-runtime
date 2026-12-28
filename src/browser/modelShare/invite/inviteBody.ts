@@ -8,6 +8,17 @@
  */
 import { base64UrlDecode, base64UrlEncode } from '../base64url'
 
+/** What a sharer can ask each person for, in the order the format wants. */
+export const SHARE_ASKS = ['system', 'device', 'country', 'ip'] as const
+export type ShareAsk = (typeof SHARE_ASKS)[number]
+
+/** The asks in `value`, known ones once each and in their order; null when it is anything else. */
+export function readAsks(value: unknown): ShareAsk[] | null {
+  if (!Array.isArray(value)) return null
+  const asks = SHARE_ASKS.filter(ask => value.includes(ask))
+  return asks.length === value.length && asks.every((ask, index) => ask === value[index]) ? asks : null
+}
+
 export type InviteSnapshot = {
   sharerName: string
   /** Display names of the first shared models, at most 8. */
@@ -21,6 +32,7 @@ export type InviteSnapshot = {
   sharingEnds: number
   places: number
   needsApproval: boolean
+  asks: readonly ShareAsk[]
 }
 
 export type Invite = {
@@ -35,6 +47,8 @@ export type Invite = {
 const MAX_TIME = 2 ** 40
 const TOP_KEYS = ['r', 'i', 'k', 'f', 'c', 's'] as const
 const SNAPSHOT_KEYS = ['n', 'm', 'mc', 'a', 'u', 'e', 'p', 'ap'] as const
+/** Only in an invite that asks for something. */
+const ASKS_KEY = 'w'
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -92,7 +106,11 @@ export function inviteFromWire(wire: unknown): Invite | null {
   if (!room || !inviteId || !knock || !sharerFingerprint || !redeemCode) return null
 
   const s = wire.s
-  if (!isPlainObject(s) || !hasExactly(s, SNAPSHOT_KEYS)) return null
+  if (!isPlainObject(s)) return null
+  const asking = ASKS_KEY in s
+  if (!hasExactly(s, asking ? [...SNAPSHOT_KEYS, ASKS_KEY] : SNAPSHOT_KEYS)) return null
+  const asks = asking ? readAsks(s[ASKS_KEY]) : []
+  if (!asks || (asking && asks.length === 0)) return null
   if (!isDisplayText(s.n, 40)) return null
   if (!Array.isArray(s.m) || s.m.length > 8) return null
   const modelNames: string[] = []
@@ -122,6 +140,7 @@ export function inviteFromWire(wire: unknown): Invite | null {
       sharingEnds: s.e as number,
       places: s.p,
       needsApproval: s.ap,
+      asks,
     },
   }
 }
@@ -132,7 +151,8 @@ export function hasInviteShape(value: unknown): value is Invite {
   const { room, inviteId, knock, sharerFingerprint, redeemCode, snapshot } = value
   return (
     [room, inviteId, knock, sharerFingerprint, redeemCode].every(field => ArrayBuffer.isView(field)) &&
-    Array.isArray(snapshot.modelNames)
+    Array.isArray(snapshot.modelNames) &&
+    Array.isArray(snapshot.asks)
   )
 }
 
@@ -145,7 +165,10 @@ export function inviteToWire(invite: Invite): Record<string, unknown> {
     k: base64UrlEncode(invite.knock),
     f: base64UrlEncode(invite.sharerFingerprint),
     c: base64UrlEncode(invite.redeemCode),
-    s: { n: s.sharerName, m: [...s.modelNames], mc: s.modelCount, a: s.dailyAllowance, u: s.useBy, e: s.sharingEnds, p: s.places, ap: s.needsApproval },
+    s: {
+      n: s.sharerName, m: [...s.modelNames], mc: s.modelCount, a: s.dailyAllowance, u: s.useBy, e: s.sharingEnds, p: s.places, ap: s.needsApproval,
+      ...(s.asks.length > 0 ? { [ASKS_KEY]: [...s.asks] } : {}),
+    },
   }
 }
 

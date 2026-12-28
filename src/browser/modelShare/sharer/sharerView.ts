@@ -3,10 +3,10 @@
  * worked out from the stored state and what is happening now. Amounts are
  * hundredths of a US cent, times unix seconds.
  *
- * Security: no key, knock value, redeem code or link is in it, and nothing of
- * what anyone sent.
+ * Security: no key, knock value, redeem code, device code or link is in it, and
+ * nothing of what anyone sent.
  */
-import type { ShareSystem, ShareTier } from '../wire'
+import type { ShareInfo, ShareTier } from '../wire'
 import { hasEnded, isExpired, isOpen, openReplacement, peopleCount } from './people'
 import type { RelayLinkState } from './relayLink'
 import type { RefusingProvider, RunningReply } from './sharingHub'
@@ -26,7 +26,11 @@ export type PersonView = {
   nameTyped: boolean
   /** What they call themselves, when that is not `name`. */
   ownName: string | null
-  system: ShareSystem | null
+  /** What they told when they joined, as far as it is asked for. */
+  info: Omit<ShareInfo, 'device'>
+  infoTakenBack: boolean
+  /** Names of others on the list whose computer gave the same device code. */
+  sameComputer: string[]
   isNew: boolean
   /** The share they belong to. */
   share: string
@@ -50,7 +54,7 @@ export type LinkStanding = 'open' | 'lapsed' | 'full'
 
 /** One share: its link, its models and its limits. */
 export type ShareView = Pick<ShareInvite, 'id' | 'label' | 'places' | 'used' | 'needsApproval' | 'tier' | 'dailyAllowance' | 'sharingEnds' | 'useBy'> &
-  Pick<ShareRules, 'effortCapped' | 'totalLimit' | 'spotCount' | 'paused'> & {
+  Pick<ShareRules, 'asks' | 'effortCapped' | 'totalLimit' | 'spotCount' | 'paused'> & {
     link: LinkStanding
     /** Its end date has passed. */
     ended: boolean
@@ -117,10 +121,14 @@ export function sharerView(input: SharerViewInput): SharerView {
 
   const roster = listed.map((credential): PersonView => {
     const waiting = openReplacement(state, credential.id, now)
-    const { id, name, nameTyped, system, isNew, share, paused, dailyAllowance, lastUsedAt, joinedAt, redeemedAt, endedAt } = credential
+    const { id, name, nameTyped, infoTakenBack, isNew, share, paused, dailyAllowance, lastUsedAt, joinedAt, redeemedAt, endedAt } = credential
+    const { device, ...info } = credential.info
     return {
-      id, name, nameTyped, system, isNew, share, paused, dailyAllowance, lastUsedAt, joinedAt, redeemedAt, endedAt,
+      id, name, nameTyped, info, infoTakenBack, isNew, share, paused, dailyAllowance, lastUsedAt, joinedAt, redeemedAt, endedAt,
       ownName: credential.ownName === name ? null : credential.ownName,
+      sameComputer: device === null
+        ? []
+        : listed.filter(other => other.id !== id && other.info.device?.code === device.code).map(other => other.name),
       standing: standingFor(credential, waiting, now),
       using: busy.has(id),
       usedToday: units(today(identityOf(credential))),
@@ -131,9 +139,9 @@ export function sharerView(input: SharerViewInput): SharerView {
     const { rules } = invite
     if (!rules || invite.cancelled) return []
     const { id, label, places, used, needsApproval, tier, dailyAllowance, sharingEnds, useBy } = invite
-    const { effortCapped, totalLimit, spotCount, paused, spent, since } = rules
+    const { asks, effortCapped, totalLimit, spotCount, paused, spent, since } = rules
     return [{
-      id, label, places, used, needsApproval, tier, dailyAllowance, sharingEnds, useBy, effortCapped, totalLimit, spotCount, paused,
+      id, label, places, used, needsApproval, tier, dailyAllowance, sharingEnds, useBy, asks, effortCapped, totalLimit, spotCount, paused,
       link: used >= places ? 'full' : isOpen(invite, now) ? 'open' : 'lapsed',
       ended: sharingEnds !== 0 && now > sharingEnds,
       limitReached: limitReached(rules),

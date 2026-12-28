@@ -6,13 +6,14 @@
  *
  * Security: that takes a tick at the warning, for the invite on screen. The
  * tick is what allows sessions to run tools unasked on this sharer's replies.
+ * What the invite asks for beyond the system takes a tick of its own.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
-import type { AddOutcome, InvitePreview } from '../../modelShare/consumer/sharedProvidersState'
+import { needsAgreement, type AddOutcome, type InvitePreview } from '../../modelShare/consumer/sharedProvidersState'
 import { isDisplayText } from '../../modelShare/invite/inviteBody'
 import { SHARE_NAME_MAX } from '../../modelShare/wire'
 import { useLocale, useT } from '../i18n'
@@ -22,7 +23,7 @@ import { useNameDraft } from '../modelSharing/proposedName'
 import { day, listed } from '../modelSharing/sharingFormat'
 import type { ModelSharingConnection } from '../modelSharing/useModelSharing'
 import { SettingsNotice } from '../settings/SettingsSubpageLayout'
-import { AllowanceLines, SystemNote, TrustParagraphs } from './facts'
+import { AllowanceLines, AskedInfo, TrustParagraphs } from './facts'
 import { holdArrivingInvite, sameInvite, type ArrivedInvite } from './arrivingInvite'
 import { InviteField, useInviteReading } from './InviteField'
 import { inviteProblem, refusalText } from './sharedTexts'
@@ -67,6 +68,9 @@ export function AddSharedProvider({
   /** The invite the warning was ticked for. */
   const [riskTaken, setRiskTaken] = useState('')
   const accepted = riskTaken !== '' && riskTaken === text
+  /** The invite whose sharer may have what it asks for. */
+  const [infoFor, setInfoFor] = useState('')
+  const infoAgreed = infoFor !== '' && infoFor === text
   const title = useRef<HTMLHeadingElement>(null)
   const names = useNames(preview?.ok ? preview : null, isNameTaken)
   const mounted = useRef(true)
@@ -78,6 +82,7 @@ export function AddSharedProvider({
 
   const words = { t, locale, now }
   const readable = preview?.ok ? preview : null
+  const asksMet = readable !== null && readable.cannotTell.length === 0 && (infoAgreed || !needsAgreement(readable.asks))
   // The provider being added is listed before the answer is here, under this very name.
   const nameProblem = !contacting && names.provider.trim() !== '' && isNameTaken(names.provider)
     ? t('settings.models.providerNameExists', { name: names.provider.trim() })
@@ -88,7 +93,7 @@ export function AddSharedProvider({
     : isDisplayText(own, SHARE_NAME_MAX) ? null : t('settings.models.shared.yourNameTooLong')
 
   const add = async (): Promise<void> => {
-    if (!readable || contacting || nameProblem || !accepted) return
+    if (!readable || contacting || nameProblem || !accepted || !asksMet) return
     if (!isDisplayText(own, SHARE_NAME_MAX)) return names.askOwn()
     const { sharerName, nameNeeded } = readable
     const name = names.provider.trim() || freeName(sharerName, isNameTaken)
@@ -99,6 +104,7 @@ export function AddSharedProvider({
       displayName: name,
       name: own,
       riskAccepted: true,
+      infoAgreed,
     }).catch(() => null)
     if (!mounted.current) return
     setContacting(false)
@@ -161,17 +167,22 @@ export function AddSharedProvider({
                 placeholder={readable.sharerName}
                 testId="shared-provider-name"
               />
-              <div className="flex flex-col gap-1.5">
-                <NameField
-                  label={t('settings.models.shared.yourNameLabel')}
-                  hint={t('settings.models.shared.yourNameHint', { name: readable.sharerName })}
-                  value={names.own}
-                  onChange={names.setOwn}
-                  problem={ownProblem}
-                  testId="shared-your-name"
-                />
-                <SystemNote name={readable.sharerName} />
-              </div>
+              <NameField
+                label={t('settings.models.shared.yourNameLabel')}
+                hint={t('settings.models.shared.yourNameHint', { name: readable.sharerName })}
+                value={names.own}
+                onChange={names.setOwn}
+                problem={ownProblem}
+                testId="shared-your-name"
+              />
+              <AskedInfo
+                name={readable.sharerName}
+                asks={readable.asks}
+                cannotTell={readable.cannotTell}
+                agreed={infoAgreed}
+                disabled={contacting}
+                onAgree={yes => setInfoFor(yes ? text : '')}
+              />
               <Risk
                 name={readable.sharerName}
                 accepted={accepted}
@@ -190,7 +201,7 @@ export function AddSharedProvider({
             <Button
               type="submit"
               size="sm"
-              disabled={!readable || !accepted || contacting || nameProblem !== null}
+              disabled={!accepted || !asksMet || contacting || nameProblem !== null}
               data-testid="shared-add-confirm"
             >
               {t('settings.models.shared.addConfirm')}

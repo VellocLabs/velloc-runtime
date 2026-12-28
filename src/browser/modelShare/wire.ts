@@ -10,11 +10,13 @@
  * `ShareRefusal` as the reason.
  */
 import { base64UrlDecode } from './base64url'
-import { isDisplayText } from './invite/inviteBody'
+import { isDisplayText, SHARE_ASKS, type ShareAsk } from './invite/inviteBody'
 
 export const MODEL_SHARE_CAPABILITY = 'modelShare'
 export const MODEL_SHARE_OFFER_TOPIC = 'modelShare/offer'
 export const MODEL_SHARE_LEAVE_ACTION = 'leave'
+/** Has the sharer delete what the caller told about themselves when they joined. */
+export const MODEL_SHARE_FORGET_INFO_ACTION = 'forgetInfo'
 
 /** Close code of a connection refused for a reason the consumer is told. */
 export const CLOSE_SHARE_REFUSED = 4420
@@ -33,6 +35,7 @@ export const SHARE_REFUSALS = [
   'no_places_left',
   'invite_invalid',
   'name_needed',
+  'info_needed',
 ] as const
 export type ShareRefusal = (typeof SHARE_REFUSALS)[number]
 
@@ -60,13 +63,64 @@ export function readShareSystem(value: unknown): ShareSystem | null {
   return { os, ...(isDisplayText(arch, SHARE_SYSTEM_TEXT_MAX) ? { arch } : {}) }
 }
 
+export const DEVICE_CODE_SOURCES = ['tpm', 'uefi', 'install'] as const
+
+/**
+ * The computer as this one sharer sees it.
+ * A changed client can send anything, so it is a hint and proves nothing.
+ * `install`: a new installation of the operating system changes it.
+ */
+export type ShareDevice = { code: string; source: (typeof DEVICE_CODE_SOURCES)[number] }
+
+/** The device code in `value`, or null when there is none. */
+export function readShareDevice(value: unknown): ShareDevice | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { code, source: said } = value as Record<string, unknown>
+  const source = DEVICE_CODE_SOURCES.find(known => known === said)
+  return isFixedBytes(code, 32) && source ? { code, source } : null
+}
+
+/** Two letters that name a country or region; those that stand for an unknown one are none. */
+const readCountry = (value: unknown): string | null =>
+  typeof value === 'string' && /^[A-Z]{2}$/.test(value) && value !== 'XX' ? value : null
+const readIp = (value: unknown): string | null =>
+  typeof value === 'string' && /^(?=.*[.:])[0-9a-fA-F.:]{2,45}$/.test(value) ? value : null
+
+/**
+ * What a sharer can ask a person for, sent in the redeem and only when that
+ * sharer asked and the person agreed. `country` and `ip` are where they
+ * connected from. All of it is what the other side says, unproved.
+ */
+export type ShareInfo = {
+  system: ShareSystem | null
+  device: ShareDevice | null
+  country: string | null
+  ip: string | null
+}
+export const NO_SHARE_INFO: ShareInfo = { system: null, device: null, country: null, ip: null }
+
+const INFO_READERS: { [Ask in ShareAsk]: (value: unknown) => ShareInfo[Ask] } = {
+  system: readShareSystem, device: readShareDevice, country: readCountry, ip: readIp,
+}
+
+/** Of what `raw` holds, only what is in `asks`; null for what is not there or cannot be read. */
+export function readShareInfo(raw: Record<string, unknown>, asks: readonly ShareAsk[]): ShareInfo {
+  return { ...NO_SHARE_INFO, ...Object.fromEntries(asks.map(ask => [ask, INFO_READERS[ask](raw[ask])])) }
+}
+
+export const isComplete = (info: ShareInfo, asks: readonly ShareAsk[]): boolean => asks.every(ask => info[ask] !== null)
+
+type ToldInfo = { [Ask in ShareAsk]?: NonNullable<ShareInfo[Ask]> }
+/** What of `info` is there, as a redeem carries it. */
+export const toldOf = (info: ShareInfo): ToldInfo =>
+  Object.fromEntries(Object.entries(info).filter(([, value]) => value !== null)) as ToldInfo
+
 export type RedeemRequest = {
   /** The raw P-256 public key of the device, base64url. */
   deviceKey: string
   /** What the person calls themselves; needed when the invite has several places. */
   name?: string
-  system?: ShareSystem
-}
+} & ToldInfo
 
 export type RedeemReply =
   | { ok: true; credentialId: string; knock: string; awaitingApproval: boolean }
@@ -97,11 +151,10 @@ export function readRedeemRequest(text: unknown): RedeemRequest | null {
   const value = parseObject(text)
   if (!value || !isDeviceKeyText(value.deviceKey)) return null
   if (value.name !== undefined && !isDisplayText(value.name, SHARE_NAME_MAX)) return null
-  const system = readShareSystem(value.system)
   return {
     deviceKey: value.deviceKey,
     ...(value.name !== undefined ? { name: value.name } : {}),
-    ...(system ? { system } : {}),
+    ...toldOf(readShareInfo(value, SHARE_ASKS)),
   }
 }
 

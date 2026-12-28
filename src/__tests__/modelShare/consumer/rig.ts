@@ -26,6 +26,10 @@ export type FakeRelay = {
   urls: string[]
   knocks: string[]
   links: Link[]
+  /** What it says of where a consumer that asks connects from. */
+  where: { ip: string; country: string }
+  /** Links whose consumer asked for that. */
+  asked: number
   /** Runs on each new link before the sharer gets it. */
   onLink: ((link: Link) => void) | null
 }
@@ -38,6 +42,8 @@ export function fakeRelay(hub: () => SharingHub): FakeRelay {
     urls: [],
     knocks: [],
     links: [],
+    where: { ip: '203.0.113.7', country: 'NZ' },
+    asked: 0,
     onLink: null,
     createSocket(url) {
       relay.urls.push(url)
@@ -48,13 +54,14 @@ export function fakeRelay(hub: () => SharingHub): FakeRelay {
       const inner = link.tamper
       link.tamper = (from, message, index) => {
         if (from === 'sharer' || typeof message !== 'string') return inner ? inner(from, message, index) : [message]
-        const said = message === 'ping' ? null : (JSON.parse(message) as { t: string; value: string })
+        const said = message === 'ping' ? null : (JSON.parse(message) as { t: string; value: string; where?: true })
         if (said?.t === 'knock') {
           relay.knocks.push(said.value)
+          if (said.where) relay.asked += 1
           if (relay.paused.has(said.value)) queueMicrotask(() => link.consumer.arriveClose(4003))
           else if (relay.sharerThere) {
             hub().acceptLeg(link.sharer.surface)
-            link.inject('consumer', JSON.stringify({ t: 'paired' }))
+            link.inject('consumer', JSON.stringify({ t: 'paired', ...(said.where ? { where: relay.where } : {}) }))
           } else queueMicrotask(() => link.consumer.arriveClose(4002))
         }
         return []
@@ -108,7 +115,7 @@ export async function sharerRig(limits: Partial<ShareRequestLimits> = {}): Promi
     async invite(patch = {}) {
       const made = await hub.change((state, ctx) => createShare(state, ctx, draft(patch), [sharedModel({ row: MODEL_ROW })]))
       if (!made.ok) throw new Error(made.reason)
-      return { row: made.value, link: (await inviteLinks(hub.state(), made.value, [], publicKey)).link }
+      return { row: made.value, link: (await inviteLinks(hub.state(), made.value, [], made.value.rules!.asks, publicKey)).link }
     },
     dispose: async () => void (await hub.dispose()),
   }

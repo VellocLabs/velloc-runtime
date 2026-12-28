@@ -31,6 +31,8 @@ export type DialOptions = {
   room: string
   knock: string
   createSocket(url: string): SocketSurface
+  /** Asks the relay where this computer connects from, and is given what it said once paired. */
+  onWhere?: (where: Record<string, unknown>) => void
   openTimeoutMs?: number
   pairTimeoutMs?: number
   heartbeatMs?: number
@@ -51,12 +53,14 @@ const FAILURE_OF_CLOSE: ReadonlyMap<number, LinkFailure> = new Map([
   [CLOSE_PAUSED, 'paused'],
 ])
 
-const isPaired = (data: unknown): boolean => {
-  if (typeof data !== 'string') return false
+/** The relay's word that it paired this connection, or null for any other message. */
+function readPaired(data: unknown): Record<string, unknown> | null {
+  if (typeof data !== 'string') return null
   try {
-    return (JSON.parse(data) as { t?: unknown } | null)?.t === 'paired'
+    const message = JSON.parse(data) as Record<string, unknown> | null
+    return message?.t === 'paired' ? message : null
   } catch {
-    return false
+    return null
   }
 }
 
@@ -93,11 +97,13 @@ export function dialSharer(options: DialOptions): Promise<SocketSurface> {
       opened = true
       clearTimeout(timer)
       timer = setTimeout(() => fail('sharer_offline'), options.pairTimeoutMs ?? PAIR_TIMEOUT_MS)
-      socket.send(JSON.stringify({ t: 'knock', value: options.knock }))
+      socket.send(JSON.stringify({ t: 'knock', value: options.knock, ...(options.onWhere ? { where: true } : {}) }))
     }
     const onMessage = (event: MessageEvent): void => {
-      if (!isPaired(event.data)) return
+      const paired = readPaired(event.data)
+      if (!paired) return
       settle()
+      if (typeof paired.where === 'object' && paired.where !== null) options.onWhere?.(paired.where as Record<string, unknown>)
       const beat = setInterval(() => socket.send('ping'), options.heartbeatMs ?? HEARTBEAT_MS)
       socket.addEventListener('close', () => clearInterval(beat))
       resolve(socket)

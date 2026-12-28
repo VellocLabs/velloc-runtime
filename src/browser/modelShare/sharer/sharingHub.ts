@@ -23,6 +23,7 @@ import { importVerifyKey, sha256 } from '../channel/handshake'
 import {
   CLOSE_SHARE_REFUSED,
   MODEL_SHARE_CAPABILITY,
+  MODEL_SHARE_FORGET_INFO_ACTION,
   MODEL_SHARE_LEAVE_ACTION,
   MODEL_SHARE_OFFER_TOPIC,
   MODEL_SHARE_STREAM_CANCEL_ACTION,
@@ -38,6 +39,7 @@ import {
   isAnswered,
   isOpen,
   knocksOf,
+  forgetInfo,
   leave,
   nextDeadline,
   redeemPlace,
@@ -194,6 +196,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     actions: {
       // Acts on the calling credential alone, so the lowest scope will do.
       [MODEL_SHARE_LEAVE_ACTION]: { scope: 'observe', stability: 'beta', guard: payload => payload == null },
+      [MODEL_SHARE_FORGET_INFO_ACTION]: { scope: 'observe', stability: 'beta', guard: payload => payload == null },
       // The credential decides what these may do, not the scope: every connection here has the lowest.
       [MODEL_SHARE_STREAM_START_ACTION]: { scope: 'observe', stability: 'beta' },
       [MODEL_SHARE_STREAM_READ_ACTION]: { scope: 'observe', stability: 'beta' },
@@ -206,6 +209,11 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         if (request.route.act === MODEL_SHARE_STREAM_START_ACTION) return requests.start(caller, request.payload)
         if (request.route.act === MODEL_SHARE_STREAM_READ_ACTION) return requests.read(caller, request.payload)
         if (request.route.act === MODEL_SHARE_STREAM_CANCEL_ACTION) return requests.cancel(caller, request.payload)
+        if (request.route.act === MODEL_SHARE_FORGET_INFO_ACTION) {
+          // The answer is given once it is off the disk.
+          await store.change(state => ({ state: forgetInfo(state, peer), value: null }))
+          return null
+        }
       }
       if (request.route.act !== MODEL_SHARE_LEAVE_ACTION || peer === undefined) {
         throw wireError('unknown_route', `modelShare has no action '${request.route.act}'`)

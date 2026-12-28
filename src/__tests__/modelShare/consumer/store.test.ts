@@ -8,7 +8,7 @@ import { base64UrlEncode } from '../../../browser/modelShare/base64url'
 const record = (patch: Partial<SharedProviderRecord> = {}): SharedProviderRecord => ({
   id: 'shared.0a1b2c3d4e5f', room: base64UrlEncode(new Uint8Array(32).fill(1)), sharerFingerprint: base64UrlEncode(new Uint8Array(32).fill(2)),
   knock: mint(16), inviteId: mint(16), clientId: mint(16), deviceKeyId: crypto.randomUUID(), credentialId: mint(16), waiting: null,
-  sharerName: 'Sam', offer: null, status: 'online', checkedAt: 5, onlineAt: null, autoRunAccepted: false, ...patch,
+  sharerName: 'Sam', offer: null, status: 'online', checkedAt: 5, onlineAt: null, autoRunAccepted: false, told: [], tellToForget: false, ...patch,
 })
 
 describe('the stored providers', () => {
@@ -28,10 +28,13 @@ describe('the stored providers', () => {
   })
 
   it('do not take an agreement to run tools for granted', () => {
-    const { autoRunAccepted: _absent, ...older } = record()
+    const { autoRunAccepted: _absent, told: _none, tellToForget: _no, ...older } = record()
     expect(readSharedProvider(older)).toMatchObject({ autoRunAccepted: false })
     expect(readSharedProvider({ ...older, autoRunAccepted: 'yes' })).toMatchObject({ autoRunAccepted: false })
     expect(readSharedProvider({ ...older, autoRunAccepted: true })).toMatchObject({ autoRunAccepted: true })
+    expect(readSharedProvider(older)).toMatchObject({ told: [], tellToForget: false })
+    expect(readSharedProvider({ ...older, told: ['serial'], tellToForget: 'yes' })).toMatchObject({ told: [], tellToForget: false })
+    expect(readSharedProvider({ ...older, told: ['device', 'ip'], tellToForget: true })).toMatchObject({ told: ['device', 'ip'], tellToForget: true })
   })
 
   it('set a file aside that cannot be read', async () => {

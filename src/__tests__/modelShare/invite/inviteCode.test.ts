@@ -47,6 +47,7 @@ const sample = (snapshot: Partial<Invite['snapshot']> = {}): Invite => ({
     sharingEnds: 0,
     places: 3,
     needsApproval: false,
+    asks: [],
     ...snapshot,
   },
 })
@@ -99,6 +100,7 @@ describe('writeInvite', () => {
       sharingEnds: 2 ** 40,
       places: 8,
       needsApproval: true,
+      asks: ['system', 'device', 'country', 'ip'],
     })
     const written = await writeInvite(invite)
     expect(written.code.length).toBeLessThanOrEqual(4096)

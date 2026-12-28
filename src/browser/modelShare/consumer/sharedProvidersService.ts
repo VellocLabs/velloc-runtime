@@ -16,16 +16,27 @@ import type { SocketSurface } from '../../runtimeTransport'
 import type { SharedModelSource } from '../../../models/drivers/sharedModelStream'
 import { SHARED_PROVIDER_ID_PREFIX } from '../../../config/sharedProviderId'
 import { base64UrlEncode } from '../base64url'
-import { isDisplayText } from '../invite/inviteBody'
+import { isDisplayText, type ShareAsk } from '../invite/inviteBody'
 import { readInvite, type Invite } from '../invite/inviteCode'
-import { MODEL_SHARE_LEAVE_ACTION, SHARE_NAME_MAX, type ModelShareOffer, type ShareRefusal, type ShareSystem } from '../wire'
+import {
+  isComplete,
+  MODEL_SHARE_FORGET_INFO_ACTION,
+  MODEL_SHARE_LEAVE_ACTION,
+  readShareInfo,
+  SHARE_NAME_MAX,
+  toldOf,
+  type ModelShareOffer,
+  type ShareDevice,
+  type ShareRefusal,
+  type ShareSystem,
+} from '../wire'
 import type { DeviceKey, DeviceKeys } from './deviceKeys'
 import { statusOfFailure, statusOfOffer, statusOfRedeemRefusal, type SharedFailure } from './failures'
 import { redeemOver } from './redeem'
 import { LinkError, dialSharer, type LinkFailure } from './relayDial'
 import { createSharerConnection, type SharerConnection } from './sharerConnection'
 import type { SharedProviderRecord, SharedProviderStatus, SharedProviderStore } from './sharedProviders'
-import type { AddOutcome, CheckOutcome, InvitePreview, InviteRefusal } from './sharedProvidersState'
+import { needsAgreement, type AddOutcome, type CheckOutcome, type InvitePreview, type InviteRefusal } from './sharedProvidersState'
 import { createRequestBases } from '../delta/requestBases'
 import { createSharedSource } from './sharedSource'
 
@@ -39,8 +50,10 @@ export type SharedProvidersPorts = {
   /** This runtime's own fingerprint as a sharer, if it has one. */
   ownFingerprint(): Promise<string | null>
   onChange(): void
-  /** What the sharer is told about this computer when a place is taken. */
+  /** The system of this computer. */
   system?(): ShareSystem | null
+  /** This computer's device code. `codeFor` is asked only for a sharer who wants it and whom the person agreed to give it to. */
+  device?: { available(): boolean; codeFor(sharerFingerprint: string): Promise<ShareDevice | null> }
   now?(): number
   timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number }
   log?(message: string): void
@@ -55,12 +68,15 @@ export type SharedProvidersService = {
   /**
    * `name`: what the person calls themselves to the sharer. `displayName`: what they call this provider.
    * `riskAccepted`: they agreed that replies may run tools here unasked, as `acceptAutoRun` records it.
+   * `infoAgreed`: they agreed to tell what the invite asks for; without it one that `needsAgreement` is refused.
    */
-  add(text: string, name?: string, displayName?: string, riskAccepted?: boolean): Promise<AddOutcome>
+  add(text: string, name?: string, displayName?: string, riskAccepted?: boolean, infoAgreed?: boolean): Promise<AddOutcome>
   check(id: string): Promise<CheckOutcome>
-  replaceInvite(id: string, text: string, name?: string): Promise<AddOutcome>
+  replaceInvite(id: string, text: string, name?: string, infoAgreed?: boolean): Promise<AddOutcome>
   /** The person agreed to run tools without being asked on this sharer's replies. */
   acceptAutoRun(id: string): Promise<void>
+  /** The person wants what the sharer was told deleted. The sharer hears it now, or the next time they are reached. */
+  takeBackInfo(id: string): Promise<void>
   /** This person removed the provider. */
   removed(id: string): Promise<void>
   dispose(): void
@@ -71,6 +87,8 @@ type Redeemed = { ok: true; status: SharedProviderStatus } | { ok: false; failur
 type Place = Pick<SharedProviderRecord, 'room' | 'sharerFingerprint' | 'knock' | 'inviteId'> & { redeemCode: string }
 
 const LEAVE_TIMEOUT_MS = 5_000
+/** As long as a piece of a request may take: it can wait behind one, and a timeout ends the connection for both. */
+const FORGET_INFO_TIMEOUT_MS = 60_000
 /** Longest name this person gives a provider, in code points. */
 const PROVIDER_NAME_MAX = 100
 
@@ -91,6 +109,7 @@ function refusalOf(failure: LinkFailure): InviteRefusal {
     case 'no_places_left':
     case 'invite_invalid':
     case 'name_needed':
+    case 'info_needed':
     case 'relay_unreachable':
     case 'sharer_offline':
     case 'paused':
@@ -113,6 +132,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   const log = ports.log ?? (() => {})
   const connections = new Map<string, SharerConnection>()
   const checks = new Map<string, Promise<CheckOutcome>>()
+  const forgets = new Map<string, Promise<void>>()
   let changes: Promise<unknown> = Promise.resolve()
   let disposed = false
 
@@ -144,9 +164,10 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
 
   // ---- connections --------------------------------------------------------------
 
-  const dial = (place: Pick<Place, 'room' | 'knock'>): Promise<SocketSurface> =>
+  const dial = (place: Pick<Place, 'room' | 'knock'>, onWhere?: (where: Record<string, unknown>) => void): Promise<SocketSurface> =>
     dialSharer({
       ...ports.relay,
+      ...(onWhere ? { onWhere } : {}),
       room: place.room,
       knock: place.knock,
       ...(ports.timeouts?.openMs !== undefined ? { openTimeoutMs: ports.timeouts.openMs } : {}),
@@ -199,6 +220,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
           checkedAt: nowMs(),
           onlineAt: nowMs(),
         })
+        void tellToForget(id)
       })
       connections.set(id, made)
     }
@@ -212,8 +234,11 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
 
   // ---- redeeming -----------------------------------------------------------------
 
-  /** Takes the place and puts it into the record. The device key is saved before anything is asked. */
-  const redeem = async (id: string, place: Place, name: string | undefined): Promise<Redeemed> => {
+  /**
+   * Takes the place and puts it into the record. The device key is saved before anything is asked.
+   * `asks`: what the person agreed to tell. Nothing of it leaves unless all of it is there.
+   */
+  const redeem = async (id: string, place: Place, name: string | undefined, asks: readonly ShareAsk[]): Promise<Redeemed> => {
     const record = store.get(id)
     if (!record) return { ok: false, failure: 'sharer_offline' }
     let key = await storedKey(record)
@@ -221,11 +246,25 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       key = await keys.create()
       await store.update(id, { deviceKeyId: key.id })
     }
-    const system = ports.system?.() ?? null
+    const said: Record<string, unknown> = {
+      system: asks.includes('system') ? ports.system?.() : null,
+      device: asks.includes('device') ? await ports.device?.codeFor(place.sharerFingerprint) : null,
+    }
+    const fromRelay = asks.some(ask => ask === 'country' || ask === 'ip')
     try {
-      const reply = await redeemOver(await dial(place), {
+      const socket = await dial(place, fromRelay ? ({ country, ip }) => Object.assign(said, { country, ip }) : undefined)
+      const info = readShareInfo(said, asks)
+      if (!isComplete(info, asks)) {
+        socket.close(1000)
+        return { ok: false, failure: 'info_needed' }
+      }
+      const reply = await redeemOver(socket, {
         ...place,
-        request: { deviceKey: key.publicText, ...(name !== undefined ? { name } : {}), ...(system ? { system } : {}) },
+        request: {
+          deviceKey: key.publicText,
+          ...(name !== undefined ? { name } : {}),
+          ...toldOf(info),
+        },
         ...(ports.timeouts?.replyMs !== undefined ? { replyTimeoutMs: ports.timeouts.replyMs } : {}),
       })
       // Busy is no answer to the invite: it is asked again later, as if the sharer were not there.
@@ -238,6 +277,8 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         knock: reply.knock,
         credentialId: reply.credentialId,
         waiting: null,
+        told: asks,
+        tellToForget: false,
         status,
         checkedAt: nowMs(),
         onlineAt: nowMs(),
@@ -253,7 +294,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     const waiting = record.waiting!
     const { room, sharerFingerprint, knock, inviteId } = record
     const place = { room, sharerFingerprint, knock, inviteId, redeemCode: waiting.redeemCode }
-    const redeemed = await redeem(record.id, place, waiting.name)
+    const redeemed = await redeem(record.id, place, waiting.name, record.told)
     if (redeemed.ok) return redeemed
     const { failure } = redeemed
     const lapsed = nowSeconds() > waiting.useBy && (isUnreached(failure) || failure === 'invite_invalid')
@@ -295,6 +336,35 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     }
   }
 
+  const sendForget = async (id: string): Promise<void> => {
+    const knock = store.get(id)?.knock
+    try {
+      await connection(id).use(async live => {
+        try {
+          await live.request(MODEL_SHARE_FORGET_INFO_ACTION, null, { timeoutMs: FORGET_INFO_TIMEOUT_MS })
+        } catch (error) {
+          // A sharer that does not know the action never asked for anything.
+          if (live.failureOf(error) !== 'version_mismatch') throw error
+        }
+      })
+    } catch {
+      return
+    }
+    // A new invite taken meanwhile has settled it already. The person can be the same one, the knock value cannot.
+    if (store.get(id)?.knock === knock) note(id, { told: [], tellToForget: false })
+  }
+
+  /** Has the sharer delete what this person took back, if they did and the sharer can be reached. */
+  const tellToForget = (id: string): Promise<void> => {
+    if (!store.get(id)?.tellToForget) return Promise.resolve()
+    let running = forgets.get(id)
+    if (!running) {
+      running = sendForget(id).finally(() => forgets.delete(id))
+      forgets.set(id, running)
+    }
+    return running
+  }
+
   const runCheck = async (id: string): Promise<CheckOutcome> => {
     const record = store.get(id)
     if (record?.waiting) {
@@ -305,6 +375,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       if (redeemed && !redeemed.ok) return { status: store.get(id)?.status ?? 'waiting' }
     }
     if (store.get(id)) await readOffer(id)
+    if (!['offline', 'relay_unreachable'].includes(store.get(id)?.status ?? 'offline')) await tellToForget(id)
     return { status: store.get(id)?.status ?? 'stopped' }
   }
 
@@ -358,14 +429,15 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     SHARED_PROVIDER_ID_PREFIX + Array.from(crypto.getRandomValues(new Uint8Array(6)), byte => byte.toString(16).padStart(2, '0')).join('')
 
   const add = async (
-    text: string, name: string | undefined, displayName: string | undefined, riskAccepted: boolean,
+    text: string, name: string | undefined, displayName: string | undefined, riskAccepted: boolean, infoAgreed: boolean,
   ): Promise<AddOutcome> => {
     const usable = await read(text)
     if (!usable.ok) {
       return { ok: false, refusal: usable.problem, ...(usable.providerId !== undefined ? { providerId: usable.providerId } : {}) }
     }
     const { invite, place } = usable
-    const { sharerName, useBy } = invite.snapshot
+    const { sharerName, useBy, asks } = invite.snapshot
+    if (needsAgreement(asks) && !infoAgreed) return { ok: false, refusal: 'info_not_agreed' }
     const named = nameFor(invite, name)
     if (!named) return { ok: false, refusal: 'name_needed' }
     // One left without its settings entry holds the key this invite may have been redeemed with.
@@ -386,9 +458,15 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         checkedAt: null,
         onlineAt: null,
         autoRunAccepted: riskAccepted,
+        told: asks,
+        tellToForget: false,
       })
-    } else if (riskAccepted) {
-      await store.update(id, { autoRunAccepted: true })
+    } else {
+      await store.update(id, {
+        ...(riskAccepted ? { autoRunAccepted: true } : {}),
+        // Without a redeem to come nothing is sent any more.
+        ...(leftOver.waiting ? { told: asks } : {}),
+      })
     }
     const record = store.get(id)!
     if (record.waiting) {
@@ -406,7 +484,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     return { ok: true, id, status: store.get(id)?.status ?? 'waiting' }
   }
 
-  const replaceInvite = async (id: string, text: string, name: string | undefined): Promise<AddOutcome> => {
+  const replaceInvite = async (id: string, text: string, name: string | undefined, infoAgreed: boolean): Promise<AddOutcome> => {
     const record = store.get(id)
     if (!record) throw wireError('not_found', `no shared provider '${id}'`)
     const usable = await read(text, id)
@@ -415,10 +493,12 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     }
     const { invite, place } = usable
     if (place.sharerFingerprint !== record.sharerFingerprint) return { ok: false, refusal: 'other_sharer' }
+    const { asks } = invite.snapshot
+    if (needsAgreement(asks) && !infoAgreed) return { ok: false, refusal: 'info_not_agreed' }
     const named = nameFor(invite, name)
     if (!named) return { ok: false, refusal: 'name_needed' }
     // With the key this provider has: an answer that got lost is then found again by asking once more.
-    const redeemed = await redeem(id, place, named.name)
+    const redeemed = await redeem(id, place, named.name, asks)
     if (!redeemed.ok) return { ok: false, refusal: refusalOf(redeemed.failure) }
     // The old place would count toward the sharer's people for good.
     if (record.credentialId !== null && store.get(id)?.credentialId !== record.credentialId) {
@@ -448,6 +528,9 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     }
   }
 
+  // Those the sharer could not be told while this ran last.
+  for (const { id } of store.all()) void tellToForget(id)
+
   return {
     present,
     isChecking: id => checks.has(id),
@@ -476,12 +559,24 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         sharingEnds: snapshot.sharingEnds,
         nameNeeded: snapshot.places > 1,
         needsApproval: snapshot.needsApproval,
+        asks: [...snapshot.asks],
+        cannotTell: snapshot.asks.filter(ask =>
+          (ask === 'device' && ports.device?.available() !== true) || (ask === 'system' && !ports.system?.())),
         sameSharer: present().filter(record => record.sharerFingerprint === usable.place.sharerFingerprint).map(({ id }) => id),
       }
     },
-    add: (text, name, displayName, riskAccepted = false) => withModels(inTurn(() => add(text, name, displayName, riskAccepted))),
-    replaceInvite: (id, text, name) => withModels(inTurn(() => replaceInvite(id, text, name))),
+    add: (text, name, displayName, riskAccepted = false, infoAgreed = false) =>
+      withModels(inTurn(() => add(text, name, displayName, riskAccepted, infoAgreed))),
+    replaceInvite: (id, text, name, infoAgreed = false) => withModels(inTurn(() => replaceInvite(id, text, name, infoAgreed))),
     check,
+    takeBackInfo: async id => {
+      await inTurn(async () => {
+        const record = store.get(id)
+        // A waiting invite is not redeemed without it: only removing it stops that.
+        if (record && record.credentialId !== null && record.told.length > 0) await store.update(id, { tellToForget: true })
+      })
+      await tellToForget(id)
+    },
     acceptAutoRun: id => store.update(id, { autoRunAccepted: true }),
     removed: id =>
       inTurn(async () => {

@@ -25,8 +25,8 @@ const CORE_FILES = ['browser/runtimeClient/RuntimeConnection.ts']
  * means adding its file here, in the same change.
  */
 const PUBLIC_DECLARATIONS: Record<string, number> = {
-  // modelShare.leave, streamStart, streamRead, streamCancel (F-47)
-  'browser/modelShare/sharer/sharingHub.ts': 4,
+  // modelShare.leave, forgetInfo, streamStart, streamRead, streamCancel (F-47)
+  'browser/modelShare/sharer/sharingHub.ts': 5,
 }
 
 function specifiers(source: string): string[] {

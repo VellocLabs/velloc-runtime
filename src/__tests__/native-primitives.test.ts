@@ -471,6 +471,15 @@ describe('appInfo', () => {
     expect(older.requests).toHaveLength(0)
   })
 
+  it('getDeviceCode names the audience, and asks only a host that lists it', async () => {
+    const fake = make(() => ok({ code: 'abc', source: 'tpm' }), { capabilities: [], primitives: ['appInfo.getDeviceCode'] })
+    expect(await fake.primitives.appInfo.getDeviceCode('sam')).toEqual({ code: 'abc', source: 'tpm' })
+    expect(fake.requests[0].payload).toEqual({ audience: 'sam' })
+    const older = make(() => ok({}), { capabilities: [], primitives: ['appInfo.takeShareInvite'] })
+    await expect(older.primitives.appInfo.getDeviceCode('sam')).rejects.toSatisfy(isNativePrimitiveUnsupported)
+    expect(older.requests).toHaveLength(0)
+  })
+
   it('purgeRenderCaches is unsupported on a host that does not list it', async () => {
     const fake = make(() => ok({}), {
       capabilities: ['fs'],

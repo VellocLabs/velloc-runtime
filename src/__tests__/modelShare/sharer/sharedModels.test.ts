@@ -13,7 +13,7 @@ import { NOW, at, credential, facts, freshState, shared, sharedModel, sourceOf }
 const PRICE = { input: 3, output: 15, cacheRead: 0.3 }
 const NOW_MS = NOW * 1000
 const rules = (patch: Partial<ShareRules> = {}): ShareRules => ({
-  models: [sharedModel()], effortCapped: true, totalLimit: 500_000, spotCount: 8, paused: false, spent: 0, since: 0, ...patch,
+  models: [sharedModel()], asks: [], effortCapped: true, totalLimit: 500_000, spotCount: 8, paused: false, spent: 0, since: 0, ...patch,
 })
 
 describe('choosing the models of a share', () => {
@@ -207,8 +207,8 @@ it('a link reads back as the invite it was made for', async () => {
   const { state, value } = shared(await freshState(), { places: 3 })
   const key = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
   const row = offerRow(rules(), sharedModel(), facts())
-  const links = await inviteLinks(state, value, Array.from({ length: 12 }, () => row), key.publicKey)
+  const links = await inviteLinks(state, value, Array.from({ length: 12 }, () => row), ['system', 'country'], key.publicKey)
   const back = await readInvite(links.link, NOW)
-  expect(back).toMatchObject({ result: 'ok', expired: false, invite: { snapshot: { sharerName: 'Sam', modelCount: 12, places: 3 } } })
+  expect(back).toMatchObject({ result: 'ok', expired: false, invite: { snapshot: { sharerName: 'Sam', modelCount: 12, places: 3, asks: ['system', 'country'] } } })
   expect(back.result === 'ok' && back.invite.snapshot.modelNames).toHaveLength(8)
 })

@@ -1,8 +1,11 @@
 /** Contract: what a person is told before and after they use somebody's models (F-47). */
 import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
+import { needsAgreement } from '../../modelShare/consumer/sharedProvidersState'
+import type { ShareAsk } from '../../modelShare/invite/inviteBody'
 import { systemText, thisComputer } from '../../modelShare/thisComputer'
 import { allowanceNameKey } from '../modelSharing/allowance'
+import { askNames } from '../modelSharing/askTexts'
 import { money } from '../modelSharing/sharingFormat'
 
 const TRUST_KEYS: readonly MessageKey[] = [
@@ -24,8 +27,8 @@ export function TrustParagraphs({ name }: { name: string }) {
   )
 }
 
-/** What the sharer is told about this computer beside the person's name. */
-export function SystemNote({ name }: { name: string }) {
+/** The one line for a sharer who asks for nothing but the system. */
+function SystemNote({ name }: { name: string }) {
   const t = useT()
   const system = thisComputer()
   if (!system) return null
@@ -33,6 +36,63 @@ export function SystemNote({ name }: { name: string }) {
     <p className="text-muted-foreground text-xs" data-testid="shared-system-note">
       {t('settings.models.shared.systemSent', { name, system: systemText(system) })}
     </p>
+  )
+}
+
+/**
+ * What the sharer asks for beside the person's name. Where that takes their
+ * agreement it is a tick of its own, never set beforehand.
+ */
+export function AskedInfo({ name, asks, cannotTell, agreed, disabled, onAgree }: {
+  name: string
+  asks: readonly ShareAsk[]
+  cannotTell: readonly ShareAsk[]
+  agreed: boolean
+  disabled: boolean
+  onAgree: (yes: boolean) => void
+}) {
+  const t = useT()
+  const locale = useLocale()
+  if (cannotTell.length > 0) {
+    return (
+      <p role="alert" className="text-destructive text-sm" data-testid="shared-asks-cannot">
+        {t('settings.models.shared.asksCannot', { items: askNames(cannotTell, t, locale) })}
+      </p>
+    )
+  }
+  if (!needsAgreement(asks)) return asks.length > 0 ? <SystemNote name={name} /> : null
+  const system = thisComputer()
+  const hints: Record<ShareAsk, string | null> = {
+    system: system && systemText(system),
+    device: t('settings.models.shared.asksDevice', { name }),
+    country: t('settings.models.shared.asksWhere'),
+    ip: t('settings.models.shared.asksWhere'),
+  }
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border px-4 py-3 text-sm" data-testid="shared-asks">
+      <h3 className="font-medium">{t('settings.models.shared.asksTitle', { name })}</h3>
+      <ul className="flex flex-col gap-1.5">
+        {asks.map(ask => (
+          <li key={ask} data-testid={`shared-asks-${ask}`}>
+            <div>{askNames([ask], t, locale)}</div>
+            <p className="text-muted-foreground text-xs">{hints[ask]}</p>
+          </li>
+        ))}
+      </ul>
+      <p id="shared-asks-note" className="text-muted-foreground text-xs">{t('settings.models.shared.asksNote', { name })}</p>
+      <label className="flex cursor-pointer items-start gap-2 font-medium">
+        <input
+          type="checkbox"
+          checked={agreed}
+          disabled={disabled}
+          onChange={event => onAgree(event.target.checked)}
+          aria-describedby="shared-asks-note"
+          className="mt-0.5 size-4 shrink-0 rounded border-input accent-primary"
+          data-testid="shared-asks-agree"
+        />
+        {t('settings.models.shared.asksAgree', { name })}
+      </label>
+    </section>
   )
 }
 

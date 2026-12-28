@@ -3,6 +3,7 @@
  * (F-47). It holds everything a screen shows about the models other people
  * share with this person, and none of the secrets it takes to reach them.
  */
+import type { ShareAsk } from '../invite/inviteBody'
 import type { InviteFailure } from '../invite/inviteCode'
 import type { ShareTier } from '../wire'
 import type { SharedProviderRecord, SharedProviderStatus } from './sharedProviders'
@@ -28,6 +29,9 @@ export type SharedProviderView = {
   /** The invite still to be redeemed has several places. */
   severalPlaces: boolean
   autoRunAccepted: boolean
+  /** What the sharer has, or will get, about this person; `forgetting`: it is still to be deleted there. */
+  told: readonly ShareAsk[]
+  forgetting: boolean
   allowance: { tier: ShareTier; perDay: number; usedPercent: number; resetsAt: number; sharingEnds: number } | null
   models: { row: string; displayName: string; contextLength: number; effortCapped: boolean }[]
 }
@@ -45,6 +49,8 @@ export function viewOf(record: SharedProviderRecord, checking: boolean): SharedP
     redeemBy: record.waiting?.useBy ?? null,
     severalPlaces: record.waiting?.several === true,
     autoRunAccepted: record.autoRunAccepted,
+    told: record.told,
+    forgetting: record.tellToForget,
     allowance: offer && {
       tier: offer.tier,
       perDay: offer.dailyAllowance,
@@ -55,6 +61,9 @@ export function viewOf(record: SharedProviderRecord, checking: boolean): SharedP
     models: (offer?.models ?? []).map(({ row, displayName, contextLength, effortCapped }) => ({ row, displayName, contextLength, effortCapped })),
   }
 }
+
+/** Whether the person has to agree before this is told: all but the system names the computer or the place. */
+export const needsAgreement = (asks: readonly ShareAsk[]): boolean => asks.some(ask => ask !== 'system')
 
 /** Why an invite cannot be used here, as far as this device can tell by itself. */
 export type InviteProblem = InviteFailure | 'own_invite' | 'already_added' | 'past_deadline'
@@ -72,6 +81,10 @@ export type InvitePreview =
       /** The person has to say what they call themselves. */
       nameNeeded: boolean
       needsApproval: boolean
+      /** What the sharer asks for; it is sent when the invite is redeemed, all of it or nobody joins. */
+      asks: ShareAsk[]
+      /** What of it this computer cannot tell. */
+      cannotTell: ShareAsk[]
       /** Providers already added from the same sharer: this invite can replace theirs. */
       sameSharer: string[]
     }
@@ -80,6 +93,8 @@ export type InvitePreview =
 export type InviteRefusal =
   | InviteProblem
   | 'name_needed'
+  | 'info_needed'
+  | 'info_not_agreed'
   | 'other_sharer'
   | 'no_places_left'
   | 'invite_invalid'

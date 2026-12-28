@@ -7,9 +7,9 @@
  * Security: nothing on disk is trusted. A row that breaks any rule is dropped,
  * which takes access away and never gives it.
  */
-import { isDisplayText } from '../invite/inviteBody'
+import { isDisplayText, readAsks, SHARE_ASKS, type ShareAsk } from '../invite/inviteBody'
 import { DAILY_ALLOWANCE_MAX, PEOPLE_LIMIT_MAX } from './limits'
-import { SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, readShareSystem, type ShareSystem, type ShareTier } from '../wire'
+import { NO_SHARE_INFO, SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, readShareInfo, type ShareInfo, type ShareTier } from '../wire'
 import { NO_SPENDING, type Spending } from './spending'
 
 /** Models of one share. */
@@ -35,8 +35,10 @@ export type ShareCredential = {
   nameTyped: boolean
   /** What the person last called themselves when they took an invite; null when they did not say. */
   ownName: string | null
-  /** The system of the computer in use now, as it said itself; null when it did not. */
-  system: ShareSystem | null
+  /** What the share asked for when they joined; deleted when they ask, leave or are taken off the list, or it is asked for no more. */
+  info: ShareInfo
+  /** They had it deleted. */
+  infoTakenBack: boolean
   /** Joined without being let in one by one, and the sharer has not seen it yet. */
   isNew: boolean
   /** The share this person belongs to; a later invite of their own keeps it. */
@@ -75,6 +77,8 @@ export type SharedModel = {
 /** What holds for everyone of one share together. */
 export type ShareRules = {
   models: readonly SharedModel[]
+  /** What everyone who joins has to tell. */
+  asks: readonly ShareAsk[]
   /** Thinking effort goes no higher than each model's default tier. */
   effortCapped: boolean
   /** For all its people and all days together, in hundredths of a US cent. */
@@ -174,7 +178,8 @@ export function readCredential(raw: unknown): ShareCredential | null {
     // What the list shows and no access depends on; absent in a file written before there was a list.
     nameTyped: raw.nameTyped === true,
     ownName: isDisplayText(raw.ownName, SHARE_NAME_MAX) ? raw.ownName : null,
-    system: readShareSystem(raw.system),
+    info: raw.hidden === true || !isDict(raw.info) ? NO_SHARE_INFO : readShareInfo(raw.info, SHARE_ASKS),
+    infoTakenBack: raw.infoTakenBack === true,
     isNew: raw.isNew === true,
     redeemedAt: isTime(raw.redeemedAt) ? raw.redeemedAt : joinedAt,
     lastUsedAt: isTime(raw.lastUsedAt) ? raw.lastUsedAt : 0,
@@ -220,7 +225,8 @@ function readRules(raw: unknown): ShareRules | null {
   if (typeof effortCapped !== 'boolean' || typeof paused !== 'boolean') return null
   if (!isInt(totalLimit, 0, DAILY_ALLOWANCE_MAX) || !isInt(spotCount, 1, PEOPLE_LIMIT_MAX)) return null
   if (!isInt(spent, 0, COST_MAX) || !isTime(since)) return null
-  return { models: readRows(raw.models, model => model.row, readSharedModel), effortCapped, totalLimit, spotCount, paused, spent, since }
+  const asks = readAsks(raw.asks) ?? []
+  return { models: readRows(raw.models, model => model.row, readSharedModel), asks, effortCapped, totalLimit, spotCount, paused, spent, since }
 }
 
 function readSpending(raw: unknown): Spending | null {

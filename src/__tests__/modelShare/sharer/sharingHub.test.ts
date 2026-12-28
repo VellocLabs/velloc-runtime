@@ -223,13 +223,13 @@ describe('what a consumer can reach', () => {
     const { welcome } = await ready(await join())
     expect(welcome.bootstrap).toBeUndefined()
     expect(welcome.scope).toEqual({ mode: 'observe', sessions: [] })
-    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave', 'streamStart', 'streamRead', 'streamCancel'] }])
+    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave', 'forgetInfo', 'streamStart', 'streamRead', 'streamCancel'] }])
   })
 
   it('is this closed list', () => {
     expect(hub.registry.capabilities()).toEqual(['modelShare'])
     expect(hub.registry.publicSurface()).toEqual(
-      ['leave', 'streamCancel', 'streamRead', 'streamStart'].map(act => ({ route: `modelShare.${act}`, stability: 'beta' })),
+      ['forgetInfo', 'leave', 'streamCancel', 'streamRead', 'streamStart'].map(act => ({ route: `modelShare.${act}`, stability: 'beta' })),
     )
   })
 

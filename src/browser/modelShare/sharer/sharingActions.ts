@@ -11,7 +11,7 @@
 import { wireError } from '../../runtimeProtocol'
 import { base64UrlDecode } from '../base64url'
 import { sha256 } from '../channel/handshake'
-import { isDisplayText } from '../invite/inviteBody'
+import { isDisplayText, readAsks, type ShareAsk } from '../invite/inviteBody'
 import { writeInvite, type InviteLinks } from '../invite/inviteCode'
 import { SHARE_NAME_MAX, type ModelShareOfferRow, type ShareTier } from '../wire'
 import type { InsightPersonDay } from '../../../models/usage/requestLogInsights'
@@ -56,7 +56,7 @@ type Kind = 'string' | 'number' | 'boolean'
 const DRAFT_KINDS = {
   label: 'string', places: 'number', needsApproval: 'boolean', tier: 'string', dailyAllowance: 'number', sharingEnds: 'number',
   effortCapped: 'boolean', totalLimit: 'number', spotCount: 'number',
-} as const satisfies Record<keyof ShareDraft, Kind>
+} as const satisfies Record<Exclude<keyof ShareDraft, 'asks'>, Kind>
 const TIERS: readonly unknown[] = ['light', 'regular', 'generous', 'custom'] satisfies ShareTier[]
 
 function readModels(value: unknown): ModelChoice[] {
@@ -70,15 +70,16 @@ function readModels(value: unknown): ModelChoice[] {
   })
 }
 
-/** What a share is made with, beside `also`; with `whole` nothing may be missing. */
+/** What a share is made with, beside `also`; with `whole` nothing but `asks`, which is then nothing, may be missing. */
 function readShare(payload: unknown, also: 'id' | 'sharerName', whole: boolean) {
-  const { models, ...given } = fields(payload, [also, 'models', ...Object.keys(DRAFT_KINDS)])
+  const { models, asks: wanted, ...given } = fields(payload, [also, 'models', 'asks', ...Object.keys(DRAFT_KINDS)])
   const kinds = Object.entries({ [also]: 'string', ...DRAFT_KINDS })
   const wellFormed = kinds.every(([key, kind]) => typeof given[key] === kind || (!whole && key !== also && given[key] === undefined)) &&
     (given.tier === undefined || TIERS.includes(given.tier)) && !(whole && models === undefined)
-  if (!wellFormed) throw wireError('bad_payload', 'not a share')
+  const asks = wanted === undefined ? (whole ? [] : undefined) : readAsks(wanted)
+  if (!wellFormed || asks === null) throw wireError('bad_payload', 'not a share')
   const { [also]: about, ...draft } = given
-  return { about: about as string, draft: draft as Partial<ShareDraft>, models: models === undefined ? null : readModels(models) }
+  return { about: about as string, draft: { ...draft, ...(asks ? { asks } : {}) } as Partial<ShareDraft>, models: models === undefined ? null : readModels(models) }
 }
 
 /** Longer than any invite with its sentence. */
@@ -91,6 +92,7 @@ export async function inviteLinks(
   state: ShareState,
   invite: ShareInvite,
   models: readonly ModelShareOfferRow[],
+  asks: readonly ShareAsk[],
   longTermPublic: CryptoKey,
 ): Promise<InviteLinks> {
   const publicKey = new Uint8Array(await crypto.subtle.exportKey('raw', longTermPublic))
@@ -109,6 +111,7 @@ export async function inviteLinks(
       sharingEnds: invite.sharingEnds,
       places: invite.places,
       needsApproval: invite.needsApproval,
+      asks,
     },
   })
 }
@@ -133,7 +136,7 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
       ok: true,
       inviteId: invite.id,
       useBy: invite.useBy,
-      ...(await inviteLinks(state, invite, ports.offered(share), ports.longTermPublic)),
+      ...(await inviteLinks(state, invite, ports.offered(share), shareOf(state, share)?.asks ?? [], ports.longTermPublic)),
     }
   }
   const seconds = (): number => Math.floor(ports.now() / 1000)

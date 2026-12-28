@@ -82,6 +82,15 @@ export type AppInfoBridgeActionMap = {
     payload: Record<string, never>
     result: { code?: string }
   }
+  /**
+   * This computer's device code for the sharer whose key has the fingerprint
+   * `audience`, 32 bytes in base64url (F-47); no `code` when the system has no
+   * identifier. For a host that lists `appInfo.getDeviceCode`.
+   */
+  getDeviceCode: {
+    payload: { audience: string }
+    result: { code?: string; source?: string }
+  }
   /** Host-pushed event, not a request: an invite waits to be taken. */
   onShareInviteArrived: {
     payload: Record<string, never>

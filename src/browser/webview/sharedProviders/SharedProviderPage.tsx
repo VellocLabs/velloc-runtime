@@ -14,6 +14,7 @@ import type { SharedProviderView } from '../../modelShare/consumer/sharedProvide
 import { useLocale, useT } from '../i18n'
 import { NameField } from '../modelSharing/fields'
 import { Fold, UseBar, useNow } from '../modelSharing/parts'
+import { askNames } from '../modelSharing/askTexts'
 import { compact, day } from '../modelSharing/sharingFormat'
 import { ModelSharingContext, type ModelSharingConnection } from '../modelSharing/useModelSharing'
 import { usePlanResetText } from '../planUsageLabels'
@@ -143,6 +144,7 @@ function State({ id, conn, view, labelOf }: SharedProviderPageProps & { conn: Mo
           </div>
         </Fold>
       </div>
+      <GivenInfo conn={conn} view={view} />
       {card.replace ? null : <div>{pasteNew}</div>}
       {replacing ? (
         <ReplaceInviteDialog
@@ -154,6 +156,48 @@ function State({ id, conn, view, labelOf }: SharedProviderPageProps & { conn: Mo
         />
       ) : null}
     </>
+  )
+}
+
+/** What the person told this sharer, and the way to have it deleted. */
+function GivenInfo({ conn, view }: { conn: ModelSharingConnection; view: SharedProviderView }) {
+  const t = useT()
+  const locale = useLocale()
+  const [failed, setFailed] = useState(false)
+  const { id, sharerName: name, told } = view
+  // Until the invite is redeemed nothing was sent.
+  if (told.length === 0 || view.redeemBy !== null) return null
+  const items = askNames(told, t, locale)
+  // The sharer's computer answers nobody whose access is over.
+  if (view.status === 'stopped' || view.status === 'ended') {
+    return (
+      <p className="text-muted-foreground text-sm" data-testid="shared-told-kept">
+        {t('settings.models.shared.asksKept', { name, items })}
+      </p>
+    )
+  }
+  if (view.forgetting) {
+    return (
+      <p role="status" className="text-muted-foreground text-sm" data-testid="shared-told-deleting">
+        {t('settings.models.shared.asksDeleting', { name })}
+      </p>
+    )
+  }
+  const takeBack = (): void => {
+    setFailed(false)
+    askSharedProviders(conn, 'takeBackInfo', { id }).catch(() => setFailed(true))
+  }
+  return (
+    <div className="flex flex-col gap-2 text-sm" data-testid="shared-told">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 flex-1 basis-64">{t('settings.models.shared.asksGiven', { name, items })}</p>
+        <Button variant="outline" size="sm" onClick={takeBack} data-testid="shared-told-delete">
+          {t('settings.models.shared.asksDelete')}
+        </Button>
+      </div>
+      <p className="text-muted-foreground text-xs">{t('settings.models.shared.asksDeleteHint', { name })}</p>
+      {failed ? <p role="alert" className="text-destructive text-xs">{t('modelSharing.actionFailed')}</p> : null}
+    </div>
   )
 }
 

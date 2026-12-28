@@ -11,7 +11,7 @@
  * the redeem code. The device's private key is not in it (`deviceKeys.ts`).
  */
 import { isSharedProviderId } from '../../../config/sharedProviderId'
-import { isDisplayText } from '../invite/inviteBody'
+import { isDisplayText, readAsks, type ShareAsk } from '../invite/inviteBody'
 import type { StateFiles } from '../stateFiles'
 import { SHARE_NAME_MAX, isFixedBytes, type ModelShareOffer } from '../wire'
 import { readOffer } from './offerReader'
@@ -74,6 +74,10 @@ export type SharedProviderRecord = {
   onlineAt: number | null
   /** The person agreed to run tools without being asked on this sharer's replies. */
   autoRunAccepted: boolean
+  /** What the person agreed to tell this sharer: sent when the invite is redeemed, and there since. Never the values. */
+  told: readonly ShareAsk[]
+  /** They want it deleted and the sharer has not been told yet. */
+  tellToForget: boolean
 }
 
 type Dict = Record<string, unknown>
@@ -122,6 +126,8 @@ export function readSharedProvider(raw: unknown): SharedProviderRecord | null {
     checkedAt: isTime(raw.checkedAt) ? raw.checkedAt : null,
     onlineAt: isTime(raw.onlineAt) ? raw.onlineAt : null,
     autoRunAccepted: raw.autoRunAccepted === true,
+    told: readAsks(raw.told) ?? [],
+    tellToForget: raw.tellToForget === true,
   }
 }
 

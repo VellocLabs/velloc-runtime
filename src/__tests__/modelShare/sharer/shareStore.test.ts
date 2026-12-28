@@ -70,8 +70,16 @@ describe('reading the stored state', () => {
   })
 
   it('keeps a credential written before there was a list', () => {
-    const { nameTyped: _a, isNew: _b, redeemedAt: _d, lastUsedAt: _e, hidden: _f, ownName: _g, system: _h, ...older } = full.credentials[0]!
+    const { nameTyped: _a, isNew: _b, redeemedAt: _d, lastUsedAt: _e, hidden: _f, ownName: _g, info: _h, infoTakenBack: _i, ...older } = full.credentials[0]!
     expect(readShareState({ ...full, credentials: [older] })!.credentials).toEqual([{ ...full.credentials[0], isNew: false }])
+  })
+
+  it('reads a share written before it could ask for anything as asking for nothing', () => {
+    const [invite] = full.invites
+    const { asks: _none, ...rules } = invite!.rules!
+    expect(readShareState({ ...full, invites: [{ ...invite, rules }] })!.invites[0]!.rules!.asks).toEqual([])
+    const asking = { ...invite, rules: { ...invite!.rules, asks: ['system', 'ip'] } }
+    expect(readShareState({ ...full, invites: [asking] })!.invites).toEqual([asking])
   })
 
   it('never hides someone who still has access', () => {

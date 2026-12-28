@@ -238,14 +238,18 @@ describe('the people on the list', () => {
 
 it('shows what a person said about themselves and their computer', async () => {
   await open({ roster: [
-    person({ ownName: 'dana77', system: { os: 'Windows 11 Pro 10.0.26200', arch: 'x86_64' } }),
-    person({ id: 'p2', name: 'Kim', standing: 'awaiting', system: { os: 'Ubuntu 26.04' } }),
+    person({ ownName: 'dana77', info: { system: { os: 'Windows 11 Pro 10.0.26200', arch: 'x86_64' }, country: 'NZ', ip: '203.0.113.7' } }),
+    person({ id: 'p2', name: 'Kim', standing: 'awaiting', info: { system: { os: 'Ubuntu 26.04' }, country: null, ip: null } }),
     person({ id: 'p3', name: 'Lee' }),
+    person({ id: 'p4', name: 'Mia', sameComputer: ['Lee', 'Kim'] }),
+    person({ id: 'p5', name: 'Noa', infoTakenBack: true }),
   ] })
   const about = (id: string) => screen.queryByTestId(`model-sharing-person-${id}-about`)?.textContent
-  expect(about('p1')).toBe('Calls themselves dana77 · Windows 11 Pro 10.0.26200 · x86_64')
+  expect(about('p1')).toBe('Calls themselves dana77 · Windows 11 Pro 10.0.26200 · x86_64 · New Zealand · 203.0.113.7')
   expect(about('p2')).toBe('Ubuntu 26.04')
   expect(about('p3')).toBeUndefined()
+  expect(about('p4')).toBe('Probably the same computer as Lee, Kim')
+  expect(about('p5')).toBe('Had their information deleted')
 })
 
 const model = (patch = {}) => ({ ...facts(), price: facts().listPrice, ...patch })
@@ -280,13 +284,24 @@ describe('creating an invite', () => {
     expect(action).toBe('createShare')
     expect(draft).toMatchObject({
       sharerName: 'Sam', label: 'Climbing', models: [LARGE], places: 1, needsApproval: false, tier: 'regular',
-      dailyAllowance: 3 * DOLLAR, totalLimit: 50 * DOLLAR, effortCapped: true, spotCount: 8,
+      dailyAllowance: 3 * DOLLAR, totalLimit: 50 * DOLLAR, effortCapped: true, spotCount: 8, asks: ['system'],
     })
     expect(Math.abs(draft.sharingEnds - (NOW + 30 * DAY))).toBeLessThan(120)
     expect(clipboard.writeClipboard.mock.calls.map(([text]) => text.split('\n')[1])).toEqual([LINK])
     const box = screen.getByTestId('model-sharing-invite-link') as HTMLTextAreaElement
     expect(box.value).toContain('https://share.example/s#vshare1.')
     expect(document.body.innerHTML).not.toContain('SECRETCODE')
+  })
+
+  it('asks each person for what is switched on', async () => {
+    const { conn } = await dialog()
+    await press(`model-sharing-tick-${KEY}`)
+    expect(screen.getByTestId('model-sharing-asks').textContent).toBe("Information you ask for: Computer's system")
+    await press('model-sharing-asks')
+    for (const ask of ['ip', 'device', 'system']) await press(`model-sharing-ask-${ask}`)
+    expect(screen.getByTestId('model-sharing-asks').textContent).toBe('Information you ask for: Device code, IP address')
+    await press('model-sharing-invite-create')
+    expect(changes(conn)[0]![1]).toMatchObject({ asks: ['device', 'ip'] })
   })
 
   it('has the runtime copy it, which needs no fresh click, and leaves the page out then', async () => {
@@ -438,7 +453,7 @@ describe('the shares', () => {
     await press('model-sharing-edit-save')
     expect(changes(conn)).toEqual([['changeShare', {
       id: 's1', label: 'Friends', models: [LARGE], places: 4, needsApproval: true, tier: 'regular', dailyAllowance: 3 * DOLLAR,
-      totalLimit: 50 * DOLLAR, effortCapped: true, spotCount: 2,
+      totalLimit: 50 * DOLLAR, effortCapped: true, spotCount: 2, asks: [],
     }]])
     await waitFor(() => expect(screen.queryByTestId('model-sharing-edit-dialog')).toBeNull())
   })

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
-  changeShare, decline, deleteShare, hide, pauseShare, redeemPlace, replaceDevice, revoke, setPaused,
+  changeShare, decline, deleteShare, forgetInfo, hide, pauseShare, redeemPlace, replaceDevice, revoke, setPaused,
 } from '../../../browser/modelShare/sharer/people'
 import { sharerView, type SharerView, type SharerViewInput } from '../../../browser/modelShare/sharer/sharerView'
 import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
@@ -40,6 +40,31 @@ describe('the people list', () => {
     expect([active, awaiting, stopped, declined].map(id => standing(id))).toEqual(['active', 'awaiting', 'revoked', 'declined'])
     expect(standing(ends, (NOW + 2 * DAY) * 1000)).toBe('expired')
     expect(look().roster.filter(person => person.share === team).map(({ id }) => id)).toEqual([awaiting, declined])
+  })
+
+  it('names the others who gave the same device code, and never the code', () => {
+    const code = 'A'.repeat(43)
+    const team = share({ places: 4, asks: ['device'] })
+    const add = (name: string, device: string) => {
+      const joined = redeemPlace(state, at(NOW), team, {
+        deviceKey: deviceKeyText((seeds += 1)), name, device: { code: device, source: 'tpm' },
+      })
+      if (!joined.value.ok) throw new Error(joined.value.refusal)
+      state = joined.state
+      return joined.value.credential.id
+    }
+    add('Mia', code)
+    const lee = add('Lee', code)
+    add('Kim', `${'A'.repeat(42)}E`)
+    const dana = add('Dana', code)
+    state = forgetInfo(state, dana)
+    const same = () => look().roster.map(person => [person.name, person.sameComputer])
+    expect(same()).toEqual([['Mia', ['Lee']], ['Lee', ['Mia']], ['Kim', []], ['Dana', []]])
+    expect(JSON.stringify(look())).not.toContain(code)
+    state = must(revoke(state, NOW, lee)).state
+    expect(same()[0]).toEqual(['Mia', ['Lee']])
+    state = must(hide(state, NOW, lee)).state
+    expect(same()[0]).toEqual(['Mia', []])
   })
 
   it('shows a person with a new invite as invited, whatever they were, and tells when it lapsed', () => {

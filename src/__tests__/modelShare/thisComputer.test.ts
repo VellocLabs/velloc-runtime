@@ -35,4 +35,14 @@ it('refuses no request for its system', () => {
   const deviceKey = deviceKeyText(4)
   expect(readRedeemRequest(JSON.stringify({ deviceKey, name: 'Ada', system: { os: 'Windows 11' } }))).toEqual({ deviceKey, name: 'Ada', system: { os: 'Windows 11' } })
   expect(readRedeemRequest(JSON.stringify({ deviceKey, system: { os: '\u202E' } }))).toEqual({ deviceKey })
+  const device = { code: 'A'.repeat(43), source: 'tpm' }
+  expect(readRedeemRequest(JSON.stringify({ deviceKey, device: { ...device, more: 1 } }))).toEqual({ deviceKey, device })
+  const where = { country: 'NZ', ip: '2001:db8::7' }
+  expect(readRedeemRequest(JSON.stringify({ deviceKey, ...where }))).toEqual({ deviceKey, ...where })
+  for (const bad of [{ country: 'XX' }, { country: 'nz' }, { country: 'T1' }, { ip: 'example' }, { ip: 'abcd' }, { ip: `1.${'1'.repeat(45)}` }]) {
+    expect(readRedeemRequest(JSON.stringify({ deviceKey, ...bad }))).toEqual({ deviceKey })
+  }
+  for (const bad of [{ ...device, source: 'serial' }, { ...device, code: 'AAAA' }, 'tpm']) {
+    expect(readRedeemRequest(JSON.stringify({ deviceKey, device: bad }))).toEqual({ deviceKey })
+  }
 })

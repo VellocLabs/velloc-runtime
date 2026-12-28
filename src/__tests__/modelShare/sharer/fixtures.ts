@@ -5,6 +5,7 @@ import { createShare, type Change, type ShareContext, type ShareDraft } from '..
 import type { ModelSource, SharableModel } from '../../../browser/modelShare/sharer/sharedModels'
 import { createShareIdentity, type ShareFiles } from '../../../browser/modelShare/sharer/shareStore'
 import { DEFAULT_PRICE } from '../../../browser/modelShare/sharer/spending'
+import { NO_SHARE_INFO } from '../../../browser/modelShare/wire'
 import { emptyShareState, type ShareCredential, type SharedModel, type ShareInvite, type ShareState } from '../../../browser/modelShare/sharer/shareState'
 
 export const NOW = 1_800_000_000
@@ -31,6 +32,7 @@ export const draft = (patch: Partial<ShareDraft> = {}): ShareDraft => ({
   tier: 'regular',
   dailyAllowance: 30_000,
   sharingEnds: 0,
+  asks: [],
   effortCapped: true,
   totalLimit: 500_000,
   spotCount: 8,
@@ -58,7 +60,7 @@ export const shared = (
 export const credential = (share: string, patch: Partial<ShareCredential> = {}): ShareCredential => ({
   id: mint(16), kind: 'invite', inviteId: share, share, name: 'Ada', deviceKey: null, knock: null, tier: 'regular',
   dailyAllowance: 30_000, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0,
-  nameTyped: false, ownName: null, system: null, isNew: false, redeemedAt: NOW, lastUsedAt: 0, hidden: false, ...patch,
+  nameTyped: false, ownName: null, info: NO_SHARE_INFO, infoTakenBack: false, isNew: false, redeemedAt: NOW, lastUsedAt: 0, hidden: false, ...patch,
 })
 
 export type MemoryFiles = ShareFiles & { stored: Uint8Array | null; aside: Uint8Array | null; writes: number; failing: boolean; writeMs: number }

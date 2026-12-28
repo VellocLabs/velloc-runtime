@@ -14,14 +14,14 @@ export const DAY = 86_400
 export const DOLLAR = 10_000
 
 export const person = (patch: Partial<PersonView> = {}): PersonView => ({
-  id: 'p1', name: 'Dana', nameTyped: false, ownName: null, system: null, isNew: false, share: 's1', standing: 'active', paused: false, using: false,
+  id: 'p1', name: 'Dana', nameTyped: false, ownName: null, info: { system: null, country: null, ip: null }, infoTakenBack: false, sameComputer: [], isNew: false, share: 's1', standing: 'active', paused: false, using: false,
   dailyAllowance: 3 * DOLLAR, usedToday: 0, lastUsedAt: 0, joinedAt: NOW - 2 * DAY, redeemedAt: NOW - 2 * DAY,
   endedAt: 0, invite: null, ...patch,
 })
 
 export const share = (patch: Partial<ShareView> = {}): ShareView => ({
   id: 's1', label: 'Friends', places: 3, used: 1, needsApproval: true, tier: 'regular', dailyAllowance: 3 * DOLLAR,
-  sharingEnds: NOW + 30 * DAY, useBy: NOW + 5 * DAY, effortCapped: true, totalLimit: 50 * DOLLAR, spotCount: 8, paused: false,
+  sharingEnds: NOW + 30 * DAY, useBy: NOW + 5 * DAY, asks: [], effortCapped: true, totalLimit: 50 * DOLLAR, spotCount: 8, paused: false,
   link: 'open', ended: false, limitReached: false, spent: { used: 0, since: 0 }, usable: 1,
   models: [{ providerId: 'acme', modelId: 'acme-large-2031', highestTier: null }], ...patch,
 })
@@ -45,7 +45,7 @@ export const sharing = (patch: Partial<ModelSharingState> = {}): ModelSharingSta
 export const SHARED_ID = 'shared.0a1b2c3d4e5f'
 export const sharedProvider = (patch: Partial<SharedProviderView> = {}): SharedProviderView => ({
   id: SHARED_ID, sharerName: 'Sam', status: 'online', checking: false, checkedAt: NOW * 1000, onlineAt: NOW * 1000, redeemBy: null,
-  severalPlaces: false, autoRunAccepted: false,
+  severalPlaces: false, autoRunAccepted: false, told: [], forgetting: false,
   allowance: { tier: 'regular', perDay: 3 * DOLLAR, usedPercent: 38, resetsAt: NOW + 3_600, sharingEnds: NOW + 30 * DAY },
   models: [{ row: 'r1', displayName: 'Acme Large', contextLength: 200_000, effortCapped: false }], ...patch,
 })

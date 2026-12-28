@@ -19,7 +19,7 @@ afterEach(() => {
 const catalog = { providers: [{ id: SHARED_ID, label: 'Sam', iconSvg: '', enabled: true, models: [] }] } as unknown as BrowserLlmCatalog
 const readable: Extract<InvitePreview, { ok: true }> = {
   ok: true, sharerName: 'Kim', modelNames: ['Acme Small'], modelCount: 1, perDay: DOLLAR, useBy: NOW + DAY, sharingEnds: NOW + 9 * DAY,
-  nameNeeded: false, needsApproval: false, sameSharer: [],
+  nameNeeded: false, needsApproval: false, asks: [], cannotTell: [], sameSharer: [],
 }
 const link = (seq: number, code: string, preview: InvitePreview = readable): ArrivedInvite => ({ seq, text: `vshare1.${code}`, preview })
 const field = (id: string) => screen.getByTestId(id) as HTMLInputElement
@@ -114,7 +114,7 @@ it('offers to replace the one invite of the same sharer, and says when that is d
   expect(field('shared-replace-confirm').disabled).toBe(true)
   await enter('shared-your-name', 'Ada')
   await press('shared-replace-confirm')
-  expect(conn.asked.at(-1)).toEqual(['replaceInvite', { id: SHARED_ID, text: 'vshare1.secret0', name: 'Ada' }])
+  expect(conn.asked.at(-1)).toEqual(['replaceInvite', { id: SHARED_ID, text: 'vshare1.secret0', name: 'Ada', infoAgreed: false }])
   expect(screen.getByTestId('shared-added').textContent).toContain("Sam's new invite is in use.")
 })
 
@@ -123,5 +123,5 @@ it('adds it as a provider of its own when that is wanted, under a free name', as
   await press('shared-replace-separate')
   expect(screen.queryByTestId('shared-replace-dialog')).toBeNull()
   await add()
-  expect(conn.asked.at(-1)).toEqual(['add', { text: 'vshare1.secret0', displayName: 'Sam 2', name: 'Ada', riskAccepted: true }])
+  expect(conn.asked.at(-1)).toEqual(['add', { text: 'vshare1.secret0', displayName: 'Sam 2', name: 'Ada', riskAccepted: true, infoAgreed: false }])
 })
