@@ -19,7 +19,7 @@ import {
   approve, cancelInvite, changeInvite, createInvite, decline, hide, isOpen, markSeen, rename, renewInvite, replaceDevice, revoke,
   setAllowance, setPaused, setPeopleLimit, setSharingEnds, setSpotCount, type Change, type InviteDraft, type InviteEdit, type ShareContext,
 } from './people'
-import { editSharedModel, type ModelSource, type SharedModelEdit } from './sharedModels'
+import { editSharedModel, priceOf, type ModelSource, type SharedModelEdit } from './sharedModels'
 import { DAILY_ALLOWANCE_MAX } from './limits'
 import { identityOf, type ShareInvite, type ShareState } from './shareState'
 import { MICROS_PER_UNIT, dayStartOf, restartCumulative } from './spending'
@@ -199,8 +199,7 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
       case 'listModels': {
         fields(payload ?? {}, [])
         const listed = await ports.models.list()
-        const medianPrice = await ports.models.medianPrice()
-        // Read last: a change can be made during the waits above.
+        // Read last: a change can be made during the wait above.
         const edits = ports.state().models
         return {
           models: listed.map(facts => {
@@ -208,26 +207,21 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
             return {
               ...facts,
               shared: edit?.shared ?? false,
-              ownPrice: edit?.ownPrice ?? null,
-              defaultPrice: edit?.defaultPrice ?? null,
+              price: priceOf(facts),
               highestTier: edit?.highestTier ?? null,
             }
           }),
-          medianPrice,
         }
       }
       case 'setModel': {
-        const edit = fields(payload, ['providerId', 'modelId', 'shared', 'ownPrice', 'highestTier'])
+        const edit = fields(payload, ['providerId', 'modelId', 'shared', 'highestTier'])
         const wellFormed = typeof edit.providerId === 'string' && typeof edit.modelId === 'string' &&
           (edit.shared === undefined || typeof edit.shared === 'boolean') &&
-          (edit.highestTier === undefined || edit.highestTier === null || typeof edit.highestTier === 'string') &&
-          (edit.ownPrice === undefined || typeof edit.ownPrice === 'object')
+          (edit.highestTier === undefined || edit.highestTier === null || typeof edit.highestTier === 'string')
         if (!wellFormed) throw wireError('bad_payload', 'not a change of one model')
         const wanted = edit as SharedModelEdit
-        // First, because it waits for the prices, which `find` does not.
-        const median = wanted.shared ? await ports.models.medianPrice() : null
         const facts = await ports.models.find(wanted.providerId, wanted.modelId)
-        const changed = await ports.change((state, ctx) => editSharedModel(state, ctx, wanted, facts, median))
+        const changed = await ports.change((state, ctx) => editSharedModel(state, ctx, wanted, facts))
         if (changed.ok) await ports.refresh()
         return outcome(changed)
       }

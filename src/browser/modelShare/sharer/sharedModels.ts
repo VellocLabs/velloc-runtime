@@ -1,15 +1,15 @@
 /**
- * Contract: the models a sharer shares (F-47): ticking them, their prices and
+ * Contract: the models a sharer shares (F-47): ticking them and their
  * highest tiers as pure changes, and what a consumer sees of each. What a
  * model can do comes from a `ModelSource`, read again for every request.
  *
  * Security: an offer row names the model by an opaque id and its display name.
- * The provider, the model's own id and any price the sharer set stay here.
+ * The provider and the model's own id stay here.
  */
 import { THINKING_TIER_ORDER } from '../../../config/nexusModelConfig/providers/shared/listing'
 import type { ModelShareOfferRow } from '../wire'
-import { SHARED_MODELS_MAX, readPrice, type SharedModel, type ShareState } from './shareState'
-import type { EffectivePrice, SharePrice } from './spending'
+import { SHARED_MODELS_MAX, type SharedModel, type ShareState } from './shareState'
+import { DEFAULT_PRICE, type EffectivePrice } from './spending'
 import type { Change, ShareContext } from './people'
 
 /** Why a model cannot be shared. */
@@ -39,26 +39,17 @@ export type SharableModel = {
 }
 
 export type ModelSource = {
-  /** This and `medianPrice` wait, once and a bounded time, for prices that are still to be downloaded; `find` never does. */
+  /** Waits, once and a bounded time, for prices that are still to be downloaded; `find` never does. */
   list(): Promise<SharableModel[]>
   find(providerId: string, modelId: string): Promise<SharableModel | null>
-  /** The median list price of the built-in models; null when none is known. */
-  medianPrice(): Promise<SharePrice | null>
   /** False only when this person's saved providers are known and this one is not among them. */
   hasProvider(providerId: string): boolean
   /** `listener` runs after the saved providers changed; the result ends that. */
   onProvidersChanged(listener: () => void): () => void
 }
 
-/** The price a request pays, or null when the model has none at all. */
-export function priceOf(model: SharedModel, facts: SharableModel): EffectivePrice | null {
-  if (!model.ownPrice) return facts.listPrice ?? model.defaultPrice
-  const { cacheWrite } = facts.listPrice ?? {}
-  // A cache write follows the input price the sharer chose, by the list's own ratio.
-  return cacheWrite !== undefined && facts.listPrice!.input > 0
-    ? { ...model.ownPrice, cacheWrite: (model.ownPrice.input * cacheWrite) / facts.listPrice!.input }
-    : model.ownPrice
-}
+/** The price a model's use is counted at. */
+export const priceOf = (facts: SharableModel): EffectivePrice => facts.listPrice ?? DEFAULT_PRICE
 
 const rank = (tier: string): number => (THINKING_TIER_ORDER as readonly string[]).indexOf(tier)
 
@@ -98,7 +89,7 @@ export function offerRow(state: ShareState, model: SharedModel, facts: SharableM
     pdfs: facts.pdfs,
     providerTools: false,
     effortCapped: tiers.length < facts.thinkingTiers.length,
-    ...(model.ownPrice === null && listPrice
+    ...(listPrice
       ? { price: { input: listPrice.input, output: listPrice.output, cacheRead: listPrice.cacheRead } }
       : {}),
   }
@@ -108,27 +99,19 @@ export type SharedModelEdit = {
   providerId: string
   modelId: string
   shared?: boolean
-  /** Null goes back to the default price. */
-  ownPrice?: SharePrice | null
   highestTier?: string | null
 }
 
-/**
- * Ticks, unticks or changes one model. The first time it is ticked its list
- * price, or without one `medianPrice`, is recorded for when no list price can
- * be read.
- */
+/** Ticks, unticks or changes one model. */
 export function editSharedModel(
   state: ShareState,
   ctx: ShareContext,
   edit: SharedModelEdit,
   facts: SharableModel | null,
-  medianPrice: SharePrice | null,
 ): Change<SharedModel> {
   const current = state.models.find(model => model.providerId === edit.providerId && model.modelId === edit.modelId)
   if (!facts && !current) return { ok: false, reason: 'not_found' }
   if (edit.shared && (!facts || facts.unshareable)) return { ok: false, reason: 'wrong_state' }
-  if (edit.ownPrice && !readPrice(edit.ownPrice)) return { ok: false, reason: 'bad_value' }
   if (edit.highestTier && !facts?.thinkingTiers.includes(edit.highestTier)) return { ok: false, reason: 'bad_value' }
   if (!current && state.models.length >= SHARED_MODELS_MAX) return { ok: false, reason: 'bad_value' }
   const before: SharedModel = current ?? {
@@ -136,20 +119,13 @@ export function editSharedModel(
     providerId: edit.providerId,
     modelId: edit.modelId,
     shared: false,
-    ownPrice: null,
-    defaultPrice: null,
     highestTier: null,
   }
-  const { listPrice } = facts ?? {}
-  const standIn = listPrice ? { input: listPrice.input, output: listPrice.output, cacheRead: listPrice.cacheRead } : medianPrice
   const next: SharedModel = {
     ...before,
     shared: edit.shared ?? before.shared,
-    ownPrice: edit.ownPrice === undefined ? before.ownPrice : edit.ownPrice && readPrice(edit.ownPrice),
     highestTier: edit.highestTier === undefined ? before.highestTier : edit.highestTier,
-    defaultPrice: before.defaultPrice ?? (edit.shared ? standIn : null),
   }
-  if (next.shared && facts && !priceOf(next, facts)) return { ok: false, reason: 'price_needed' }
   const models = current ? state.models.map(model => (model === current ? next : model)) : [...state.models, next]
   return { ok: true, state: { ...state, models }, value: next }
 }
@@ -168,8 +144,7 @@ export type LiveModel = { model: SharedModel; facts: SharableModel; price: Effec
 
 export function liveModel(model: SharedModel, facts: SharableModel | null): LiveModel | null {
   if (!model.shared || !facts || facts.unshareable) return null
-  const price = priceOf(model, facts)
-  return price ? { model, facts, price } : null
+  return { model, facts, price: priceOf(facts) }
 }
 
 /** The facts last read of every ticked model, for views that cannot wait. */

@@ -122,17 +122,14 @@ describe('listing the models', () => {
   })
 })
 
-describe('ticking a model', () => {
-  it('reads its list price after the wait for prices', async () => {
-    let arrived = false
-    models.medianPrice = async () => {
-      arrived = true
-      return { input: 9, output: 9, cacheRead: 9 }
-    }
-    models.find = async () => facts({ listPrice: arrived ? facts().listPrice : null })
+describe('the price of a model', () => {
+  it('is told with the list and cannot be set', async () => {
+    models.list = async () => [facts(), facts({ modelId: 'other', listPrice: null })]
+    expect(await act('listModels')).toMatchObject({
+      models: [{ price: { input: 1, output: 2, cacheRead: 0.1 } }, { price: { input: 0.15, output: 0.6, cacheRead: 0.01 } }],
+    })
     const { providerId, modelId } = facts()
-    expect(await act('setModel', { providerId, modelId, shared: true })).toMatchObject({ ok: true })
-    expect(state.models).toMatchObject([{ modelId, shared: true, defaultPrice: { input: 1, output: 2, cacheRead: 0.1 } }])
+    await expect(act('setModel', { providerId, modelId, ownPrice: { input: 9, output: 9, cacheRead: 9 } })).rejects.toThrow()
   })
 })
 

@@ -11,23 +11,26 @@ import {
 import { readInvite } from '../../../browser/modelShare/invite/inviteCode'
 import { NOW, at, draft, facts, freshState, must, sharedModel, sourceOf } from './fixtures'
 
-const MEDIAN = { input: 3, output: 15, cacheRead: 0.3 }
+const PRICE = { input: 3, output: 15, cacheRead: 0.3 }
 const NOW_MS = NOW * 1000
 
 describe('choosing models', () => {
   const pick = { providerId: 'acme', modelId: 'acme-large-2031' }
 
-  it('keeps the row, price and tier of a model that is unticked', async () => {
+  it('keeps the row and tier of a model that is unticked', async () => {
     const state = await freshState()
-    const on = must(editSharedModel(state, at(NOW), { ...pick, shared: true, ownPrice: { input: 0, output: 0, cacheRead: 0 }, highestTier: 'low' }, facts(), MEDIAN))
-    const off = must(editSharedModel(on.state, at(NOW), { ...pick, shared: false }, null, null))
+    const on = must(editSharedModel(state, at(NOW), { ...pick, shared: true, highestTier: 'low' }, facts()))
+    const off = must(editSharedModel(on.state, at(NOW), { ...pick, shared: false }, null))
     expect(off.value).toEqual({ ...on.value, shared: false })
     expect(readShareState(JSON.parse(JSON.stringify(off.state)))!.models).toEqual([off.value])
   })
 
-  it('stands in with the list price it had when ticked, not the median', async () => {
-    const ticked = must(editSharedModel(await freshState(), at(NOW), { ...pick, shared: true }, facts(), MEDIAN)).value
-    expect(priceOf(ticked, facts({ listPrice: null }))).toEqual(facts().listPrice)
+  it('reads a file with a price typed in before, and leaves that price out', async () => {
+    const model = sharedModel()
+    const state = await freshState({ models: [model] })
+    const saved = JSON.parse(JSON.stringify(state))
+    Object.assign(saved.models[0], { ownPrice: { input: 900, output: 900, cacheRead: 900 }, defaultPrice: null })
+    expect(readShareState(saved)!.models).toEqual([model])
   })
 
   it('forgets the models of a provider that was removed, and only those', async () => {
@@ -38,21 +41,13 @@ describe('choosing models', () => {
   })
 
   it.each(['router', 'shared_provider', 'mod_hooks', 'not_allowed', 'not_set_up'] as const)('refuses one that is %s', async unshareable => {
-    expect(editSharedModel(await freshState(), at(NOW), { ...pick, shared: true }, facts({ unshareable }), MEDIAN))
+    expect(editSharedModel(await freshState(), at(NOW), { ...pick, shared: true }, facts({ unshareable })))
       .toEqual({ ok: false, reason: 'wrong_state' })
   })
 
-  it('takes the own price first, then the list price, then the recorded stand-in, and needs one of them', async () => {
-    const state = await freshState()
-    const noList = facts({ listPrice: null })
-    const ticked = must(editSharedModel(state, at(NOW), { ...pick, shared: true }, noList, MEDIAN)).value
-    expect(priceOf(ticked, noList)).toEqual(MEDIAN)
-    expect(priceOf(ticked, facts())).toEqual(facts().listPrice)
-    const own = { input: 0, output: 0, cacheRead: 0 }
-    expect(priceOf({ ...ticked, ownPrice: own }, facts())).toEqual(own)
-    expect(editSharedModel(state, at(NOW), { ...pick, shared: true }, noList, null)).toEqual({ ok: false, reason: 'price_needed' })
-    expect(editSharedModel(state, at(NOW), { ...pick, ownPrice: { input: -1, output: 0, cacheRead: 0 } }, facts(), null))
-      .toEqual({ ok: false, reason: 'bad_value' })
+  it('counts at the list price, and without one at the fixed default', () => {
+    expect(priceOf(facts())).toEqual(facts().listPrice)
+    expect(priceOf(facts({ listPrice: null }))).toEqual({ input: 0.15, output: 0.6, cacheRead: 0.01 })
   })
 })
 
@@ -86,8 +81,7 @@ describe('what a consumer sees of a model', () => {
     const row = offerRow(state, sharedModel(), facts())
     expect(row).toMatchObject({ displayName: 'Acme Large', effortCapped: true, providerTools: false, price: { input: 1, output: 2, cacheRead: 0.1 } })
     expect(JSON.stringify(row)).not.toMatch(/acme-large|providerId/)
-    expect(offerRow(state, sharedModel({ ownPrice: MEDIAN }), facts())).not.toHaveProperty('price')
-    expect(offerRow(state, sharedModel({ defaultPrice: MEDIAN }), facts({ listPrice: null }))).not.toHaveProperty('price')
+    expect(offerRow(state, sharedModel(), facts({ listPrice: null }))).not.toHaveProperty('price')
   })
 
   it('leaves out a model that is gone or no longer shareable, and says when that changed', async () => {
@@ -104,13 +98,13 @@ describe('what a consumer sees of a model', () => {
 })
 
 describe('the three limits', () => {
-  const ask = (patch: object = {}) => ({ identity: 'ada', dailyAllowance: 100, price: MEDIAN, inputTokens: 100, maxOutputTokens: 8000, ...patch })
+  const ask = (patch: object = {}) => ({ identity: 'ada', dailyAllowance: 100, price: PRICE, inputTokens: 100, maxOutputTokens: 8000, ...patch })
   const none = { person: 0, total: 0 }
 
   it('counts in whole millionths of a dollar, a cache write as input unless it has a price', () => {
     const tokens = { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }
-    expect(costMicros(MEDIAN, tokens)).toBe(22)
-    expect(costMicros({ ...MEDIAN, cacheWrite: 10 }, tokens)).toBe(29)
+    expect(costMicros(PRICE, tokens)).toBe(22)
+    expect(costMicros({ ...PRICE, cacheWrite: 10 }, tokens)).toBe(29)
   })
 
   it('lowers the output to what is left, and refuses when that is too little', async () => {

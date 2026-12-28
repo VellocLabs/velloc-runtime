@@ -10,15 +10,13 @@
 import { isDisplayText } from '../invite/inviteBody'
 import { DAILY_ALLOWANCE_MAX, PEOPLE_LIMIT_MAX } from './limits'
 import { SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, type ShareTier } from '../wire'
-import { NO_SPENDING, type SharePrice, type Spending } from './spending'
+import { NO_SPENDING, type Spending } from './spending'
 
 export const PEOPLE_LIMIT_DEFAULT = 5
 /** For all people together, in hundredths of a US cent. */
 export const TOTAL_DAILY_LIMIT_DEFAULT = 100_000
 export const CUMULATIVE_LIMIT_DEFAULT = 500_000
 export const SHARED_MODELS_MAX = 200
-/** US dollars per million tokens. */
-export const PRICE_MAX = 100_000
 const TIME_MAX = 2 ** 40
 const COST_MAX = Number.MAX_SAFE_INTEGER / 1024
 
@@ -88,10 +86,6 @@ export type SharedModel = {
   providerId: string
   modelId: string
   shared: boolean
-  /** The sharer's own price; null: the list price, else `defaultPrice`. */
-  ownPrice: SharePrice | null
-  /** The stand-in while no list price can be read, taken when the model was first ticked. */
-  defaultPrice: SharePrice | null
   /** The highest thinking tier the sharer allows; null: what `effortCapped` says. */
   highestTier: string | null
 }
@@ -201,25 +195,15 @@ export function readInviteRow(raw: unknown): ShareInvite | null {
   }
 }
 
-export function readPrice(raw: unknown): SharePrice | null {
-  if (!isDict(raw)) return null
-  const isPrice = (value: unknown): value is number =>
-    typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= PRICE_MAX
-  const { input, output, cacheRead } = raw
-  return isPrice(input) && isPrice(output) && isPrice(cacheRead) ? { input, output, cacheRead } : null
-}
-
 const isName = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 300
 
-/** A model whose own price or tier cannot be read is dropped whole: guessing either could cost the sharer more. */
+/** A model whose tier cannot be read is dropped whole: guessing it could cost the sharer more. */
 export function readSharedModel(raw: unknown): SharedModel | null {
   if (!isDict(raw)) return null
   const { row, providerId, modelId, shared, highestTier } = raw
   if (!isId(row) || !isName(providerId) || !isName(modelId) || typeof shared !== 'boolean') return null
   if (highestTier !== null && !isName(highestTier)) return null
-  const ownPrice = readPrice(raw.ownPrice)
-  if (raw.ownPrice !== null && !ownPrice) return null
-  return { row, providerId, modelId, shared, ownPrice, defaultPrice: readPrice(raw.defaultPrice), highestTier }
+  return { row, providerId, modelId, shared, highestTier }
 }
 
 function readSpending(raw: unknown): Spending | null {

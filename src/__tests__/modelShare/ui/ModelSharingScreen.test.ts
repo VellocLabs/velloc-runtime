@@ -318,8 +318,8 @@ describe('inviting', () => {
 })
 
 describe('models and limits', () => {
-  const model = (patch = {}) => ({ ...facts(), shared: false, ownPrice: null, defaultPrice: null, highestTier: null, ...patch })
-  const list = (...models: object[]) => ({ listModels: { models, medianPrice: { input: 1, output: 2, cacheRead: 0.1 } } })
+  const model = (patch = {}) => ({ ...facts(), shared: false, price: facts().listPrice, highestTier: null, ...patch })
+  const list = (...models: object[]) => ({ listModels: { models } })
   const KEY = 'acme-acme-large-2031'
 
   it('shares a model with one tick', async () => {
@@ -349,10 +349,12 @@ describe('models and limits', () => {
     expect(result.current.busy).toBe(false)
   })
 
-  it('says that a model without a known price needs one first', async () => {
-    await open({}, { ...list(model({ listPrice: null })), setModel: { ok: false, reason: 'price_needed' } })
-    await press(`model-sharing-tick-${KEY}`)
-    expect(screen.getByTestId('model-sharing-failure').textContent).toContain('Edit price')
+  it('shows what each model is counted at, with no way to change it', async () => {
+    const other = model({ modelId: 'acme-small', displayName: 'Acme Small', listPrice: null, price: { input: 0.15, output: 0.6, cacheRead: 0.01 } })
+    await open({}, list(model(), other))
+    const text = screen.getByTestId('model-sharing-models').textContent!
+    expect(text).toMatch(/\$1\.00 in.*\$2\.00 out.*List price.*\$0\.15 in.*\$0\.60 out.*Default price/)
+    expect(screen.queryByTestId(`model-sharing-price-${KEY}`)).toBeNull()
   })
 
   it('says what a provider that runs one reply at a time, or is on this network, means for a shared model', async () => {
@@ -369,16 +371,6 @@ describe('models and limits', () => {
     await press('model-sharing-unavailable')
     expect(screen.getByTestId('model-sharing-models').textContent).toContain('Router')
     expect(screen.queryByTestId('model-sharing-tick-r-acme-large-2031')).toBeNull()
-  })
-
-  it('saves a price of its own', async () => {
-    const { conn } = await open({}, list(model({ shared: true })))
-    await press(`model-sharing-price-${KEY}`)
-    type('model-sharing-price-input', '0,5')
-    await press('model-sharing-price-save')
-    expect(changes(conn)).toEqual([['setModel', {
-      providerId: 'acme', modelId: 'acme-large-2031', ownPrice: { input: 0.5, output: 2, cacheRead: 0.1 },
-    }]])
   })
 
   it('sets a limit at once, from the list or typed', async () => {

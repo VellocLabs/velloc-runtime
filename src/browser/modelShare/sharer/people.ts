@@ -23,7 +23,7 @@ export const KNOCKS_MAX = 64
 
 export type ShareContext = { now: number; random(byteLength: number): string }
 
-export type ChangeRefusal = 'people_limit' | 'not_found' | 'bad_value' | 'wrong_state' | 'price_needed'
+export type ChangeRefusal = 'people_limit' | 'not_found' | 'bad_value' | 'wrong_state'
 export type Change<T = null> =
   | { ok: true; state: ShareState; value: T }
   | { ok: false; reason: ChangeRefusal }

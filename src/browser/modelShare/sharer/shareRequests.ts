@@ -222,7 +222,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     const ticked = (): LiveModel['model'] | undefined => ports.state().models.find(model => model.row === row && model.shared)
     const model = ticked()
     const facts = model ? await ports.models.find(model.providerId, model.modelId) : null
-    // Unticked or priced anew while its facts were read: the state now is what counts.
+    // Unticked or changed while its facts were read: the state now is what counts.
     const current = ticked()
     return current ? liveModel(current, facts) : null
   }

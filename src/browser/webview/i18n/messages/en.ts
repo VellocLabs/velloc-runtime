@@ -4369,7 +4369,8 @@ export const en = {
     '{count} people are using your models now. Their replies in progress are cut off. Sharing works again when you turn it back on.',
   'modelSharing.disableConfirmButton': 'Turn off',
   'modelSharing.models.title': 'Models to share',
-  'modelSharing.models.description': 'Everyone you invite can use the models you tick here.',
+  'modelSharing.models.description':
+    'Everyone you invite can use the models you tick here. Prices are estimates of what the use is worth. Nobody is charged.',
   'modelSharing.models.chosenOne': '1 chosen',
   'modelSharing.models.chosen': '{count} chosen',
   'modelSharing.models.shareAria': 'Share {model}',
@@ -4424,22 +4425,6 @@ export const en = {
   'modelSharing.allowance.amount': 'About {amount} a day',
   'modelSharing.models.listPrice': 'List price',
   'modelSharing.models.defaultPrice': 'Default price',
-  'modelSharing.models.yourPrice': 'Your price',
-  'modelSharing.models.priceNeeded': 'This model has no known price. Set one with Edit price, then share it.',
-  'modelSharing.models.editPrice': 'Edit price',
-  'modelSharing.models.editPriceAria': 'Edit price for {model}',
-  'modelSharing.models.priceTitle': 'Price for {model}',
-  'modelSharing.models.priceBody':
-    '{product} uses this price to count what the people you share with use. They do not see it. If the model costs you nothing, set all three to 0.',
-  'modelSharing.models.priceInput': 'Input, per 1M tokens (USD)',
-  'modelSharing.models.priceOutput': 'Output, per 1M tokens (USD)',
-  'modelSharing.models.priceCacheRead': 'Cache read, per 1M tokens (USD)',
-  'modelSharing.models.priceInvalid': 'Enter 0 or a higher number.',
-  'modelSharing.models.priceListReference': 'List price: {input} in · {output} out · {cacheRead} cache read',
-  'modelSharing.models.priceBelowListNote': 'Below the list price, people can use more than their allowance shows.',
-  'modelSharing.models.priceZeroNote':
-    "At 0, this model uses none of anyone's allowance. Only the limits on requests at once apply.",
-  'modelSharing.models.priceReset': 'Reset to default',
   'modelSharing.people.title': 'People',
   'modelSharing.people.description':
     'Each place on an invite works once, on one computer. If it shows as used but the person says it failed, send them a new invite.',

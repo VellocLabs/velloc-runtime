@@ -1,11 +1,5 @@
-/**
- * Providers the bundle snapshot keeps (a first-start fallback only). A lookup
- * for a key the snapshot lacks does not count it as current (`partial`). Add a
- * key when a shipped provider or bundled mod looks it up, or lookups borrow
- * from it (`alsoTry`).
- */
-export const SNAPSHOT_PROVIDER_KEYS: readonly string[] = [
-  // Gateways Velloc ships a provider or a bundled mod for.
+/** Gateways Velloc ships a provider or a bundled mod for. */
+const GATEWAY_KEYS: readonly string[] = [
   'opencode',
   'opencode-go',
   'openrouter',
@@ -13,7 +7,10 @@ export const SNAPSHOT_PROVIDER_KEYS: readonly string[] = [
   'nebius',
   'github-copilot',
   'ollama-cloud',
-  // Model makers: Velloc's own providers, and the sources borrowed from.
+]
+
+/** Model makers: Velloc's own providers, and the sources borrowed from. */
+export const MODEL_MAKER_KEYS: readonly string[] = [
   'anthropic',
   'openai',
   'google',
@@ -37,3 +34,11 @@ export const SNAPSHOT_PROVIDER_KEYS: readonly string[] = [
   'stepfun',
   'longcat',
 ]
+
+/**
+ * Providers the bundle snapshot keeps (a first-start fallback only). A lookup
+ * for a key the snapshot lacks does not count it as current (`partial`). Add a
+ * key when a shipped provider or bundled mod looks it up, or lookups borrow
+ * from it (`alsoTry`).
+ */
+export const SNAPSHOT_PROVIDER_KEYS: readonly string[] = [...GATEWAY_KEYS, ...MODEL_MAKER_KEYS]

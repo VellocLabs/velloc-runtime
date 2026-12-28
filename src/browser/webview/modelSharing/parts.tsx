@@ -30,7 +30,7 @@ export function ActFailure({ failed, sharing }: { failed: string | null; sharing
     <p role="alert" className="text-destructive text-xs" data-testid="model-sharing-failure">
       {failed === 'people_limit'
         ? roomProblem(sharing, t)
-        : t(failed === 'price_needed' ? 'modelSharing.models.priceNeeded' : 'modelSharing.actionFailed')}
+        : t('modelSharing.actionFailed')}
     </p>
   )
 }

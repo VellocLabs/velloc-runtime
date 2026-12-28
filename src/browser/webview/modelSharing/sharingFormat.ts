@@ -25,7 +25,7 @@ export function unitsOf(typed: string): number | null {
 }
 
 /** A price is US dollars per million tokens, often a fraction of a cent. */
-export const pricePer = (value: number, locale: string): string => dollars(value, locale, 4)
+const pricePer = (value: number, locale: string): string => dollars(value, locale, 4)
 
 export const priceLine = (price: Pick<SharePrice, 'input' | 'output'>, locale: string, t: TranslateFn): string =>
   t('settings.models.entries.price', { input: pricePer(price.input, locale), output: pricePer(price.output, locale) })

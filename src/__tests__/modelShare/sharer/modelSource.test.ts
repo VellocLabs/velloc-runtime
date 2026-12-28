@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { configureModelCatalogSource } from '../../../catalog/modelCatalogHolder'
+import { MODEL_MAKER_KEYS } from '../../../catalog/snapshotProviders'
+import { RESERVED_CUSTOM_PROVIDER_IDS } from '../../../config/customProviderRegistry'
 import { NEXUS_MODEL_CONFIG } from '../../../config/nexusModelConfig'
+import { findConfiguredModel } from '../../../config/nexusModelConfig/findConfiguredModel'
 import type { ProviderRequestSeam } from '../../../models/drivers/providerRequestSeam'
 import type { PeerInstance } from '../../../mods/provider/nouns/providerPeersNoun'
 
@@ -17,9 +20,9 @@ vi.mock('../../../mods/provider/nouns/providerPeersNoun', async original => ({
 vi.mock('../../../mods/provider/nouns/peerModelCost', async original => ({
   ...(await original<object>()),
   runtimePeerCostDeps: async () => ({
-    keysOf: (definition: string) => [definition],
-    lookup: async (_key: string, id: string) => {
-      const cost = world.prices.get(id) ?? world.prices.get('*')
+    keysOf: (definition: string) => (definition === 'acme' ? ['a-plan'] : []),
+    lookup: async (key: string, id: string) => {
+      const cost = world.prices.get(`${key}/${id}`)
       return cost ? { cost } : undefined
     },
   }),
@@ -156,27 +159,73 @@ describe('what is read of a model', () => {
   })
 
   it('charges a cached token as input when the list has no price for it, and finds nothing unknown', async () => {
-    world.prices.set('m-1', { input: 2, output: 4 })
+    world.prices.set('made-up/m-1', { input: 2, output: 4 })
     const source = createModelSource()
     expect((await source.find('made-up', 'm-1'))!.listPrice).toEqual({ input: 2, output: 4, cacheRead: 2 })
     expect(await source.find('made-up', 'other')).toBeNull()
     expect(await source.find('other', 'm-1')).toBeNull()
   })
+
+  it('takes the price the maker charges by the token when the provider states 0 or nothing', async () => {
+    world.prices.set('made-up/m-1', { input: 0, output: 0, cacheRead: 0 })
+    const source = createModelSource()
+    expect((await source.find('made-up', 'm-1'))!.listPrice).toBeNull()
+    world.prices.set(`${MODEL_MAKER_KEYS[1]}/m-1`, { input: 2, output: 4, cacheRead: 0.5 })
+    expect((await source.find('made-up', 'm-1'))!.listPrice).toEqual({ input: 2, output: 4, cacheRead: 0.5 })
+    world.prices.set('made-up/m-1', { input: 1, output: 0 })
+    expect((await source.find('made-up', 'm-1'))!.listPrice).toEqual({ input: 1, output: 0, cacheRead: 1 })
+  })
+
+  it.each([
+    ['x2-pro', 'acme-x2-pro'],
+    ['x2-256k', 'acme-x2'],
+    ['x2-256k', 'x2'],
+  ])('finds what the maker sells a plan\'s %s as: %s', async (id, sold) => {
+    world.instances = [instance({ id: 'acme', definition: 'acme', models: [model(id)] as never })]
+    world.prices.set(`a-plan/${id}`, { input: 0, output: 0 })
+    world.prices.set(`${MODEL_MAKER_KEYS.at(-1)}/${sold}`, { input: 2, output: 10, cacheRead: 0.2 })
+    expect((await createModelSource().find('acme', id))!.listPrice).toEqual({ input: 2, output: 10, cacheRead: 0.2 })
+  })
+
+  it('has no list price where the person names the models: a custom provider, a server of their own', async () => {
+    world.prices.set(`${MODEL_MAKER_KEYS[0]}/m-1`, { input: 900, output: 900 })
+    world.instances = [instance({ source: 'custom' })]
+    expect((await createModelSource().find('made-up', 'm-1'))!.listPrice).toBeNull()
+    for (const id of ['ollama', ...RESERVED_CUSTOM_PROVIDER_IDS]) {
+      world.instances = [instance({ id, definition: id })]
+      expect((await createModelSource().find(id, 'm-1'))!.listPrice).toBeNull()
+    }
+  })
+
+  it('has no price for a version whose built-in row states no name', async () => {
+    const { plan, id } = NEXUS_MODEL_CONFIG.providers
+      .flatMap(({ providerId, models }) => models.flatMap(({ family }) => (family ? [{ plan: providerId, id: family.replace('*', '5.1') }] : [])))
+      .find(({ plan, id }) => { const row = findConfiguredModel(plan, id); return row !== undefined && row.name === undefined })!
+    world.instances = [instance({ id: plan, definition: plan, models: [model(id)] as never })]
+    expect((await createModelSource().find(plan, id))!.listPrice).toBeNull()
+  })
+
+  it('finds a model by its built-in name, never by one that was typed, when its id does not tell which it is', async () => {
+    const idOf = (plan: string): string => `${plan}-for-coding-highspeed`
+    const { providerId: plan } = NEXUS_MODEL_CONFIG.providers.find(({ providerId }) =>
+      findConfiguredModel(providerId, idOf(providerId))?.name === 'K2.7 Code Highspeed')!
+    world.instances = [instance({ id: plan, definition: plan, models: [{ ...model(idOf(plan)), name: 'Typed' }] as never })]
+    world.prices.set(`${MODEL_MAKER_KEYS[0]}/${plan}-Typed`, { input: 900, output: 900 })
+    world.prices.set(`${MODEL_MAKER_KEYS[1]}/${plan}-K2.7-Code-Highspeed`, { input: 2, output: 10, cacheRead: 0.2 })
+    expect((await createModelSource().find(plan, idOf(plan)))!.listPrice).toEqual({ input: 2, output: 10, cacheRead: 0.2 })
+  })
 })
 
 describe('prices that are still to be downloaded', () => {
-  it('are waited for by the list and by the price that stands in for a missing one', async () => {
+  it('are waited for by the list', async () => {
     let arrive = (): void => undefined
     const refresh = emptyCatalog(() => new Promise(resolve => { arrive = resolve }))
     const source = createModelSource()
     const list = source.list()
-    const median = source.medianPrice()
     await vi.waitFor(() => expect(refresh).toHaveBeenCalled())
-    world.prices.set('m-1', { input: 2, output: 4 })
-    world.prices.set('*', { input: 2, output: 10 })
+    world.prices.set('made-up/m-1', { input: 2, output: 4 })
     arrive()
     expect((await list)[0]!.listPrice).toMatchObject({ input: 2, output: 4 })
-    expect(await median).toMatchObject({ input: 2, output: 10 })
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
@@ -192,7 +241,6 @@ describe('prices that are still to be downloaded', () => {
     expect([refresh.mock.calls.length, settled]).toEqual([1, false])
     await vi.advanceTimersByTimeAsync(1)
     expect(await list).toMatchObject([{ modelId: 'm-1', listPrice: null }])
-    expect(await source.medianPrice()).toBeNull()
   })
 
   it('leave the models listed when the download fails, and are not asked for again', async () => {

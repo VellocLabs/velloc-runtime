@@ -83,7 +83,7 @@ export function fakeConnection(state: ModelSharingState | null, answers: Record<
   const conn = {
     asked,
     waits,
-    answers: { listModels: { models: [], medianPrice: null }, usage: { rows: [] }, ...answers } as Record<string, unknown>,
+    answers: { listModels: { models: [] }, usage: { rows: [] }, ...answers } as Record<string, unknown>,
     state: { status: 'ready' },
     can: () => granted,
     watchLinkState: (watcher: () => void) => {

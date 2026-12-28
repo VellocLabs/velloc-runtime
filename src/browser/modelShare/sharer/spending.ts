@@ -11,6 +11,9 @@ export type SharePrice = { input: number; output: number; cacheRead: number }
 /** `cacheWrite` absent: a cache write costs what input does. */
 export type EffectivePrice = SharePrice & { cacheWrite?: number }
 
+/** What a model without a list price counts as. */
+export const DEFAULT_PRICE: Readonly<SharePrice> = { input: 0.15, output: 0.6, cacheRead: 0.01 }
+
 export type TokenCounts = { input: number; output: number; cacheRead: number; cacheWrite: number }
 
 export type Spending = {
