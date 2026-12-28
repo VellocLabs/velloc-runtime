@@ -26,6 +26,7 @@ import { LinkError, dialSharer, type LinkFailure } from './relayDial'
 import { createSharerConnection, type SharerConnection } from './sharerConnection'
 import type { SharedProviderRecord, SharedProviderStatus, SharedProviderStore } from './sharedProviders'
 import type { AddOutcome, CheckOutcome, InvitePreview, InviteRefusal } from './sharedProvidersState'
+import { createRequestBases } from '../delta/requestBases'
 import { createSharedSource } from './sharedSource'
 
 export type SharedProvidersPorts = {
@@ -119,8 +120,12 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   }
   const noteReached = (id: string, status: SharedProviderStatus): void =>
     note(id, { status, checkedAt: nowMs(), onlineAt: nowMs() })
+  const bases = createRequestBases()
+  const dropRequests = (credentialId: string | null | undefined): void => bases.retain(person => person !== credentialId)
+
   const noteFailure = (id: string, failure: SharedFailure): void => {
     const status = statusOfFailure(failure)
+    if (failure === 'revoked' || failure === 'expired') dropRequests(store.get(id)?.credentialId)
     const reached = failure !== 'relay_unreachable' && failure !== 'sharer_offline'
     note(id, { ...(status ? { status } : {}), checkedAt: nowMs(), ...(reached ? { onlineAt: nowMs() } : {}) })
   }
@@ -171,6 +176,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     record.deviceKeyId === null ? null : keys.get(record.deviceKeyId)
 
   const connection = (id: string): SharerConnection => {
+    if (disposed) throw new LinkError('sharer_offline')
     let made = connections.get(id)
     if (!made) {
       made = connectionOver(() => store.get(id), storedKey, offer => {
@@ -397,6 +403,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     if (!redeemed.ok) return { ok: false, refusal: refusalOf(redeemed.failure) }
     // The old place would count toward the sharer's people for good.
     if (record.credentialId !== null && store.get(id)?.credentialId !== record.credentialId) {
+      dropRequests(record.credentialId)
       const key = await storedKey(record).catch(() => null)
       if (key) void leave(record, key)
     }
@@ -429,6 +436,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       record: id => (ports.entries().has(id) ? store.get(id) : undefined),
       nameOf: id => ports.entries().get(id) ?? store.get(id)?.sharerName ?? '',
       connection,
+      bases,
       ended(id, failure) {
         if (failure !== null) return noteFailure(id, failure)
         const offer = store.get(id)?.offer
@@ -461,12 +469,14 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         if (!record) return
         const key = await storedKey(record).catch(() => null)
         await forget(record)
+        dropRequests(record.credentialId)
         if (key && record.credentialId !== null) void leave(record, key)
       }),
     dispose() {
       disposed = true
       for (const made of connections.values()) made.close()
       connections.clear()
+      bases.clear()
     },
   }
 }

@@ -128,10 +128,13 @@ export function readStreamReply(value: unknown, row: string): ModelShareStreamRe
   return { chunks, done: value.done }
 }
 
+export const isNeedFull = (value: unknown): boolean => isDict(value) && value.ok === false && value.needFull === true
+
 export function readStartReply(value: unknown): ModelShareStreamStartReply | null {
   if (!isDict(value)) return null
-  if (value.ok === true) return isName(value.stream) ? { ok: true, stream: value.stream } : null
+  const kept = value.kept === true ? { kept: true as const } : {}
+  if (value.ok === true) return isName(value.stream) ? { ok: true, stream: value.stream, ...kept } : null
   if (value.ok !== false || !isShareRefusal(value.refusal)) return null
   const retryAfterSeconds = secondsOf(value.retryAfterSeconds)
-  return { ok: false, refusal: value.refusal, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}) }
+  return { ok: false, refusal: value.refusal, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}), ...kept }
 }

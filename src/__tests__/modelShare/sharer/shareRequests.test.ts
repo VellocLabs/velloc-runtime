@@ -68,7 +68,8 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
 beforeEach(async () => { world = await setUp() })
 
 const ask = (patch: object = {}) => ({ row: world.row, messages: [{ role: 'user', content: 'Hello' }], ...patch })
-const start = (caller = world.ada, patch: object = {}): Promise<ModelShareStreamStartReply> => world.requests.start(caller, ask(patch))
+const start = async (caller = world.ada, patch: object = {}): Promise<ModelShareStreamStartReply> =>
+  (await world.requests.start(caller, ask(patch))) as ModelShareStreamStartReply
 const started = async (caller = world.ada, patch: object = {}): Promise<string> => {
   const reply = await start(caller, patch)
   if (!reply.ok) throw new Error(reply.refusal)
@@ -155,7 +156,7 @@ describe('what is refused', () => {
 
   it('tells nothing of a send that failed', async () => {
     world.provider.failing = 'no_key'
-    expect(await start()).toEqual({ ok: false, refusal: 'provider_refused' })
+    expect(await start()).toEqual({ ok: false, refusal: 'provider_refused', kept: true })
     expect(world.spots.size).toBe(0)
   })
 })

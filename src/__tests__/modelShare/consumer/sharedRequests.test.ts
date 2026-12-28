@@ -89,6 +89,54 @@ describe('a request to a shared model', () => {
   })
 })
 
+describe('a second request', () => {
+  const answered = async (messages: object[], index: number): Promise<number> => {
+    let bytes = 0
+    const link = sharer.relay.links.at(-1)!
+    const pass = link.tamper ?? ((_from, message) => [message])
+    link.tamper = (from, message, at) => {
+      if (from === 'consumer') bytes += typeof message === 'string' ? message.length : message.byteLength
+      return pass(from, message, at)
+    }
+    const ended = consumer.service.source.run({ providerId: id, model: MODEL_ROW, messages } as never, MODEL_ROW, {
+      signal: new AbortController().signal, checkOutgoing: () => undefined, answered: () => undefined, push: () => undefined,
+    })
+    const upstream = await call(index)
+    expect(upstream.payload.messages).toEqual(messages)
+    upstream.push([usageDelta(1, 1)], true)
+    await ended
+    link.tamper = pass
+    return bytes
+  }
+
+  it('sends what changed through the channel, and the provider gets all of it', async () => {
+    const first = [{ role: 'user', content: crypto.getRandomValues(new Uint8Array(20_000)).join() }]
+    const whole = await answered(first, 0)
+    const change = await answered([...first, { role: 'user', content: 'And now?' }], 1)
+    expect(whole).toBeGreaterThan(20_000)
+    expect(change).toBeLessThan(3_000)
+  })
+
+  it('is wanted whole by a sharer who took the access away in between', async () => {
+    const first = [{ role: 'user', content: crypto.getRandomValues(new Uint8Array(20_000)).join() }]
+    await answered(first, 0)
+    const before = sharer.store.state
+    await sharer.hub.change((state, ctx) => revoke(state, ctx.now, consumer.store.get(id)!.credentialId!))
+    await until(() => expect(sharer.relay.links.at(-1)!.consumer.readyState).toBe(3))
+    await sharer.store.change(() => ({ state: before, value: null }))
+
+    let bytes = 0
+    sharer.relay.onLink = link => {
+      link.tamper = (from, message) => {
+        if (from === 'consumer') bytes += typeof message === 'string' ? message.length : message.byteLength
+        return [message]
+      }
+    }
+    await answered([...first, { role: 'user', content: 'And now?' }], 1)
+    expect(bytes).toBeGreaterThan(20_000)
+  })
+})
+
 describe('a reply that breaks off', () => {
   it('is an error, never a short answer', async () => {
     const run = ask()
