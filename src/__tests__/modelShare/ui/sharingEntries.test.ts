@@ -61,7 +61,7 @@ describe('the button in the top bar', () => {
 
   it('keeps the ring a moment after a reply, so short requests do not make it flicker', async () => {
     vi.useFakeTimers()
-    const busy = sharing({ sharing: view({ using: { people: 1, only: null } }) })
+    const busy = sharing({ sharing: view({ using: { people: 1, replying: 1, only: null } }) })
     const conn = fakeConnection(busy)
     await show(within(sourceOf(conn), bar()))
     expect(button()!.getAttribute('aria-busy')).toBe('true')

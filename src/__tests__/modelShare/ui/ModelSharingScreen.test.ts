@@ -116,7 +116,7 @@ describe('the switch', () => {
   })
 
   it('asks before cutting someone off, and not when nobody is being served', async () => {
-    const { conn } = await open({ using: { people: 2, only: null } })
+    const { conn } = await open({ using: { people: 3, replying: 2, only: null } })
     await press('model-sharing-switch')
     expect(screen.getByTestId('model-sharing-confirm-off').textContent).toContain('2 people')
     conn.publish(sharing({ sharing: view() }))
@@ -175,6 +175,7 @@ describe('the people on the list', () => {
         person({ id: 'busy', using: true, usedToday: DOLLAR }),
         person({ id: 'spent', usedToday: 3 * DOLLAR, lastUsedAt: NOW - 60 }),
         person({ id: 'idle', paused: true, lastUsedAt: NOW - 7_300 }),
+        person({ id: 'held', paused: true, lastUsedAt: NOW - 5 }),
         person({ id: 'waiting', standing: 'invited', invite: { id: 'i5', useBy: NOW + DAY } }),
         person({ id: 'missed', standing: 'lapsed' }),
       ],
@@ -183,6 +184,7 @@ describe('the people on the list', () => {
     expect(text('busy')).toContain('$1.00 of $3.00 today')
     expect(text('spent')).toContain('Allowance used up for today')
     expect(text('idle')).toMatch(/Paused.*Last used 2 hours ago/)
+    expect(text('held')).toMatch(/Paused.*Used just now/)
     expect(text('waiting')).toContain('Invite not used yet')
     expect(text('waiting')).not.toContain('$')
     expect(text('missed')).toContain('Invite was not used in time')
@@ -243,7 +245,7 @@ it('shows what a person said about themselves and their computer', async () => {
     person({ id: 'p3', name: 'Lee' }),
   ] })
   const about = (id: string) => screen.queryByTestId(`model-sharing-person-${id}-about`)?.textContent
-  expect(about('p1')).toBe('Calls themselves dana77 · Windows 11 Pro 10.0.26200 · x86_64')
+  expect(about('p1')).toBe('Calls themselves dana77 · Windows 11 Pro 10.0.26200 · x64')
   expect(about('p2')).toBe('Ubuntu 26.04')
   expect(about('p3')).toBeUndefined()
 })

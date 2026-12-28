@@ -439,7 +439,11 @@ function PersonRow({
     ? t('modelSharing.people.statusActive')
     : usedToday >= dailyAllowance
       ? t('modelSharing.people.statusUsedUp')
-      : person.lastUsedAt > 0 ? t('modelSharing.people.lastUsed', { when: ago(person.lastUsedAt, now, locale) }) : null
+      : person.lastUsedAt === 0
+        ? null
+        : now - person.lastUsedAt < 60
+          ? t('modelSharing.people.lastUsedNow')
+          : t('modelSharing.people.lastUsed', { when: ago(person.lastUsedAt, now, locale) })
   const detail = joined('modelSharing.people.joined', person.joinedAt)
   return (
     <Row

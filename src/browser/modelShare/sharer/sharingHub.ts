@@ -98,6 +98,8 @@ export type SharingHub = {
   endReply(credentialId: string, reply: string): void
   /** Every reply in progress, those of someone paused meanwhile too. */
   running(): readonly RunningReply[]
+  /** The model a person's latest reply was from; null before the first since sharing started. */
+  lastModel(credentialId: string): string | null
   /** The sharer's own providers whose last answer turned their account away. */
   refusing(): readonly RefusingProvider[]
   /** The models of one share as its people see them now. */
@@ -145,6 +147,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   let knocksSent: string | null = null
   let disposed = false
   const replies = new Map<string, RunningReply>()
+  const lastModels = new Map<string, string>()
   const refusing = new Map<string, RefusingProvider>()
   const changed = (): void => {
     if (!disposed) deps.onChanged?.()
@@ -254,6 +257,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     if (!taken) return false
     spots.set(share, taken)
     replies.set(reply, { credentialId, modelName })
+    lastModels.set(credentialId, modelName)
     changed()
     return true
   }
@@ -481,6 +485,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       changed()
     },
     running: () => Array.from(replies.values()),
+    lastModel: id => lastModels.get(id) ?? null,
     refusing: () => Array.from(refusing.values()),
     connected: () => Array.from(legs.keys()),
     dispose() {

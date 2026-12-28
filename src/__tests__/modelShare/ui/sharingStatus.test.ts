@@ -14,7 +14,7 @@ const RELAY: SharerAttention = { kind: 'relay' }
 const WAITS: SharerAttention = { kind: 'awaiting', id: 'p2', name: 'Mia' }
 const LIMIT: SharerAttention = { kind: 'limit', id: 's1', label: 'Friends' }
 const REFUSES: SharerAttention = { kind: 'provider', id: 'acme', label: 'Acme' }
-const SERVING = { people: 1, only: { name: 'Dana', modelName: 'Acme Large' } }
+const SERVING = { people: 1, replying: 1, only: { name: 'Dana', modelName: 'Acme Large' } }
 
 describe('the status line', () => {
   it('says the most pressing thing first', () => {
@@ -38,13 +38,14 @@ describe('the status line', () => {
 
   it('names one person and counts several', () => {
     expect(status({ using: SERVING }).text).toBe('Dana is using Acme Large now.')
+    expect(status({ using: { ...SERVING, only: { name: 'Dana', modelName: null } } }).text).toBe('Dana is using your models now.')
     expect(status({ using: { people: 2, only: null } }).text).toBe('2 people are using your models now.')
     expect(status({ attention: [WAITS] }).text).toBe('Mia is waiting for your OK.')
     expect(status({ attention: [WAITS, { ...WAITS, id: 'p3' }] }).text).toBe('2 people are waiting for your OK.')
   })
 
   it('is not read out again for the same person', () => {
-    const other = { people: 1, only: { name: 'Dana', modelName: 'Acme Small' } }
+    const other = { people: 1, replying: 1, only: { name: 'Dana', modelName: 'Acme Small' } }
     expect(status({ using: other }).spoken).toBe(status({ using: SERVING }).spoken)
     expect(status({ attention: [WAITS] }).spoken).not.toBe(status({ attention: [{ ...WAITS, id: 'p3' }] }).spoken)
   })

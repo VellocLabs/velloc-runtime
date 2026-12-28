@@ -50,7 +50,10 @@ export function sharingStatus(state: ModelSharingState, t: TranslateFn): Sharing
   if (provider) return said('provider', t('modelSharing.upstreamProblem', { name: provider.label }), provider.id)
   if (sharing.relay === 'connecting' || sharing.relay === 'off') return said('starting', t('modelSharing.statusStarting'))
   const { people, only } = sharing.using
-  if (only) return said('serving', t('modelSharing.servingOne', { name: only.name, model: only.modelName }), only.name)
+  if (only) {
+    const { name, modelName: model } = only
+    return said('serving', model === null ? t('modelSharing.servingOneAny', { name }) : t('modelSharing.servingOne', { name, model }), name)
+  }
   if (people > 0) return said('serving', t('modelSharing.servingMany', { count: people }), String(people))
   if (sharing.shares.length === 0) return said('noShares', t('modelSharing.shares.none'))
   if (sharing.shares.every(share => share.paused)) return said('allPaused', t('modelSharing.shares.allPaused'))
@@ -71,6 +74,6 @@ export function sharingButtonLook(
   return {
     text: badge > 1 ? t('topbar.modelSharing.attention', { count: badge }) : sharingStatus(state, t).text,
     badge,
-    busy: (state.sharing?.using.people ?? 0) > 0,
+    busy: (state.sharing?.using.replying ?? 0) > 0,
   }
 }
