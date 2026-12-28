@@ -170,6 +170,23 @@ export function isStreamStartDelta(value: unknown): value is ModelShareStreamSta
   return isFixedBytes(base, 32) && isFixedBytes(hash, 32) && diff !== undefined
 }
 
+/** Most pieces one request may come in. */
+export const MODEL_SHARE_PIECES_MAX = 8
+
+/**
+ * A part of a `streamStart` too large for one message. `message` is the
+ * SHA-256, base64url, of the whole payload's JSON, and `text` this part of it;
+ * `piece` counts from 1. The whole is a request or a change.
+ */
+export type ModelShareStreamStartPiece = { message: string; piece: number; pieces: number; text: string }
+
+export function isStreamStartPiece(value: unknown): value is ModelShareStreamStartPiece {
+  if (typeof value !== 'object' || value === null || Object.keys(value).length !== 4) return false
+  const { message, piece, pieces, text } = value as Record<string, unknown>
+  return isFixedBytes(message, 32) && typeof text === 'string' && Number.isInteger(piece) && Number.isInteger(pieces) &&
+    (piece as number) >= 1 && (piece as number) <= (pieces as number) && (pieces as number) >= 2 && (pieces as number) <= MODEL_SHARE_PIECES_MAX
+}
+
 /**
  * The answer to a `streamStart` that was read. A request not in the closed
  * format is answered with the protocol error `bad_payload` instead. `kept`:
@@ -181,7 +198,14 @@ export type ModelShareStreamStartReply = (
 ) & { kept?: true }
 /** Only to a change: the request was not taken and is wanted whole. */
 export type ModelShareNeedFull = { ok: false; needFull: true }
-export type ModelShareStreamStartAnswer = ModelShareStreamStartReply | ModelShareNeedFull
+/**
+ * To a piece that is not the last: it is here, nothing else was done. The next
+ * one is wanted `waitSeconds` from now; sooner it may be refused as too fast.
+ */
+export type ModelShareMorePieces = { ok: true; more: true; waitSeconds?: number }
+/** To a piece whose earlier ones are gone, or that made another whole than meant: wanted again from the first. */
+export type ModelShareNeedPieces = { ok: false; needPieces: true }
+export type ModelShareStreamStartAnswer = ModelShareStreamStartReply | ModelShareNeedFull | ModelShareMorePieces | ModelShareNeedPieces
 
 /** `streamRead`. `waitMs` is how long the answer may wait for a first chunk; the sharer caps it. */
 export type ModelShareStreamReadRequest = { stream: string; waitMs?: number }

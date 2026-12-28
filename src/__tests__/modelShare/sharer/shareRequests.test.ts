@@ -161,6 +161,62 @@ describe('what is refused', () => {
   })
 })
 
+describe('starts of one person', () => {
+  it('are taken one at a time: one more waits, the others are turned away', async () => {
+    let answer!: () => void
+    const held = new Promise<void>(resolve => (answer = resolve))
+    const { via } = world.provider
+    world.provider.via = { ...via, request: async message => (await held, via.request(message)) } as typeof via
+    const starts = [start(), start(), start()]
+    expect(refusal(await starts[2]!)).toBe('busy')
+    const other = start(world.bob)
+    answer()
+    expect((await Promise.all([starts[0], starts[1], other])).map(reply => reply!.ok)).toEqual([true, true, true])
+  })
+
+  it('wait for the rate, and are told when to come back when that is long', async () => {
+    world = await setUp({ limits: { upload: { bytesPerSecond: 1, burstBytes: 10 }, startHoldMs: 60 } })
+    await started()
+    const second = start()
+    expect(await Promise.race([second, quiet(20)])).toBeUndefined()
+    const reply = await second
+    expect(refusal(reply)).toBe('busy')
+    expect((reply as { retryAfterSeconds?: number }).retryAfterSeconds).toBeGreaterThan(5)
+    // Another connection of the same person is no way around it; another person is not held up.
+    expect(refusal(await start({ ...world.ada, connectionId: 'c-ada-2' }))).toBe('busy')
+    await started(world.bob)
+  })
+
+  it('hold up no reply that is being read or cancelled', async () => {
+    const stream = await started()
+    const { via } = world.provider
+    world.provider.via = {
+      ...via,
+      request: message => (JSON.stringify(message.route).includes('streamStart') ? new Promise(() => undefined) : via.request(message)),
+    } as typeof via
+    void start()
+    await quiet(5)
+    world.provider.calls[0]!.push([textDelta('Hi')])
+    expect((await world.requests.read(world.ada, { stream })).chunks).not.toEqual([])
+    await world.requests.cancel(world.ada, { stream })
+    await until(() => expect(world.provider.calls[0]!.cancelled).toBe(true))
+  })
+})
+
+describe('the speed of receiving', () => {
+  it('holds back the next read, which then brings nothing but keeps the reply', async () => {
+    world = await setUp({ limits: { download: { bytesPerSecond: 1, burstBytes: 1 }, readHoldMs: 40 } })
+    const stream = await started()
+    const { push } = world.provider.calls[0]!
+    push([textDelta('One')])
+    expect((await world.requests.read(world.ada, { stream })).chunks).not.toEqual([])
+    push([textDelta('Two')])
+    const second = world.requests.read(world.ada, { stream })
+    expect(await Promise.race([second, quiet(15)])).toBeUndefined()
+    expect(await second).toEqual({ chunks: [], done: false })
+  })
+})
+
 describe('running side by side', () => {
   it('waits for a place, then is busy', async () => {
     world = await setUp({ limits: { perPerson: 1 } })

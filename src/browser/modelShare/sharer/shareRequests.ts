@@ -1,9 +1,11 @@
 /**
  * Contract: serves `modelShare.streamStart`, `streamRead` and `streamCancel`
  * (F-47). A request passes, in this order: who asks and whether they may now;
- * the request rate; the whole request, rebuilt when only a change came; its
- * format and size; its model; a place to run in; the three limits; a spot. Only then is it built and sent, on the same path as
- * this person's own requests. A refused one leaves nothing reserved.
+ * its turn, one of a person at a time; the sending rate; the request rate; the
+ * whole request, its format and size (`requestIntake`); its model; a place to
+ * run in; the three limits; a spot. Only then is it built and sent, on the
+ * same path as this person's own requests. A refused one leaves nothing
+ * reserved.
  *
  * A stream belongs to the connection that started it: no other can read or
  * cancel it, and it is cancelled when the connection ends or nobody reads it.
@@ -23,10 +25,8 @@ import { createBridgeRoute, type BrowserBridgeTransport } from '../../bridge/bro
 import type { BridgeModelRequestContext, BridgeModelRequestPayload, BridgeModelStreamChunk } from '../../bridge/protocol/nexus_llm'
 import { wireError } from '../../runtimeProtocol'
 import { utf8 } from '../bytes'
-import { createRequestBases, type RequestBasesLimits } from '../delta/requestBases'
-import { rebuildRequest, requestBase, type RebuiltRequest } from '../delta/requestDelta'
 import {
-  isStreamStartDelta,
+  isStreamStartPiece,
   type ModelShareChunk,
   type ModelShareStreamReadReply,
   type ModelShareStreamStartAnswer,
@@ -34,17 +34,25 @@ import {
   type ModelShareUsage,
   type ShareRefusal,
 } from '../wire'
+import { createPace, type Rate } from './pace'
 import { readFailure, replyBytes, restoreSignatures, shareChunk, type SignatureOrigin, type StreamFailure } from './replyFilter'
 import { createRequestGate, type RequestGateLimits } from './requestGate'
-import { readShareRequest, type ShareRequest } from './requestReader'
+import { createRequestIntake, type RequestIntakeLimits } from './requestIntake'
+import type { ShareRequest } from './requestReader'
 import { allowedTiers, liveModel, tierFor, type LiveModel, type ModelSource } from './sharedModels'
 import { markUsed, standingOf, type Standing } from './people'
 import { identityOf, type ShareCredential, type ShareState } from './shareState'
 import { addCost, costMicros, cumulativeReached, reserve, type TokenCounts } from './spending'
 
-export type ShareRequestLimits = RequestGateLimits & {
-  /** Largest payload as JSON. */
-  requestBytes: number
+export type ShareRequestLimits = RequestGateLimits & RequestIntakeLimits & {
+  /** How long a start waits for the same person's last one to be answered. */
+  lineWaitMs: number
+  /** Longest the answer to a start and to a read is held back for the rate. All waits of a start together stay well under what the consumer waits. */
+  startHoldMs: number
+  readHoldMs: number
+  /** How fast one person may send and receive; absent: no limit. */
+  upload?: Rate
+  download?: Rate
   /** Longest a read waits for a first chunk. */
   readWaitMs: number
   /** How long a read goes on collecting after it. */
@@ -53,17 +61,20 @@ export type ShareRequestLimits = RequestGateLimits & {
   unreadMs: number
   /** UTF-8 bytes of reply kept for a slow reader before the provider is read no further. */
   bufferBytes: number
-  /** What is kept of each person's requests; absent: the usual limits. */
-  bases?: RequestBasesLimits
 }
 
 export const SHARE_REQUEST_LIMITS: ShareRequestLimits = {
   perMinute: 60,
   perPerson: 4,
   total: 8,
-  waiting: 4,
+  waiting: 1,
   waitMs: 15_000,
+  lineWaitMs: 15_000,
+  startHoldMs: 10_000,
+  readHoldMs: 10_000,
   requestBytes: 12 * 1024 * 1024,
+  piecesBytes: 32 * 1024 * 1024,
+  pieceIdleMs: 300_000,
   readWaitMs: 20_000,
   gatherMs: 50,
   unreadMs: 30_000,
@@ -104,7 +115,7 @@ export type ShareRequests = {
   read(caller: Caller, payload: unknown): Promise<ModelShareStreamReadReply>
   cancel(caller: Caller, payload: unknown): Promise<null>
   connectionEnded(connectionId: string): void
-  /** Someone's access may be over: their kept requests go. */
+  /** Someone's access may be over: what is kept of their requests goes. */
   peopleChanged(): void
   /** Cancels everything; resolves when all of it is counted. */
   dispose(): Promise<void>
@@ -114,6 +125,7 @@ type Ending = Pick<RequestLogRow, 'outcome' | 'failureKind' | 'httpStatus'>
 
 type Stream = {
   id: string
+  identity: string
   connectionId: string
   row: string
   /** Who the provider's replay signatures say they are from. */
@@ -172,7 +184,9 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   /** One made-up session per person: nothing of the consumer's own ids reaches a provider. */
   const sessions = new Map<string, string>()
   const counting = new Set<Promise<void>>()
-  const bases = createRequestBases(limits.bases)
+  const line = createRequestGate({ perMinute: Infinity, perPerson: 1, total: Infinity, waiting: 1, waitMs: limits.lineWaitMs }, () => ports.now())
+  const sending = createPace(limits.upload, limits.startHoldMs, () => ports.now())
+  const receiving = createPace(limits.download, limits.readHoldMs, () => ports.now())
   let disposed = false
 
   const hold = (identity: string, micros: number): (() => void) => {
@@ -184,8 +198,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     }
   }
 
-  const refuse = (refusal: ShareRefusal): ModelShareStreamStartReply =>
-    ({ ok: false, refusal, ...(refusal === 'busy' ? { retryAfterSeconds: BUSY_RETRY_SECONDS } : {}) })
+  const refuse = (refusal: ShareRefusal, busyMs = 0): ModelShareStreamStartReply =>
+    ({ ok: false, refusal, ...(refusal === 'busy' ? { retryAfterSeconds: Math.max(BUSY_RETRY_SECONDS, Math.ceil(busyMs / 1000)) } : {}) })
 
   /** The caller's credential, or why it may not ask for anything now. */
   const checkCaller = (credentialId: string): { credential: ShareCredential } | { refusal: ShareRefusal } => {
@@ -202,14 +216,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     return standing !== 'revoked' && standing !== 'expired'
   }
 
-  /** The whole request a change stands for; null when it has to be sent whole. */
-  const rebuild = async (credentialId: string, delta: Parameters<typeof rebuildRequest>[1]): Promise<RebuiltRequest | 'too_large' | null> => {
-    const base = bases.find(credentialId, delta.base)
-    if (!base) return null
-    const rebuilt = await rebuildRequest(base, delta, limits.requestBytes)
-    if (!rebuilt) bases.drop(credentialId, delta.base)
-    return rebuilt
-  }
+  const intake = createRequestIntake(limits, hasAccess)
 
   const findModel = async (row: string): Promise<LiveModel | null> => {
     const ticked = (): LiveModel['model'] | undefined => ports.state().models.find(model => model.row === row && model.shared)
@@ -348,25 +355,40 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     return stream && stream.connectionId === caller.connectionId ? stream : null
   }
 
+  /** One start of a person at a time; of the next, one waits and the others are turned away unread. */
   const start = async (caller: Caller, payload: unknown): Promise<ModelShareStreamStartAnswer> => {
     const first = checkCaller(caller.credentialId)
     if ('refusal' in first) return refuse(first.refusal)
     const identity = identityOf(first.credential)
-    // Before the payload is read or rebuilt: that is the costly part of refusing it.
-    if (!gate.countRequest(identity)) return refuse('busy')
-    const rebuilt = isStreamStartDelta(payload) ? await rebuild(caller.credentialId, payload) : undefined
-    if (rebuilt === null) return { ok: false, needFull: true }
-    if (rebuilt === 'too_large') return refuse('request_too_large')
-    const encoded = rebuilt ? rebuilt.whole.encoded : utf8(JSON.stringify(payload))
-    const request = readShareRequest(rebuilt ? rebuilt.request : payload, encoded.byteLength)
-    if (!request) throw wireError('bad_payload', 'not a shared model request')
-    if (request.bytes > limits.requestBytes) return refuse('request_too_large')
-    const whole = rebuilt ? rebuilt.whole : await requestBase(encoded)
-    // Hashing takes a moment, in which access may have ended.
-    const kept = !disposed && hasAccess(caller.credentialId)
-    if (kept) bases.keep(caller.credentialId, whole)
-    const reply = await serve(caller, identity, request)
-    return kept ? { ...reply, kept: true } : reply
+    const received = (): void => {
+      if (limits.upload) sending.spend(identity, utf8(JSON.stringify(payload)).byteLength)
+    }
+    const leaveLine = await line.admit(identity, caller.signal)
+    if (!leaveLine) {
+      received()
+      return refuse('busy')
+    }
+    try {
+      const tooSoonMs = await sending.wait(identity, caller.signal)
+      if (tooSoonMs > 0 || disposed || caller.signal.aborted) return refuse('busy', tooSoonMs)
+      received()
+      const now = checkCaller(caller.credentialId)
+      if ('refusal' in now) return refuse(now.refusal)
+      // Before the payload is read or rebuilt: that is the costly part of refusing it.
+      const goesOn = isStreamStartPiece(payload) && payload.piece > 1
+      if (!goesOn && !gate.countRequest(identity)) return refuse('busy')
+      const taken = await intake.take(caller.credentialId, payload)
+      if ('answer' in taken) {
+        const waitSeconds = Math.ceil(sending.owedMs(identity) / 1000)
+        // Refused as too fast, the next piece would have the whole request start again.
+        return 'more' in taken.answer && waitSeconds > 0 ? { ...taken.answer, waitSeconds } : taken.answer
+      }
+      if ('refusal' in taken) return refuse(taken.refusal)
+      const reply = await serve(caller, identity, taken.request)
+      return taken.kept ? { ...reply, kept: true } : reply
+    } finally {
+      leaveLine()
+    }
   }
 
   const serve = async (caller: Caller, identity: string, request: ShareRequest): Promise<ModelShareStreamStartReply> => {
@@ -419,7 +441,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       let halt!: () => void
       const stopped = new Promise<null>(resolve => { halt = () => resolve(null) })
       const stream: Stream = {
-        id, stopped, halt, connectionId: caller.connectionId, row: request.row, origin: originOf(outgoing), via, upstream: streamId,
+        id, identity, stopped, halt, connectionId: caller.connectionId, row: request.row, origin: originOf(outgoing), via, upstream: streamId,
         buffer: [], buffered: 0, ended: false, stopping: false, reading: false, unread: undefined, changed: new Set(),
         replyBytes: 0, usage: null, counted: Promise.resolve(),
       }
@@ -488,11 +510,13 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       stream.reading = true
       clearTimeout(stream.unread)
       let late = false
-      const waited = setTimeout(() => {
-        late = true
-        wake(stream)
-      }, Math.min(payload.waitMs ?? limits.readWaitMs, limits.readWaitMs))
+      let waited: ReturnType<typeof setTimeout> | undefined
       try {
+        if ((await receiving.wait(stream.identity, caller.signal)) > 0) return { chunks: [], done: false }
+        waited = setTimeout(() => {
+          late = true
+          wake(stream)
+        }, Math.min(payload.waitMs ?? limits.readWaitMs, limits.readWaitMs))
         while (stream.buffer.length === 0 && !stream.ended && !stream.stopping && !late && !caller.signal.aborted) {
           await untilChanged(stream, limits.readWaitMs, caller.signal)
         }
@@ -503,6 +527,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         const done = stream.ended || stream.stopping
         stream.buffer = []
         stream.buffered = 0
+        if (limits.download) receiving.spend(stream.identity, utf8(JSON.stringify(chunks)).byteLength)
         wake(stream)
         if (done) streams.delete(stream.id)
         return { chunks, done }
@@ -521,10 +546,10 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     connectionEnded(connectionId) {
       for (const stream of Array.from(streams.values())) if (stream.connectionId === connectionId) stop(stream)
     },
-    peopleChanged: () => bases.retain(hasAccess),
+    peopleChanged: () => intake.peopleChanged(),
     async dispose() {
       disposed = true
-      bases.clear()
+      intake.dispose()
       for (const stream of Array.from(streams.values())) stop(stream)
       while (counting.size > 0) await Promise.all(counting)
     },
