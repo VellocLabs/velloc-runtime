@@ -4329,7 +4329,7 @@ export const fr: Messages = {
   'modelSharing.disableConfirmBody': '{count} personnes utilisent vos modèles en ce moment. Leurs réponses en cours seront interrompues. Le partage fonctionnera de nouveau quand vous le réactiverez.',
   'modelSharing.disableConfirmButton': 'Désactiver',
   'modelSharing.models.title': 'Modèles à partager',
-  'modelSharing.models.description': 'Les prix sont indiqués par million de tokens et estiment seulement la valeur de l’utilisation. Personne n’est facturé.',
+  'modelSharing.models.description': 'Les prix sont indiqués par million de jetons et estiment seulement la valeur de l’utilisation. Personne n’est facturé.',
   'modelSharing.models.chosenOne': '1 choisi',
   'modelSharing.models.chosen': '{count} choisis',
   'modelSharing.models.empty': 'Aucun modèle ne peut encore être partagé. Ajoutez un fournisseur dans Modèles.',

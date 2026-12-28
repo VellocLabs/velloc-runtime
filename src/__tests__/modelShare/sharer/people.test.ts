@@ -321,9 +321,17 @@ describe('the link of a share', () => {
     expect(join(again.state, value.id, 2, 'P2', later).person.share).toBe(value.id)
   })
 
-  it('is not given when nobody could use it', () => {
-    const taken = withPerson(empty)
-    expect(invitedBy(taken.state, at(NOW), taken.share.id)).toEqual({ ok: false, reason: 'wrong_state' })
+  it('is given with every place taken too, and a new one once it had lapsed', () => {
+    const { state, share, person } = withPerson(empty)
+    expect(must(invitedBy(state, at(NOW), share.id)).value).toMatchObject({ id: share.id, used: 1, redeemCode: share.redeemCode })
+    const later = NOW + INVITE_USE_BY_SECONDS + 1
+    const again = must(invitedBy(state, at(later), share.id))
+    expect(again.value.redeemCode).not.toBe(share.redeemCode)
+    expect(standing(again.state, person.id, later)).toBe('usable')
+    expect(peopleCount(again.state, later)).toBe(peopleCount(state, later))
+  })
+
+  it('is not given once sharing ended, or when it would invite too many', () => {
     const ended = shared(empty, { sharingEnds: NOW + DAY })
     expect(invitedBy(ended.state, at(NOW + DAY + 1), ended.value.id)).toEqual({ ok: false, reason: 'wrong_state' })
     const { state, value } = shared(empty)

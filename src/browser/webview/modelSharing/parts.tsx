@@ -131,17 +131,18 @@ export function ChoicePills({
   children?: ReactNode
 }) {
   const id = useId()
+  const hintId = useId()
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <span id={id} className="font-medium text-sm">{label}</span>
-        {hint ? <span id={`${id}-hint`} className="text-muted-foreground text-xs">{hint}</span> : null}
+        {hint ? <span id={hintId} className="text-muted-foreground text-xs">{hint}</span> : null}
       </div>
       <RadioGroupPrimitive.Root
         value={value}
         onValueChange={onChange}
         aria-labelledby={id}
-        aria-describedby={hint ? `${id}-hint` : undefined}
+        aria-describedby={hint ? hintId : undefined}
         className="flex flex-wrap gap-1.5"
         data-testid={testId}
       >
