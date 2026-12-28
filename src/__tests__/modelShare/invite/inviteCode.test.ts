@@ -137,6 +137,21 @@ describe('writeInvite', () => {
   it('refuses a binary field of the wrong length', async () => {
     await expect(writeInvite({ ...sample(), knock: bytes(15, 1) })).rejects.toBeInstanceOf(RangeError)
   })
+
+  it.each(['room', 'inviteId', 'knock', 'sharerFingerprint', 'redeemCode', 'snapshot'] as const)(
+    'refuses an invite without its %s',
+    async field => {
+      const invite = { ...sample(), [field]: undefined } as unknown as Invite
+      await expect(writeInvite(invite)).rejects.toBeInstanceOf(RangeError)
+    },
+  )
+
+  it('refuses an invite without its model list, a binary field given as text, and no invite at all', async () => {
+    await expect(writeInvite(sample({ modelNames: undefined }))).rejects.toBeInstanceOf(RangeError)
+    const textKnock = { ...sample(), knock: 'a'.repeat(16) } as unknown as Invite
+    await expect(writeInvite(textKnock)).rejects.toBeInstanceOf(RangeError)
+    await expect(writeInvite(null as unknown as Invite)).rejects.toBeInstanceOf(RangeError)
+  })
 })
 
 describe('readInvite, the exact form of the body', () => {
@@ -243,6 +258,16 @@ describe('readInvite, expiry', () => {
 })
 
 describe('readInvite, any input', () => {
+  it.each([
+    ['nothing', undefined],
+    ['null', null],
+    ['a number', 7],
+    ['an object without a string form', Object.create(null)],
+    ['an object whose string form throws', { toString: () => { throw new Error('no text') } }],
+  ])('reads %s as no invite', async (_name, value) => {
+    expect(await readInvite(value as string, NOW)).toEqual({ result: 'notAnInvite' })
+  })
+
   it('never throws and never reads random text as an invite', async () => {
     await fc.assert(
       fc.asyncProperty(fc.string({ unit: 'binary', maxLength: 300 }), async text => {

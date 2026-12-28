@@ -34,9 +34,10 @@ async function importKey(raw: Uint8Array, usage: 'encrypt' | 'decrypt'): Promise
 }
 
 export type RecordSealer = { seal(flags: number, data: Uint8Array): Promise<Uint8Array> }
+export type OpenedRecord = { flags: number; data: Uint8Array }
 export type RecordOpener = {
   /** The flags and data of a record, or null when it is not one, is too large or does not open. */
-  open(record: Uint8Array): Promise<{ flags: number; data: Uint8Array } | null>
+  open(record: Uint8Array): Promise<OpenedRecord | null>
 }
 
 export async function createRecordSealer(rawKey: Uint8Array): Promise<RecordSealer> {

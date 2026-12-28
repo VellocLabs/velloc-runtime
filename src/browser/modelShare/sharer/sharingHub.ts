@@ -60,6 +60,7 @@ const REDEEM_TIMEOUT_MS = 10_000
 /** Longest wait for a deadline: a machine that slept or changed its clock is noticed within this. */
 const DEADLINE_WAIT_MAX_MS = 60 * 60_000
 const CLOSE_NORMAL = 1000
+const SOCKET_OPEN = 1
 
 export type SharingHubDeps = {
   store: ShareStore
@@ -423,6 +424,8 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     socket.addEventListener('close', () => sockets.delete(socket))
     handshake.then(
       peer => {
+        // A closed socket fires no more `close`, so nothing would take its leg away.
+        if (socket.readyState !== SOCKET_OPEN) return
         const id = base64UrlEncode(peer.id)
         if (peer.mode === MODE_REDEEM) redeemOn(socket, id)
         else serve(socket, id, checkedKey)

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { base64UrlDecode, base64UrlEncode } from '../../../browser/modelShare/base64url'
 import { openConsumerChannel, type ConsumerIdentity } from '../../../browser/modelShare/channel'
@@ -22,10 +22,24 @@ import { CLOSE_SHARE_REFUSED, readRedeemReply, type RedeemReply } from '../../..
 import { HOST_PROXY_TABLE, LEGACY_WEBUI_CAPABILITIES } from '../../../browser/runtimeHub'
 import type { EvtFrame, Frame, HelloFrame, ResFrame, WelcomeFrame } from '../../../browser/runtimeProtocol'
 import { createWebSocketTransport, type SocketSurface } from '../../../browser/runtimeTransport'
-import { Link, record, until, type Recorder } from '../channel/harness'
+import { Link, quiet, record, until, type Recorder } from '../channel/harness'
 import {
   DAY, NOW, draft, facts, fakeProvider, memoryFiles, sharedModel, sourceOf, textDelta, usageDelta, type FakeProvider, type MemoryFiles,
 } from './fixtures'
+
+/** The real channel, but a test may be given the sharer's socket the moment it is made. */
+const channelSeam = vi.hoisted(() => ({ onAccepted: null as ((socket: unknown) => void) | null }))
+vi.mock('../../../browser/modelShare/channel', async importOriginal => {
+  const real = await importOriginal<typeof import('../../../browser/modelShare/channel')>()
+  return {
+    ...real,
+    acceptSharerChannel: (...args: Parameters<typeof real.acceptSharerChannel>) => {
+      const made = real.acceptSharerChannel(...args)
+      channelSeam.onAccepted?.(made.socket)
+      return made
+    },
+  }
+})
 
 let files: MemoryFiles
 let store: ShareStore
@@ -59,7 +73,10 @@ beforeEach(async () => {
   fingerprint = await sha256(new Uint8Array(await crypto.subtle.exportKey('raw', store.longTermKey.publicKey)))
   hub = start()
 })
-afterEach(() => hub.dispose())
+afterEach(() => {
+  channelSeam.onAccepted = null
+  return hub.dispose()
+})
 
 const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' } as const
 type Device = { keys: CryptoKeyPair; publicText: string }
@@ -305,6 +322,20 @@ describe('one connection for each person', () => {
     expect(second.seen.closes).toEqual([])
     expect(hub.connected()).toEqual([person.id])
     expect(await second.request('sys.ping', { t: 1 })).toMatchObject({ ok: true })
+  })
+
+  it('is not listed when it closed just as its handshake ended', async () => {
+    const person = await join()
+    let client: Client | null = null
+    channelSeam.onAccepted = socket => {
+      // A message longer than any record ends the channel at once, before the hub hears of the handshake.
+      const cut = (): void => client!.link.sharer.arrive('x'.repeat(17 * 1024 * 1024))
+      ;(socket as SocketSurface).addEventListener('open', cut)
+    }
+    client = connect(person)
+    await until(() => expect(client!.link.sharer.closeCode).toBe(4411))
+    await quiet()
+    expect(hub.connected()).toEqual([])
   })
 
   it('cannot be resumed', async () => {

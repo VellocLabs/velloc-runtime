@@ -1,16 +1,17 @@
 /**
  * Contract: reading and writing model sharing invites (F-47). `readInvite`
  * takes any text a person might paste or a link might deliver and returns
- * exactly one result; it never throws. `writeInvite` produces the code and
- * both links for an invite and throws a RangeError when a field breaks the
- * format. Neither does any I/O.
+ * exactly one result; it never throws, and anything but a string reads as
+ * `notAnInvite`. `writeInvite` produces the code and both links for an invite
+ * and throws a RangeError when a field is missing or breaks the format.
+ * Neither does any I/O.
  *
  * Security: an invite read here is only what the text claims. Reading one
  * makes no key and opens no connection.
  */
 import { base64UrlDecode, base64UrlEncode } from '../base64url'
 import { sameBytes, source } from '../bytes'
-import { inviteBodyBytes, inviteFromWire, inviteToWire, isInviteExpired, type Invite } from './inviteBody'
+import { hasInviteShape, inviteBodyBytes, inviteFromWire, inviteToWire, isInviteExpired, type Invite } from './inviteBody'
 
 export type { Invite, InviteSnapshot } from './inviteBody'
 
@@ -70,14 +71,14 @@ async function readRun(found: string, now: number): Promise<InviteReadResult> {
  * one's.
  */
 export async function readInvite(text: string, now: number): Promise<InviteReadResult> {
-  const input = String(text)
+  if (typeof text !== 'string') return { result: 'notAnInvite' }
   let first: InviteReadResult | null = null
-  for (const match of input.matchAll(PREFIX)) {
+  for (const match of text.matchAll(PREFIX)) {
     let outcome: InviteReadResult
     if (match[1] !== '1') {
       outcome = { result: 'newerVersion' }
     } else {
-      const after = input.slice(match.index + match[0].length)
+      const after = text.slice(match.index + match[0].length)
       outcome = await readRun(CODE_CHARS.exec(after)![0], now)
     }
     if (outcome.result === 'ok') return outcome
@@ -88,7 +89,7 @@ export async function readInvite(text: string, now: number): Promise<InviteReadR
 
 /** The code and both links for `invite`. `linkBase` is the address the invite page is served at. */
 export async function writeInvite(invite: Invite, linkBase: string = INVITE_LINK_BASE): Promise<InviteLinks> {
-  const checked = inviteFromWire(inviteToWire(invite))
+  const checked = hasInviteShape(invite) ? inviteFromWire(inviteToWire(invite)) : null
   if (!checked) throw new RangeError('invite field out of range')
   const body = inviteBodyBytes(checked)
   const packed = new Uint8Array(body.byteLength + CHECK_BYTES)

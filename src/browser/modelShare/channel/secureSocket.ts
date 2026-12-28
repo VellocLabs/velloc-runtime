@@ -4,8 +4,10 @@
  * CONNECTING until the handshake is done, then `open` fires; `message` events
  * carry the decrypted data, a string for text and an ArrayBuffer for binary;
  * `close` fires once, with `wasClean` true only when the other side's final
- * record arrived and that record's text as `reason`. `bufferedAmount` counts
- * bytes still queued here as well as those in the socket underneath.
+ * record arrived and that record's text as `reason`; a final record that
+ * arrives while this side closes counts too. A reason given to `close` is cut
+ * to 123 bytes. `bufferedAmount` counts bytes still queued here as well as
+ * those in the socket underneath.
  *
  * The socket given is already open and already paired. Inbound messages are
  * handled one at a time in arrival order, and sends leave in call order.
@@ -29,6 +31,7 @@ import {
   MAX_RECORD_PLAINTEXT,
   createRecordOpener,
   createRecordSealer,
+  type OpenedRecord,
   type RecordOpener,
   type RecordSealer,
 } from './records'
@@ -48,6 +51,8 @@ const HEARTBEAT_ANSWER = 'pong'
 const MAX_MESSAGE_BYTES = 1 + MAX_RECORD_PLAINTEXT + 16
 /** Messages that may wait while the handshake runs: its own, and the records a consumer sends right after its proof. */
 const MAX_WAITING_BEFORE_OPEN = 1024
+/** What a WebSocket close frame has room for. */
+const MAX_CLOSE_REASON_BYTES = 123
 
 export type ChannelOptions = {
   /** Data longer than this is compressed when that makes it shorter. Default 1024 bytes. */
@@ -94,6 +99,15 @@ function toBytes(data: unknown): { bytes: Uint8Array; binary: boolean } {
     return { bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice(), binary: true }
   }
   throw new TypeError('the channel sends strings and byte buffers')
+}
+
+/** The reason as bytes, cut between two characters when it is too long. */
+function closeReasonBytes(reason: string): Uint8Array {
+  const bytes = utf8(reason.slice(0, MAX_CLOSE_REASON_BYTES))
+  if (bytes.byteLength <= MAX_CLOSE_REASON_BYTES) return bytes
+  let end = MAX_CLOSE_REASON_BYTES
+  while ((bytes[end] & 0xc0) === 0x80) end -= 1
+  return bytes.subarray(0, end)
 }
 
 export function createSecureSocket(
@@ -175,7 +189,7 @@ export function createSecureSocket(
   const enqueueInbound = (task: () => Promise<void>): void => {
     inbound = inbound
       .then(async () => {
-        if (readyState === CONNECTING || readyState === OPEN) await task()
+        if (readyState !== CLOSED) await task()
       })
       .catch((error: unknown) => {
         const fallback = opener ? CLOSE_RECORD_UNREADABLE : CLOSE_HANDSHAKE_FAILED
@@ -183,10 +197,8 @@ export function createSecureSocket(
       })
   }
 
-  const receiveRecord = async (message: Uint8Array): Promise<void> => {
-    if (finalReceived) throw new ChannelFailure(CLOSE_RECORD_UNREADABLE)
-    const record = await opener!.open(message)
-    if (!record) throw new ChannelFailure(CLOSE_RECORD_UNREADABLE)
+  /** A record's data, and its text unless it is binary; throws when it cannot be read. */
+  const readRecord = async (record: OpenedRecord): Promise<{ data: Uint8Array; binary: boolean; text: string }> => {
     let data = record.data
     if (record.flags & FLAG_COMPRESSED) {
       const inflated = await inflateRaw(data, inflateLimit)
@@ -198,6 +210,14 @@ export function createSecureSocket(
     const binary = (record.flags & FLAG_BINARY) !== 0
     // Invalid UTF-8 throws here and ends the channel as an unreadable record.
     const text = binary ? '' : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data)
+    return { data, binary, text }
+  }
+
+  const receiveRecord = async (message: Uint8Array): Promise<void> => {
+    if (finalReceived) throw new ChannelFailure(CLOSE_RECORD_UNREADABLE)
+    const record = await opener!.open(message)
+    if (!record) throw new ChannelFailure(CLOSE_RECORD_UNREADABLE)
+    const { data, binary, text } = await readRecord(record)
     if (record.flags & FLAG_FINAL) {
       finalReceived = true
       finalReason = text
@@ -205,6 +225,21 @@ export function createSecureSocket(
     }
     if (readyState !== OPEN) return
     emit('message', { data: binary ? data.slice().buffer : text })
+  }
+
+  /**
+   * While this side closes: opens a record only to see whether it is the other
+   * side's final one. Delivers nothing, and one that cannot be read is dropped,
+   * so this side's own final record still leaves.
+   */
+  const noteFinalRecord = async (message: Uint8Array): Promise<void> => {
+    if (finalReceived) return
+    const record = await opener!.open(message)
+    if (!record || !(record.flags & FLAG_FINAL)) return
+    const read = await readRecord(record).catch(() => null)
+    if (!read) return
+    finalReceived = true
+    finalReason = read.text
   }
 
   const establish = async (keys: DirectionKeys): Promise<void> => {
@@ -224,11 +259,11 @@ export function createSecureSocket(
   function onUnderMessage(event: { data?: unknown }): void {
     const data = event.data
     if (data === HEARTBEAT_ANSWER) return
-    if (readyState !== CONNECTING && readyState !== OPEN) return
+    if (readyState === CLOSED) return
     const size = typeof data === 'string' ? data.length : ((data as { byteLength?: number } | null)?.byteLength ?? 0)
     const refusal = opener ? CLOSE_RECORD_UNREADABLE : CLOSE_HANDSHAKE_FAILED
     if (size > MAX_MESSAGE_BYTES) {
-      fail(refusal)
+      if (readyState !== CLOSING) fail(refusal)
       return
     }
     if (!opener && (waitingMessages >= MAX_WAITING_BEFORE_OPEN || waitingBytes + size > MAX_MESSAGE_BYTES)) {
@@ -243,7 +278,12 @@ export function createSecureSocket(
       let message: Uint8Array
       if (data instanceof ArrayBuffer) message = new Uint8Array(data)
       else if (ArrayBuffer.isView(data)) message = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      else if (readyState === CLOSING) return
       else throw new ChannelFailure(opener ? CLOSE_RECORD_UNREADABLE : CLOSE_HANDSHAKE_FAILED)
+      if (readyState === CLOSING) {
+        await noteFinalRecord(message)
+        return
+      }
       if (opener) {
         await receiveRecord(message)
         return
@@ -305,9 +345,10 @@ export function createSecureSocket(
       readyState = CLOSING
       enqueueOutbound(async () => {
         if (!sealer) return
-        sendRaw(await seal(FLAG_FINAL, utf8(reason)))
+        sendRaw(await seal(FLAG_FINAL, closeReasonBytes(reason)))
         closeUnder(code)
-        finish(code, finalReceived)
+        // After what already arrived has been opened, so a final record among it is seen.
+        inbound = inbound.then(() => finish(code, finalReceived))
       })
     },
     addEventListener(type: string, listener: Listener): void {

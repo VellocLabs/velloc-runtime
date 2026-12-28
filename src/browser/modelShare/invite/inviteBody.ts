@@ -126,6 +126,16 @@ export function inviteFromWire(wire: unknown): Invite | null {
   }
 }
 
+/** Whether the binary fields, the snapshot and its model list are there; their values are not checked. */
+export function hasInviteShape(value: unknown): value is Invite {
+  if (!isPlainObject(value) || !isPlainObject(value.snapshot)) return false
+  const { room, inviteId, knock, sharerFingerprint, redeemCode, snapshot } = value
+  return (
+    [room, inviteId, knock, sharerFingerprint, redeemCode].every(field => ArrayBuffer.isView(field)) &&
+    Array.isArray(snapshot.modelNames)
+  )
+}
+
 /** The body as it appears in a code, keys in the format's order. */
 export function inviteToWire(invite: Invite): Record<string, unknown> {
   const s = invite.snapshot

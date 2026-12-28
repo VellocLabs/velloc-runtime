@@ -175,6 +175,50 @@ describe('what a channel does with records the other side sends', () => {
     expect(second.seen.messages).toEqual([])
   })
 
+  it('counts a final record that arrives while this side closes, and delivers nothing', async () => {
+    const consumer = await scriptedConsumer()
+    const sealer = await sealerTo(consumer)
+    const late = await sealer.seal(0, text('late'))
+    const final = await sealer.seal(FLAG_FINAL, text('all sent'))
+    consumer.socket.close(1000, 'bye')
+    consumer.link.consumer.arrive(late)
+    consumer.link.consumer.arrive(final)
+    await until(() => expect(consumer.seen.closes).toHaveLength(1))
+    expect(consumer.seen.closes[0]).toEqual({ code: 1000, reason: 'all sent', wasClean: true })
+    expect(consumer.seen.messages).toEqual([])
+  })
+
+  it.each([
+    ['a record that does not open', () => fill(60, 9)],
+    ['a text', () => 'not a record'],
+    ['a message longer than a record may be', () => 'x'.repeat(17 * 1024 * 1024)],
+  ])('still sends its own final record when %s arrives while it closes', async (_name, make) => {
+    const consumer = await scriptedConsumer()
+    const opener = await createRecordOpener(consumer.keyFromConsumer)
+    consumer.socket.close(1000, 'bye')
+    consumer.link.consumer.arrive(make())
+    await until(() => expect(consumer.seen.closes).toHaveLength(1))
+    expect(consumer.seen.closes[0]).toEqual({ code: 1000, reason: '', wasClean: false })
+    const last = consumer.link.sent.consumer.at(-1) as Uint8Array
+    expect(await opener.open(last)).toEqual({ flags: FLAG_FINAL, data: text('bye') })
+  })
+
+  it.each([
+    ['far too long', 'a'.repeat(17 * 1024 * 1024), 'a'.repeat(123)],
+    ['exactly as long as fits', 'a'.repeat(123), 'a'.repeat(123)],
+    ['cut inside a character of two bytes', 'a'.repeat(122) + '\u00e9', 'a'.repeat(122)],
+    ['cut inside a character of four bytes', 'a'.repeat(122) + String.fromCodePoint(0x1f600), 'a'.repeat(122)],
+  ])('ends with its final record when the reason is %s', async (_name, given, sent) => {
+    // Without compression, so the longest reason is over what one record may hold.
+    const consumer = await scriptedConsumer({ compressionThreshold: Infinity })
+    const opener = await createRecordOpener(consumer.keyFromConsumer)
+    consumer.socket.close(1000, given)
+    await until(() => expect(consumer.seen.closes).toHaveLength(1))
+    expect(consumer.seen.closes[0].code).toBe(1000)
+    const last = consumer.link.sent.consumer.at(-1) as Uint8Array
+    expect(await opener.open(last)).toEqual({ flags: FLAG_FINAL, data: text(sent) })
+  })
+
   it('sends records the other side can open, compressed above the threshold it was given', async () => {
     const consumer = await scriptedConsumer({ compressionThreshold: 10 })
     const opener = await createRecordOpener(consumer.keyFromConsumer)
