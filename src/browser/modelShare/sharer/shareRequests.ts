@@ -30,7 +30,7 @@ import type { RequestLogRow } from '../../../models/usage/requestLogStore'
 import { createBridgeRoute, type BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
 import type { BridgeModelRequestContext, BridgeModelRequestPayload, BridgeModelStreamChunk } from '../../bridge/protocol/nexus_llm'
 import { wireError } from '../../runtimeProtocol'
-import { BILLS_ENFORCED, isSignedBy, type BillPart, type BillStatement, type SignedBill } from '../bill/bill'
+import { BILLS_ENFORCED, isSignedBy, readSignedBill, type BillPart, type BillStatement, type SignedBill } from '../bill/bill'
 import { utf8 } from '../bytes'
 import {
   isStreamStartPiece,
@@ -143,6 +143,8 @@ export type Caller = { connectionId: string; credentialId: string; signal: Abort
 export type ShareRequests = {
   start(caller: Caller, payload: unknown): Promise<ModelShareStreamStartAnswer>
   cancel(caller: Caller, payload: unknown): Promise<ModelShareStreamCancelReply>
+  /** Takes a signed bill that comes by itself. One that does not check out is dropped without a word. */
+  sign(caller: Caller, payload: unknown): Promise<null>
   connectionEnded(connectionId: string): void
   /** Someone's access may be over: what is kept of their requests goes. */
   peopleChanged(): void
@@ -663,6 +665,12 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
 
   return {
     start,
+    async sign(caller, payload) {
+      const signed = readSignedBill((payload as { signed?: unknown } | null)?.signed)
+      if (!signed) throw wireError('bad_payload', 'sign wants { signed }')
+      await takeBill(caller.credentialId, signed)
+      return null
+    },
     async cancel(caller, payload) {
       if (!isCancel(payload)) throw wireError('bad_payload', 'streamCancel wants { id }')
       const stream = streams.get(keyOf(caller, payload.id))

@@ -21,7 +21,7 @@
 import type { SharedModelExchange, SharedModelSource } from '../../../models/drivers/sharedModelStream'
 import type { RequestBases } from '../delta/requestBases'
 import { requestBase } from '../delta/requestDelta'
-import { MODEL_SHARE_STREAM_CANCEL_ACTION } from '../wire'
+import { MODEL_SHARE_SIGN_ACTION, MODEL_SHARE_STREAM_CANCEL_ACTION } from '../wire'
 import type { BilledRequest, BillKeeper } from './billKeeper'
 import { failureEvent, type SharedFailure } from './failures'
 import { billIn, readReplyPart } from './replyReader'
@@ -62,6 +62,16 @@ type BilledOutgoing = Outgoing & { providerId: string; billed: BilledRequest }
 export function createSharedSource(ports: SharedSourcePorts): SharedModelSource {
   const inLine = createSendingLine()
   const { bills } = ports
+
+  /** Takes the bill that came with the end of a reply; where a message costs nothing, the signature goes back at once. */
+  const settleBill = async (live: LiveConnection, providerId: string, answer: unknown): Promise<void> => {
+    const statement = billIn(answer)
+    await bills.take(providerId, statement)
+    if (live.way !== 'direct' || !statement || bills.isDisputed(providerId)) return
+    const signed = await bills.toSend(providerId)
+    // One that does not arrive goes with the next request.
+    if (signed) await live.request(MODEL_SHARE_SIGN_ACTION, { signed }, { timeoutMs: CANCEL_TIMEOUT_MS }).catch(() => undefined)
+  }
 
   /**
    * Takes the reply from now on, so that no part can come before anyone waits
@@ -108,7 +118,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
         exchange.push(next.events)
         finished ||= chunk.type === 'message_delta'
       }
-      if (part.done) void bills.take(providerId, billIn(raw))
+      if (part.done) void settleBill(live, providerId, raw)
       if (failed) end(failed)
       // Over without its end: cut off, not answered.
       else if (part.done) end(finished ? null : { failure: 'sharer_offline' })
@@ -186,7 +196,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       // Not received to its end: the sharer need not go on.
       if (isSent && !reply.isWhole()) {
         live.request(MODEL_SHARE_STREAM_CANCEL_ACTION, { id: outgoing.id }, { timeoutMs: CANCEL_TIMEOUT_MS })
-          .then(answer => bills.take(outgoing.providerId, billIn(answer)), () => undefined)
+          .then(answer => settleBill(live, outgoing.providerId, answer), () => undefined)
       }
     }
   }

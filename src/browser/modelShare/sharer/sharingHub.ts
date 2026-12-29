@@ -31,6 +31,7 @@ import {
   MODEL_SHARE_LEAVE_ACTION,
   MODEL_SHARE_OFFER_TOPIC,
   modelShareReplyTopic,
+  MODEL_SHARE_SIGN_ACTION,
   MODEL_SHARE_STREAM_CANCEL_ACTION,
   MODEL_SHARE_STREAM_START_ACTION,
   readRedeemRequest,
@@ -234,6 +235,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       // The credential decides what these may do, not the scope: every connection here has the lowest.
       [MODEL_SHARE_STREAM_START_ACTION]: { scope: 'observe', stability: 'beta' },
       [MODEL_SHARE_STREAM_CANCEL_ACTION]: { scope: 'observe', stability: 'beta' },
+      [MODEL_SHARE_SIGN_ACTION]: { scope: 'observe', stability: 'beta' },
     },
     handle: async request => {
       const { peer } = request.conn
@@ -241,6 +243,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         const caller = { connectionId: request.conn.connectionId, credentialId: peer, signal: request.signal }
         if (request.route.act === MODEL_SHARE_STREAM_START_ACTION) return requests.start(caller, request.payload)
         if (request.route.act === MODEL_SHARE_STREAM_CANCEL_ACTION) return requests.cancel(caller, request.payload)
+        if (request.route.act === MODEL_SHARE_SIGN_ACTION) return requests.sign(caller, request.payload)
         if (request.route.act === MODEL_SHARE_DIRECT_ACTION) return answerDirect(peer, (request.payload as { offer: string }).offer)
         if (request.route.act === MODEL_SHARE_FORGET_INFO_ACTION) {
           // The answer is given once it is off the disk.

@@ -243,6 +243,8 @@ export const MODEL_SHARE_STREAM_START_KEYS = [
 
 export const MODEL_SHARE_STREAM_START_ACTION = 'streamStart'
 export const MODEL_SHARE_STREAM_CANCEL_ACTION = 'streamCancel'
+/** `{ signed }`: the latest bill the consumer signed, by itself. For a direct connection only; through the relay it goes with the next request. */
+export const MODEL_SHARE_SIGN_ACTION = 'sign'
 
 /**
  * What a `streamStart` carries: a request, a change of one or a piece, under

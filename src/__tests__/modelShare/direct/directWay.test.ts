@@ -72,6 +72,15 @@ describe('the way between two computers', () => {
     expect(relayLink().sent.consumer).toHaveLength(carried)
   })
 
+  it('takes the signature for a reply at once when it is direct', async () => {
+    const ledger = () => sharer.store.state.credentials[0]!.ledger
+    id = await addShared(sharer, consumer)
+    await isDirect()
+    await answered('Hello', 0)
+    await until(() => expect(ledger()).toMatchObject({ signed: { seq: 1 }, lines: [] }))
+    expect(consumer.store.get(id)!.bills.total.seq).toBe(1)
+  })
+
   it('is the relay when the computers cannot reach each other, without a second try soon', async () => {
     net.reachable = false
     id = await addShared(sharer, consumer)

@@ -1,8 +1,9 @@
 /**
- * Contract: keeps the bill with each sharer (F-47). Neither statements nor
- * signatures take a message of their own: a statement comes with the end of a
- * reply, and every request carries the latest signature, whichever
+ * Contract: keeps the bill with each sharer (F-47). A statement comes with the
+ * end of a reply, and every request carries the latest signature, whichever
  * conversation it is from, so one that was lost on its way is made up for.
+ * Through the relay neither takes a message of its own; over a direct
+ * connection `sharedSource` also sends the signature back at once.
  */
 import { base64UrlEncode } from '../base64url'
 import { BILLS_ENFORCED, isSignedBy, readStatement, signBill, type BillParties, type SignedBill } from '../bill/bill'
