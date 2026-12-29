@@ -664,6 +664,46 @@ describe('a model of a router', () => {
     expect(world.spots.size).toBe(0)
   })
 
+  it.each(['rejects', 'throws'] as const)('gives back place, reservation and spot each time the price lookup %s', async how => {
+    const priceAt = (): Promise<never> => {
+      if (how === 'throws') throw new Error('gone')
+      return Promise.reject(new Error('gone'))
+    }
+    // One place, one spot, and an allowance that one reservation takes whole.
+    world = await setUp({
+      model: ROUTE, limits: { perPerson: 1, total: 1 }, spots: 1, ada: { dailyAllowance: 40 },
+      source: { membersOf: async () => new Set(['free']), priceAt },
+    })
+    for (let round = 0; round < 6; round += 1) {
+      const id = await started()
+      expect(world.spots.size).toBe(1)
+      expect(refusal(await start())).toBe('busy')
+      routeTermsOf(world.provider.calls[round]!.payload.requestContext)!.sent(send({}))
+      world.provider.calls[round]!.push([textDelta('Hi'), usageDelta(10, 5)], true)
+      await wholeOf(id)
+      await until(() => expect(world.spots.size).toBe(0))
+    }
+  })
+
+  it('keeps no place when the model cannot be looked up, before or after it got a place', async () => {
+    const model = facts(ROUTE)
+    let asked = 0
+    let failing = 0
+    world = await setUp({
+      model: ROUTE, limits: { perPerson: 1, total: 1 }, spots: 1,
+      source: { find: async () => { if (++asked === failing) throw new Error('gone'); return model } },
+    })
+    for (const at of [1, 2, 1, 2]) {
+      asked = 0
+      failing = at
+      if (at === 1) await expect(start()).rejects.toThrow('gone')
+      else expect(refusal(await start())).toBe('busy')
+    }
+    failing = 0
+    await started()
+    expect(world.spots.size).toBe(1)
+  })
+
   it('costs nothing and leaves no row when the router sent it nowhere', async () => {
     await started()
     world.provider.calls[0]!.push([{ type: 'error', error: { type: 'provider_error', message: 'no member is left', route: { stop: true } } }], true)
