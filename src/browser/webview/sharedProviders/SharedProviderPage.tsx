@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 import type { SharedProviderView } from '../../modelShare/consumer/sharedProvidersState'
 import { useLocale, useT } from '../i18n'
 import { DirectSwitch } from '../modelSharing/DirectSwitch'
+import { WayMark } from '../modelSharing/WayMark'
 import { NameField } from '../modelSharing/fields'
 import { Fold, UseBar, useNow } from '../modelSharing/parts'
 import { askNames } from '../modelSharing/askTexts'
@@ -270,11 +271,7 @@ function Direct({ view, conn }: { view: SharedProviderView; conn: ModelSharingCo
       failed={failed}
       onChange={change}
     >
-      {view.way ? (
-        <p role="status" className="text-xs" data-testid="shared-way" data-way={view.way}>
-          {t(view.way === 'direct' ? 'settings.models.shared.wayDirect' : 'settings.models.shared.wayRelay')}
-        </p>
-      ) : null}
+      <span role="status" className="inline-flex">{view.way ? <WayMark way={view.way} testId="shared-way" /> : null}</span>
     </DirectSwitch>
   )
 }

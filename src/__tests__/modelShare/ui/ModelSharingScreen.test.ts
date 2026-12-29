@@ -219,6 +219,12 @@ describe('the people on the list', () => {
     expect(text('near')).toContain('Connected directly now.')
     expect(text('far')).toContain('Connected through the relay now.')
     expect(text('away')).not.toContain('Connected')
+    const mark = screen.getByTestId('model-sharing-person-near-way')
+    expect(mark.dataset.way).toBe('direct')
+    expect(screen.getByTestId('model-sharing-person-far-way').dataset.way).toBe('relay')
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    await act(async () => { fireEvent.focus(mark) })
+    expect(screen.getByRole('tooltip').textContent).toBe('Connected directly now.')
   })
 
   it('lets someone in or turns them away without a question', async () => {
