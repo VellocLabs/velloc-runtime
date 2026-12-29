@@ -345,6 +345,7 @@ function ProviderName({ given, value, problem, disabled, onChange }: {
     )
   }
   return (
+    // As tall as the name it takes the place of: it closes while something below is being pressed, which must not move.
     <div className="-my-1 flex flex-col gap-1" data-name-box="">
       <Input
         value={value}
@@ -356,7 +357,8 @@ function ProviderName({ given, value, problem, disabled, onChange }: {
         aria-label={t('settings.models.shared.nameLabel')}
         aria-invalid={problem !== null}
         aria-describedby={about}
-        className="h-8 max-w-72"
+        title={t('settings.models.shared.nameHint')}
+        className="h-7 max-w-72 px-2"
         onFocus={event => event.target.select()}
         onChange={event => onChange(event.target.value)}
         onBlur={() => { if (problem === null) setBefore(null) }}
@@ -368,7 +370,7 @@ function ProviderName({ given, value, problem, disabled, onChange }: {
         }}
         data-testid="shared-provider-name"
       />
-      <p id={about} role={problem ? 'alert' : undefined} className={problem ? 'text-destructive text-xs' : 'text-muted-foreground text-xs'}>
+      <p id={about} role={problem ? 'alert' : undefined} className={problem ? 'text-destructive text-xs' : 'sr-only'}>
         {problem ?? t('settings.models.shared.nameHint')}
       </p>
     </div>
