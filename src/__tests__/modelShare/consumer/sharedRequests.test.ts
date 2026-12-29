@@ -118,6 +118,39 @@ describe('a request to a shared model', () => {
     expect(sent.sharer).toBeLessThanOrEqual(2)
   })
 
+  it('goes on however long the model is silent, and nothing but the relay is asked meanwhile', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await sharer.dispose()
+      consumer.service.dispose()
+      sharer = await sharerRig()
+      consumer = await consumerRig(sharer)
+      id = await addShared(sharer, consumer)
+      const run = ask()
+      const upstream = await call()
+      await until(() => expect(run.answered).toBe(true))
+      const link = sharer.relay.links.at(-1)!
+      const pass = link.tamper!
+      const sent = { asked: 0, forwarded: 0 }
+      link.tamper = (from, message, index) => {
+        sent[message === 'ping' ? 'asked' : 'forwarded'] += 1
+        return pass(from, message, index)
+      }
+      for (let minute = 0; minute < 5; minute += 1) {
+        sharer.clock.ms += 60_000
+        vi.advanceTimersByTime(60_000)
+        await quiet(5)
+      }
+      expect(sent.forwarded).toBe(0)
+      expect(sent.asked).toBeGreaterThanOrEqual(6)
+      upstream.push([textDelta('Done'), usageDelta(1, 1)], true)
+      await run.ended
+      expect(run.events.at(-1)?.type).toBe('finish')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('is given up when nothing comes for very long, and the sharer is told', async () => {
     consumer.service.dispose()
     consumer = await consumerRig(sharer, { timeouts: { silentMs: 60 } })
@@ -316,12 +349,16 @@ describe('a connection used again', () => {
     const pass = link.tamper ?? ((_from, message) => [message])
     const runs = [ask()]
     await until(() => expect(runs[0]!.answered).toBe(true))
-    // No answer comes back from here on, so a second request that pinged first would wait.
-    link.tamper = (from, message, index) => (from === 'sharer' ? [] : pass(from, message, index))
+    let asked = 0
+    link.tamper = (from, message, index) => {
+      if (message === 'ping') asked += 1
+      return from === 'sharer' ? [] : pass(from, message, index)
+    }
     runs.push(ask())
     await call(1)
     link.cut()
     await Promise.all(runs.map(run => run.ended))
+    expect(asked).toBe(0)
     expect(sharer.relay.links.at(-1)).toBe(link)
   })
 })

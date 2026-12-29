@@ -273,7 +273,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     bootstrap: () => undefined,
     now: nowMs,
     log,
-    // Through the relay nobody pings: the way to it is watched at each end, and it closes both.
+    // Nobody pings through the relay: each end watches its own way there. A direct connection notices by itself that it is over.
     heartbeatTimeoutMs: Infinity,
     onConnectionClosed: info => {
       requests.connectionEnded(info.connectionId)

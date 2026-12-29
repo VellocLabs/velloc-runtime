@@ -412,9 +412,10 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       return { row: { ...send, usage, person, costMicros: costMicros(price, tokens) }, part: { price, tokens } }
     }))
 
+  /** Also ends the delivery of a reply that is over and has not gone out. */
   const stop = (stream: Stream): void => {
     streams.delete(stream.key)
-    if (stream.stopping || stream.ended) return
+    if (stream.stopping) return
     stream.stopping = true
     stream.stop.abort()
     wake(stream)

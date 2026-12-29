@@ -65,14 +65,15 @@ export type ReplyTaker = { part(part: unknown): void; ended(failure: LinkFailure
 
 export type LiveConnection = {
   way: LinkWay
-  request(action: string, payload: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>
+  /** One not answered in time ends the connection, unless it `mayWait`. */
+  request(action: string, payload: unknown, options: { timeoutMs: number; signal?: AbortSignal; mayWait?: boolean }): Promise<unknown>
   /** Hands over every part, unread, of the reply to the request `id`, or that the connection ended; returns how to stop that. */
   onReply(id: string, taker: ReplyTaker): () => void
-  /** Resolves when the sharer answers. */
+  /** Resolves when the other end answers: the sharer, or the relay for the way to it. */
   ping(): Promise<void>
   /**
-   * Resolves when the sharer was heard a moment ago, or answers now. Also
-   * while another request is under way: that one finds a dead connection.
+   * Resolves when the sharer was heard a moment ago, or `ping` is answered now.
+   * Also while another request or reply is under way: that one finds a dead connection.
    */
   ensureAlive(): Promise<void>
   /** The last offer, or the first one that is still to come. Rejects with a `LinkError`. */
@@ -223,19 +224,19 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
         way,
         offer,
         failureOf,
-        request: (action, payload, { timeoutMs, signal }) =>
-          ask(`modelShare.${action}`, payload, { timeoutMs, ...(signal ? { signal } : {}) }),
+        request: (action, payload, { timeoutMs, signal, mayWait }) =>
+          ask(`modelShare.${action}`, payload, { timeoutMs, ...(signal ? { signal } : {}) }, mayWait),
         onReply(id, taker) {
           takers.set(id, taker)
           return () => void takers.delete(id)
         },
-        ping: () => ping(),
+        ping: () => (way === 'direct' ? ping() : reachRelay()),
         ensureAlive: async () => {
           // Requests that start together share one answer.
           if (trying) return trying
           const quiet = Date.now() - heardAt >= (options.aliveMs ?? ALIVE_MS[way])
-          // A ping would wait behind a long upload, and its timeout would end that request too.
-          if (!open.ended && (!quiet || asking > 0)) return
+          // A ping would wait behind a long upload, and its timeout would end what is under way.
+          if (!open.ended && (!quiet || asking > 0 || takers.size > 0)) return
           trying = (way === 'direct' ? ping(DIRECT_PING_TIMEOUT_MS) : reachRelay()).finally(() => (trying = null))
           return trying
         },

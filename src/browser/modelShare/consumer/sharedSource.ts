@@ -40,7 +40,7 @@ const RECONNECTS_MAX = 3
 /** Times a request is asked again after signing: replies of other conversations may be billed meanwhile. */
 const SIGNINGS_MAX = 3
 const CANCEL_TIMEOUT_MS = 5_000
-/** A reply is given up after this long without a part. A connection that ended is noticed long before. */
+/** A reply is given up after this long without a part: the other computer can be gone without the relay knowing. */
 const SILENT_MS = 10 * 60_000
 
 export type SharedSourcePorts = {
@@ -70,7 +70,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
     if (live.way !== 'direct' || !statement || bills.isDisputed(providerId)) return
     const signed = await bills.toSend(providerId)
     // One that does not arrive goes with the next request.
-    if (signed) await live.request(MODEL_SHARE_SIGN_ACTION, { signed }, { timeoutMs: CANCEL_TIMEOUT_MS }).catch(() => undefined)
+    if (signed) await live.request(MODEL_SHARE_SIGN_ACTION, { signed }, { timeoutMs: CANCEL_TIMEOUT_MS, mayWait: true }).catch(() => undefined)
   }
 
   /**
@@ -155,8 +155,9 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
 
   const exchangeOver = async (live: LiveConnection, fresh: boolean, outgoing: BilledOutgoing, exchange: SharedModelExchange): Promise<Ending | 'not_started' | 'interrupted'> => {
     const { signal } = exchange
-    let isSent = false
-    const reply = receive(live, outgoing, exchange)
+    /** False once it is known that the sharer did not take it. */
+    let isTaken = true
+    const sent: { reply?: ReturnType<typeof receive> } = {}
     try {
       const started = await inLine(outgoing.person, signal, async () => {
         if (!fresh) {
@@ -168,33 +169,33 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
           }
           if (signal.aborted) return null
         }
-        isSent = true
+        sent.reply = receive(live, outgoing, exchange)
         return startSigned(live, outgoing, signal)
       })
       if (signal.aborted && !started) return null
       if (started === 'not_started') return started
       if (!started) return { failure: 'version_mismatch' }
       if (!started.ok) {
-        isSent = false
+        isTaken = false
         outgoing.billed.refused()
         const { refusal, retryAfterSeconds } = started as { refusal: SharedFailure; retryAfterSeconds?: number }
         return { failure: refusal, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}) }
       }
       exchange.answered()
-      reply.expect()
-      return await reply.ending
+      sent.reply!.expect()
+      return await sent.reply!.ending
     } catch (error) {
       if (error instanceof PiecesInterrupted) {
-        isSent = false
+        isTaken = false
         return 'interrupted'
       }
       const failure = live.failureOf(error)
       // The sharer may well be there still: the engine asks again, through the relay if need be.
       return { failure: failure === 'sharer_offline' && live.way === 'direct' ? 'direct_lost' : failure }
     } finally {
-      reply.stop()
+      sent.reply?.stop()
       // Not received to its end: the sharer need not go on.
-      if (isSent && !reply.isWhole()) {
+      if (isTaken && sent.reply && !sent.reply.isWhole()) {
         live.request(MODEL_SHARE_STREAM_CANCEL_ACTION, { id: outgoing.id }, { timeoutMs: CANCEL_TIMEOUT_MS })
           .then(answer => settleBill(live, outgoing.providerId, answer), () => undefined)
       }

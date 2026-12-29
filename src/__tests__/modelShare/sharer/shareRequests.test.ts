@@ -7,6 +7,7 @@ import {
   type ShareRequestLimits,
   type ShareRequests,
 } from '../../../browser/modelShare/sharer/shareRequests'
+import { signBill } from '../../../browser/modelShare/bill/bill'
 import { changeLedger } from '../../../browser/modelShare/sharer/ledger'
 import { changeShare, pauseShare } from '../../../browser/modelShare/sharer/people'
 import type { ShareCredential, ShareState } from '../../../browser/modelShare/sharer/shareState'
@@ -32,6 +33,8 @@ type World = {
   parts: ModelShareReplyPart[]
   /** What went out has not left yet. */
   behind: boolean
+  /** The connection has not subscribed to its replies. */
+  deaf: boolean
   spots: Set<string>
   away: boolean
   /** What saving waits for. */
@@ -50,7 +53,7 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
   const provider = fakeProvider()
   const made = {
     state: { ...share.state, credentials: [ada, bob] }, share: share.value.id,
-    provider, rows: [], ended: [], parts: [], behind: false, spots: new Set<string>(), away: false, row: model.row,
+    provider, rows: [], ended: [], parts: [], behind: false, deaf: false, spots: new Set<string>(), away: false, row: model.row,
     ada: { connectionId: 'c-ada', credentialId: ada.id, signal: new AbortController().signal },
     bob: { connectionId: 'c-bob', credentialId: bob.id, signal: new AbortController().signal },
   } as unknown as World
@@ -69,7 +72,7 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
     takeSpot: (_id, reply) => made.spots.size < 3 && !!made.spots.add(reply),
     endReply: (_id, reply) => made.spots.delete(reply),
     providerAnswered: () => undefined,
-    replyPath: () => ({ relayed: options.relayed ?? false, isBehind: () => made.behind, push: part => void made.parts.push(part) }),
+    replyPath: () => (made.deaf ? null : { relayed: options.relayed ?? false, isBehind: () => made.behind, push: part => void made.parts.push(part) }),
     endAccess: (_id, refusal) => made.ended.push(refusal),
     now: () => NOW * 1000,
     log: () => undefined,
@@ -452,6 +455,22 @@ describe('a model of a router', () => {
   })
 })
 
+describe('a signature that comes by itself', () => {
+  it('is refused when it is none, and changes nothing when it is not this person\u2019s', async () => {
+    const id = await started()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await wholeOf(id)
+    for (const odd of [null, {}, { signed: { seq: 1 } }]) {
+      await expect(world.requests.sign(world.ada, odd)).rejects.toMatchObject({ code: 'bad_payload' })
+    }
+    const { created } = world.state.credentials[0]!.ledger!
+    const { privateKey } = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
+    const forged = await signBill(privateKey, { consumer: mint(65), sharer: mint(32) }, created, { seq: 1, micros: 1 }, NOW)
+    expect(await world.requests.sign(world.ada, { signed: forged })).toBeNull()
+    expect(world.state.credentials[0]!.ledger).toMatchObject({ signed: null, lines: [{ seq: 1 }] })
+  })
+})
+
 describe('whose a stream is', () => {
   it('is its connection\u2019s alone', async () => {
     const stream = await started()
@@ -467,6 +486,24 @@ describe('whose a stream is', () => {
     const id = await started()
     await expect(start(world.ada, {}, id)).rejects.toMatchObject({ code: 'bad_payload' })
     expect(refusal(await start(world.bob, {}, id))).toBeNull()
+  })
+
+  it('is not delivered any more once its connection ended, though it is over', async () => {
+    world.behind = true
+    await started()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await until(() => expect(world.rows).toHaveLength(1))
+    world.requests.connectionEnded(world.ada.connectionId)
+    world.behind = false
+    await quiet(120)
+    expect(world.parts).toEqual([])
+    expect(world.rows[0]!.outcome).toBe('ok')
+  })
+
+  it('is not begun for a connection that takes no parts', async () => {
+    world.deaf = true
+    await expect(start()).rejects.toMatchObject({ code: 'bad_payload' })
+    expect(world.provider.calls).toHaveLength(0)
   })
 
   it('stops reading the provider while nothing goes out', async () => {
