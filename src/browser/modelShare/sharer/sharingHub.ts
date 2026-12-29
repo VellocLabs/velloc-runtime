@@ -19,6 +19,7 @@ import type { RuntimeContext, TopicProvider } from '../../runtimeHub/types'
 import { wireError } from '../../runtimeProtocol'
 import { createWebSocketTransport, type SocketSurface } from '../../runtimeTransport'
 import { base64UrlDecode, base64UrlEncode } from '../base64url'
+import { watchRelay } from '../relayBeat'
 import type { DirectConnection } from '../direct/directSocket'
 import { isDescription } from '../direct/peerWire'
 import { MODE_REDEEM, acceptSharerChannel, type ChannelMode, type PeerSecret } from '../channel'
@@ -509,6 +510,12 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     const { socket, handshake } = acceptSharerChannel(under, { longTermKey: store.longTermKey, lookup })
     sockets.add(socket)
     socket.addEventListener('close', () => sockets.delete(socket))
+    if (only === undefined) {
+      watchRelay(under, () => {
+        const connectionId = Array.from(legs).find(leg => leg.socket === socket)?.handle.info()?.connectionId
+        return connectionId !== undefined && requests.isServing(connectionId)
+      })
+    }
     handshake.then(
       peer => {
         // A closed socket fires no more `close`, so nothing would take its leg away.

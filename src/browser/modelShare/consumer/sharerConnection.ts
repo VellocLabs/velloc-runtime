@@ -18,7 +18,7 @@
 import { connectRuntime, RuntimeConnectionClosedError, isRuntimeRequestError, type RuntimeConnection } from '../../runtimeClient'
 import { SYS_PING_ROUTE, type RouteKey } from '../../runtimeProtocol'
 import { createWebSocketTransport, type SocketSurface } from '../../runtimeTransport'
-import { RELAY_BEAT_MS, askRelay } from '../relayBeat'
+import { RELAY_BEAT_MS, askRelay, watchRelay } from '../relayBeat'
 import { base64UrlDecode } from '../base64url'
 import { ChannelFailure, openConsumerChannel } from '../channel'
 import { MODEL_SHARE_DIRECT_ACTION, MODEL_SHARE_OFFER_TOPIC, modelShareReplyTopic, type ModelShareOffer } from '../wire'
@@ -246,6 +246,7 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       },
     }
     opens.add(open)
+    if (way === 'relay') watchRelay(under, () => open.users > 0)
     connection.watchLinkState(state => {
       if (state.status !== 'closed') return
       open.ended = true

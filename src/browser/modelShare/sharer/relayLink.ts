@@ -10,7 +10,7 @@
  * and nothing else. The token travels in the first message, never in a URL.
  */
 import type { SocketSurface } from '../../runtimeTransport'
-import { RELAY_BEAT_MS, RELAY_PING, RELAY_PONG, watchRelay } from '../relayBeat'
+import { RELAY_BEAT_MS, RELAY_PING, RELAY_PONG } from '../relayBeat'
 import { base64UrlDecode } from '../base64url'
 import { sha256 } from '../channel/handshake'
 
@@ -98,7 +98,6 @@ export function createRelayLink(options: RelayLinkOptions): RelayLink {
       if (readMessage(event.data)?.t !== 'paired') return
       settle()
       socket.removeEventListener('message', onMessage)
-      watchRelay(socket, heartbeatMs)
       // In the same turn: what the consumer sends next must find the channel listening.
       options.acceptLeg(socket)
     }

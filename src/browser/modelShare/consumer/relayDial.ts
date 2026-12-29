@@ -10,7 +10,6 @@
  * knock value travels in the first message, never in the address.
  */
 import type { SocketSurface } from '../../runtimeTransport'
-import { watchRelay } from '../relayBeat'
 import { base64UrlDecode } from '../base64url'
 import { CLOSE_VERSION_UNSUPPORTED } from '../channel'
 import { CLOSE_SHARE_REFUSED, isShareRefusal, type ShareRefusal } from '../wire'
@@ -36,7 +35,6 @@ export type DialOptions = {
   onWhere?: (where: Record<string, unknown>) => void
   openTimeoutMs?: number
   pairTimeoutMs?: number
-  heartbeatMs?: number
 }
 
 const OPEN_TIMEOUT_MS = 10_000
@@ -104,7 +102,6 @@ export function dialSharer(options: DialOptions): Promise<SocketSurface> {
       if (!paired) return
       settle()
       if (typeof paired.where === 'object' && paired.where !== null) options.onWhere?.(paired.where as Record<string, unknown>)
-      watchRelay(socket, options.heartbeatMs)
       resolve(socket)
     }
     const onClose = (event: CloseEvent): void => fail((opened && FAILURE_OF_CLOSE.get(event.code)) || 'relay_unreachable')

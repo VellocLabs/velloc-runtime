@@ -53,6 +53,10 @@ export function fakeRelay(hub: () => SharingHub): FakeRelay {
       relay.onLink?.(link)
       const inner = link.tamper
       link.tamper = (from, message, index) => {
+        if (from === 'sharer' && message === 'ping') {
+          link.inject('sharer', 'pong')
+          return []
+        }
         if (from === 'sharer' || typeof message !== 'string') return inner ? inner(from, message, index) : [message]
         if (message === 'ping') {
           link.inject('consumer', 'pong')

@@ -146,6 +146,8 @@ export type ShareRequests = {
   cancel(caller: Caller, payload: unknown): Promise<ModelShareStreamCancelReply>
   /** Takes a signed bill that comes by itself. One that does not check out is dropped without a word. */
   sign(caller: Caller, payload: unknown): Promise<null>
+  /** Whether a reply is on its way to this connection. */
+  isServing(connectionId: string): boolean
   connectionEnded(connectionId: string): void
   /** Someone's access may be over: what is kept of their requests goes. */
   peopleChanged(): void
@@ -684,6 +686,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       }
       return { bill: billOf(caller.credentialId) }
     },
+    isServing: connectionId => Array.from(streams.values()).some(stream => stream.connectionId === connectionId),
     connectionEnded(connectionId) {
       for (const stream of Array.from(streams.values())) if (stream.connectionId === connectionId) stop(stream)
     },
