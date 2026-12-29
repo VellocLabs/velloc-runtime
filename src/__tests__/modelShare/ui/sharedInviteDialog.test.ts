@@ -135,3 +135,22 @@ it('adds it as a provider of its own when that is wanted, under a free name', as
   await add()
   expect(conn.asked.at(-1)).toEqual(['add', { text: 'vshare1.secret0', displayName: 'Sam 2', name: 'Ada', riskAccepted: true, infoAgreed: false }])
 })
+
+it('shows in the emptied name box the free name it is then added under', async () => {
+  const arrived = link(1, 'secret0', { ...readable, sharerName: 'Sam', sameSharer: [SHARED_ID] })
+  const conn = fakeConnection(null, { preview: arrived.preview, add: new Promise(() => {}) })
+  const dialog = (...labels: string[]) => createElement(SharedInviteDialog, {
+    conn, arrived, onClose: () => {},
+    catalog: { providers: labels.map((label, at) => ({ ...catalog.providers[0]!, id: at === 0 ? SHARED_ID : `shared.${at}`, label })) } as unknown as BrowserLlmCatalog,
+  })
+  const { rerender } = await show(dialog('Sam'))
+  await press('shared-replace-separate')
+  await press('shared-name-edit')
+  await enter('shared-provider-name', '')
+  expect(field('shared-provider-name').placeholder).toBe('Sam 2')
+  await add()
+  expect(conn.asked.at(-1)).toEqual(['add', expect.objectContaining({ displayName: 'Sam 2' })])
+  // Listed before the answer is here: the name stays the one it was added under.
+  await act(async () => { rerender(inEnglish(dialog('Sam', 'Sam 2'))) })
+  expect(field('shared-provider-name').placeholder).toBe('Sam 2')
+})

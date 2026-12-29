@@ -78,7 +78,7 @@ export function AddSharedProvider({
   const [infoFor, setInfoFor] = useState('')
   const infoAgreed = infoFor !== '' && infoFor === text
   const title = useRef<HTMLHeadingElement>(null)
-  const names = useNames(preview?.ok ? preview : null, isNameTaken)
+  const names = useNames(preview?.ok ? preview : null, isNameTaken, contacting)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -102,7 +102,7 @@ export function AddSharedProvider({
     if (!readable || contacting || nameProblem || !accepted || !asksMet) return
     if (!isDisplayText(own, SHARE_NAME_MAX)) return names.askOwn()
     const { sharerName, nameNeeded } = readable
-    const name = names.provider.trim() || freeName(sharerName, isNameTaken)
+    const name = names.provider.trim() || names.unnamed
     setContacting(true)
     setRefused(null)
     const outcome = await askSharedProviders<AddOutcome>(conn, 'add', {
@@ -191,7 +191,7 @@ export function AddSharedProvider({
               from={
                 <ProviderName
                   key={readable.sharerName}
-                  given={readable.sharerName}
+                  given={names.unnamed}
                   value={names.provider}
                   problem={nameProblem}
                   disabled={contacting}
@@ -293,15 +293,18 @@ function freeName(name: string, isTaken: (name: string) => boolean): string {
 }
 
 /** The provider's name, proposed for the invite that was read, and the person's own. */
-function useNames(readable: Readable | null, isNameTaken: (name: string) => boolean) {
+function useNames(readable: Readable | null, isNameTaken: (name: string) => boolean, adding: boolean) {
   const [provider, setProvider] = useState('')
   const [own, setOwn, leaveOwn] = useNameDraft()
   const [ownAsked, setOwnAsked] = useState(false)
   const sharerName = readable?.sharerName
   const taken = useRef(isNameTaken)
   taken.current = isNameTaken
+  /** What it is called when the box is left empty; kept while it is added, as it is listed under this name by then. */
+  const unnamed = useRef('')
+  if (!adding) unnamed.current = sharerName ? freeName(sharerName, isNameTaken) : ''
   useEffect(() => setProvider(sharerName ? freeName(sharerName, taken.current) : ''), [sharerName])
-  return { provider, setProvider, own, setOwn, leaveOwn, ownAsked, askOwn: () => setOwnAsked(true) }
+  return { provider, setProvider, unnamed: unnamed.current, own, setOwn, leaveOwn, ownAsked, askOwn: () => setOwnAsked(true) }
 }
 
 /** Who it is from, which is also what the provider will be called: the button beside it makes it a box. */

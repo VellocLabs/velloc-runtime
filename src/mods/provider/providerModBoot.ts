@@ -223,7 +223,8 @@ export async function providerEventSettings(
 
 /**
  * Configure the host and sync it with the installed plugins. Registers
- * manifests only: no worker starts. Never rejects.
+ * manifests only: no worker starts, except to list an `autoCreate` instance
+ * that was never listed. Never rejects.
  */
 export async function bootProviderMods(deps: ProviderModBootDeps): Promise<void> {
   current = deps

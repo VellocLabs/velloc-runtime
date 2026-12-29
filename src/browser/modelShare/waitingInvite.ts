@@ -74,7 +74,8 @@ let followed: { transport: BrowserBridgeTransport; stop: () => void } | null = n
 
 /**
  * Takes what the host holds now and whatever it says arrived later. Called on
- * every port attach and manifest; one port is followed at a time.
+ * every port attach, manifest and detach; one port is followed at a time, and
+ * none once it is gone.
  */
 export function followShareInvites(host: ShareInviteHost): void {
   shareHost = host

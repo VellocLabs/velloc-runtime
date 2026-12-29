@@ -1,9 +1,10 @@
 /**
  * Owns the realm's ONE `ProviderModRuntime` and keeps it, the provider registry and
  * the settings.json entries in step with the installed plugins. Lazy: the runtime's
- * code loads only when an enabled plugin carries a provider, and no sync starts a
- * worker. `onProviderModRegistered` is the one hook point for attaching to a
- * registered provider.
+ * code loads only when an enabled plugin carries a provider, and a sync starts a
+ * worker only to list models: of a provider that came in while the app runs, and at
+ * boot of an `autoCreate` instance that was never listed.
+ * `onProviderModRegistered` is the one hook point for attaching to a registered provider.
  */
 
 import { reapplyProviderCatalog } from '../../config/customProviderRegistry'

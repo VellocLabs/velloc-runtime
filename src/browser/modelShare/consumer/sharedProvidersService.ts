@@ -516,6 +516,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     const leftOver = store.all().find(record => record.inviteId === place.inviteId)
     const { redeemCode, ...reached } = place
     const id = leftOver?.id ?? newId()
+    const waiting = { redeemCode, useBy, several: invite.snapshot.places > 1, ...named }
     if (!leftOver) {
       await store.put({
         id,
@@ -523,7 +524,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         clientId: base64UrlEncode(crypto.getRandomValues(new Uint8Array(16))),
         deviceKeyId: null,
         credentialId: null,
-        waiting: { redeemCode, useBy, several: invite.snapshot.places > 1, ...named },
+        waiting,
         sharerName,
         offer: null,
         status: 'waiting',
@@ -541,8 +542,9 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         ...(riskAccepted ? { autoRunAccepted: true } : {}),
         direct,
         usedAt: nowMs(),
-        // Without a redeem to come nothing is sent any more.
-        ...(leftOver.waiting ? { told: asks } : {}),
+        // A link made anew has the same invite id, but other secrets and another date.
+        // Without a redeem to come nothing is sent any more, and the knock value is the place's own.
+        ...(leftOver.waiting ? { ...reached, waiting, sharerName, told: asks } : {}),
       })
     }
     const record = store.get(id)!

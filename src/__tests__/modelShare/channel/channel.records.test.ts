@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { INFLATE_SLICE_BYTES, deflateRaw, inflateRaw, type ByteStreamPair } from '../../../browser/modelShare/channel/compression'
 import {
@@ -186,6 +186,25 @@ describe('what a channel does with records the other side sends', () => {
     await until(() => expect(consumer.seen.closes).toHaveLength(1))
     expect(consumer.seen.closes[0]).toEqual({ code: 1000, reason: 'all sent', wasClean: true })
     expect(consumer.seen.messages).toEqual([])
+  })
+
+  it('keeps its own code when a record it was already reading turns out damaged', async () => {
+    const consumer = await scriptedConsumer()
+    const opener = await createRecordOpener(consumer.keyFromConsumer)
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle)
+    const reading = vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce((...given) => {
+      consumer.socket.close(1000, 'bye')
+      return decrypt(...given)
+    })
+    try {
+      consumer.link.consumer.arrive(Uint8Array.of(0x10, ...fill(60, 9)))
+      await until(() => expect(consumer.seen.closes).toHaveLength(1))
+    } finally {
+      reading.mockRestore()
+    }
+    expect(consumer.seen.closes[0]).toEqual({ code: 1000, reason: '', wasClean: false })
+    const last = consumer.link.sent.consumer.at(-1) as Uint8Array
+    expect(await opener.open(last)).toEqual({ flags: FLAG_FINAL, data: text('bye') })
   })
 
   it.each([

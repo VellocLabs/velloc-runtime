@@ -183,13 +183,17 @@ export function createSecureSocket(
     if (readyState !== CLOSED) under.send(message as unknown as ArrayBuffer)
   }
 
-  /** Runs `task` after everything that arrived before it; a refusal ends the channel. */
+  /**
+   * Runs `task` after everything that arrived before it; a refusal ends the
+   * channel, unless this side is closing it already: the close keeps its code.
+   */
   const enqueueInbound = (task: () => Promise<void>): void => {
     inbound = inbound
       .then(async () => {
         if (readyState !== CLOSED) await task()
       })
       .catch((error: unknown) => {
+        if (readyState === CLOSING) return
         const fallback = opener ? CLOSE_RECORD_UNREADABLE : CLOSE_HANDSHAKE_FAILED
         fail(error instanceof ChannelFailure ? error.code : fallback)
       })

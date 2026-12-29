@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createDeviceKeys } from '../../../browser/modelShare/consumer/deviceKeys'
 import { viewOf } from '../../../browser/modelShare/consumer/sharedProvidersState'
-import { approve, deleteShare, replaceDevice, revoke, setPaused } from '../../../browser/modelShare/sharer/people'
+import { approve, deleteShare, invitedBy, replaceDevice, revoke, setPaused } from '../../../browser/modelShare/sharer/people'
 import { inviteLinks } from '../../../browser/modelShare/sharer/sharingActions'
 import { quiet, until } from '../channel/harness'
 import { DAY, storedJson } from '../sharer/fixtures'
@@ -338,6 +338,30 @@ describe('a sharer who is not there', () => {
     sharer.relay.up = saving = true
     expect(await shaky.service.add(link)).toMatchObject({ ok: true, status: 'online' })
     expect(sharer.hub.state().credentials).toHaveLength(1)
+    shaky.service.dispose()
+  })
+
+  it('redeems with the name and the link given last when the invite is added again', async () => {
+    const { link, row } = await sharer.invite({ places: 3 })
+    let saving = false
+    const shaky = await consumerRig(sharer, {
+      writeEntry: async () => {
+        if (!saving) throw new Error('disk full')
+      },
+    })
+    sharer.relay.sharerThere = false
+    await expect(shaky.service.add(link, 'Adda')).rejects.toThrow('disk full')
+    // Not used in time: the sharer gives out a new link for the same invite.
+    sharer.clock.ms += 8 * DAY * 1000
+    const made = await sharer.hub.change((state, ctx) => invitedBy(state, ctx, row.id))
+    if (!made.ok) throw new Error(made.reason)
+    expect(made.value).toMatchObject({ id: row.id })
+    expect(made.value.knock).not.toBe(row.knock)
+    const again = await inviteLinks(sharer.hub.state(), made.value, [], [], sharer.store.longTermKey.publicKey)
+    sharer.relay.sharerThere = saving = true
+    expect(await shaky.service.add(again.link, 'Ada')).toMatchObject({ ok: true })
+    expect(sharer.relay.knocks).toContain(made.value.knock)
+    expect(sharer.hub.state().credentials.map(({ name }) => name)).toEqual(['Ada'])
     shaky.service.dispose()
   })
 

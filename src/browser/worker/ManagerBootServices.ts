@@ -208,6 +208,8 @@ export class ManagerBootServices {
   /** The host port went away: the streams it carried died with it. */
   onDirectTransportDetached(): void {
     this.terminals.hostGone()
+    // Lets go of the closed port.
+    this.followShareInvites()
   }
 
   /**
@@ -417,9 +419,10 @@ export class ManagerBootServices {
 
   /**
    * Provider mods (F-27): scan the person's plugins and register the
-   * providers they add. Manifests only — no worker starts, and a realm with
-   * no provider plugin never loads the runtime's code. Needs the fs and the
-   * home, not storage: it starts as soon as a transport is attached. Once
+   * providers they add. Manifests only: no worker starts, except to list a
+   * ready-made (`autoCreate`) instance that was never listed. A realm with no
+   * provider plugin never loads the runtime's code. Needs the fs and the home,
+   * not storage: it starts as soon as a transport is attached. Once
    * only; a boot that found no home is retried by the next trigger.
    */
   private bootProviderModsOnce(): Promise<void> {

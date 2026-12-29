@@ -45,7 +45,10 @@ function rig() {
     services,
     fake,
     recorded,
-    attach: () => services.onDirectTransportAttached(transport!),
+    attach: () => {
+      transport = fake.transport as unknown as DirectPortBridgeTransport
+      services.onDirectTransportAttached(transport)
+    },
     detach: () => {
       transport = null
       services.onDirectTransportDetached()
@@ -105,5 +108,21 @@ describe('terminals in the manager boot services', () => {
     expect(r.services.terminals.available).toBe(false)
     expect((await r.services.terminals.snapshot(id))!.state).toEqual({ kind: 'exited', exitCode: null })
     expect(r.fake.shellRequests('streamKill')).toHaveLength(0)
+  })
+})
+
+describe('invite links in the manager boot services', () => {
+  it('lets go of a port that went away, and asks the next one again', async () => {
+    const r = rig()
+    const asked = () => r.fake.requests.map(routeOf).filter(route => route === 'appInfo.takeShareInvite').length
+    r.setManifest({ capabilities: [], primitives: ['appInfo.takeShareInvite'] } as unknown as BrowserHostManifest)
+    r.attach()
+    await settle()
+    expect(asked()).toBe(1)
+    r.detach()
+    r.attach()
+    await settle()
+    expect(asked()).toBe(2)
+    r.detach()
   })
 })
