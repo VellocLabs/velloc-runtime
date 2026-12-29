@@ -1890,6 +1890,7 @@ describe('mod provider figures in a realm without the mod registry', () => {
       providers: [{
         id: SHARED, label: 'FreeRouter', iconSvg: '<svg />', enabled: true,
         models: [{ id: 'm1', label: 'FreeRouter', enabled: true, contextWindow, maxOutputTokens: 32_768 }],
+        entryFamilies: [],
       }],
     })
     createConfiguredModelCatalog(row(1_000_000))
