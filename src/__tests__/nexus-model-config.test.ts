@@ -1903,7 +1903,7 @@ describe('mod provider figures in a realm without the mod registry', () => {
     expect(NEXUS_MODEL_CONFIG.providers.some(entry => entry.providerId === SHARED)).toBe(false)
   })
 
-  it('makes no entry for a provider that is not a mod', () => {
+  it('makes no entry for a provider that is neither a mod nor shared', () => {
     const config: NexusModelConfig = { providers: [] }
     createConfiguredModelCatalog(modCatalog('unknown-gateway', 1_048_576), config)
     expect(config.providers).toEqual([])
