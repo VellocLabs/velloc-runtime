@@ -54,7 +54,7 @@ export function ReplaceInviteDialog({
   const words = { t, locale, now }
   const reading = useInviteReading(conn, arrivedText)
   const { text, preview } = reading
-  const [own, setOwn] = useNameDraft()
+  const [own, setOwn, leaveOwn] = useNameDraft()
   const [contacting, setContacting] = useState(false)
   /** The invite whose sharer may have what it asks for. */
   const [infoFor, setInfoFor] = useState('')
@@ -139,6 +139,7 @@ export function ReplaceInviteDialog({
           hint={t('settings.models.shared.yourNameHint', { name: sharerName })}
           value={own}
           onChange={setOwn}
+          onBlur={leaveOwn}
           problem={own.trim() !== '' && !ownFits ? t('settings.models.shared.yourNameTooLong') : null}
           testId="shared-your-name"
         />

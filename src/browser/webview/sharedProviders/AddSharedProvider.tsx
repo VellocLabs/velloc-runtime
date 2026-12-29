@@ -198,6 +198,7 @@ export function AddSharedProvider({
                 hint={t('settings.models.shared.yourNameHint', { name: readable.sharerName })}
                 value={names.own}
                 onChange={names.setOwn}
+                onBlur={names.leaveOwn}
                 problem={ownProblem}
                 testId="shared-your-name"
               />
@@ -288,13 +289,13 @@ function freeName(name: string, isTaken: (name: string) => boolean): string {
 /** The provider's name, proposed for the invite that was read, and the person's own. */
 function useNames(readable: Readable | null, isNameTaken: (name: string) => boolean) {
   const [provider, setProvider] = useState('')
-  const [own, setOwn] = useNameDraft()
+  const [own, setOwn, leaveOwn] = useNameDraft()
   const [ownAsked, setOwnAsked] = useState(false)
   const sharerName = readable?.sharerName
   const taken = useRef(isNameTaken)
   taken.current = isNameTaken
   useEffect(() => setProvider(sharerName ? freeName(sharerName, taken.current) : ''), [sharerName])
-  return { provider, setProvider, own, setOwn, ownAsked, askOwn: () => setOwnAsked(true) }
+  return { provider, setProvider, own, setOwn, leaveOwn, ownAsked, askOwn: () => setOwnAsked(true) }
 }
 
 function Preview({ preview, now }: { preview: Readable; now: number }) {

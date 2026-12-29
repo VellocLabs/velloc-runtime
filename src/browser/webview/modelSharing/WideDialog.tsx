@@ -25,7 +25,7 @@ export function WideDialogContent({
   return (
     <DialogContent
       {...props}
-      className={cn('flex max-h-[88vh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0', panes ? 'max-w-[58rem] md:h-[48rem]' : 'max-w-2xl')}
+      className={cn('flex w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0', panes ? 'max-h-[94vh] max-w-[58rem] md:h-[51rem]' : 'max-h-[88vh] max-w-2xl')}
     >
       <form
         className="flex min-h-0 flex-1 flex-col"
@@ -48,7 +48,7 @@ export function WideDialogContent({
 export const Panes = ({ side, children }: { side: ReactNode; children: ReactNode }) => (
   <>
     <div className="flex flex-col border-b bg-muted/30 px-6 py-5 md:min-h-0 md:w-96 md:shrink-0 md:border-e md:border-b-0">{side}</div>
-    <div className="flex min-w-0 flex-col gap-6 px-6 py-5 md:flex-1 md:overflow-y-auto">{children}</div>
+    <div className="flex min-w-0 flex-col gap-5 px-6 py-5 md:flex-1 md:overflow-y-auto">{children}</div>
   </>
 )
 

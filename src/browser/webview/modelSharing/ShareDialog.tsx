@@ -166,7 +166,7 @@ export function ShareDialog({
   const [windowLimit, setWindowLimit] = useState(share?.windowLimit ?? WINDOW_LIMIT_DEFAULT)
   const [asks, setAsks] = useState<readonly ShareAsk[]>(share?.asks ?? ['system'])
   const [atOnce, setAtOnce] = useState(share?.spotCount ?? PEOPLE_LIMIT_MAX)
-  const [from, setFrom] = useNameDraft(sharing.sharerName)
+  const [from, setFrom, leaveFrom] = useNameDraft(sharing.sharerName)
   const [made, setMade] = useState<InviteLinkAnswer | null>(null)
   const effortId = useId()
   const asksId = useId()
@@ -262,6 +262,7 @@ export function ShareDialog({
                 hint={t('modelSharing.invite.fromHint')}
                 value={from}
                 onChange={setFrom}
+                onBlur={leaveFrom}
                 problem={sharerProblem}
                 testId="model-sharing-invite-from"
               />
