@@ -16,9 +16,8 @@ import type { MessageKey } from '../i18n/messages/en'
 import type { TranslateFn } from '../i18n/translate'
 import { TIER_AMOUNTS } from './allowance'
 import { ASK_TEXTS, askNames } from './askTexts'
-import { copyOut } from './copying'
 import { Hint, NameField } from './fields'
-import { InviteLinkView, type InviteLinkAnswer, type MadeLink } from './InviteLink'
+import { InviteLinkView, type InviteLinkAnswer } from './InviteLink'
 import { ModelPicker } from './ModelPicker'
 import { ActFailure, ChoicePills, Fold } from './parts'
 import { useNameDraft } from './proposedName'
@@ -170,7 +169,7 @@ export function ShareDialog({
   const [asks, setAsks] = useState<readonly ShareAsk[]>(share?.asks ?? ['system'])
   const [atOnce, setAtOnce] = useState(share?.spotCount ?? PEOPLE_LIMIT_MAX)
   const [from, setFrom] = useNameDraft(sharing.sharerName)
-  const [made, setMade] = useState<MadeLink | null>(null)
+  const [made, setMade] = useState<InviteLinkAnswer | null>(null)
   const approveId = useId()
   const effortId = useId()
   const asksId = useId()
@@ -207,7 +206,7 @@ export function ShareDialog({
       return
     }
     const answer = await act<InviteLinkAnswer>('createShare', { sharerName: sharer, ...rules })
-    if (answer) setMade({ ...answer, copied: await copyOut(conn, answer.link) })
+    if (answer) setMade(answer)
   }
   const testId = share ? 'model-sharing-edit-dialog' : 'model-sharing-invite-dialog'
   if (made) {

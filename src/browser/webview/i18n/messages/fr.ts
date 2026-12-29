@@ -4515,8 +4515,6 @@ export const fr: Messages = {
   'modelSharing.asks.countryHint': 'D’après la connexion Internet utilisée pour rejoindre le partage. Un VPN le modifie.',
   'modelSharing.asks.ip': 'Adresse IP',
   'modelSharing.asks.ipHint': 'L’adresse complète utilisée pour rejoindre le partage. C’est une donnée personnelle dans de nombreux pays : ne la demandez que si vous en avez besoin.',
-  'modelSharing.invite.linkCopied': 'Le lien est copié.',
-  'modelSharing.invite.linkNotCopied': 'Le lien n’a pas pu être copié. Choisissez « Copier le lien » pour réessayer.',
   'modelSharing.models.gone': 'N’est plus disponible : personne ne peut l’utiliser pour le moment. Décochez-le pour le retirer.',
   'modelSharing.models.loading': 'Lecture de vos modèles…',
   'modelSharing.models.price': '{input} entrée · {output} sortie',

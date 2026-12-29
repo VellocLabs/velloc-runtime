@@ -4571,8 +4571,6 @@ export const en = {
   'modelSharing.asks.countryHint': 'Of the internet connection they join with. A VPN changes it.',
   'modelSharing.asks.ip': 'IP address',
   'modelSharing.asks.ipHint': 'The full address they join from. It is personal information in many countries, so ask for it only if you need it.',
-  'modelSharing.invite.linkCopied': 'The link is copied.',
-  'modelSharing.invite.linkNotCopied': "The link couldn't be copied. Choose Copy link to try again.",
   'modelSharing.models.gone': 'No longer available, so nobody can use it now. Untick it to take it out.',
   'modelSharing.models.loading': 'Reading your models…',
   'modelSharing.models.price': '{input} in · {output} out',

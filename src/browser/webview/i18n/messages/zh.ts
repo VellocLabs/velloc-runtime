@@ -4358,8 +4358,6 @@ export const zh: Messages = {
   'modelSharing.asks.countryHint': '取自对方加入时使用的网络连接。使用 VPN 会改变结果。',
   'modelSharing.asks.ip': 'IP 地址',
   'modelSharing.asks.ipHint': '对方加入时的完整地址。在许多国家和地区，它属于个人信息，请只在需要时要求提供。',
-  'modelSharing.invite.linkCopied': '链接已复制。',
-  'modelSharing.invite.linkNotCopied': '链接未能复制。请点击“复制链接”重试。',
   'modelSharing.models.gone': '已不可用，目前没有人能使用它。取消勾选即可移除。',
   'modelSharing.models.loading': '正在读取你的模型…',
   'modelSharing.models.price': '输入 {input} · 输出 {output}',

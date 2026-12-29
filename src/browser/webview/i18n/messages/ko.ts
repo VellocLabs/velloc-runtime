@@ -4406,8 +4406,6 @@ export const ko: Messages = {
   'modelSharing.asks.countryHint': '상대방이 참여할 때 사용하는 인터넷 연결의 정보입니다. VPN을 사용하면 달라집니다.',
   'modelSharing.asks.ip': 'IP 주소',
   'modelSharing.asks.ipHint': '상대방이 참여할 때의 전체 주소입니다. 많은 국가에서 개인 정보에 해당하므로 필요한 경우에만 요청하세요.',
-  'modelSharing.invite.linkCopied': '링크를 복사했습니다.',
-  'modelSharing.invite.linkNotCopied': '링크를 복사하지 못했습니다. "링크 복사"를 선택해 다시 시도하세요.',
   'modelSharing.models.gone': '더 이상 사용할 수 없어 지금은 아무도 쓸 수 없습니다. 선택을 해제하면 제거됩니다.',
   'modelSharing.models.loading': '모델을 읽는 중…',
   'modelSharing.models.price': '입력 {input} · 출력 {output}',

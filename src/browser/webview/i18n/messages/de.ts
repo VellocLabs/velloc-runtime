@@ -4491,8 +4491,6 @@ export const de: Messages = {
   'modelSharing.asks.countryHint': 'Bezieht sich auf die Internetverbindung beim Beitritt. Ein VPN ändert die Angabe.',
   'modelSharing.asks.ip': 'IP-Adresse',
   'modelSharing.asks.ipHint': 'Die vollständige Adresse beim Beitritt. In vielen Ländern gilt sie als personenbezogen. Bitte daher nur darum, wenn du sie brauchst.',
-  'modelSharing.invite.linkCopied': 'Der Link ist kopiert.',
-  'modelSharing.invite.linkNotCopied': 'Der Link konnte nicht kopiert werden. Wähle „Link kopieren“, um es erneut zu versuchen.',
   'modelSharing.models.gone': 'Nicht mehr verfügbar, daher kann es derzeit niemand nutzen. Entferne das Häkchen, um es herauszunehmen.',
   'modelSharing.models.loading': 'Deine Modelle werden gelesen …',
   'modelSharing.models.price': '{input} Eingabe · {output} Ausgabe',

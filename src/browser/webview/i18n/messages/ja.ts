@@ -4418,8 +4418,6 @@ export const ja: Messages = {
   'modelSharing.asks.countryHint': '相手が参加するときのインターネット接続のものです。VPN を使うと変わります。',
   'modelSharing.asks.ip': 'IP アドレス',
   'modelSharing.asks.ipHint': '相手が参加するときの完全なアドレスです。多くの国で個人情報にあたるため、必要な場合だけ求めてください。',
-  'modelSharing.invite.linkCopied': 'リンクをコピーしました。',
-  'modelSharing.invite.linkNotCopied': 'リンクをコピーできませんでした。「リンクをコピー」を選んでもう一度試してください。',
   'modelSharing.models.gone': '利用できなくなったため、現在は誰も使えません。チェックを外すと取り除けます。',
   'modelSharing.models.loading': 'モデルを読み込んでいます…',
   'modelSharing.models.price': '入力 {input} · 出力 {output}',

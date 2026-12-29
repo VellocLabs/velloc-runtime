@@ -4490,8 +4490,6 @@ export const es: Messages = {
   'modelSharing.asks.countryHint': 'De la conexión a Internet con la que se unen. Una VPN lo cambia.',
   'modelSharing.asks.ip': 'Dirección IP',
   'modelSharing.asks.ipHint': 'La dirección completa desde la que se unen. En muchos países es un dato personal, así que pídala solo si la necesita.',
-  'modelSharing.invite.linkCopied': 'El enlace está copiado.',
-  'modelSharing.invite.linkNotCopied': 'No se pudo copiar el enlace. Elija «Copiar enlace» para volver a intentarlo.',
   'modelSharing.models.gone': 'Ya no está disponible, así que nadie puede usarlo ahora. Desmárquelo para quitarlo.',
   'modelSharing.models.loading': 'Leyendo sus modelos…',
   'modelSharing.models.price': '{input} entrada · {output} salida',

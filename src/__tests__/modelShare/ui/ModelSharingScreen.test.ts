@@ -234,7 +234,9 @@ describe('the people on the list', () => {
     await fromMenu('p1', 'again')
     await press('model-sharing-reinvite-create')
     expect(changes(conn)).toEqual([['inviteAgain', { id: 'p1' }]])
-    expect(screen.getByTestId('model-sharing-invite-created').dataset.copied).toBe('true')
+    expect(clipboard.writeClipboard).not.toHaveBeenCalled()
+    await press('model-sharing-invite-copy')
+    expect(clipboard.writeClipboard.mock.calls).toEqual([[LINK]])
   })
 
   it('puts those whose sharing is over in a fold, with a way back and a way off the list', async () => {
@@ -285,7 +287,7 @@ describe('creating an invite', () => {
     expect(screen.getByTestId('model-sharing-list').className).toContain('md:grow')
   })
 
-  it('makes a share with its title, models and limits, and copies its link at once', async () => {
+  it('makes a share with its title, models and limits, and shows its link', async () => {
     const { conn } = await dialog()
     const title = screen.getByTestId('model-sharing-invite-name') as HTMLInputElement
     expect(title.value).toBe('Share 1')
@@ -300,6 +302,7 @@ describe('creating an invite', () => {
       dailyAllowance: 3 * DOLLAR, totalLimit: 50 * DOLLAR, effortCapped: true, windowLimit: 400_000, spotCount: 8, asks: ['system'],
     })
     expect(Math.abs(draft.sharingEnds - (NOW + 30 * DAY))).toBeLessThan(120)
+    await press('model-sharing-invite-copy')
     // The address alone, so that it can be pasted as one.
     expect(clipboard.writeClipboard.mock.calls).toEqual([[LINK]])
     expect(screen.getByTestId('model-sharing-invite-link').textContent).toContain('https://share.example/s#vshare1.')
@@ -323,27 +326,26 @@ describe('creating an invite', () => {
     const { conn } = await dialog({}, { copyText: { ok: true, copied: true } })
     await press(`model-sharing-tick-${KEY}`)
     await press('model-sharing-invite-create')
+    await press('model-sharing-invite-copy')
     const [, sent] = conn.asked.find(([action]) => action === 'copyText')!
     expect(sent).toEqual({ text: LINK })
     expect(clipboard.writeClipboard).not.toHaveBeenCalled()
-    expect(screen.getByTestId('model-sharing-invite-created').dataset.copied).toBe('true')
+    expect(screen.getByTestId('model-sharing-invite-copy').dataset.copy).toBe('copied')
   })
 
-  it('says when the link could not be copied, and copies it when asked', async () => {
-    clipboard.writeClipboard.mockResolvedValueOnce(false)
-    await dialog()
+  it('copies the link only when asked, and says at the button whether it could', async () => {
+    const { conn } = await dialog()
     await press(`model-sharing-tick-${KEY}`)
     await press('model-sharing-invite-create')
-    const made = () => screen.getByTestId('model-sharing-invite-created').dataset.copied
-    expect(made()).toBe('false')
     const button = () => screen.getByTestId('model-sharing-invite-copy').dataset.copy
     expect(button()).toBe('idle')
-    await press('model-sharing-invite-copy')
-    expect(made()).toBe('true')
-    expect(button()).toBe('copied')
+    expect(conn.asked.map(([action]) => action)).not.toContain('copyText')
+    expect(clipboard.writeClipboard).not.toHaveBeenCalled()
     clipboard.writeClipboard.mockResolvedValueOnce(false)
     await press('model-sharing-invite-copy')
     expect(button()).toBe('failed')
+    await press('model-sharing-invite-copy')
+    expect(button()).toBe('copied')
   })
 
   it('copies a message with the link only when that is asked for', async () => {
