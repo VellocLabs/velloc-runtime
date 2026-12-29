@@ -4416,6 +4416,7 @@ export const en = {
   'modelSharing.disableConfirmButton': 'Turn off',
   'modelSharing.models.title': 'Models to share',
   'modelSharing.models.description': 'Prices are per million tokens and only estimate what the use is worth. Nobody is charged.',
+  'modelSharing.models.noPrices': 'The price list couldn\'t be downloaded, so nothing was saved. Check your internet connection and try again.',
   'modelSharing.models.chosenOne': '1 chosen',
   'modelSharing.models.chosen': '{count} chosen',
   'modelSharing.models.empty': 'No models can be shared yet. Add a provider in Models.',

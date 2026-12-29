@@ -11,8 +11,8 @@
  * There is one bill with a sharer: another is not looked at.
  *
  * Security: a line has to name a request that was sent and not billed yet, so
- * none is paid twice, and its price has to be one the sharer had on offer, for
- * the one model that was asked and a prompt of that length. A router's price
+ * none is paid twice, and its price has to be the one the model was first
+ * offered at, for the one that was asked and a prompt of that length. A router's price
  * depends on where the request went, and is taken as stated. No reply costs
  * more than a day's allowance.
  * Only a side whose own record is gone takes lines for requests it does not
@@ -25,7 +25,6 @@ import {
   isBillId,
   isCreated,
   partsMicros,
-  partsTokens,
   readAll,
   readLine,
   readTotal,
@@ -33,15 +32,13 @@ import {
   type BillStatement,
   type BillTotal,
 } from '../bill/bill'
-import { atMost } from '../bill/expected'
 import { rateOf, samePrice, type ModelPrice } from '../bill/price'
 
 /** A request that was sent and is not billed yet. */
 export type AskedReply = {
   id: string
   row: string
-  /** Input tokens it was taken for, and the most it can have been. */
-  estimated: number
+  /** The most input tokens it can have been. */
   input: number
   /** The most output tokens it can have given. */
   output: number
@@ -57,11 +54,9 @@ export type BillBook = {
   total: BillTotal
   asked: readonly AskedReply[]
   dispute: BillDispute | null
-  /** Input tokens of every reply that was accepted: as this side took them, and as the sharer stated them. */
-  counted: { estimated: number; stated: number }
 }
 
-export const NEW_BOOK: BillBook = { created: null, total: NO_TOTAL, asked: [], dispute: null, counted: { estimated: 0, stated: 0 } }
+export const NEW_BOOK: BillBook = { created: null, total: NO_TOTAL, asked: [], dispute: null }
 
 /** Requests whose fate was never told are forgotten beyond this many. */
 const ASKED_MAX = 200
@@ -70,37 +65,24 @@ export const withAsked = (book: BillBook, asked: AskedReply): BillBook => ({ ...
 /** The sharer did not take it. */
 export const withoutAsked = (book: BillBook, id: string): BillBook => ({ ...book, asked: book.asked.filter(one => one.id !== id) })
 
-/** Its reply came whole, and all of it was text of `estimated` tokens. */
-export const withReply = (book: BillBook, id: string, estimated: number): BillBook => ({
-  ...book,
-  asked: book.asked.map(one => (one.id === id ? { ...one, output: Math.min(one.output, atMost(estimated)) } : one)),
-})
+/** What a model was agreed to cost; null: a router's, which is not known beforehand; undefined: it was never offered. */
+export type AgreedPrice = ModelPrice | null | undefined
 
-function problemOf(line: BillLine, asked: AskedReply | undefined, prices: readonly ModelPrice[] | null, lineMax: number): DisputeReason | null {
+function problemOf(line: BillLine, asked: AskedReply | undefined, price: AgreedPrice, lineMax: number): DisputeReason | null {
   if (!asked || asked.row !== line.row) return 'unknown_request'
   if (line.micros !== partsMicros(line.parts)) return 'sum'
-  if (prices && (line.parts.length !== 1 || !prices.some(known => samePrice(rateOf(known, line.parts[0]!.tokens), line.parts[0]!.price)))) return 'price'
+  if (price === undefined) return 'price'
+  if (price && (line.parts.length !== 1 || !samePrice(rateOf(price, line.parts[0]!.tokens), line.parts[0]!.price))) return 'price'
   if (line.micros > lineMax) return 'price'
   // A router's request may have been read by several models; each reads it once.
   if (line.parts.some(({ tokens }) => tokens.input + tokens.cacheRead + tokens.cacheWrite > asked.input)) return 'input'
   return line.parts.some(({ tokens }) => tokens.output > asked.output) ? 'output' : null
 }
 
-function counted(book: BillBook, line: BillLine): BillBook {
-  const asked = book.asked.find(({ id }) => id === line.id)
-  const { input, cacheRead, cacheWrite } = partsTokens(line.parts)
-  return {
-    ...withoutAsked(book, line.id),
-    total: addLine(book.total, line),
-    counted: asked
-      ? { estimated: book.counted.estimated + asked.estimated, stated: book.counted.stated + input + cacheRead + cacheWrite }
-      : book.counted,
-  }
-}
+const counted = (book: BillBook, line: BillLine): BillBook => ({ ...withoutAsked(book, line.id), total: addLine(book.total, line) })
 
 /**
- * `isOwn`: this side signed `statement.signed`. `pricesOf`: what a model was on
- * offer at; null: its price is not known beforehand.
+ * `isOwn`: this side signed `statement.signed`.
  * `uncheckedMax`: millionths of a dollar taken for requests lost with the record.
  * `lineMax`: the most one reply can cost.
  */
@@ -108,7 +90,7 @@ export function takeStatement(
   before: BillBook,
   statement: BillStatement,
   isOwn: boolean,
-  pricesOf: (row: string) => readonly ModelPrice[] | null,
+  priceOf: (row: string) => AgreedPrice,
   uncheckedMax: number,
   lineMax = Infinity,
 ): BillBook {
@@ -122,7 +104,7 @@ export function takeStatement(
     if (book.dispute) break
     if (line.seq !== book.total.seq + 1) continue
     const asked = book.asked.find(({ id }) => id === line.id)
-    const reason = problemOf(line, asked, pricesOf(line.row), lineMax)
+    const reason = problemOf(line, asked, priceOf(line.row), lineMax)
     if (reason === 'unknown_request' && !asked && line.micros === partsMicros(line.parts) && line.micros <= unchecked) {
       unchecked -= line.micros
       book = counted(book, line)
@@ -152,8 +134,8 @@ const REASONS: readonly DisputeReason[] = ['unknown_request', 'sum', 'price', 'i
 
 function readAsked(raw: unknown): AskedReply | null {
   if (!isDict(raw)) return null
-  const { id, row, estimated, input, output } = raw
-  return isBillId(id) && isBillId(row) && isCount(estimated) && isCount(input) && isCount(output) ? { id, row, estimated, input, output } : null
+  const { id, row, input, output } = raw
+  return isBillId(id) && isBillId(row) && isCount(input) && isCount(output) ? { id, row, input, output } : null
 }
 
 function readDispute(raw: unknown): BillDispute | null {
@@ -172,10 +154,8 @@ export function readBook(raw: unknown): BillBook {
   const total = readTotal(raw.total)
   const asked = readAll(raw.asked, ASKED_MAX, readAsked)
   if (!(created === null || isCreated(created)) || !total || !asked) return NEW_BOOK
-  const { estimated, stated } = isDict(raw.counted) ? raw.counted : {}
   return {
     created, total, asked,
     dispute: BILLS_ENFORCED ? readDispute(raw.dispute) : null,
-    counted: isCount(estimated) && isCount(stated) ? { estimated, stated } : NEW_BOOK.counted,
   }
 }

@@ -58,7 +58,7 @@ beforeEach(() => {
   world.instances = [instance()]
   world.seams.clear()
   world.prices.clear()
-  configureModelCatalogSource(() => ({ status: async () => ({ source: 'snapshot', models: 1 }) }) as never)
+  configureModelCatalogSource(() => ({ status: async () => ({ source: 'cache', models: 1 }) }) as never)
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -338,5 +338,70 @@ describe('prices that are still to be downloaded', () => {
     expect(await source.list()).toMatchObject([{ modelId: 'm-1', listPrice: null }])
     await source.list()
     expect(refresh).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('making sure of the prices before a share is made', () => {
+  const M1 = [{ providerId: 'made-up', modelId: 'm-1' }]
+  const catalog = (source: string, download: () => Promise<string>) => {
+    let lastError: string | undefined
+    const status = async () => ({ source, models: 1, lastError })
+    const refresh = vi.fn(async () => {
+      try {
+        source = await download()
+      } catch (error) {
+        lastError = String(error)
+      }
+      return status()
+    })
+    configureModelCatalogSource(() => ({ status, refresh, onUpdated: () => () => undefined }) as never)
+    return refresh
+  }
+
+  it.each(['none', 'snapshot'])('downloads the list when there is only %s', async before => {
+    const refresh = catalog(before, async () => 'live')
+    expect(await createModelSource().lacksPrices(M1)).toBe(false)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('downloads nothing when it was downloaded before, or when no model could have a price', async () => {
+    let refresh = catalog('cache', async () => 'live')
+    expect(await createModelSource().lacksPrices(M1)).toBe(false)
+    expect(refresh).not.toHaveBeenCalled()
+    refresh = catalog('none', async () => 'none')
+    world.instances = [instance({ source: 'custom' })]
+    expect(await createModelSource().lacksPrices(M1)).toBe(false)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it('is done by the first list already, so that the prices shown are those that are fixed', async () => {
+    const refresh = catalog('snapshot', async () => {
+      world.prices.set('made-up/m-1', { input: 2, output: 4 })
+      return 'live'
+    })
+    const source = createModelSource()
+    expect((await source.list())[0]!.listPrice).toMatchObject({ input: 2, output: 4 })
+    expect(await source.lacksPrices(M1)).toBe(false)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('is done, too, when the download brings nothing newer than what came with the app', async () => {
+    catalog('snapshot', async () => 'snapshot')
+    expect(await createModelSource().lacksPrices(M1)).toBe(false)
+  })
+
+  it('goes on after a failed download when what is there has the price, and not otherwise', async () => {
+    catalog('snapshot', async () => { throw new Error('offline') })
+    expect(await createModelSource().lacksPrices(M1)).toBe(true)
+    world.prices.set('made-up/m-1', { input: 2, output: 4 })
+    expect(await createModelSource().lacksPrices(M1)).toBe(false)
+  })
+
+  it('does not wait for a download without end', async () => {
+    vi.useFakeTimers()
+    catalog('none', () => new Promise(() => undefined))
+    const asked = createModelSource().lacksPrices(M1)
+    await vi.advanceTimersByTimeAsync(FIRST_PRICES_MS)
+    expect(await asked).toBe(true)
   })
 })

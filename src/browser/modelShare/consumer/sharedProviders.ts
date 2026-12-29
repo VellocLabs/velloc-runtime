@@ -15,6 +15,7 @@ import { isDisplayText, readAsks, type ShareAsk } from '../invite/inviteBody'
 import type { StateFiles } from '../stateFiles'
 import { SHARE_NAME_MAX, isFixedBytes, type ModelShareOffer } from '../wire'
 import { BILLS_ENFORCED } from '../bill/bill'
+import { readModelPrice, type ModelPrice } from '../bill/price'
 import { NEW_BOOK, readBook, type BillBook } from './billBook'
 import { readOffer } from './offerReader'
 
@@ -86,6 +87,25 @@ export type SharedProviderRecord = {
   tellToForget: boolean
   /** The running bill with this sharer. */
   bills: BillBook
+  /** By row: the price a model was first offered at, which every reply of it is checked by; null: a router's, not known beforehand. */
+  prices: AgreedPrices
+}
+export type AgreedPrices = Readonly<Record<string, ModelPrice | null>>
+/** Far more than a sharer has reason to offer; a model beyond it has no agreed price. */
+const PRICES_MAX = 2_000
+
+/** `prices` with those of the models that `offer` has for the first time. A model that went and came back keeps its first. */
+export function agreedPrices(prices: AgreedPrices, offer: ModelShareOffer | null): AgreedPrices {
+  const added = (offer?.models ?? []).filter(({ row }) => !Object.hasOwn(prices, row)).slice(0, Math.max(0, PRICES_MAX - Object.keys(prices).length))
+  return added.length === 0 ? prices : { ...prices, ...Object.fromEntries(added.map(({ row, billed }) => [row, billed])) }
+}
+
+function readPrices(raw: unknown): AgreedPrices {
+  if (!isDict(raw)) return {}
+  return Object.fromEntries(Object.entries(raw).flatMap(([row, value]) => {
+    const price = value === null ? null : readModelPrice(value)
+    return isFixedBytes(row, 16) && (price || value === null) ? [[row, price]] : []
+  }))
 }
 
 type Dict = Record<string, unknown>
@@ -119,6 +139,7 @@ export function readSharedProvider(raw: unknown, isBillKept = true): SharedProvi
   if (credentialId === null ? !waiting : !(isFixedBytes(credentialId, 16) && raw.waiting === null && deviceKeyId !== null)) return null
   const status = SHARED_PROVIDER_STATUSES.find(known => known === raw.status)
   if (!status) return null
+  const offer = readOffer(raw.offer)
   return {
     id,
     room,
@@ -130,7 +151,7 @@ export function readSharedProvider(raw: unknown, isBillKept = true): SharedProvi
     credentialId: credentialId as string | null,
     waiting,
     sharerName,
-    offer: readOffer(raw.offer),
+    offer,
     status,
     checkedAt: isTime(raw.checkedAt) ? raw.checkedAt : null,
     onlineAt: isTime(raw.onlineAt) ? raw.onlineAt : null,
@@ -140,6 +161,8 @@ export function readSharedProvider(raw: unknown, isBillKept = true): SharedProvi
     told: readAsks(raw.told) ?? [],
     tellToForget: raw.tellToForget === true,
     bills: isBillKept ? readBook(raw.bills) : NEW_BOOK,
+    // One written before they were kept was offered what it has now.
+    prices: raw.prices === undefined ? agreedPrices({}, offer) : readPrices(raw.prices),
   }
 }
 

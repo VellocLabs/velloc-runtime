@@ -36,7 +36,7 @@ import { statusOfFailure, statusOfOffer, statusOfRedeemRefusal, type SharedFailu
 import { redeemOver } from './redeem'
 import { LinkError, dialSharer, type LinkFailure } from './relayDial'
 import { createSharerConnection, type LinkWay, type SharerConnection } from './sharerConnection'
-import type { SharedProviderRecord, SharedProviderStatus, SharedProviderStore } from './sharedProviders'
+import { agreedPrices, type SharedProviderRecord, type SharedProviderStatus, type SharedProviderStore } from './sharedProviders'
 import { needsAgreement, type AddOutcome, type CheckOutcome, type InvitePreview, type InviteRefusal } from './sharedProvidersState'
 import { createRequestBases } from '../delta/requestBases'
 import { createSharedSource } from './sharedSource'
@@ -265,6 +265,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       made = connectionOver(() => store.get(id), storedKey, offer => {
         note(id, {
           offer,
+          prices: agreedPrices(store.get(id)?.prices ?? {}, offer),
           sharerName: offer.sharerName,
           status: statusOfOffer(offer),
           checkedAt: nowMs(),
@@ -340,8 +341,9 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         waiting: null,
         told: asks,
         tellToForget: false,
-        // The bill was with the last place.
+        // The bill was with the last place, and so were its prices.
         bills: NEW_BOOK,
+        prices: {},
         status,
         checkedAt: nowMs(),
         onlineAt: nowMs(),
@@ -536,6 +538,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         told: asks,
         tellToForget: false,
         bills: NEW_BOOK,
+        prices: {},
       })
     } else {
       await store.update(id, {

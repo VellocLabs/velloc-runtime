@@ -55,16 +55,6 @@ export type BillStatement = { created: number; signed: SignedBill | null; lines:
 export const partsMicros = (parts: readonly BillPart[]): number =>
   parts.reduce((sum, { price, tokens }) => sum + costMicros(price, tokens), 0)
 
-const NO_TOKENS: TokenCounts = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-const plus = (a: TokenCounts, b: TokenCounts): TokenCounts => ({
-  input: a.input + b.input,
-  output: a.output + b.output,
-  cacheRead: a.cacheRead + b.cacheRead,
-  cacheWrite: a.cacheWrite + b.cacheWrite,
-})
-export const partsTokens = (parts: readonly BillPart[]): TokenCounts =>
-  parts.reduce((sum, { tokens }) => plus(sum, tokens), NO_TOKENS)
-
 /** `total` with the line that follows it. */
 export const addLine = (total: BillTotal, line: BillLine): BillTotal => ({ seq: line.seq, micros: total.micros + line.micros })
 

@@ -20,7 +20,7 @@ import {
   approve, changeShare, createShare, decline, deleteShare, hide, invitedBy, markSeen, pauseShare, rename, replaceDevice, restartShare, revoke,
   setPaused, shareOf, type Change, type ShareContext, type ShareDraft,
 } from './people'
-import { choiceProblem, modelsFrom, priceOf, type ModelChoice, type ModelSource } from './sharedModels'
+import { choiceProblem, modelsFrom, priceOf, withPrices, type ModelChoice, type ModelSource } from './sharedModels'
 import { identityOf, type SharedModel, type ShareInvite, type ShareState } from './shareState'
 import { MICROS_PER_UNIT, dayStartOf } from './spending'
 import { USAGE_DAYS, type SharedUsageRow } from './usageRows'
@@ -180,15 +180,18 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
         const unlisted = await Promise.all(held
           .filter(model => !listed.some(({ providerId, modelId }) => providerId === model.providerId && modelId === model.modelId))
           .map(model => ports.models.find(model.providerId, model.modelId)))
-        return { models: [...listed, ...unlisted.filter(facts => facts !== null)].map(facts => ({ ...facts, price: priceOf(facts) })) }
+        return { models: [...listed, ...unlisted.filter(facts => facts !== null)].map(facts => ({
+          ...facts, price: priceOf(facts, held.find(({ providerId, modelId }) => providerId === facts.providerId && modelId === facts.modelId)),
+        })) }
       }
       case 'createShare': {
         const { about: sharerName, draft, models } = readShare(payload, 'sharerName', true)
         if (!isDisplayText(sharerName, SHARE_NAME_MAX)) return { ok: false, reason: 'bad_value' }
         const problem = await choiceProblem(ports.models, models!, [])
         if (problem) return { ok: false, reason: problem }
+        const priced = await withPrices(ports.models, models!)
         const made = await ports.change((state, ctx) =>
-          createShare({ ...state, sharerName }, ctx, draft as ShareDraft, modelsFrom(ctx, models!, [])))
+          createShare({ ...state, sharerName }, ctx, draft as ShareDraft, modelsFrom(ctx, priced, [])))
         // The link names the models, so what they are has to be known first.
         if (made.ok) await ports.refresh()
         return linksFor(made)
@@ -198,8 +201,9 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
         const held = (state: ShareState): readonly SharedModel[] => shareOf(state, id)?.models ?? []
         const problem = models && (await choiceProblem(ports.models, models, held(ports.state())))
         if (problem) return { ok: false, reason: problem }
+        const priced = models && (await withPrices(ports.models, models))
         const changed = await ports.change((state, ctx) =>
-          changeShare(state, ctx, id, { ...draft, ...(models ? { models: modelsFrom(ctx, models, held(state)) } : {}) }))
+          changeShare(state, ctx, id, { ...draft, ...(priced ? { models: modelsFrom(ctx, priced, held(state)) } : {}) }))
         if (changed.ok) await ports.refresh()
         return outcome(changed)
       }

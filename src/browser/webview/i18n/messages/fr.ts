@@ -4371,6 +4371,7 @@ export const fr: Messages = {
   'modelSharing.disableConfirmButton': 'Désactiver',
   'modelSharing.models.title': 'Modèles à partager',
   'modelSharing.models.description': 'Les prix sont indiqués par million de jetons et estiment seulement la valeur de l’utilisation. Personne n’est facturé.',
+  'modelSharing.models.noPrices': 'La liste des prix n’a pas pu être téléchargée, rien n’a donc été enregistré. Vérifiez votre connexion Internet et réessayez.',
   'modelSharing.models.chosenOne': '1 choisi',
   'modelSharing.models.chosen': '{count} choisis',
   'modelSharing.models.empty': 'Aucun modèle ne peut encore être partagé. Ajoutez un fournisseur dans Modèles.',

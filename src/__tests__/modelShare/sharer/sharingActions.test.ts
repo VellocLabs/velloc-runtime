@@ -126,7 +126,7 @@ describe('acting on a share', () => {
     expect(await act('changeShare', { id, label: 'Team', totalLimit: 5 })).toEqual({ ok: true })
     expect(state.invites[0]).toMatchObject({ label: 'Team', dailyAllowance: 30_000, rules: { totalLimit: 5, effortCapped: true } })
     expect(await act('changeShare', { id, models: [{ ...LARGE, highestTier: 'low' }] })).toEqual({ ok: true })
-    expect(rules().models).toEqual([{ ...LARGE, row, highestTier: 'low' }])
+    expect(rules().models).toEqual([{ ...LARGE, row, highestTier: 'low', price: { input: 1, output: 2, cacheRead: 0.1 } }])
     expect(await act('changeShare', { id, models: [] })).toEqual({ ok: false, reason: 'bad_value' })
     expect(await act('changeShare', { id: 'gone', label: 'x' })).toEqual({ ok: false, reason: 'not_found' })
   })
@@ -156,6 +156,23 @@ describe('acting on a share', () => {
 })
 
 describe('the price of a model', () => {
+  it('is today\u2019s when the share is made, and stays, also when the share is changed', async () => {
+    const { inviteId } = await share()
+    const first = { input: 1, output: 2, cacheRead: 0.1 }
+    const dearer = [facts({ listPrice: { input: 5, output: 6, cacheRead: 1 } }), facts({ modelId: 'other', listPrice: { input: 7, output: 8, cacheRead: 1 } })]
+    Object.assign(models, sourceOf(...dearer))
+    await act('changeShare', { id: inviteId, models: [LARGE, { ...LARGE, modelId: 'other' }] })
+    expect(state.invites[0]!.rules!.models.map(({ price }) => price)).toEqual([first, dearer[1]!.listPrice])
+    expect(await act('listModels', { share: inviteId })).toMatchObject({ models: [{ price: first }, { price: dearer[1]!.listPrice }] })
+    expect(await act('listModels')).toMatchObject({ models: [{ price: dearer[0]!.listPrice }, {}] })
+  })
+
+  it('has to be known: without a price list no share is made', async () => {
+    models.lacksPrices = async () => true
+    expect(await share()).toEqual({ ok: false, reason: 'no_prices' })
+    expect(state.invites).toEqual([])
+  })
+
   it('is told with the list and cannot be set', async () => {
     models.list = async () => [facts(), facts({ modelId: 'other', listPrice: null })]
     expect(await act('listModels')).toMatchObject({

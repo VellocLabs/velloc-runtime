@@ -4346,6 +4346,7 @@ export const es: Messages = {
   'modelSharing.disableConfirmButton': 'Desactivar',
   'modelSharing.models.title': 'Modelos para compartir',
   'modelSharing.models.description': 'Los precios son por millón de tokens y solo estiman lo que vale el uso. No se cobra a nadie.',
+  'modelSharing.models.noPrices': 'No se ha podido descargar la lista de precios, así que no se ha guardado nada. Compruebe su conexión a Internet e inténtelo de nuevo.',
   'modelSharing.models.chosenOne': '1 elegido',
   'modelSharing.models.chosen': '{count} elegidos',
   'modelSharing.models.empty': 'Aún no hay modelos que se puedan compartir. Añada un proveedor en Modelos.',

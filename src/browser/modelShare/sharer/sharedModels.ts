@@ -9,6 +9,7 @@
 import { THINKING_TIER_ORDER } from '../../../config/nexusModelConfig/providers/shared/listing'
 import type { ModelShareOfferRow } from '../wire'
 import { SHARED_MODELS_MAX, type SharedModel, type ShareRules, type ShareState } from './shareState'
+import { samePrice } from '../bill/price'
 import { DEFAULT_PRICE, type ModelPrice } from './spending'
 import type { ChangeRefusal, ShareContext } from './people'
 
@@ -38,11 +39,16 @@ export type SharableModel = {
 
 /** The models this person can use themselves; those someone else shares with them are not among them. */
 export type ModelSource = {
-  /** Waits, once and a bounded time, for prices that are still to be downloaded; `find` never does. */
+  /** Waits, once and a bounded time, for a price list that was never downloaded; `find` never does. */
   list(): Promise<SharableModel[]>
   find(providerId: string, modelId: string): Promise<SharableModel | null>
   /** The providers a shared request to this router may go to. */
   membersOf(routerId: string): Promise<ReadonlySet<string>>
+  /**
+   * Whether one of these could have a price that is not known, as the price
+   * list was never downloaded. Downloads it first, waiting a bounded time.
+   */
+  lacksPrices(models: readonly Pick<SharedModel, 'providerId' | 'modelId'>[]): Promise<boolean>
   /** What a model a router sent to is counted at. */
   priceAt(providerId: string, modelId: string): Promise<ModelPrice>
   /** False only when this person's saved providers are known and this one is not among them. */
@@ -53,8 +59,8 @@ export type ModelSource = {
   onModelsChanged(listener: () => void): () => void
 }
 
-/** The price a model's use is counted at. */
-export const priceOf = (facts: SharableModel): ModelPrice => facts.listPrice ?? DEFAULT_PRICE
+/** The price a model's use is counted at: the one `model` got when it was put in its share, else today's. */
+export const priceOf = (facts: SharableModel, model?: Pick<SharedModel, 'price'>): ModelPrice => model?.price ?? facts.listPrice ?? DEFAULT_PRICE
 
 const rank = (tier: string): number => (THINKING_TIER_ORDER as readonly string[]).indexOf(tier)
 
@@ -84,7 +90,8 @@ export const windowFor = ({ windowLimit }: Pick<ShareRules, 'windowLimit'>, { co
 
 export function offerRow(share: ShareRules, model: SharedModel, facts: SharableModel): ModelShareOfferRow {
   const tiers = allowedTiers(share, model, facts)
-  const { listPrice } = facts
+  const price = priceOf(facts, model)
+  const isListPrice = !facts.router && (price.longer !== undefined || !samePrice(price, DEFAULT_PRICE))
   return {
     row: model.row,
     displayName: facts.displayName,
@@ -98,10 +105,8 @@ export function offerRow(share: ShareRules, model: SharedModel, facts: SharableM
     pdfs: facts.pdfs,
     providerTools: false,
     effortCapped: tiers.length < facts.thinkingTiers.length,
-    billed: facts.router ? null : priceOf(facts),
-    ...(listPrice
-      ? { price: { input: listPrice.input, output: listPrice.output, cacheRead: listPrice.cacheRead } }
-      : {}),
+    billed: facts.router ? null : price,
+    ...(isListPrice ? { price: { input: price.input, output: price.output, cacheRead: price.cacheRead } } : {}),
   }
 }
 
@@ -111,7 +116,7 @@ const same = (a: ModelChoice, b: ModelChoice): boolean => a.providerId === b.pro
 
 /** Why `chosen` cannot be what a share holds, or null. One it holds already may stay when it cannot be used now. */
 export async function choiceProblem(
-  source: Pick<ModelSource, 'find'>,
+  source: Pick<ModelSource, 'find' | 'lacksPrices'>,
   chosen: readonly ModelChoice[],
   current: readonly SharedModel[],
 ): Promise<ChangeRefusal | null> {
@@ -124,17 +129,26 @@ export async function choiceProblem(
     if (!held && !facts) return 'wrong_state'
     if (choice.highestTier !== null && !facts?.thinkingTiers.includes(choice.highestTier)) return 'bad_value'
   }
-  return null
+  const added = chosen.filter(choice => !current.some(model => same(model, choice)))
+  return (await source.lacksPrices(added)) ? 'no_prices' : null
 }
 
-/** `chosen` as the models of a share. One it holds already keeps its row, so nobody has to pick it again. */
-export const modelsFrom = (ctx: ShareContext, chosen: readonly ModelChoice[], current: readonly SharedModel[]): SharedModel[] =>
-  chosen.map(({ providerId, modelId, highestTier }) => ({
-    row: current.find(model => same(model, { providerId, modelId, highestTier }))?.row ?? ctx.random(16),
-    providerId,
-    modelId,
-    highestTier,
+export type PricedChoice = ModelChoice & Pick<SharedModel, 'price'>
+
+/** `chosen` with today's price of each; what a share holds already keeps its own. */
+export const withPrices = (source: Pick<ModelSource, 'find'>, chosen: readonly ModelChoice[]): Promise<PricedChoice[]> =>
+  Promise.all(chosen.map(async choice => {
+    const facts = await source.find(choice.providerId, choice.modelId)
+    return { ...choice, price: facts && !facts.router ? priceOf(facts) : null }
   }))
+
+/** `chosen` as the models of a share. One it holds already keeps its row, so nobody has to pick it again, and its price. */
+export const modelsFrom = (ctx: ShareContext, chosen: readonly PricedChoice[], current: readonly SharedModel[]): SharedModel[] =>
+  chosen.map(choice => {
+    const { providerId, modelId, highestTier } = choice
+    const held = current.find(model => same(model, choice))
+    return { row: held?.row ?? ctx.random(16), providerId, modelId, highestTier, price: held ? held.price : choice.price }
+  })
 
 /**
  * Security: without the models of providers this person removed. A provider set
@@ -155,7 +169,7 @@ export type LiveModel = { model: SharedModel; facts: SharableModel; price: Model
 
 export function liveModel(model: SharedModel, facts: SharableModel | null): LiveModel | null {
   if (!facts) return null
-  return { model, facts, price: priceOf(facts) }
+  return { model, facts, price: priceOf(facts, model) }
 }
 
 /** The facts last read of every model of every share, for views that cannot wait. */

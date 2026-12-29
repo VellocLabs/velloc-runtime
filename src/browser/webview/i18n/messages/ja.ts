@@ -4274,6 +4274,7 @@ export const ja: Messages = {
   'modelSharing.disableConfirmButton': 'オフにする',
   'modelSharing.models.title': '共有するモデル',
   'modelSharing.models.description': '価格は 100 万トークンあたりで、利用分の価値の見積もりにだけ使います。誰にも請求されません。',
+  'modelSharing.models.noPrices': '価格表をダウンロードできなかったため、保存されませんでした。インターネット接続を確認して、もう一度試してください。',
   'modelSharing.models.chosenOne': '1 件を選択中',
   'modelSharing.models.chosen': '{count} 件を選択中',
   'modelSharing.models.empty': '共有できるモデルがまだありません。「モデル」でプロバイダを追加してください。',

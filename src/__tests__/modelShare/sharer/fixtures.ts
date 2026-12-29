@@ -116,6 +116,7 @@ export const sharedModel = (patch: Partial<SharedModel> = {}): SharedModel => ({
   providerId: 'acme',
   modelId: 'acme-large-2031',
   highestTier: null,
+  price: null,
   ...patch,
 })
 
@@ -124,6 +125,7 @@ export const sourceOf = (...models: SharableModel[]): ModelSource => ({
   find: async (providerId, modelId) =>
     models.find(model => model.providerId === providerId && model.modelId === modelId) ?? null,
   membersOf: async () => new Set(),
+  lacksPrices: async () => false,
   priceAt: async () => DEFAULT_PRICE,
   hasProvider: () => true,
   onProvidersChanged: () => () => undefined,

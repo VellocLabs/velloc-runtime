@@ -4214,6 +4214,7 @@ export const zh: Messages = {
   'modelSharing.disableConfirmButton': '关闭',
   'modelSharing.models.title': '要共享的模型',
   'modelSharing.models.description': '价格按每百万 token 计，只用来估算用量价值，不会向任何人收费。',
+  'modelSharing.models.noPrices': '价格表下载失败，因此没有保存。请检查网络连接后重试。',
   'modelSharing.models.chosenOne': '已选 1 个',
   'modelSharing.models.chosen': '已选 {count} 个',
   'modelSharing.models.empty': '还没有可共享的模型。请在“模型”中添加服务商。',

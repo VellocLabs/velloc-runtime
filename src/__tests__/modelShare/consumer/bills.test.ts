@@ -5,6 +5,7 @@ import type { BillStatement } from '../../../browser/modelShare/bill/bill'
 import { costMicros } from '../../../browser/modelShare/bill/price'
 import { NEW_BOOK, takeStatement, withAsked } from '../../../browser/modelShare/consumer/billBook'
 import { changeLedger, type ShareLedger } from '../../../browser/modelShare/sharer/ledger'
+import { agreedPrices } from '../../../browser/modelShare/consumer/sharedProviders'
 import { viewOf } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import { sharedFailureOf } from '../../../utils/sharedProviderFailure'
 import type { Link } from '../channel/harness'
@@ -174,11 +175,13 @@ describe('someone who does not sign', () => {
 })
 
 describe('a sharer who states too much', () => {
-  const doubled = (own: ShareLedger): ShareLedger => ({
+  /** More tokens than the 100 KB asked have bytes, and still below what may be used unsigned. */
+  const STATED = 120_000
+  const inflated = (own: ShareLedger): ShareLedger => ({
     ...own,
     lines: own.lines.map(line => {
-      const parts = line.parts.map(({ price, tokens }) => ({ price, tokens: { ...tokens, input: tokens.input * 2 } }))
-      return { ...line, parts, micros: line.micros + line.parts[0]!.tokens.input }
+      const parts = line.parts.map(({ price, tokens }) => ({ price, tokens: { ...tokens, input: STATED } }))
+      return { ...line, parts, micros: line.micros + STATED - line.parts[0]!.tokens.input }
     }),
   })
   /** One reply whose statement did not arrive, then what `change` makes of it. */
@@ -198,7 +201,7 @@ describe('a sharer who states too much', () => {
   }
 
   it('is not signed for, and gets no more requests', async () => {
-    await unsettled(doubled)
+    await unsettled(inflated)
     await until(() => expect(book().dispute).toMatchObject({ reason: 'input', line: { seq: 1 } }))
     expect(book().total.seq).toBe(0)
     expect(ledger()?.signed).toBeNull()
@@ -214,7 +217,7 @@ describe('a sharer who states too much', () => {
   })
 
   it('goes on once the person accepts the figures', async () => {
-    await unsettled(doubled)
+    await unsettled(inflated)
     await until(() => expect(book().dispute).not.toBeNull())
     consumer.service.acceptBill(id)
     const run = await exchange()
@@ -364,7 +367,7 @@ describe('while bills stop nothing', () => {
 
 it('takes no reply of a router that costs more than a whole day may', () => {
   const [reply, row] = [mint(16), mint(16)]
-  const asked = withAsked(NEW_BOOK, { id: reply, row, estimated: 10, input: 1_000, output: 1_000 })
+  const asked = withAsked(NEW_BOOK, { id: reply, row, input: 1_000, output: 1_000 })
   const price = { input: 1_000, output: 1_000, cacheRead: 1_000 }
   const line = { seq: 1, id: reply, row, parts: [{ price, tokens: { input: 1_000, output: 0, cacheRead: 0, cacheWrite: 0 } }], micros: 1_000_000 }
   const take = (lineMax: number) => takeStatement(asked, { created: 1, signed: null, lines: [line] }, false, () => null, 0, lineMax)
@@ -378,10 +381,10 @@ it('takes the higher price only for a prompt that was long enough', () => {
   const offered = { ...short, longer: [{ above: 1_000, ...long }] }
   const take = (price: typeof short, input: number, cacheRead: number) => {
     const [reply, row] = [mint(16), mint(16)]
-    const asked = withAsked(NEW_BOOK, { id: reply, row, estimated: 1_000, input: 2_000, output: 100 })
+    const asked = withAsked(NEW_BOOK, { id: reply, row, input: 2_000, output: 100 })
     const tokens = { input, output: 100, cacheRead, cacheWrite: 0 }
     const line = { seq: 1, id: reply, row, parts: [{ price, tokens }], micros: costMicros(price, tokens) }
-    return takeStatement(asked, { created: 1, signed: null, lines: [line] }, false, () => [offered], 0).dispute?.reason ?? null
+    return takeStatement(asked, { created: 1, signed: null, lines: [line] }, false, () => offered, 0).dispute?.reason ?? null
   }
   expect(take(short, 500, 500)).toBeNull()
   expect(take(long, 500, 500)).toBe('price')
@@ -405,4 +408,18 @@ it('agrees on every reply of conversations that run together, some with a short 
   // 5001x3 + 2x5, 10x1 + 2x2, 5000x1 + 2x2, 6000x3 + 2x5
   expect([...ledger()!.lines].map(({ micros }) => micros).sort((a, b) => a - b)).toEqual([14, 5_004, 15_013, 18_010])
   expect(book().total.micros).toBe(38_041)
+})
+
+it('checks by the price a model was first offered at, whatever is offered later', async () => {
+  const first = consumer.store.get(id)!.prices[MODEL_ROW]
+  expect(first).toMatchObject({ input: 1, output: 2 })
+  const { offer } = consumer.store.get(id)!
+  const dearer = { ...offer!, models: offer!.models.map(row => ({ ...row, billed: { input: 9, output: 9, cacheRead: 9 } })) }
+  const { prices } = consumer.store.get(id)!
+  expect(agreedPrices(prices, dearer)).toBe(prices)
+  // One that went away and came back is not offered anew.
+  expect(agreedPrices(agreedPrices(prices, { ...dearer, models: [] }), dearer)[MODEL_ROW]).toEqual(first)
+  await consumer.store.update(id, { offer: dearer })
+  await exchange()
+  expect(book()).toMatchObject({ dispute: null, total: { seq: 1, micros: 14 } })
 })

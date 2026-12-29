@@ -59,18 +59,25 @@ export function isOwnNetwork(baseUrl: string | undefined): boolean {
   return /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || /^\[?f[cd][0-9a-f]{2}:/.test(host)
 }
 
-/** Settles once the catalog holds something, a download of it failed, or `FIRST_PRICES_MS` passed; never throws. */
-async function firstPrices(): Promise<void> {
+/**
+ * Downloads the catalog unless one that was downloaded is in use; says whether that is so now.
+ * What came with the app knows only some models, and can be newer than what was downloaded.
+ * Settles after `FIRST_PRICES_MS` at the latest, as not; never throws.
+ */
+async function catalogDownloaded(): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<void>(resolve => {
-    timer = setTimeout(resolve, FIRST_PRICES_MS)
+  const late = new Promise<boolean>(resolve => {
+    timer = setTimeout(() => resolve(false), FIRST_PRICES_MS)
   })
-  const filled = async (): Promise<void> => {
+  const filled = async (): Promise<boolean> => {
     const catalog = await waitForModelCatalog(FIRST_PRICES_MS)
-    if ((await catalog?.status())?.source === 'none') await catalog?.refresh()
+    if (!catalog) return false
+    const { source } = await catalog.status()
+    return source === 'live' || source === 'cache' || (await catalog.refresh()).lastError === undefined
   }
-  await Promise.race([filled().catch(() => undefined), late])
+  const holds = await Promise.race([filled().catch(() => false), late])
   clearTimeout(timer)
+  return holds
 }
 
 function onPricesUpdated(listener: () => void): () => void {
@@ -112,24 +119,20 @@ function factsOf(instance: PeerInstance, model: PeerModel): Omit<SharableModel, 
   }
 }
 
-/**
- * Null when the provider has no price of its own for it. Security: whoever runs
- * a server, or writes a route, names its models, so such a name must not earn
- * a dear model's price.
- */
-async function priceIn(instance: PeerInstance, modelId: string, prices: PeerCostDeps | undefined): Promise<ModelPrice | null> {
-  const selfNamed = isRouter(instance) || instance.source === 'custom' || isCustomBackendId(instance.definition) ||
-    isOwnNetwork(resolveDriverBaseUrl(instance.id))
-  return selfNamed ? null : listPriceOf(prices, instance.definition, modelId)
-}
+/** Security: whoever runs a server, or writes a route, names its models, so such a name must not earn a dear model's price. */
+const isSelfNamed = (instance: PeerInstance): boolean =>
+  isRouter(instance) || instance.source === 'custom' || isCustomBackendId(instance.definition) || isOwnNetwork(resolveDriverBaseUrl(instance.id))
+/** Null when the provider has no price of its own for it. */
+const priceIn = async (instance: PeerInstance, modelId: string, prices: PeerCostDeps | undefined): Promise<ModelPrice | null> =>
+  isSelfNamed(instance) ? null : listPriceOf(prices, instance.definition, modelId)
 
 /** A provider a router manages is offered only through that router. */
 const offered = (): PeerInstance[] =>
   runtimePeerInstances().filter(instance => instance.managedBy === undefined && isOwn(instance))
 
 export function createModelSource(): ModelSource {
-  let first: Promise<void> | undefined
-  const pricesRead = (): Promise<void> => (first ??= firstPrices())
+  let first: Promise<unknown> | undefined
+  const pricesRead = (): Promise<unknown> => (first ??= catalogDownloaded())
   const describe = async (instance: PeerInstance, model: PeerModel, prices: PeerCostDeps | undefined): Promise<SharableModel> =>
     ({ ...factsOf(instance, model), listPrice: await priceIn(instance, model.id, prices) })
   return {
@@ -150,6 +153,16 @@ export function createModelSource(): ModelSource {
       const within = runtimePeerInstances().filter(instance =>
         !isRouter(instance) && isOwn(instance) && routerReaches(routerId, routesTo, instance))
       return new Set(within.map(({ id }) => id))
+    },
+    async lacksPrices(models) {
+      const priced = models.flatMap(({ providerId, modelId }) => {
+        const instance = offered().find(({ id }) => id === providerId)
+        return instance && !isSelfNamed(instance) ? [{ instance, modelId }] : []
+      })
+      if (priced.length === 0 || (await catalogDownloaded())) return false
+      const prices = await runtimePeerCostDeps()
+      const found = await Promise.all(priced.map(({ instance, modelId }) => priceIn(instance, modelId, prices)))
+      return found.includes(null)
     },
     async priceAt(providerId, modelId) {
       const instance = runtimePeerInstances().find(({ id }) => id === providerId)

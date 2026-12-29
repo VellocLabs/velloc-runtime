@@ -4,7 +4,7 @@ import { base64UrlEncode } from '../../../browser/modelShare/base64url'
 import {
   NO_TOTAL, addLine, isSignedBy, readSignedBill, readStatement, signBill, type BillLine, type BillParties, type SignedBill,
 } from '../../../browser/modelShare/bill/bill'
-import { atMost, estimateTokens, expectedInput } from '../../../browser/modelShare/bill/expected'
+import { mostInput } from '../../../browser/modelShare/bill/expected'
 import { createDeviceKeys, memoryDeviceKeyRecords, type DeviceKey } from '../../../browser/modelShare/consumer/deviceKeys'
 import { billed, changeLedger, isSignatureDue, readLedger, statementOf, takeBill, takeSigned, type ShareLedger } from '../../../browser/modelShare/sharer/ledger'
 import { standingOf } from '../../../browser/modelShare/sharer/people'
@@ -144,25 +144,25 @@ describe('what the sharer keeps', () => {
   })
 })
 
-describe('what a request is taken for', () => {
-  const prose = 'The quick brown fox jumps over the lazy dog, and nobody minds. '.repeat(2_000)
+describe('the most a request can have been', () => {
+  const ask = (content: unknown) => mostInput({ messages: [{ role: 'user', content }] })
 
-  it('lets the usual count of English and Chinese pass, and twice that not', () => {
-    // About four characters to a token in English, one to a token in Chinese.
-    for (const [text, tokens] of [[prose, prose.length / 4.4], ['\u8fd9\u662f\u4e00\u53e5\u8bdd'.repeat(5_000), 25_000]] as const) {
-      const most = atMost(estimateTokens(text))
-      expect(tokens).toBeLessThan(most)
-      expect(tokens * 2).toBeGreaterThan(most)
+  it('is over the count of any model, also where a token is a single character or byte', () => {
+    for (const text of ['The quick brown fox. ', '\u8fd9\u662f\u4e00\u53e5\u8bdd', '{"a":[1,2]}', '\u{1f600}']) {
+      const long = text.repeat(5_000)
+      expect(ask(long)).toBeGreaterThan(new TextEncoder().encode(long).length)
     }
   })
 
-  it('leaves room for pictures and documents without counting their bytes as text', () => {
-    const data = 'QUJD'.repeat(10_000)
-    const image = expectedInput({ messages: [{ role: 'user', content: [{ type: 'image', image: data, mimeType: 'image/png' }] }] })
-    expect(image.estimated).toBeLessThan(100)
-    expect(image.most).toBeLessThan(10_000)
-    const document = expectedInput({ messages: [{ role: 'user', content: [{ type: 'document', data, mimeType: 'application/pdf' }] }] })
-    expect(document.estimated).toBeLessThan(100)
-    expect(document.most).toBeGreaterThan(data.length)
+  it('is no more than what was sent and what a provider may add', () => {
+    expect(ask('x'.repeat(100_000))).toBeLessThan(111_000)
+  })
+
+  it('has no use for the size of a document, whose pages may be read as pictures', () => {
+    expect(ask([{ type: 'document', data: 'QUJD', mimeType: 'application/pdf' }])).toBeGreaterThan(2_000_000)
+  })
+
+  it('has room for a small picture', () => {
+    expect(ask([{ type: 'image', image: 'QUJD', mimeType: 'image/png' }]) - ask([{ type: 'text', text: '' }])).toBeGreaterThan(7_900)
   })
 })

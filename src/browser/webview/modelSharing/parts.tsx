@@ -19,6 +19,7 @@ export function ActFailure({ failed }: { failed: string | null }) {
       {failed === 'people_limit'
         ? t('modelSharing.people.inviteAtMax', { max: PEOPLE_LIMIT_MAX })
         : failed === 'share_limit' ? t('modelSharing.shares.atMax', { max: SHARES_MAX })
+        : failed === 'no_prices' ? t('modelSharing.models.noPrices')
         : t('modelSharing.actionFailed')}
     </p>
   )

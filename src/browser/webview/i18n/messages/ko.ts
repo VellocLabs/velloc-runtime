@@ -4262,6 +4262,7 @@ export const ko: Messages = {
   'modelSharing.disableConfirmButton': '끄기',
   'modelSharing.models.title': '공유할 모델',
   'modelSharing.models.description': '가격은 토큰 100만 개 기준이며 사용량의 가치를 추정하는 데만 쓰입니다. 누구에게도 청구되지 않습니다.',
+  'modelSharing.models.noPrices': '가격표를 다운로드하지 못해 저장하지 않았습니다. 인터넷 연결을 확인하고 다시 시도하세요.',
   'modelSharing.models.chosenOne': '1개 선택됨',
   'modelSharing.models.chosen': '{count}개 선택됨',
   'modelSharing.models.empty': '아직 공유할 수 있는 모델이 없습니다. "모델"에서 제공업체를 추가하세요.',

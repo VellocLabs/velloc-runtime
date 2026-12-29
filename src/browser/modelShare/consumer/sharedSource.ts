@@ -115,7 +115,6 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       exchange.answered()
       let failed: Ending = null
       for (const chunk of part.chunks) {
-        billed.chunk(chunk)
         const next = step(chunk)
         if ('failure' in next) {
           failed = next

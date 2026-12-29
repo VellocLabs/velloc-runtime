@@ -70,6 +70,17 @@ describe('reading the stored state', () => {
     expect(readShareState({ ...full, invites: [{ ...invite, rules: { ...invite!.rules, models } }] })!.invites).toEqual(full.invites)
   })
 
+  it('reads a model written before its price was kept, and drops one whose price is none', () => {
+    const [invite] = full.invites
+    const [model] = invite!.rules!.models
+    const { price: _none, ...older } = model!
+    const read = (raw: object) => readShareState({ ...full, invites: [{ ...invite, rules: { ...invite!.rules, models: [raw] } }] })!.invites[0]!.rules!.models
+    expect(read(older)).toEqual([{ ...model, price: null }])
+    const price = { input: 3, output: 5, cacheRead: 0.3, longer: [{ above: 9, input: 6, output: 9, cacheRead: 0.6 }] }
+    expect(read({ ...older, price })).toEqual([{ ...model, price }])
+    expect(read({ ...older, price: { input: -1 } })).toEqual([])
+  })
+
   it('keeps a credential written before there was a list', () => {
     const { nameTyped: _a, isNew: _b, redeemedAt: _d, lastUsedAt: _e, hidden: _f, ownName: _g, info: _h, infoTakenBack: _i, ...older } = full.credentials[0]!
     expect(readShareState({ ...full, credentials: [older] })!.credentials).toEqual([{ ...full.credentials[0], isNew: false }])

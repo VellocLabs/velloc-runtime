@@ -517,6 +517,13 @@ describe('creating an invite', () => {
     expect(clipboard.writeClipboard).not.toHaveBeenCalled()
   })
 
+  it('says that the price list is missing', async () => {
+    await dialog({}, { createShare: { ok: false, reason: 'no_prices' } })
+    await press(`model-sharing-tick-${KEY}`)
+    await press('model-sharing-invite-create')
+    expect(screen.getByTestId('model-sharing-failure').textContent).toContain('price list')
+  })
+
   it('is not possible once there are as many shares as there may be', async () => {
     await open({ shares: ['s1', 's2', 's3'].map(id => share({ id, label: id })) })
     expect(isDisabled('model-sharing-invite')).toBe(true)

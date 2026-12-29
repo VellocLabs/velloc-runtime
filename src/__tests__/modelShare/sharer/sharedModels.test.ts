@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest'
 
 import { inviteLinks } from '../../../browser/modelShare/sharer/sharingActions'
 import {
-  allowedTiers, choiceProblem, createSharedModelView, modelsFrom, offerRow, priceOf, tierFor, withoutRemovedProviders,
+  allowedTiers, choiceProblem, createSharedModelView, liveModel, modelsFrom, offerRow, priceOf, tierFor, withPrices, withoutRemovedProviders,
 } from '../../../browser/modelShare/sharer/sharedModels'
 import { rebuildSpending } from '../../../browser/modelShare/sharer/sharerHalf'
 import type { ShareRules, ShareState } from '../../../browser/modelShare/sharer/shareState'
-import { addCost, costMicros, dayOf, limitReached, reserve, spentToday, usedPercentOf } from '../../../browser/modelShare/sharer/spending'
+import { DEFAULT_PRICE, addCost, costMicros, dayOf, limitReached, reserve, spentToday, usedPercentOf } from '../../../browser/modelShare/sharer/spending'
 import { readInvite } from '../../../browser/modelShare/invite/inviteCode'
 import { NOW, at, credential, facts, freshState, shared, sharedModel, sourceOf } from './fixtures'
 
@@ -33,10 +33,28 @@ describe('choosing the models of a share', () => {
     expect(await choiceProblem(sourceOf(), [large], [sharedModel()])).toBeNull()
   })
 
-  it('keeps the row of a model that stays, also under another tier, so nobody has to pick it again', () => {
-    const held = sharedModel()
-    const [kept, added] = modelsFrom(at(NOW), [{ ...large, highestTier: 'low' }, small], [held])
+  it('refuses one whose price is not known because there is no price list, unless the share holds it already', async () => {
+    const source = { ...sourceOf(facts()), lacksPrices: async (added: readonly unknown[]) => added.length > 0 }
+    expect(await choiceProblem(source, [large], [])).toBe('no_prices')
+    expect(await choiceProblem(source, [large], [sharedModel()])).toBeNull()
+  })
+
+  it('goes on at the price a model was put in at when the price list changes; a router has none', async () => {
+    const dearer = facts({ listPrice: { input: 7, output: 9, cacheRead: 1 } })
+    const held = sharedModel({ price: facts().listPrice })
+    expect(liveModel(held, dearer)!.price).toEqual(held.price)
+    expect(offerRow(rules(), held, dearer)).toMatchObject({ billed: held.price, price: { input: 1, output: 2 } })
+    expect((await withPrices(sourceOf(dearer), [large]))[0]!.price).toEqual(dearer.listPrice)
+    expect((await withPrices(sourceOf(facts({ router: true, listPrice: null })), [large]))[0]!.price).toBeNull()
+    // Put in before a price was kept.
+    expect(liveModel(sharedModel({ price: null }), dearer)!.price).toEqual(dearer.listPrice)
+  })
+
+  it('keeps the row of a model that stays, also under another tier, so nobody has to pick it again, and its price', () => {
+    const held = sharedModel({ price: facts().listPrice })
+    const [kept, added] = modelsFrom(at(NOW), [{ ...large, highestTier: 'low', price: PRICE }, { ...small, price: PRICE }], [held])
     expect(kept).toEqual({ ...held, highestTier: 'low' })
+    expect(added).toMatchObject({ modelId: 'acme-small', price: PRICE })
     expect(added!.row).not.toBe(held.row)
   })
 
@@ -82,7 +100,7 @@ describe('what a consumer sees of a model', () => {
     const row = offerRow(rules(), sharedModel(), facts())
     expect(row).toMatchObject({ displayName: 'Acme Large', effortCapped: true, providerTools: false, price: { input: 1, output: 2, cacheRead: 0.1 } })
     expect(JSON.stringify(row)).not.toMatch(/acme-large|providerId/)
-    expect(offerRow(rules(), sharedModel(), facts({ listPrice: null }))).not.toHaveProperty('price')
+    expect(offerRow(rules(), sharedModel({ price: DEFAULT_PRICE }), facts({ listPrice: null }))).not.toHaveProperty('price')
   })
 
   it.each([

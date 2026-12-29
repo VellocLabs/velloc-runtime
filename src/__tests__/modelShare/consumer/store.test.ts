@@ -5,11 +5,12 @@ import { createDeviceKeys, indexedDbDeviceKeyRecords, memoryDeviceKeyRecords } f
 import { SharedProviderStore, readSharedProvider, type SharedProviderRecord } from '../../../browser/modelShare/consumer/sharedProviders'
 import { memoryFiles, mint, storedJson } from '../sharer/fixtures'
 import { base64UrlEncode } from '../../../browser/modelShare/base64url'
+import type { ModelShareOffer } from '../../../browser/modelShare/wire'
 
 const record = (patch: Partial<SharedProviderRecord> = {}): SharedProviderRecord => ({
   id: 'shared.0a1b2c3d4e5f', room: base64UrlEncode(new Uint8Array(32).fill(1)), sharerFingerprint: base64UrlEncode(new Uint8Array(32).fill(2)),
   knock: mint(16), inviteId: mint(16), clientId: mint(16), deviceKeyId: crypto.randomUUID(), credentialId: mint(16), waiting: null,
-  sharerName: 'Sam', offer: null, status: 'online', checkedAt: 5, onlineAt: null, usedAt: null, autoRunAccepted: false, direct: true, told: [], tellToForget: false, bills: NEW_BOOK, ...patch,
+  sharerName: 'Sam', offer: null, status: 'online', checkedAt: 5, onlineAt: null, usedAt: null, autoRunAccepted: false, direct: true, told: [], tellToForget: false, bills: NEW_BOOK, prices: {}, ...patch,
 })
 
 describe('the stored providers', () => {
@@ -26,6 +27,24 @@ describe('the stored providers', () => {
     const files = memoryFiles({ version: 1, providers: [good, record({ room: 'x' }), record({ id: 'acme' }), null] })
     expect((await SharedProviderStore.open(files)).all()).toEqual([good])
     expect(files.aside).toBeNull()
+  })
+
+  it('keep the agreed prices, and have none of an offer that came before the last invite', () => {
+    const [row, other] = [mint(16), mint(16)]
+    const rate = { input: 3, output: 5, cacheRead: 0.3 }
+    const model = {
+      row, displayName: 'Large', contextLength: 100_000, maxOutputTokens: 100, defaultOutputTokens: 100, thinkingTiers: [], defaultThinkingTier: null,
+      tools: true, images: false, pdfs: false, providerTools: false, effortCapped: false, billed: { ...rate, input: 9 },
+    }
+    const offer: ModelShareOffer = {
+      sharerName: 'Sam', tier: 'regular', dailyAllowance: 1, usedPercent: 0, resetsAt: 0, sharingEnds: 0, paused: false, awaitingApproval: false, direct: true, models: [model],
+    }
+    const prices = { [row]: rate, [other]: null }
+    expect(readSharedProvider({ ...record({ offer }), prices: { ...prices, x: rate, [mint(16)]: { input: -1 } } })!.prices).toEqual(prices)
+    expect(readSharedProvider(record({ offer, prices: {} }))!.prices).toEqual({})
+    // Written before they were kept.
+    const { prices: _none, ...older } = record({ offer })
+    expect(readSharedProvider(older)!.prices).toEqual({ [row]: model.billed })
   })
 
   it('do not take an agreement to run tools for granted', () => {

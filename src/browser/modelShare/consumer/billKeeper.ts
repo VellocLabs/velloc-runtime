@@ -6,10 +6,10 @@
  */
 import { base64UrlEncode } from '../base64url'
 import { BILLS_ENFORCED, isSignedBy, readStatement, signBill, type BillParties, type SignedBill } from '../bill/bill'
-import { estimateTokens, expectedInput } from '../bill/expected'
-import { MICROS_PER_UNIT, unsignedMax, type ModelPrice } from '../bill/price'
+import { mostInput } from '../bill/expected'
+import { MICROS_PER_UNIT, unsignedMax } from '../bill/price'
 import type { ModelShareChunk } from '../wire'
-import { acceptDisputed, begunAgain, takeStatement, withAsked, withReply, withoutAsked, type BillBook } from './billBook'
+import { acceptDisputed, begunAgain, takeStatement, withAsked, withoutAsked, type AgreedPrice, type BillBook } from './billBook'
 import type { DeviceKey } from './deviceKeys'
 import type { SharedProviderRecord } from './sharedProviders'
 
@@ -32,8 +32,6 @@ export type BillKeeperPorts = {
 export type BilledRequest = {
   /** What the sharer bills it under. */
   id: string
-  /** What came of the reply, before its bill is taken. */
-  chunk(chunk: ModelShareChunk): void
   /** The sharer did not take it. */
   refused(): void
 }
@@ -51,13 +49,8 @@ export type BillKeeper = {
   dispose(): void
 }
 
-/** What a provider counts beyond the text of a reply cannot be told from here once the model thinks. */
-type Reply = { tokens: number; thinks: boolean }
-
 export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
   const enforce = ports.enforce ?? BILLS_ENFORCED
-  /** By request: the price the model was on offer at when it was sent. */
-  const pricesSent = new Map<string, ModelPrice>()
   /** Statements of one sharer are taken in the order they came. */
   const taking = new Map<string, Promise<void>>()
   let disposed = false
@@ -80,13 +73,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
     return key && created !== null ? signBill(key.privateKey, partiesOf(record, key), created, total, ports.now(), enforce) : undefined
   }
 
-  /** Two replies of one model can be priced differently when its price changed between them. */
-  const pricesOf = (record: SharedProviderRecord) => (row: string): readonly ModelPrice[] | null => {
-    const offered = record.offer?.models.find(model => model.row === row)
-    if (offered?.billed === null) return null
-    const sent = pricesSent.get(`${record.id} ${row}`)
-    return [...(offered ? [offered.billed] : []), ...(sent ? [sent] : [])]
-  }
+  const priceOf = ({ prices }: SharedProviderRecord) => (row: string): AgreedPrice => prices[row]
 
   const takeNow = async (id: string, raw: unknown): Promise<void> => {
     const statement = readStatement(raw)
@@ -99,7 +86,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
     if (!now || now.credentialId !== record.credentialId) return
     const dailyAllowance = now.offer?.dailyAllowance
     const lineMax = dailyAllowance === undefined ? Infinity : dailyAllowance * MICROS_PER_UNIT
-    const step = (book: BillBook): BillBook => takeStatement(book, statement, isOwn, pricesOf(now), unsignedMax(dailyAllowance ?? 0), lineMax)
+    const step = (book: BillBook): BillBook => takeStatement(book, statement, isOwn, priceOf(now), unsignedMax(dailyAllowance ?? 0), lineMax)
     change(id, book => {
       if (book.created !== null && book.created !== statement.created) ports.log('[sharedProviders] bill: the sharer states another one')
       let next = step(book)
@@ -133,26 +120,11 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
       const id = base64UrlEncode(crypto.getRandomValues(new Uint8Array(16)))
       const offered = record.offer?.models.find(model => model.row === row)
       const { maxOutputTokens } = request as { maxOutputTokens?: number }
-      const { estimated, most } = expectedInput(request)
-      if (offered?.billed) pricesSent.set(`${providerId} ${row}`, offered.billed)
       const output = Math.min(maxOutputTokens ?? offered?.defaultOutputTokens ?? NO_LIMIT, offered?.maxOutputTokens ?? NO_LIMIT)
-      change(providerId, book => withAsked(book, { id, row, estimated, input: most, output }))
+      change(providerId, book => withAsked(book, { id, row, input: mostInput(request), output }))
 
-      const reply: Reply = { tokens: 0, thinks: !offered || offered.thinkingTiers.length > 0 }
       return {
         id,
-        chunk(chunk) {
-          if (chunk.type === 'content_block_start') {
-            const block = chunk.content_block
-            if (block.type === 'thinking') reply.thinks = true
-            else reply.tokens += estimateTokens(block.type === 'text' ? block.text : block.toolName + JSON.stringify(block.args ?? null))
-          } else if (chunk.type === 'content_block_delta') {
-            if (chunk.delta.type === 'text_delta') reply.tokens += estimateTokens(chunk.delta.text)
-            else reply.thinks = true
-          } else if (chunk.type === 'message_delta') {
-            if (!reply.thinks) change(providerId, book => withReply(book, id, reply.tokens))
-          }
-        },
         refused: () => change(providerId, book => withoutAsked(book, id)),
       }
     },

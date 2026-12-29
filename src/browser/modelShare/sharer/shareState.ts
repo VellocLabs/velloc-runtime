@@ -11,6 +11,7 @@ import { isDisplayText, readAsks, SHARE_ASKS, type ShareAsk } from '../invite/in
 import { DAILY_ALLOWANCE_MAX, PEOPLE_LIMIT_MAX, WINDOW_LIMITS } from './limits'
 import { NO_SHARE_INFO, SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, readShareInfo, type ShareInfo, type ShareTier } from '../wire'
 import { BILLS_ENFORCED, readAll, readSignedBill, type SignedBill } from '../bill/bill'
+import { readModelPrice, type ModelPrice } from '../bill/price'
 import { readLedger, type ShareLedger } from './ledger'
 import { NO_SPENDING, type Spending } from './spending'
 
@@ -82,6 +83,8 @@ export type SharedModel = {
   modelId: string
   /** The highest thinking tier the sharer allows; null: what `effortCapped` says. */
   highestTier: string | null
+  /** What it was counted at when it was put in the share, which stays; null: a router's, or put in before that was kept. */
+  price: ModelPrice | null
 }
 
 /** What holds for everyone of one share together. */
@@ -234,8 +237,10 @@ export function readSharedModel(raw: unknown): SharedModel | null {
   if (!isDict(raw)) return null
   const { row, providerId, modelId, highestTier } = raw
   if (!isId(row) || !isName(providerId) || !isName(modelId)) return null
+  const price = raw.price ? readModelPrice(raw.price) : null
+  if (raw.price && !price) return null
   if (highestTier !== null && !isName(highestTier)) return null
-  return { row, providerId, modelId, highestTier }
+  return { row, providerId, modelId, highestTier, price }
 }
 
 /** Rules with a limit that cannot be read are none: the share is dropped with its people. */
