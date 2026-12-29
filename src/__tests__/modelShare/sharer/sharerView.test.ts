@@ -35,7 +35,8 @@ describe('the people list', () => {
   it('says where each person stands, and in which share', () => {
     const team = share({ places: 3, needsApproval: true })
     const [awaiting, declined] = [joinTo(team), joinTo(team)]
-    const [active, ends, stopped] = [join(), join({ sharingEnds: NOW + DAY }), join()]
+    const pair = share({ places: 2 })
+    const [active, stopped, ends] = [joinTo(pair), joinTo(pair), join({ sharingEnds: NOW + DAY })]
     state = must(revoke(state, at(NOW), stopped)).state
     state = must(decline(state, at(NOW), declined)).state
     expect([active, awaiting, stopped, declined].map(id => standing(id))).toEqual(['active', 'awaiting', 'revoked', 'declined'])
@@ -93,10 +94,13 @@ describe('the people list', () => {
     expect(look({ nowMs: (NOW + DAY) * 1000 })).toMatchObject({ roster: [{ usedToday: 0 }], shares: [{ spent: { used: 210, since: NOW } }] })
   })
 
-  it('counts everyone and every free place together', () => {
-    join({ places: 3 })
+  it('counts everyone and every free place of each share, and nobody who was stopped', () => {
+    const team = share({ places: 3 })
+    const [, stopped] = [joinTo(team), joinTo(team)]
     join()
-    expect(look().people).toBe(4)
+    expect(look().shares.map(({ people }) => people)).toEqual([1, 3])
+    state = must(revoke(state, at(NOW), stopped)).state
+    expect(look().shares.map(({ people }) => people)).toEqual([1, 2])
   })
 })
 

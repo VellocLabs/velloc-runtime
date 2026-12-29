@@ -4252,6 +4252,7 @@ export const en = {
   'settings.models.shared.trustSummary': 'Everything you send to these models is processed on {name}\'s computer, and {name} can change the replies.',
   'settings.models.shared.nameLabel': 'Name',
   'settings.models.shared.nameHint': 'How this provider appears in your model list.',
+  'settings.models.shared.nameEdit': 'Change name',
   'settings.models.shared.yourNameLabel': 'Your name',
   'settings.models.shared.yourNameHint': 'Shown to {name}, so they know who you are.',
   'settings.models.shared.yourNameRequired': 'Enter your name.',
@@ -4269,6 +4270,8 @@ export const en = {
   'settings.models.shared.riskTitle': 'Only add models from someone you trust',
   'settings.models.shared.riskTools': 'A changed reply can run commands or edit files on this computer. In a session that runs tools without asking you first, that happens before you see it.',
   'settings.models.shared.riskAccept': 'I understand the risk and trust {name}',
+  'settings.models.shared.missingInfo': 'To add these models, agree above to give {name} this information.',
+  'settings.models.shared.missingTrust': 'To add these models, confirm above that you trust {name}.',
   'settings.models.shared.systemSent': '{name} also sees this computer\'s system: {system}',
   'settings.models.shared.asksTitle': '{name} asks for this information',
   'settings.models.shared.asksDevice': 'Made from your operating system\'s identifier for this computer, which is not sent itself. With it, {name} can tell when several people use the same computer, also after {product} is installed again. Everyone who shares with you gets a different code.',
@@ -4442,7 +4445,8 @@ export const en = {
   'modelSharing.allowance.generous': 'Generous',
   'modelSharing.models.routerPrice': "Counted at the price of the model each request goes to. Skips models that others share with you.",
   'modelSharing.people.inviteAtMax':
-    'You already share with {max} people, the most {product} supports, counting places nobody has taken yet. To invite someone else, stop sharing with someone or delete a share.',
+    'This share already has {max} people, the most one share can have, counting places nobody has taken yet. To make room, stop sharing with someone in it or allow fewer people.',
+  'modelSharing.shares.atMax': 'You already have {max} shares, the most there can be. To create another, delete one.',
   'modelSharing.people.statusActive': 'Using now',
   'modelSharing.people.statusNotUsed': 'Invite not used yet',
   'modelSharing.people.statusNotUsedInTime': 'Invite was not used in time',
@@ -4482,12 +4486,6 @@ export const en = {
   'modelSharing.people.stop': 'Stop sharing with {name}…',
   'modelSharing.people.removeFromList': 'Remove from list',
   'modelSharing.invite.placesLabel': 'People',
-  'modelSharing.invite.placesHint': 'You can share with {max} people in all.',
-  'modelSharing.invite.approveLabel': 'Ask me before each person can use it',
-  'modelSharing.invite.approveDescription':
-    'Anyone who gets this invite can take its places. With this on, nobody can use your models until you allow them.',
-  'modelSharing.invite.approveOffWarning':
-    'Anyone who gets this invite can take its places and use your models at once, until you stop them or pause this share.',
   'modelSharing.invite.createdBodyPlaces':
     'Send this link to the people it is for. It works for {count} people, on one computer each. It must be used by {date}.',
   'modelSharing.invite.nameLabel': 'Their name',
@@ -4579,8 +4577,6 @@ export const en = {
   'modelSharing.asks.countryHint': 'Of the internet connection they join with. A VPN changes it.',
   'modelSharing.asks.ip': 'IP address',
   'modelSharing.asks.ipHint': 'The full address they join from. It is personal information in many countries, so ask for it only if you need it.',
-  'modelSharing.invite.linkCopied': 'The link is copied.',
-  'modelSharing.invite.linkNotCopied': "The link couldn't be copied. Choose Copy link to try again.",
   'modelSharing.models.gone': 'No longer available, so nobody can use it now. Untick it to take it out.',
   'modelSharing.models.loading': 'Reading your models…',
   'modelSharing.models.price': '{input} in · {output} out',

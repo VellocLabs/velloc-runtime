@@ -22,25 +22,29 @@ export function firstName(names: ReadonlyArray<string | null | undefined>): stri
   return ''
 }
 
-/** Empty until it is known. */
+/** The computer's account at once, then the profile's name when there is one. */
 export function useProposedName(): string {
   const bridge = useSettingsBridge()
-  const [name, setName] = useState('')
+  const [name, setName] = useState(() => firstName([userNameFromHomeDir(hostFacts().home)]))
   useEffect(() => {
+    if (!bridge) return
     let live = true
-    const propose = (...profile: Array<string | null>): void => {
-      if (live) setName(firstName([...profile, userNameFromHomeDir(hostFacts().home)]))
-    }
-    if (bridge) profileSnapshot(bridge).then(({ values }) => propose(values.callName, values.fullName), () => propose())
-    else propose()
+    profileSnapshot(bridge).then(({ values }) => {
+      const inProfile = firstName([values.callName, values.fullName])
+      if (live && inProfile !== '') setName(inProfile)
+    }, () => {})
     return () => { live = false }
   }, [bridge])
   return name
 }
 
-/** A name field that starts with `given`, else with the proposal, and is then the person's own. */
-export function useNameDraft(given = ''): [string, (name: string) => void] {
+/**
+ * A name field that starts with `given`, else with the proposal, and is then
+ * the person's own. The last of the three is for when the field is left: an
+ * empty one gets the proposal again.
+ */
+export function useNameDraft(given = ''): [string, (name: string) => void, () => void] {
   const proposed = useProposedName()
   const [draft, setDraft] = useState<string | null>(given === '' ? null : given)
-  return [draft ?? proposed, setDraft]
+  return [draft ?? proposed, setDraft, () => { if (draft?.trim() === '') setDraft(null) }]
 }

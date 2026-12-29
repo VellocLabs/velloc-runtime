@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-import { PEOPLE_LIMIT_MAX } from '../../modelShare/sharer/limits'
+import { PEOPLE_LIMIT_MAX, SHARES_MAX } from '../../modelShare/sharer/limits'
 import type { PersonStanding, PersonView, SharerView, ShareView } from '../../modelShare/sharer/sharerView'
 import { systemText } from '../../modelShare/thisComputer'
 import { useLocale, useT } from '../i18n'
@@ -94,9 +94,9 @@ export function SharedGroup({
   const [result, copy] = useCopyResult()
   /** The full shares whose link was copied here: they say that it lets nobody new in. */
   const [copiedFull, setCopiedFull] = useState<ReadonlySet<string>>(new Set())
-  const { people, roster, shares } = sharing
+  const { roster, shares } = sharing
 
-  const noRoom = people >= PEOPLE_LIMIT_MAX ? t('modelSharing.people.inviteAtMax', { max: PEOPLE_LIMIT_MAX }) : null
+  const noRoom = shares.length >= SHARES_MAX ? t('modelSharing.shares.atMax', { max: SHARES_MAX }) : null
   const edited = openShare !== null && openShare !== 'new' ? shares.find(share => share.id === openShare.id) : undefined
   const close = (): void => setAsking(null)
 
@@ -119,7 +119,10 @@ export function SharedGroup({
       label: t('modelSharing.people.newInvite'),
       run: () => setAsking({ kind: 'again', person }),
       // Someone who counts already takes no second place.
-      blocked: share.ended ? t('modelSharing.shares.endedFirst') : isOver(person) || standing === 'lapsed' ? noRoom : null,
+      blocked: share.ended ? t('modelSharing.shares.endedFirst')
+        : share.people >= PEOPLE_LIMIT_MAX && isOver(person)
+          ? t('modelSharing.people.inviteAtMax', { max: PEOPLE_LIMIT_MAX })
+          : null,
     }
     if (isOver(person)) {
       return [again, { id: 'remove', label: t('modelSharing.people.removeFromList'), run: () => void act('hidePerson', { id }) }]
@@ -220,7 +223,7 @@ export function SharedGroup({
   return (
     <SettingsSection
       title={t('modelSharing.shares.title')}
-      description={t('modelSharing.shares.description')}
+      description={noRoom ? <span id="model-sharing-invite-blocked">{noRoom}</span> : t('modelSharing.shares.description')}
       actions={
         <Button
           size="sm"
@@ -235,11 +238,6 @@ export function SharedGroup({
       className="mt-0"
       testId="model-sharing-shares"
     >
-      {noRoom ? (
-        <p id="model-sharing-invite-blocked" className="text-muted-foreground text-xs">
-          {noRoom}
-        </p>
-      ) : null}
       <ActFailure failed={failed} />
       {shares.length > 0 ? (
         <div className="flex flex-col gap-3">{shares.map(shareCard)}</div>
@@ -309,60 +307,60 @@ function ShareRow({
   ].join(' · ')
   const total = { used: money(spent.used, locale), limit: money(totalLimit, locale) }
   return (
-    <div className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3" data-testid={`model-sharing-row-${id}`} data-run={run.state}>
-      <div className="flex min-w-0 flex-1 basis-72 flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm">
+    <div className="flex flex-col gap-2 px-4 py-3.5" data-testid={`model-sharing-row-${id}`} data-run={run.state}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-1 basis-56 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm">
           <h3 className="min-w-0 break-words font-medium">{label}</h3>
           <span className="flex items-center gap-1.5 text-muted-foreground">
             <span aria-hidden className={cn('size-2 shrink-0 rounded-full', RUN_DOTS[run.state])} />
             {run.text}
           </span>
         </div>
-        <UseBar
-          used={spent.used}
-          limit={totalLimit}
-          text={spent.since === 0
-            ? t('modelSharing.shares.totalUsed', total)
-            : t('modelSharing.limits.totalUsed', { ...total, date: day(spent.since, now, locale) })}
-        />
-        <p className="text-muted-foreground text-xs">{about}</p>
-        {fullSaid ? (
-          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-sm text-warning" data-testid={`model-sharing-full-${id}`}>
-            {t('modelSharing.shares.linkFull')}
-            <Button variant="outline" size="xs" onClick={onRaise} data-testid={`model-sharing-raise-${id}`}>
-              {t('modelSharing.shares.raise')}
+        <div className="flex shrink-0 items-center gap-2">
+          {note}
+          {ended ? (
+            <Button variant="outline" size="sm" onClick={onExtend} data-testid={`model-sharing-extend-${id}`}>
+              <CalendarClockIcon className="size-4" />
+              {t('modelSharing.shares.extend')}
             </Button>
-          </div>
-        ) : null}
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        {note}
-        {ended ? (
-          <Button variant="outline" size="sm" onClick={onExtend} data-testid={`model-sharing-extend-${id}`}>
-            <CalendarClockIcon className="size-4" />
-            {t('modelSharing.shares.extend')}
+          ) : (
+            <CopyButton
+              label={t('modelSharing.invite.copyLink')}
+              result={copied}
+              aria-label={copied === null ? t('modelSharing.shares.copyAria', { name: label }) : undefined}
+              onClick={onCopy}
+              data-testid={`model-sharing-copy-${id}`}
+            />
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={t(paused ? 'modelSharing.shares.resumeAria' : 'modelSharing.shares.pauseAria', { name: label })}
+            onClick={onPause}
+            data-testid={`model-sharing-pause-${id}`}
+          >
+            {paused ? <PlayIcon className="size-4" /> : <PauseIcon className="size-4" />}
+            {t(paused ? 'modelSharing.people.resume' : 'modelSharing.people.pause')}
           </Button>
-        ) : (
-          <CopyButton
-            label={t('modelSharing.invite.copyLink')}
-            result={copied}
-            aria-label={copied === null ? t('modelSharing.shares.copyAria', { name: label }) : undefined}
-            onClick={onCopy}
-            data-testid={`model-sharing-copy-${id}`}
-          />
-        )}
-        <Button
-          variant="outline"
-          size="sm"
-          aria-label={t(paused ? 'modelSharing.shares.resumeAria' : 'modelSharing.shares.pauseAria', { name: label })}
-          onClick={onPause}
-          data-testid={`model-sharing-pause-${id}`}
-        >
-          {paused ? <PlayIcon className="size-4" /> : <PauseIcon className="size-4" />}
-          {t(paused ? 'modelSharing.people.resume' : 'modelSharing.people.pause')}
-        </Button>
-        {menu}
+          {menu}
+        </div>
       </div>
+      <UseBar
+        used={spent.used}
+        limit={totalLimit}
+        text={spent.since === 0
+          ? t('modelSharing.shares.totalUsed', total)
+          : t('modelSharing.limits.totalUsed', { ...total, date: day(spent.since, now, locale) })}
+      />
+      <p className="text-muted-foreground text-xs">{about}</p>
+      {fullSaid ? (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-sm text-warning" data-testid={`model-sharing-full-${id}`}>
+          {t('modelSharing.shares.linkFull')}
+          <Button variant="outline" size="xs" onClick={onRaise} data-testid={`model-sharing-raise-${id}`}>
+            {t('modelSharing.shares.raise')}
+          </Button>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -465,20 +463,18 @@ function PersonRow({
       detail={detail}
       about={about}
       note={note}
+      way={person.way && t(person.way === 'direct' ? 'settings.models.shared.wayDirect' : 'settings.models.shared.wayRelay')}
       end={menu}
-    >
-      <UseBar
-        used={usedToday}
-        limit={dailyAllowance}
-        text={t('modelSharing.people.usedToday', { used: money(usedToday, locale), limit: money(dailyAllowance, locale) })}
-        title={t('modelSharing.people.usedIncludesCancelled')}
-      />
-      {person.way ? (
-        <p className="text-muted-foreground text-xs" data-testid={`${testId}-way`}>
-          {t(person.way === 'direct' ? 'settings.models.shared.wayDirect' : 'settings.models.shared.wayRelay')}
-        </p>
-      ) : null}
-    </Row>
+      use={
+        <UseBar
+          stacked
+          used={usedToday}
+          limit={dailyAllowance}
+          text={t('modelSharing.people.usedToday', { used: money(usedToday, locale), limit: money(dailyAllowance, locale) })}
+          title={t('modelSharing.people.usedIncludesCancelled')}
+        />
+      }
+    />
   )
 }
 
@@ -489,8 +485,9 @@ function Row({
   status,
   detail,
   about = '',
+  way = null,
   end,
-  children,
+  use = null,
   note = null,
   paused = false,
   isNew = false,
@@ -502,8 +499,11 @@ function Row({
   status: string | null
   detail?: string | null
   about?: string
+  /** How their computer is connected now. */
+  way?: string | null
   end: ReactNode
-  children?: ReactNode
+  /** What they used of today's allowance. */
+  use?: ReactNode
   /** What came of the last press, for a moment. */
   note?: ReactNode
   paused?: boolean
@@ -514,30 +514,33 @@ function Row({
   const t = useT()
   return (
     <div
-      className="flex items-start gap-3 px-4 py-3 ps-8"
+      className="flex items-center gap-3 px-4 py-3 ps-8"
       data-testid={testId}
       {...(awaiting ? { 'data-awaiting': '' } : {})}
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm">
-          <span className="min-w-0 break-words font-medium">{name}</span>
-          {paused ? <Badge variant="secondary">{t('modelSharing.people.statusPaused')}</Badge> : null}
-          {isNew ? <Badge variant="secondary">{t('modelSharing.people.statusNew')}</Badge> : null}
-          {status ? (
-            <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground" title={status}>
-              {using ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-success" /> : null}
-              <span className="truncate">{status}</span>
-            </span>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-2">
+        <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm">
+            <span className="min-w-0 break-words font-medium">{name}</span>
+            {paused ? <Badge variant="secondary">{t('modelSharing.people.statusPaused')}</Badge> : null}
+            {isNew ? <Badge variant="secondary">{t('modelSharing.people.statusNew')}</Badge> : null}
+            {status ? (
+              <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground" title={status}>
+                {using ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-success" /> : null}
+                <span className="truncate">{status}</span>
+              </span>
+            ) : null}
+          </div>
+          {detail || about || way ? (
+            <p className="text-muted-foreground text-xs">
+              {detail}
+              {detail && about ? ' · ' : null}
+              {about ? <span data-testid={`${testId}-about`}>{about}</span> : null}
+              {way ? <> · <span data-testid={`${testId}-way`}>{way}</span></> : null}
+            </p>
           ) : null}
         </div>
-        {children}
-        {detail || about ? (
-          <p className="text-muted-foreground text-xs">
-            {detail}
-            {detail && about ? ' · ' : null}
-            {about ? <span data-testid={`${testId}-about`}>{about}</span> : null}
-          </p>
-        ) : null}
+        {use ? <div className="w-44 shrink-0">{use}</div> : null}
       </div>
       {note}
       {end}

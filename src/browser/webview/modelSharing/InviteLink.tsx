@@ -1,14 +1,13 @@
 /**
  * Contract: what a dialog shows once it made a link, and the dialog that gives
- * a person's next computer its link (F-47). A new link is copied at once. It
- * lets whoever holds it join, so it is never drawn in full.
+ * a person's next computer its link (F-47). It is copied only when asked for,
+ * and lets whoever holds it join, so it is never drawn in full.
  */
-import { CheckIcon, CircleAlertIcon, LinkIcon } from 'lucide-react'
+import { LinkIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { cn } from '@/lib/utils'
 
 import type { PersonView, SharerView } from '../../modelShare/sharer/sharerView'
 import { useLocale, useT } from '../i18n'
@@ -21,7 +20,6 @@ import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
 
 /** What an action that makes or reads an invite answers. */
 export type InviteLinkAnswer = { inviteId: string; useBy: number; link: string }
-export type MadeLink = InviteLinkAnswer & { copied: boolean }
 
 const masked = (link: string): string => `${link.slice(0, link.lastIndexOf('.') + 1)}${'•'.repeat(12)}`
 
@@ -33,7 +31,7 @@ export function InviteLinkView({
   now,
   onDone,
 }: {
-  made: MadeLink
+  made: InviteLinkAnswer
   places: number
   from: string
   conn: ModelSharingConnection
@@ -43,13 +41,10 @@ export function InviteLinkView({
   const t = useT()
   const locale = useLocale()
   const [result, copy] = useCopyResult()
-  /** Whether the link is on the clipboard as far as is known here. */
-  const [copied, setCopied] = useState(made.copied)
   const date = day(made.useBy, now, locale)
   const resultOf = (what: string): boolean | null => (result?.of === what ? result.ok : null)
-  const Icon = copied ? CheckIcon : CircleAlertIcon
   return (
-    <div className="flex min-w-0 flex-col gap-4" data-testid="model-sharing-invite-created" data-copied={copied}>
+    <div className="flex min-w-0 flex-col gap-4" data-testid="model-sharing-invite-created">
       <DialogHeader>
         <DialogTitle>{t('modelSharing.invite.createdTitle')}</DialogTitle>
         <DialogDescription>
@@ -58,23 +53,18 @@ export function InviteLinkView({
             : t('modelSharing.invite.createdBody', { date })}
         </DialogDescription>
       </DialogHeader>
-      <div className="flex flex-col gap-2">
-        <div className="flex min-w-0 items-center gap-2 rounded-lg border bg-muted/40 p-1.5 ps-3">
-          <LinkIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate text-sm" title={t('modelSharing.invite.linkAria')} data-testid="model-sharing-invite-link">
-            {masked(made.link)}
-          </span>
-          <CopyButton
-            label={t('modelSharing.invite.copyLink')}
-            result={resultOf('link')}
-            onClick={() => void copy('link', () => copyOut(conn, made.link)).then(setCopied)}
-            data-testid="model-sharing-invite-copy"
-          />
-        </div>
-        <p role="status" className={cn('flex items-center gap-1.5 text-sm', copied ? 'text-success' : 'text-destructive')}>
-          <Icon aria-hidden className="size-4 shrink-0" />
-          {t(copied ? 'modelSharing.invite.linkCopied' : 'modelSharing.invite.linkNotCopied')}
-        </p>
+      <div className="flex min-w-0 items-center gap-2 rounded-lg border bg-muted/40 p-1.5 ps-3">
+        <LinkIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate text-sm" title={t('modelSharing.invite.linkAria')} data-testid="model-sharing-invite-link">
+          {masked(made.link)}
+        </span>
+        <CopyButton
+          autoFocus
+          label={t('modelSharing.invite.copyLink')}
+          result={resultOf('link')}
+          onClick={() => void copy('link', () => copyOut(conn, made.link))}
+          data-testid="model-sharing-invite-copy"
+        />
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-4">
         <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
@@ -90,7 +80,7 @@ export function InviteLinkView({
       </div>
       <DialogFooter className="items-center">
         <p className="me-auto text-muted-foreground text-xs">{t('modelSharing.invite.createdNote')}</p>
-        <Button size="sm" autoFocus onClick={onDone} data-testid="model-sharing-invite-done">
+        <Button size="sm" onClick={onDone} data-testid="model-sharing-invite-done">
           {t('modelSharing.invite.done')}
         </Button>
       </DialogFooter>
@@ -116,14 +106,14 @@ export function NewInviteDialog({
   const { act, failed } = useSharingAct(conn)
   /** From the press until it was refused or its link is shown. */
   const [submitting, setSubmitting] = useState(false)
-  const [made, setMade] = useState<MadeLink | null>(null)
+  const [made, setMade] = useState<InviteLinkAnswer | null>(null)
   // As it was when the dialog opened: making the invite changes it.
   const [{ name, standing }] = useState(person)
   const stops: MessageKey | null = standing === 'active' ? 'modelSharing.reissue.bodyUsed' : standing === 'invited' ? 'modelSharing.reissue.bodyUnused' : null
   const create = async (): Promise<void> => {
     setSubmitting(true)
     const answer = await act<InviteLinkAnswer>('inviteAgain', { id: person.id })
-    if (answer) setMade({ ...answer, copied: await copyOut(conn, answer.link) })
+    if (answer) setMade(answer)
     setSubmitting(false)
   }
   return (

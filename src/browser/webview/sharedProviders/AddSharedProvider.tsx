@@ -8,24 +8,27 @@
  * tick is what allows sessions to run tools unasked on this sharer's replies.
  * What the invite asks for beyond the system takes a tick of its own.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { PencilIcon } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 
 import { needsAgreement, type AddOutcome, type InvitePreview } from '../../modelShare/consumer/sharedProvidersState'
 import { isDisplayText } from '../../modelShare/invite/inviteBody'
 import { SHARE_NAME_MAX } from '../../modelShare/wire'
 import { useLocale, useT } from '../i18n'
+import type { MessageKey } from '../i18n/messages/en'
 import { DirectSwitch } from '../modelSharing/DirectSwitch'
 import { NameField } from '../modelSharing/fields'
 import { Fold, useNow } from '../modelSharing/parts'
 import { useNameDraft } from '../modelSharing/proposedName'
 import { day, listed } from '../modelSharing/sharingFormat'
 import type { ModelSharingConnection } from '../modelSharing/useModelSharing'
-import { Halves, WideDialogContent } from '../modelSharing/WideDialog'
+import { WideDialogContent } from '../modelSharing/WideDialog'
 import { SettingsNotice } from '../settings/SettingsSubpageLayout'
-import { AllowanceLines, AskedInfo, TrustParagraphs } from './facts'
+import { AllowanceLine, AskedInfo, TrustParagraphs } from './facts'
 import { holdArrivingInvite, sameInvite, type ArrivedInvite } from './arrivingInvite'
 import { InviteField, useInviteReading } from './InviteField'
 import { inviteProblem, refusalText } from './sharedTexts'
@@ -122,6 +125,10 @@ export function AddSharedProvider({
   const problem = preview && !preview.ok
     ? inviteProblem(preview, preview.providerId === undefined ? undefined : labelOf(preview.providerId), words)
     : refused?.text === text ? refused.said : null
+  /** Which tick is still to be made: it may be out of view. */
+  const missing: MessageKey | null = !readable || readable.cannotTell.length > 0 ? null
+    : !asksMet ? 'settings.models.shared.missingInfo'
+    : accepted ? null : 'settings.models.shared.missingTrust'
   const fromLink = arrived !== undefined && sameInvite(arrived.text, text)
   const origin = t(arrived?.fromClipboard ? 'settings.models.shared.linkCopied' : 'settings.models.shared.linkOpened')
   return (
@@ -130,6 +137,8 @@ export function AddSharedProvider({
         data-testid="shared-add-dialog"
         data-takes-invite=""
         onInteractOutside={event => event.preventDefault()}
+        // In the box of the provider's name, Escape leaves the box and not the dialog.
+        onEscapeKeyDown={event => { if (event.target instanceof Element && event.target.closest('[data-name-box]')) event.preventDefault() }}
         onOpenAutoFocus={event => {
           // Nobody pressed anything here yet when a link opened it: Enter is to do nothing.
           if (!arrived) return
@@ -149,8 +158,10 @@ export function AddSharedProvider({
         }
         footer={
           <>
-            <span role="status" className="mr-auto text-muted-foreground text-sm">
-              {contacting && readable ? t('settings.models.shared.contacting', { name: readable.sharerName }) : null}
+            <span role="status" className="me-auto min-w-0 flex-1 basis-56 text-muted-foreground text-sm" data-testid="shared-add-missing">
+              {!readable ? null
+                : contacting ? t('settings.models.shared.contacting', { name: readable.sharerName })
+                : missing ? t(missing, { name: readable.sharerName }) : null}
             </span>
             <Button type="button" variant="outline" size="sm" disabled={contacting} onClick={onCancel} data-testid="shared-add-cancel">
               {t('settings.models.cancel')}
@@ -174,43 +185,44 @@ export function AddSharedProvider({
         {arrived ? <Announced key={arrived.seq} text={origin} /> : null}
         {readable ? (
           <>
-            <Halves>
-              <Preview preview={readable} now={now} />
-              <div className="flex min-w-0 flex-col gap-5">
-                <NameField
-                  label={t('settings.models.shared.nameLabel')}
-                  hint={t('settings.models.shared.nameHint')}
+            <Preview
+              preview={readable}
+              now={now}
+              from={
+                <ProviderName
+                  key={readable.sharerName}
+                  given={readable.sharerName}
                   value={names.provider}
-                  maxLength={PROVIDER_NAME_MAX}
-                  onChange={names.setProvider}
                   problem={nameProblem}
-                  placeholder={readable.sharerName}
-                  testId="shared-provider-name"
-                />
-                <NameField
-                  label={t('settings.models.shared.yourNameLabel')}
-                  hint={t('settings.models.shared.yourNameHint', { name: readable.sharerName })}
-                  value={names.own}
-                  onChange={names.setOwn}
-                  problem={ownProblem}
-                  testId="shared-your-name"
-                />
-                <AskedInfo
-                  name={readable.sharerName}
-                  asks={readable.asks}
-                  cannotTell={readable.cannotTell}
-                  agreed={infoAgreed}
                   disabled={contacting}
-                  onAgree={yes => setInfoFor(yes ? text : '')}
+                  onChange={names.setProvider}
                 />
-                <DirectSwitch
-                  on={direct}
-                  hint={t('settings.models.shared.directHint', { name: readable.sharerName })}
-                  disabled={contacting}
-                  onChange={setDirect}
-                />
-              </div>
-            </Halves>
+              }
+            />
+            <NameField
+              beside
+              label={t('settings.models.shared.yourNameLabel')}
+              hint={t('settings.models.shared.yourNameHint', { name: readable.sharerName })}
+              value={names.own}
+              onChange={names.setOwn}
+              onBlur={names.leaveOwn}
+              problem={ownProblem}
+              testId="shared-your-name"
+            />
+            <AskedInfo
+              name={readable.sharerName}
+              asks={readable.asks}
+              cannotTell={readable.cannotTell}
+              agreed={infoAgreed}
+              disabled={contacting}
+              onAgree={yes => setInfoFor(yes ? text : '')}
+            />
+            <DirectSwitch
+              on={direct}
+              hint={t('settings.models.shared.directHint', { name: readable.sharerName })}
+              disabled={contacting}
+              onChange={setDirect}
+            />
             <Risk
               name={readable.sharerName}
               accepted={accepted}
@@ -283,16 +295,89 @@ function freeName(name: string, isTaken: (name: string) => boolean): string {
 /** The provider's name, proposed for the invite that was read, and the person's own. */
 function useNames(readable: Readable | null, isNameTaken: (name: string) => boolean) {
   const [provider, setProvider] = useState('')
-  const [own, setOwn] = useNameDraft()
+  const [own, setOwn, leaveOwn] = useNameDraft()
   const [ownAsked, setOwnAsked] = useState(false)
   const sharerName = readable?.sharerName
   const taken = useRef(isNameTaken)
   taken.current = isNameTaken
   useEffect(() => setProvider(sharerName ? freeName(sharerName, taken.current) : ''), [sharerName])
-  return { provider, setProvider, own, setOwn, ownAsked, askOwn: () => setOwnAsked(true) }
+  return { provider, setProvider, own, setOwn, leaveOwn, ownAsked, askOwn: () => setOwnAsked(true) }
 }
 
-function Preview({ preview, now }: { preview: Readable; now: number }) {
+/** Who it is from, which is also what the provider will be called: the button beside it makes it a box. */
+function ProviderName({ given, value, problem, disabled, onChange }: {
+  given: string
+  value: string
+  problem: string | null
+  disabled: boolean
+  onChange: (name: string) => void
+}) {
+  const t = useT()
+  const about = useId()
+  /** The name before the box was opened; null while it is shut. */
+  const [before, setBefore] = useState<string | null>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const shut = (name: string): void => {
+    if (name !== value) onChange(name)
+    setBefore(null)
+    // The button is back only after this render.
+    requestAnimationFrame(() => button.current?.focus())
+  }
+  if (before === null && problem === null) {
+    return (
+      <span className="flex items-center gap-1.5">
+        <span className="min-w-0" data-testid="shared-provider-name-shown">{value.trim() || given}</span>
+        <Button
+          ref={button}
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          className="-my-1 text-muted-foreground"
+          disabled={disabled}
+          aria-label={t('settings.models.shared.nameEdit')}
+          title={t('settings.models.shared.nameEdit')}
+          onClick={() => setBefore(value)}
+          data-testid="shared-name-edit"
+        >
+          <PencilIcon className="size-3.5" />
+        </Button>
+      </span>
+    )
+  }
+  return (
+    // As tall as the name it takes the place of: it closes while something below is being pressed, which must not move.
+    <div className="-my-1 flex flex-col gap-1" data-name-box="">
+      <Input
+        value={value}
+        maxLength={PROVIDER_NAME_MAX}
+        placeholder={given}
+        autoFocus
+        autoComplete="off"
+        disabled={disabled}
+        aria-label={t('settings.models.shared.nameLabel')}
+        aria-invalid={problem !== null}
+        aria-describedby={about}
+        title={t('settings.models.shared.nameHint')}
+        className="h-7 max-w-72 px-2"
+        onFocus={event => event.target.select()}
+        onChange={event => onChange(event.target.value)}
+        onBlur={() => { if (problem === null) setBefore(null) }}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return
+          // Enter would add the models.
+          if (event.key === 'Enter') { event.preventDefault(); if (problem === null) shut(value) }
+          if (event.key === 'Escape') shut(before ?? given)
+        }}
+        data-testid="shared-provider-name"
+      />
+      <p id={about} role={problem ? 'alert' : undefined} className={problem ? 'text-destructive text-xs' : 'sr-only'}>
+        {problem ?? t('settings.models.shared.nameHint')}
+      </p>
+    </div>
+  )
+}
+
+function Preview({ preview, now, from }: { preview: Readable; now: number; from: ReactNode }) {
   const t = useT()
   const locale = useLocale()
   const name = preview.sharerName
@@ -302,12 +387,12 @@ function Preview({ preview, now }: { preview: Readable; now: number }) {
   return (
     <div className="flex flex-col gap-1.5">
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 rounded-lg border px-4 py-3 text-sm" data-testid="shared-preview">
-        <Row label={t('settings.models.shared.previewFrom')}>{name}</Row>
+        <Row label={t('settings.models.shared.previewFrom')}>{from}</Row>
         <Row label={t('settings.models.shared.previewModels')}>
           {more > 0 ? t('settings.models.shared.previewMoreModels', { names, count: more }) : names}
         </Row>
         <Row label={t('settings.models.shared.previewAllowance')}>
-          <AllowanceLines units={preview.perDay} />
+          <AllowanceLine units={preview.perDay} />
         </Row>
         {preview.sharingEnds > 0 ? (
           <Row label={t('settings.models.shared.previewEnds')}>{day(preview.sharingEnds, now, locale)}</Row>

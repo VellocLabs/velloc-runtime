@@ -7,7 +7,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 
-import { PEOPLE_LIMIT_MAX } from '../../modelShare/sharer/limits'
+import { PEOPLE_LIMIT_MAX, SHARES_MAX } from '../../modelShare/sharer/limits'
 import { useT } from '../i18n'
 
 /** What came of an action that did not work; nothing while `failed` is null. */
@@ -18,6 +18,7 @@ export function ActFailure({ failed }: { failed: string | null }) {
     <p role="alert" className="text-destructive text-xs" data-testid="model-sharing-failure">
       {failed === 'people_limit'
         ? t('modelSharing.people.inviteAtMax', { max: PEOPLE_LIMIT_MAX })
+        : failed === 'share_limit' ? t('modelSharing.shares.atMax', { max: SHARES_MAX })
         : t('modelSharing.actionFailed')}
     </p>
   )
@@ -37,10 +38,10 @@ export function Fold({ title, children, testId, className }: { title: string; ch
   return (
     <Collapsible className={className}>
       <CollapsibleTrigger
-        className="group flex items-center gap-1.5 rounded-sm py-1 text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:focus-ring"
+        className="group flex items-start gap-1.5 rounded-sm py-1 pe-1.5 text-start text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:focus-ring"
         data-testid={testId}
       >
-        <ChevronRightIcon aria-hidden className="size-4 transition-transform group-data-[state=open]:rotate-90 rtl:-scale-x-100" />
+        <ChevronRightIcon aria-hidden className="mt-0.5 size-4 shrink-0 transition-transform group-data-[state=open]:rotate-90 rtl:-scale-x-100" />
         {title}
       </CollapsibleTrigger>
       <CollapsibleContent className="pt-2">{children}</CollapsibleContent>
@@ -48,12 +49,12 @@ export function Fold({ title, children, testId, className }: { title: string; ch
   )
 }
 
-/** How much of `limit` is used; full and over it, in the warning colour. */
-export function UseBar({ used, limit, text, title }: { used: number; limit: number; text: string; title?: string }) {
+/** How much of `limit` is used; full and over it, in the warning colour. `stacked` has the figure above the bar. */
+export function UseBar({ used, limit, text, title, stacked = false }: { used: number; limit: number; text: string; title?: string; stacked?: boolean }) {
   const full = used >= limit
   const share = limit > 0 ? Math.min(100, (used / limit) * 100) : 100
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1" title={title}>
+    <div className={stacked ? 'flex flex-col-reverse gap-1.5' : 'flex flex-wrap items-center gap-x-3 gap-y-1'} title={title}>
       <div
         role="progressbar"
         aria-label={text}
@@ -61,11 +62,11 @@ export function UseBar({ used, limit, text, title }: { used: number; limit: numb
         aria-valuemax={limit}
         aria-valuenow={Math.min(used, limit)}
         aria-valuetext={text}
-        className="h-1.5 min-w-24 flex-1 overflow-hidden rounded-full bg-muted"
+        className={cn('h-1.5 overflow-hidden rounded-full bg-muted', !stacked && 'min-w-24 flex-1')}
       >
         <div className={cn('h-full rounded-full', full ? 'bg-warning' : 'bg-primary')} style={{ width: `${share}%` }} />
       </div>
-      <span className={cn('text-xs tabular-nums', full ? 'text-warning' : 'text-muted-foreground')}>{text}</span>
+      <span className={cn('text-xs tabular-nums', stacked && 'text-end', full ? 'text-warning' : 'text-muted-foreground')}>{text}</span>
     </div>
   )
 }

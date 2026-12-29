@@ -13,6 +13,7 @@ export function NameField({
   maxLength,
   onBlur,
   testId,
+  beside = false,
 }: {
   label: string
   hint: string
@@ -23,10 +24,12 @@ export function NameField({
   maxLength?: number
   onBlur?: () => void
   testId: string
+  /** The box stands beside its label and hint, as in a row of settings. */
+  beside?: boolean
 }) {
   const id = useId()
   return (
-    <Field id={id} label={label}>
+    <Field id={id} label={label} className={beside ? 'grid items-center gap-x-6 gap-y-0.5 sm:grid-cols-[minmax(0,1fr)_18rem]' : undefined}>
       <Input
         id={id}
         value={value}
@@ -37,6 +40,7 @@ export function NameField({
         onChange={event => onChange(event.target.value)}
         aria-invalid={problem !== null}
         aria-describedby={`${id}-hint`}
+        className={beside ? 'my-1 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:my-0' : undefined}
         data-testid={testId}
       />
       {problem ? (
@@ -52,9 +56,9 @@ export function NameField({
   )
 }
 
-export function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+export function Field({ id, label, className = 'flex flex-col gap-1.5', children }: { id: string; label: string; className?: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className={className}>
       <label htmlFor={id} className="font-medium text-sm">
         {label}
       </label>

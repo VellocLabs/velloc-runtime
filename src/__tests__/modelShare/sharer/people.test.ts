@@ -16,7 +16,7 @@ import {
   markSeen,
   nextDeadline,
   pauseShare,
-  peopleCount,
+  peopleIn,
   redeemPlace,
   rename,
   replaceDevice,
@@ -157,49 +157,55 @@ describe('making a share', () => {
   })
 })
 
-describe('the people limit', () => {
-  it('counts free places from the moment a share is made, until its link lapses', () => {
-    const made = shared(empty, { places: 5 })
-    expect(peopleCount(made.state, NOW)).toBe(5)
-    expect(createShare(made.state, at(NOW), draft({ places: 4 }), [sharedModel()])).toEqual(full)
-    expect(createShare(made.state, at(NOW), draft({ places: 3 }), [sharedModel()]).ok).toBe(true)
-    expect(peopleCount(made.state, NOW + INVITE_USE_BY_SECONDS + 1)).toBe(0)
+describe('the limits on shares and people', () => {
+  const crowd = (state: ShareState, id: string, count: number): ShareState =>
+    Array.from({ length: count }, (_, index) => index + 1).reduce((now, seed) => join(now, id, seed).state, state)
+
+  it('allows three shares, and another once one was deleted', () => {
+    let state = empty
+    for (const label of ['One', 'Two', 'Three']) state = shared(state, { label, places: PEOPLE_LIMIT_MAX }).state
+    const fourth = (from: ShareState) => createShare(from, at(NOW), draft(), [sharedModel()])
+    expect(fourth(state)).toEqual({ ok: false, reason: 'share_limit' })
+    expect(fourth(must(pauseShare(state, state.invites[0]!.id, true)).state)).toEqual({ ok: false, reason: 'share_limit' })
+    expect(fourth(must(deleteShare(state, NOW, state.invites[0]!.id)).state).ok).toBe(true)
   })
 
-  it('counts a redeemed place once', () => {
-    expect(peopleCount(withPerson(empty, 1, { places: 3 }).state, NOW)).toBe(3)
+  it('does not count an invite for another computer as a share', () => {
+    const { state, person } = withPerson(shared(empty).state)
+    const again = must(replaceDevice(state, at(NOW), person.id)).state
+    expect(createShare(again, at(NOW), draft(), [sharedModel()]).ok).toBe(true)
   })
 
-  it('counts paused and waiting people, and not those who ended or expired', () => {
-    const { state, person } = withPerson(empty, 1, { places: 2, needsApproval: true, sharingEnds: NOW + DAY })
-    expect(peopleCount(must(setPaused(state, person.id, true)).state, NOW)).toBe(2)
-    expect(peopleCount(must(decline(state, at(NOW), person.id)).state, NOW)).toBe(1)
-    expect(peopleCount(must(revoke(state, at(NOW), person.id)).state, NOW)).toBe(1)
-    expect(peopleCount(leave(state, NOW, person.id), NOW)).toBe(1)
-    expect(peopleCount(state, NOW + DAY)).toBe(2)
-    expect(peopleCount(state, NOW + DAY + 1)).toBe(0)
+  it('counts the people of a share and its free places, whatever the date, and those of no other', () => {
+    const { state, share } = withPerson(shared(empty, { places: 8 }).state, 1, { places: 3, sharingEnds: NOW + DAY })
+    expect(peopleIn(state, share.id, NOW)).toBe(3)
+    expect(peopleIn(state, share.id, NOW + 30 * DAY)).toBe(3)
+    expect(peopleIn(must(pauseShare(state, share.id, true)).state, share.id, NOW)).toBe(3)
+    expect(peopleIn(must(deleteShare(state, NOW, share.id)).state, share.id, NOW)).toBe(0)
   })
 
-  it('counts a paused share, which can go on at any time, and not a deleted one', () => {
-    const { state, share } = withPerson(empty, 1, { places: 3 })
-    expect(peopleCount(must(pauseShare(state, share.id, true)).state, NOW)).toBe(3)
-    expect(peopleCount(must(deleteShare(state, NOW, share.id)).state, NOW)).toBe(0)
+  it('counts paused and waiting people, and not those who ended', () => {
+    const { state, share, person } = withPerson(empty, 1, { places: 2, needsApproval: true })
+    const count = (next: ShareState) => peopleIn(next, share.id, NOW)
+    expect(count(must(setPaused(state, person.id, true)).state)).toBe(2)
+    expect(count(must(decline(state, at(NOW), person.id)).state)).toBe(1)
+    expect(count(must(revoke(state, at(NOW), person.id)).state)).toBe(1)
+    expect(count(leave(state, NOW, person.id))).toBe(1)
   })
 
-  it('lets a counted person get another computer when full, and a stopped one not', () => {
-    const { state, person } = withPerson(empty)
-    const crowded = shared(state, { places: PEOPLE_LIMIT_MAX - 1 }).state
-    expect(peopleCount(must(replaceDevice(crowded, at(NOW), person.id)).state, NOW)).toBe(PEOPLE_LIMIT_MAX)
-    const stopped = must(revoke(state, at(NOW), person.id)).state
-    expect(replaceDevice(shared(stopped, { places: PEOPLE_LIMIT_MAX }).state, at(NOW), person.id)).toEqual(full)
-  })
-
-  it('keeps an expired share from going on when full', () => {
-    const first = withPerson(empty, 1, { sharingEnds: NOW + DAY })
-    const later = NOW + DAY + 1
-    const crowded = shared(first.state, { places: PEOPLE_LIMIT_MAX }, [sharedModel()], later).state
-    expect(changeShare(crowded, at(later), first.share.id, { sharingEnds: later + DAY })).toEqual(full)
-    expect(changeShare(first.state, at(later), first.share.id, { sharingEnds: later + DAY }).ok).toBe(true)
+  it('lets someone in a full share get another computer, and someone stopped back only while there is room', () => {
+    const { state, value } = shared(empty, { places: PEOPLE_LIMIT_MAX })
+    const all = crowd(state, value.id, PEOPLE_LIMIT_MAX)
+    const [first, second] = [all.credentials[0]!, all.credentials[1]!]
+    expect(replaceDevice(all, at(NOW), first.id).ok).toBe(true)
+    const stopped = must(revoke(all, at(NOW), first.id)).state
+    expect(peopleIn(stopped, value.id, NOW)).toBe(PEOPLE_LIMIT_MAX - 1)
+    const back = must(replaceDevice(stopped, at(NOW), first.id)).state
+    expect(peopleIn(back, value.id, NOW)).toBe(PEOPLE_LIMIT_MAX)
+    const wider = must(changeShare(stopped, at(NOW), value.id, { places: PEOPLE_LIMIT_MAX + 1 })).state
+    expect(replaceDevice(wider, at(NOW), first.id)).toEqual(full)
+    expect(replaceDevice(wider, at(NOW), second.id).ok).toBe(true)
+    expect(changeShare(wider, at(NOW), value.id, { places: PEOPLE_LIMIT_MAX + 2 })).toEqual(full)
   })
 })
 
@@ -332,16 +338,12 @@ describe('the link of a share', () => {
     const again = must(invitedBy(state, at(later), share.id))
     expect(again.value.redeemCode).not.toBe(share.redeemCode)
     expect(standing(again.state, person.id, later)).toBe('usable')
-    expect(peopleCount(again.state, later)).toBe(peopleCount(state, later))
+    expect(peopleIn(again.state, share.id, later)).toBe(1)
   })
 
-  it('is not given once sharing ended, or when it would invite too many', () => {
+  it('is not given once sharing ended', () => {
     const ended = shared(empty, { sharingEnds: NOW + DAY })
     expect(invitedBy(ended.state, at(NOW + DAY + 1), ended.value.id)).toEqual({ ok: false, reason: 'wrong_state' })
-    const { state, value } = shared(empty)
-    const later = NOW + INVITE_USE_BY_SECONDS + 1
-    const crowded = shared(state, { places: PEOPLE_LIMIT_MAX }, [sharedModel()], later).state
-    expect(invitedBy(crowded, at(later), value.id)).toEqual(full)
   })
 })
 
@@ -353,7 +355,7 @@ describe('another computer for the same person', () => {
     const back = join(replaced.state, replaced.value.id, 2, null, NOW + 9)
     expect(back.person).toMatchObject({ id: person.id, name: 'Ada L', deviceKey: deviceKeyText(2), joinedAt: NOW, redeemedAt: NOW + 9, share: person.share })
     expect(back.state.credentials).toHaveLength(1)
-    expect(peopleCount(back.state, NOW)).toBe(1)
+    expect(peopleIn(back.state, person.share, NOW)).toBe(1)
   })
 
   it('begins a new bill and keeps what the old computer signed', () => {
@@ -367,7 +369,7 @@ describe('another computer for the same person', () => {
   it('brings a revoked person back, and keeps one still waiting for approval waiting', () => {
     const { state, person } = withPerson(empty)
     const again = must(replaceDevice(must(revoke(state, at(NOW), person.id)).state, at(NOW), person.id))
-    expect(peopleCount(again.state, NOW)).toBe(1)
+    expect(peopleIn(again.state, person.share, NOW)).toBe(1)
     expect(join(again.state, again.value.id, 2).person).toMatchObject({ status: 'active', endedAt: 0 })
 
     const waiting = withPerson(empty, 1, { places: 2, needsApproval: true })
