@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SharedModelExchange } from '../../../models/drivers/sharedModelStream'
 import type { DriverStreamEvent } from '../../../models/drivers/driverTypes'
 import { failureEvent, type SharedFailure } from '../../../browser/modelShare/consumer/failures'
+import { RELAY_BEAT_MS } from '../../../browser/modelShare/relayBeat'
 import { SHARE_REFUSALS, SHARE_STREAM_FAILURES } from '../../../browser/modelShare/wire'
 import { TopicBroker } from '../../../browser/runtimeHub/TopicBroker'
 import { revoke, setPaused } from '../../../browser/modelShare/sharer/people'
@@ -138,9 +139,9 @@ describe('a request to a shared model', () => {
         sent[message === 'ping' ? 'asked' : 'forwarded'] += 1
         return pass(from, message, index)
       }
-      for (let minute = 0; minute < 5; minute += 1) {
-        sharer.clock.ms += 60_000
-        vi.advanceTimersByTime(60_000)
+      for (let beat = 0; beat < 7; beat += 1) {
+        sharer.clock.ms += RELAY_BEAT_MS
+        vi.advanceTimersByTime(RELAY_BEAT_MS)
         await quiet(5)
       }
       expect(sent.forwarded).toBe(0)

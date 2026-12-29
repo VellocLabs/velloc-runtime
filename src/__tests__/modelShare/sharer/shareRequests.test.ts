@@ -74,7 +74,7 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
     providerAnswered: () => undefined,
     replyPath: () => (made.deaf ? null : { relayed: options.relayed ?? false, isBehind: () => made.behind, push: part => void made.parts.push(part) }),
     endAccess: (_id, refusal) => made.ended.push(refusal),
-    now: () => NOW * 1000,
+    now: () => NOW * 1000 + passedMs,
     log: () => undefined,
   }, { ...FAST, ...options.limits })
   return made
@@ -99,6 +99,10 @@ const wholeOf = async (id: string): Promise<ModelShareChunk[]> => {
   return chunksOf(id)
 }
 const refusal = (reply: ModelShareStreamStartReply): string | null => (reply.ok ? null : reply.refusal)
+/** What the clock shows beyond `NOW`. */
+let passedMs = 0
+afterEach(() => void (passedMs = 0))
+
 const spent = (caller = world.ada): number => spentToday(world.state, NOW * 1000)(`invite:${caller.credentialId}`)
 
 describe('what is sent', () => {
@@ -245,6 +249,7 @@ describe('the speed of receiving', () => {
     push([textDelta('Two')])
     await quiet(20)
     expect(partsOf(id)).toHaveLength(1)
+    passedMs += 1_000
     await until(() => expect(chunksOf(id)).toEqual([textDelta('One'), textDelta('Two')]))
   })
 })

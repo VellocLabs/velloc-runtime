@@ -229,6 +229,7 @@ describe('adding a provider from an invite', () => {
     const id = await addShared(sharer, consumer, { places: 2, needsApproval: true })
     expect(only()).toMatchObject({ status: 'awaiting_approval' })
     await sharer.hub.change(state => approve(state, only().credentialId!))
+    await until(() => expect(only().status).toBe('online'))
     expect(await consumer.service.check(id)).toEqual({ status: 'online' })
   })
 
@@ -391,6 +392,7 @@ describe('what the sharer changes', () => {
     await sharer.hub.change(state => setPaused(state, only().credentialId!, true))
     await until(() => expect(only().status).toBe('paused'))
     await sharer.hub.change(state => setPaused(state, only().credentialId!, false))
+    await until(() => expect(only().status).toBe('online'))
     expect(await consumer.service.check(id)).toEqual({ status: 'online' })
   })
 
@@ -412,7 +414,7 @@ describe('what the sharer changes', () => {
   it('shows a revoked place as stopped and keeps the provider', async () => {
     const id = await addShared(sharer, consumer)
     await sharer.hub.change((state, ctx) => revoke(state, ctx.now, only().credentialId!))
-    await until(() => expect(sharer.hub.connected()).toEqual([]))
+    await until(() => expect(consumer.service.wayOf(id)).toBeNull())
     expect(await consumer.service.check(id)).toEqual({ status: 'stopped' })
     expect(consumer.service.present().map(record => record.id)).toEqual([id])
   })
