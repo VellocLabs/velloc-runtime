@@ -229,7 +229,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
       })
       let timer: ReturnType<typeof setTimeout> | undefined
       const late = new Promise<undefined>(resolve => {
-        timer = setTimeout(resolve, SIGN_WAIT_MS)
+        timer = setTimeout(() => resolve(undefined), SIGN_WAIT_MS)
       })
       return Promise.race([signed, late]).finally(() => clearTimeout(timer))
     },
