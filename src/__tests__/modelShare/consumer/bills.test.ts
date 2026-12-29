@@ -4,15 +4,13 @@ import type { DriverStreamEvent } from '../../../models/drivers/driverTypes'
 import type { BillStatement } from '../../../browser/modelShare/bill/bill'
 import { NEW_BOOK } from '../../../browser/modelShare/consumer/billBook'
 import { changeLedger, type ShareLedger } from '../../../browser/modelShare/sharer/ledger'
-import { sharerView } from '../../../browser/modelShare/sharer/sharerView'
 import { viewOf } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import { sharedFailureOf } from '../../../utils/sharedProviderFailure'
 import type { Link } from '../channel/harness'
 import { quiet, until } from '../channel/harness'
-import { NOW, textDelta, usageDelta } from '../sharer/fixtures'
+import { textDelta, usageDelta } from '../sharer/fixtures'
 import { MODEL_ROW, addShared, consumerRig, sharerRig, type ConsumerRig, type SharerRig } from './rig'
 
-const LATER = { endedMs: 60_000, idleMs: 60_000 }
 const TIMES = { openMs: 1000, pairMs: 1000, replyMs: 1000 }
 /** A twentieth of a day at three dollars: in input tokens of the model, whose price is a dollar a million. */
 const RANGE = 150_000
@@ -21,9 +19,9 @@ let sharer: SharerRig
 let consumer: ConsumerRig
 let id: string
 
-const meet = async (bill = LATER, enforceBills = true): Promise<void> => {
+const meet = async (enforceBills = true): Promise<void> => {
   sharer = await sharerRig({}, undefined, enforceBills)
-  consumer = await consumerRig(sharer, { timeouts: { ...TIMES, bill }, enforceBills })
+  consumer = await consumerRig(sharer, { timeouts: TIMES, enforceBills })
   id = await addShared(sharer, consumer)
 }
 beforeEach(() => meet())
@@ -88,7 +86,7 @@ describe('the signature', () => {
   it('goes with the next request, for everything up to then', async () => {
     await exchange()
     expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1, micros: 14 }] })
-    expect(book()).toMatchObject({ given: 0, total: { seq: 1, micros: 14 } })
+    expect(book()).toMatchObject({ total: { seq: 1, micros: 14 } })
     await exchange()
     expect(ledger()).toMatchObject({ signed: { seq: 1, micros: 14 }, lines: [{ seq: 2 }] })
     expect(book()).toMatchObject({ total: { seq: 2, micros: 28 } })
@@ -103,32 +101,11 @@ describe('the signature', () => {
     expect(seen.count - first).toBe(first)
     // One start and one read of the reply that both of them fit in.
     expect(first).toBeLessThanOrEqual(3)
-  })
-
-  it('is sent alone soon after a turn that ended', async () => {
-    consumer.service.dispose()
-    await sharer.dispose()
-    await meet({ endedMs: 20, idleMs: 60_000 })
-    await exchange(10, 'Hello', 'tool_use')
-    await quiet(80)
-    expect(ledger()?.signed).toBeNull()
-    await exchange()
-    await until(() => expect(ledger()).toMatchObject({ signed: { seq: 2 }, lines: [] }))
-    await until(() => expect(book().given).toBe(2))
-  })
-
-  it('waits while another conversation uses the same sharer', async () => {
-    consumer.service.dispose()
-    await sharer.dispose()
-    await meet({ endedMs: 20, idleMs: 60_000 })
-    const other = ask('Other')
-    const upstream = await call(0)
-    await exchange()
-    await quiet(80)
-    expect(ledger()?.signed).toBeNull()
-    upstream.push([textDelta('Hi'), usageDelta(1, 1)], true)
-    await other.ended
-    await until(() => expect(ledger()).toMatchObject({ signed: { seq: 2 }, lines: [] }))
+    // Nor afterwards: the last signature waits for a next request.
+    const ended = seen.count
+    await quiet(100)
+    expect(seen.count).toBe(ended)
+    expect(ledger()?.lines).toHaveLength(1)
   })
 
   it('is asked for when too much is open, and the request then goes on by itself', async () => {
@@ -209,15 +186,11 @@ describe('a sharer who states too much', () => {
     return next
   }
 
-  it('is not signed for, gets no more requests, and both sides are told', async () => {
+  it('is not signed for, and gets no more requests', async () => {
     await unsettled(doubled)
     await until(() => expect(book().dispute).toMatchObject({ reason: 'input', line: { seq: 1 } }))
     expect(book().total.seq).toBe(0)
-    await until(() => expect(ledger()).toMatchObject({ signed: null, refused: true }))
-    const people = sharerView({
-      state: sharer.store.state, nowMs: NOW * 1000, serving: true, relay: 'online', running: [], lastModel: () => null, refusing: [], offered: () => 1,
-    }).roster
-    expect(people[0]!.billRefused).toBe(true)
+    expect(ledger()?.signed).toBeNull()
 
     const run = ask()
     await run.ended
@@ -231,11 +204,11 @@ describe('a sharer who states too much', () => {
 
   it('goes on once the person accepts the figures', async () => {
     await unsettled(doubled)
-    await until(() => expect(ledger()?.refused).toBe(true))
+    await until(() => expect(book().dispute).not.toBeNull())
     consumer.service.acceptBill(id)
-    await until(() => expect(ledger()).toMatchObject({ refused: false, signed: { seq: 1 } }))
     const run = await exchange()
     expect(run.events.at(-1)?.type).toBe('finish')
+    expect(ledger()).toMatchObject({ signed: { seq: 1 } })
     expect(book()).toMatchObject({ dispute: null, total: { seq: 3 } })
   })
 
@@ -323,7 +296,7 @@ describe('while bills stop nothing', () => {
   beforeEach(async () => {
     consumer.service.dispose()
     await sharer.dispose()
-    await meet(LATER, false)
+    await meet(false)
   })
 
   it('they are stated and signed all the same', async () => {
@@ -347,7 +320,7 @@ describe('while bills stop nothing', () => {
     expect(book()).toMatchObject({ dispute: null, total: { seq: 1 } })
     const run = await exchange()
     expect(run.events.at(-1)?.type).toBe('finish')
-    expect(ledger()).toMatchObject({ refused: false, signed: { seq: 1 } })
+    expect(ledger()).toMatchObject({ signed: { seq: 1 } })
     expect(viewOf(consumer.store.get(id)!, false, null).billDispute).toBeNull()
   })
 

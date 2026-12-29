@@ -288,10 +288,21 @@ describe('what a stream costs', () => {
     expect(await world.requests.cancel(world.ada, { stream: second })).toHaveProperty('bill')
   }, 10_000)
 
+  it('is not put on the bill of the computer that took the place of the one that asked', async () => {
+    await started()
+    world.provider.calls[0]!.push([textDelta('Hi')])
+    const other = { deviceKey: world.bob.credentialId, ledger: null }
+    world.state = { ...world.state, credentials: world.state.credentials.map(row => (row.id === world.ada.credentialId ? { ...row, ...other } : row)) }
+    world.requests.connectionEnded(world.ada.connectionId)
+    await until(() => expect(world.rows).toHaveLength(1))
+    expect(spent()).toBeGreaterThan(0)
+    expect(world.state.credentials[0]!.ledger).toBeNull()
+  })
+
   it('is not added to a bill that nobody signs for ever', async () => {
     const line = (seq: number) => ({ seq, id: mint(16), row: world.row, parts: [], micros: 0 })
     const lines = Array.from({ length: 100 }, (_, at) => line(at + 1))
-    world.state = changeLedger(world.state, world.ada.credentialId, () => ({ created: NOW, signed: null, lines, refused: false }))
+    world.state = changeLedger(world.state, world.ada.credentialId, () => ({ created: NOW, signed: null, lines }))
     const stream = await started()
     world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
     await until(async () => expect((await world.requests.read(world.ada, { stream })).done).toBe(true))

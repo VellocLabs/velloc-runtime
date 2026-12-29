@@ -40,8 +40,7 @@ const RECONNECTS_MAX = 3
 const SIGNINGS_MAX = 3
 const READ_WAIT_MS = 15_000
 const READ_TIMEOUT_MS = 40_000
-/** The answer waits until what was used is counted. */
-const CANCEL_TIMEOUT_MS = 15_000
+const CANCEL_TIMEOUT_MS = 5_000
 
 export type SharedSourcePorts = {
   record(providerId: string): SharedProviderRecord | undefined
@@ -68,11 +67,10 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
     live: LiveConnection, stream: string, { row, providerId, billed }: BilledOutgoing, exchange: SharedModelExchange,
   ): Promise<{ ending: Ending; open: boolean }> => {
     const step = createReplyReader(row)
-    const read = { stream, waitMs: READ_WAIT_MS }
     const timeoutMs = ports.readTimeoutMs ?? READ_TIMEOUT_MS
     let finished = false
     for (;;) {
-      const answer = await live.request(MODEL_SHARE_STREAM_READ_ACTION, read, { timeoutMs, signal: exchange.signal })
+      const answer = await live.request(MODEL_SHARE_STREAM_READ_ACTION, { stream, waitMs: READ_WAIT_MS }, { timeoutMs, signal: exchange.signal })
       const reply = readStreamReply(answer, row)
       if (!reply) return { ending: { failure: 'version_mismatch' }, open: true }
       exchange.answered()
@@ -89,14 +87,8 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       }
       if (reply.done) void bills.take(providerId, billIn(answer))
       if (failed) return { ending: failed, open: !reply.done }
-      if (finished) {
-        // The bill is late; the reply is whole without it.
-        if (!reply.done) {
-          live.request(MODEL_SHARE_STREAM_READ_ACTION, read, { timeoutMs })
-            .then(late => bills.take(providerId, billIn(late)), () => undefined)
-        }
-        return { ending: null, open: false }
-      }
+      // A bill that is late comes with that of the next reply.
+      if (finished) return { ending: null, open: false }
       // Over without its end: cut off, not answered.
       if (reply.done) return { ending: { failure: 'sharer_offline' }, open: false }
     }
@@ -112,10 +104,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       if (signings > SIGNINGS_MAX) return { ok: false as const, refusal: 'busy' as const }
       outgoing.signed = signed
       const answer = await sendRequest(live, outgoing, ports.bases, signal)
-      if (!answer || !('signFirst' in answer)) {
-        if (answer?.ok && signed) bills.delivered(providerId, signed)
-        return answer
-      }
+      if (!answer || !('signFirst' in answer)) return answer
       await bills.take(providerId, answer.signFirst)
     }
   }
@@ -198,24 +187,20 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       if (!billed) return finish({ failure: 'bill_disputed' })
       const outgoing: BilledOutgoing = { person: record.credentialId, row, request, whole, id: billed.id, providerId, billed }
 
-      try {
-        for (let reconnects = 0; ; reconnects += 1) {
-          let ending: Ending | 'not_started' | 'interrupted'
-          try {
-            ending = await ports.connection(providerId).use((live, fresh) => exchangeOver(live, fresh, outgoing, exchange))
-          } catch (error) {
-            if (!(error instanceof LinkError)) throw error
-            billed.refused()
-            ending = { failure: error.failure }
-          }
-          if (ending !== 'not_started' && ending !== 'interrupted') return finish(ending)
-          if (reconnects === RECONNECTS_MAX || exchange.signal.aborted) {
-            billed.refused()
-            return finish({ failure: 'sharer_offline' })
-          }
+      for (let reconnects = 0; ; reconnects += 1) {
+        let ending: Ending | 'not_started' | 'interrupted'
+        try {
+          ending = await ports.connection(providerId).use((live, fresh) => exchangeOver(live, fresh, outgoing, exchange))
+        } catch (error) {
+          if (!(error instanceof LinkError)) throw error
+          billed.refused()
+          ending = { failure: error.failure }
         }
-      } finally {
-        billed.ended()
+        if (ending !== 'not_started' && ending !== 'interrupted') return finish(ending)
+        if (reconnects === RECONNECTS_MAX || exchange.signal.aborted) {
+          billed.refused()
+          return finish({ failure: 'sharer_offline' })
+        }
       }
     },
   }

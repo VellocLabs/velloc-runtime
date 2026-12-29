@@ -4422,7 +4422,6 @@ export const fr: Messages = {
   'modelSharing.people.callsThemselves': 'Se fait appeler {name}',
   'modelSharing.people.sameComputer': 'Probablement le même ordinateur que {names}',
   'modelSharing.people.billLost': 'Le relevé avec cette personne est introuvable, le partage est donc suspendu. Pour continuer, retirez-la de la liste et invitez-la de nouveau.',
-  'modelSharing.people.billRefused': 'Son ordinateur n’a pas accepté les chiffres d’une réponse',
   'modelSharing.people.infoDeleted': 'A fait supprimer ses informations',
   'modelSharing.people.nameTooLong': 'Utilisez 40 caractères au maximum.',
   'modelSharing.people.ended': 'Partages terminés ({count})',

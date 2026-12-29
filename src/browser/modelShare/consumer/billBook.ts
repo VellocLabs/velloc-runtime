@@ -53,21 +53,16 @@ export type BillBook = {
   /** Which bill it is; null before the sharer stated one. */
   created: number | null
   total: BillTotal
-  /** The number of the signature the sharer is known to have. */
-  given: number
   asked: readonly AskedReply[]
   dispute: BillDispute | null
   /** Input tokens of every reply that was accepted: as this side took them, and as the sharer stated them. */
   counted: { estimated: number; stated: number }
 }
 
-export const NEW_BOOK: BillBook = { created: null, total: NO_TOTAL, given: 0, asked: [], dispute: null, counted: { estimated: 0, stated: 0 } }
+export const NEW_BOOK: BillBook = { created: null, total: NO_TOTAL, asked: [], dispute: null, counted: { estimated: 0, stated: 0 } }
 
 /** Requests whose fate was never told are forgotten beyond this many. */
 const ASKED_MAX = 200
-
-/** The total holds and the sharer has no signature for it. */
-export const isUnsigned = (book: BillBook): boolean => book.created !== null && book.total.seq > book.given
 
 export const withAsked = (book: BillBook, asked: AskedReply): BillBook => ({ ...book, asked: [...book.asked, asked].slice(-ASKED_MAX) })
 /** The sharer did not take it. */
@@ -118,7 +113,6 @@ export function takeStatement(
   const isBehind = signed !== null && signed.seq > before.total.seq
   let unchecked = before.created === null || isBehind ? uncheckedMax : 0
   let book: BillBook = { ...before, created, ...(isBehind ? { total: { seq: signed.seq, micros: signed.micros }, dispute: null } : {}) }
-  book = { ...book, given: signed?.seq ?? 0 }
   for (const line of lines) {
     if (book.dispute) break
     if (line.seq !== book.total.seq + 1) continue
@@ -166,13 +160,13 @@ function readDispute(raw: unknown): BillDispute | null {
 /** One that cannot be read starts anew: the sharer's next statement has what was signed. */
 export function readBook(raw: unknown): BillBook {
   if (!isDict(raw)) return NEW_BOOK
-  const { created, given } = raw
+  const { created } = raw
   const total = readTotal(raw.total)
   const asked = readAll(raw.asked, ASKED_MAX, readAsked)
-  if (!(created === null || isCreated(created)) || !total || !isCount(given) || !asked) return NEW_BOOK
+  if (!(created === null || isCreated(created)) || !total || !asked) return NEW_BOOK
   const { estimated, stated } = isDict(raw.counted) ? raw.counted : {}
   return {
-    created, total, given, asked,
+    created, total, asked,
     dispute: BILLS_ENFORCED ? readDispute(raw.dispute) : null,
     counted: isCount(estimated) && isCount(stated) ? { estimated, stated } : NEW_BOOK.counted,
   }

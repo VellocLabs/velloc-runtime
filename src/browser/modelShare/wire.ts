@@ -10,7 +10,7 @@
  * `ShareRefusal` as the reason.
  */
 import { base64UrlDecode } from './base64url'
-import { isBillId, isCreated, readSignedBill, type BillStatement, type SignedBill } from './bill/bill'
+import { isBillId, readSignedBill, type BillStatement, type SignedBill } from './bill/bill'
 import type { EffectivePrice } from './bill/price'
 import { isDisplayText, SHARE_ASKS, type ShareAsk } from './invite/inviteBody'
 
@@ -263,25 +263,6 @@ export function readStreamStart(value: unknown): ModelShareStreamStartRequest | 
 }
 
 /**
- * Settles the bill without a request: hands over the latest signature, or says
- * that line `seq` was not accepted. Answered with what the sharer states now.
- */
-export const MODEL_SHARE_BILL_ACTION = 'bill'
-export type ModelShareBillRequest = { signed?: SignedBill; refused?: { created: number; seq: number } }
-export type ModelShareBillReply = { bill: BillStatement | null }
-
-export function readBillRequest(value: unknown): ModelShareBillRequest | null {
-  if (typeof value !== 'object' || value === null || !hasOnly(value, ['signed', 'refused'])) return null
-  const { signed, refused } = value as Record<string, unknown>
-  const bill = signed === undefined ? undefined : readSignedBill(signed)
-  if (bill === null) return null
-  if (refused === undefined) return bill ? { signed: bill } : {}
-  const { created, seq } = (refused ?? {}) as Record<string, unknown>
-  if (!isCreated(created) || !Number.isSafeInteger(seq)) return null
-  return { ...(bill ? { signed: bill } : {}), refused: { created, seq: seq as number } }
-}
-
-/**
  * A `streamStart` that says only what changed since a request the sharer kept
  * for this person. `base` and `hash` are the SHA-256, base64url, of the JSON
  * of that request and of this one as a whole.
@@ -391,5 +372,8 @@ export type ModelShareChunk =
       error: { code: ShareStreamFailure; statusClass?: 4 | 5; retryAfterSeconds?: number }
     }
 
-/** `done`: nothing follows, and the stream is forgotten. `bill` comes with it, and is what a `streamCancel` is answered with. */
+/** What a `streamCancel` is answered with. */
+export type ModelShareStreamCancelReply = { bill: BillStatement | null }
+
+/** `done`: nothing follows, and the stream is forgotten. `bill` comes with it. */
 export type ModelShareStreamReadReply = { chunks: ModelShareChunk[]; done: boolean; bill?: BillStatement }

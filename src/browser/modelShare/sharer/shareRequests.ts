@@ -34,10 +34,9 @@ import { BILLS_ENFORCED, isSignedBy, type BillPart, type BillStatement, type Sig
 import { utf8 } from '../bytes'
 import {
   isStreamStartPiece,
-  readBillRequest,
   readStreamStart,
-  type ModelShareBillReply,
   type ModelShareChunk,
+  type ModelShareStreamCancelReply,
   type ModelShareStreamReadReply,
   type ModelShareStreamStartAnswer,
   type ModelShareStreamStartReply,
@@ -135,9 +134,7 @@ export type Caller = { connectionId: string; credentialId: string; signal: Abort
 export type ShareRequests = {
   start(caller: Caller, payload: unknown): Promise<ModelShareStreamStartAnswer>
   read(caller: Caller, payload: unknown): Promise<ModelShareStreamReadReply>
-  cancel(caller: Caller, payload: unknown): Promise<ModelShareBillReply>
-  /** Takes a signature, or that a line was not accepted. */
-  bill(caller: Caller, payload: unknown): Promise<ModelShareBillReply>
+  cancel(caller: Caller, payload: unknown): Promise<ModelShareStreamCancelReply>
   connectionEnded(connectionId: string): void
   /** Someone's access may be over: what is kept of their requests goes. */
   peopleChanged(): void
@@ -448,8 +445,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     if (!ledger) ports.log('[modelShare] bill: signed, and not known here')
     if (!ledger && !enforceBills) return
     const step = (state: ShareState): ShareState => withBill(state, credentialId, bill)
-    // Shown in the list: that it is lost, and that it is accepted after all.
-    saved(!ledger || ledger.refused ? ports.apply(step) : ports.keep(step))
+    // That it is lost is shown in the list.
+    saved(ledger ? ports.keep(step) : ports.apply(step))
     const { signed = null } = ports.credential(credentialId)?.ledger ?? {}
     if (ledger && signed !== ledger.signed) ports.log(`[modelShare] bill: signed up to reply ${bill.seq}, ${bill.micros} millionths of a dollar`)
     else if (ledger && bill.seq > (ledger.signed?.seq ?? 0)) ports.log(`[modelShare] bill: the total signed for reply ${bill.seq} is not the one here`)
@@ -505,6 +502,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   }
 
   const serve = async (caller: Caller, identity: string, billId: string, request: ShareRequest): Promise<ModelShareStreamStartReply> => {
+    const device = ports.credential(caller.credentialId)?.deviceKey
     if (!(await findModel(caller.credentialId, request.row))) return refuse('model_not_shared')
 
     const leaveGate = await gate.admit(identity, caller.signal)
@@ -597,8 +595,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
           changeLedger(
             markUsed(addCost(state, ports.now(), identity, micros), Math.floor(ports.now() / 1000), caller.credentialId),
             caller.credentialId,
-            // Nobody signs: the statement is not to grow for ever.
-            ledger => !enforceBills && (ledger?.lines.length ?? 0) >= UNSIGNED_LINES ? ledger : billed(ledger, ports.now(), { id: billId, row: request.row, parts }),
+            // Not on the bill of a computer that took this one's place. While nobody has to sign, the statement is not to grow for ever.
+            ledger => ports.credential(caller.credentialId)?.deviceKey !== device || (!enforceBills && (ledger?.lines.length ?? 0) >= UNSIGNED_LINES) ? ledger : billed(ledger, ports.now(), { id: billId, row: request.row, parts }),
           ))
         stream.ended = true
         wake(stream)
@@ -677,18 +675,6 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         await Promise.race([stream.counted, pause(COUNT_WAIT_MS)])
       }
       return { bill: billOf(caller.credentialId) }
-    },
-    async bill(caller, payload) {
-      const said = readBillRequest(payload)
-      if (!said) throw wireError('bad_payload', 'bill wants { signed?, refused? }')
-      const { credentialId } = caller
-      if (said.signed) await takeBill(credentialId, said.signed)
-      const { refused } = said
-      if (refused && enforceBills) {
-        saved(ports.apply(state => changeLedger(state, credentialId, ledger =>
-          ledger && !ledger.refused && ledger.created === refused.created && ledger.lines[0]?.seq === refused.seq ? { ...ledger, refused: true } : ledger)))
-      }
-      return { bill: billOf(credentialId) }
     },
     connectionEnded(connectionId) {
       for (const stream of Array.from(streams.values())) if (stream.connectionId === connectionId) stop(stream)

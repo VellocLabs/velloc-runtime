@@ -389,7 +389,6 @@ function PersonRow({
     ...(person.info.country ? [regionName(person.info.country, locale)] : []),
     ...(person.info.ip ? [person.info.ip] : []),
     ...(person.billLost ? [t('modelSharing.people.billLost')] : []),
-    ...(person.billRefused ? [t('modelSharing.people.billRefused')] : []),
     ...(person.infoTakenBack ? [t('modelSharing.people.infoDeleted')] : []),
     ...(person.sameComputer.length > 0
       ? [t('modelSharing.people.sameComputer', { names: listed(person.sameComputer, locale) })]

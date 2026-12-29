@@ -83,7 +83,7 @@ describe('what the sharer keeps', () => {
   it('goes on from what was signed when its record is older, never for less than what is open, and has none when it is lost', async () => {
     const bill = await signed(ledgerOf(10, 20, 30))
     expect(takeSigned(null, bill)).toBeNull()
-    expect(takeSigned(ledgerOf(10), bill)).toEqual({ created: CREATED, signed: bill, lines: [], refused: false })
+    expect(takeSigned(ledgerOf(10), bill)).toEqual({ created: CREATED, signed: bill, lines: [] })
     const owed = ledgerOf(10_000)
     expect(takeSigned(owed, bill)).toBe(owed)
   })

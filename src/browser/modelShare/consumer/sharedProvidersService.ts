@@ -21,7 +21,6 @@ import { isDisplayText, type ShareAsk } from '../invite/inviteBody'
 import { readInvite, type Invite } from '../invite/inviteCode'
 import {
   isComplete,
-  MODEL_SHARE_BILL_ACTION,
   MODEL_SHARE_FORGET_INFO_ACTION,
   MODEL_SHARE_LEAVE_ACTION,
   readShareInfo,
@@ -42,7 +41,7 @@ import { needsAgreement, type AddOutcome, type CheckOutcome, type InvitePreview,
 import { createRequestBases } from '../delta/requestBases'
 import { createSharedSource } from './sharedSource'
 import { NEW_BOOK } from './billBook'
-import { createBillKeeper, type BillDelays } from './billKeeper'
+import { createBillKeeper } from './billKeeper'
 
 export type SharedProvidersPorts = {
   store: SharedProviderStore
@@ -62,7 +61,7 @@ export type SharedProvidersPorts = {
   device?: { available(): boolean; codeFor(sharerFingerprint: string): Promise<ShareDevice | null> }
   now?(): number
   enforceBills?: boolean
-  timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number; directAnswerMs?: number; directRetryMs?: number; directIdleMs?: number; keep?: { soon: number; steps: readonly number[] }; bill?: BillDelays }
+  timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number; directAnswerMs?: number; directRetryMs?: number; directIdleMs?: number; keep?: { soon: number; steps: readonly number[] } }
   /** Calls back when a direct connection may be possible again: a network, or a page to hold it. Returns how to stop that. */
   onWayBack?(back: () => void): () => void
   /** Calls back whenever the person does something in the app; returns how to stop that. Absent: they are always there. */
@@ -105,7 +104,6 @@ type Redeemed = { ok: true; status: SharedProviderStatus } | { ok: false; failur
 type Place = Pick<SharedProviderRecord, 'room' | 'sharerFingerprint' | 'knock' | 'inviteId'> & { redeemCode: string }
 
 const LEAVE_TIMEOUT_MS = 5_000
-const BILL_TIMEOUT_MS = 60_000
 /** As long as a piece of a request may take: it can wait behind one, and a timeout ends the connection for both. */
 const FORGET_INFO_TIMEOUT_MS = 60_000
 /** A direct connection is held to those whose models were used this recently. */
@@ -405,9 +403,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     record: id => store.get(id),
     save: (id, book) => note(id, { bills: book }),
     key: storedKey,
-    send: (id, request) => connection(id).use(live => live.request(MODEL_SHARE_BILL_ACTION, request, { timeoutMs: BILL_TIMEOUT_MS })),
     now: nowSeconds,
-    ...(ports.timeouts?.bill !== undefined ? { delays: ports.timeouts.bill } : {}),
     log,
     ...(ports.enforceBills !== undefined ? { enforce: ports.enforceBills } : {}),
   })
@@ -451,10 +447,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       if (redeemed && !redeemed.ok) return { status: store.get(id)?.status ?? 'waiting' }
     }
     if (store.get(id)) await readOffer(id)
-    if (!['offline', 'relay_unreachable'].includes(store.get(id)?.status ?? 'offline')) {
-      await tellToForget(id)
-      if (bills.isDisputed(id)) await bills.settle(id)
-    }
+    if (!['offline', 'relay_unreachable'].includes(store.get(id)?.status ?? 'offline')) await tellToForget(id)
     return { status: store.get(id)?.status ?? 'stopped' }
   }
 

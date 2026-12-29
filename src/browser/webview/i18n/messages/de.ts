@@ -4398,7 +4398,6 @@ export const de: Messages = {
   'modelSharing.people.callsThemselves': 'Nennt sich {name}',
   'modelSharing.people.sameComputer': 'Wahrscheinlich derselbe Computer wie bei {names}',
   'modelSharing.people.billLost': 'Die Abrechnung mit dieser Person wurde nicht gefunden, daher ist das Teilen pausiert. Um fortzufahren, nimm sie von der Liste und lade sie erneut ein.',
-  'modelSharing.people.billRefused': 'Der Computer dieser Person hat die Angaben zu einer Antwort nicht akzeptiert',
   'modelSharing.people.infoDeleted': 'Hat die eigenen Angaben löschen lassen',
   'modelSharing.people.nameTooLong': 'Verwende höchstens 40 Zeichen.',
   'modelSharing.people.ended': 'Beendet ({count})',

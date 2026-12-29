@@ -30,8 +30,6 @@ export type ShareLedger = {
   signed: SignedBill | null
   /** Numbered on from `signed`. */
   lines: readonly BillLine[]
-  /** The person's computer did not accept the first of `lines`. */
-  refused: boolean
 }
 
 /** Replies that may be unsigned: many small ones would grow every statement. */
@@ -41,9 +39,9 @@ export const UNSIGNED_LINES = 100
 export function billed(ledger: ShareLedger | null, now: number, reply: { id: string; row: string; parts: readonly BillPart[] }): ShareLedger | null {
   const parts = reply.parts.filter(({ tokens }) => Object.values(tokens).some(count => count > 0))
   if (parts.length === 0) return ledger
-  const { created, signed, lines, refused } = ledger ?? { created: now, signed: null, lines: [], refused: false }
+  const { created, signed, lines } = ledger ?? { created: now, signed: null, lines: [] }
   const seq = (signed?.seq ?? 0) + lines.length + 1
-  return { created, signed, refused, lines: [...lines, { seq, id: reply.id, row: reply.row, parts, micros: partsMicros(parts) }] }
+  return { created, signed, lines: [...lines, { seq, id: reply.id, row: reply.row, parts, micros: partsMicros(parts) }] }
 }
 
 export const unsignedMicros = (ledger: ShareLedger | null): number =>
@@ -72,18 +70,18 @@ export function takeSigned(ledger: ShareLedger | null, bill: SignedBill): ShareL
     // This side's record is an older one: the total that was signed holds.
     // Security: only when it is worth all that is open here, or a made-up number would wipe that out.
     : bill.micros >= open.micros
-  return isTaken ? { created: ledger.created, signed: bill, lines: ledger.lines.slice(covered.length), refused: false } : ledger
+  return isTaken ? { created: ledger.created, signed: bill, lines: ledger.lines.slice(covered.length) } : ledger
 }
 
 /** The ledger in `raw`; null when it cannot be read. */
 export function readLedger(raw: unknown): ShareLedger | null {
   if (typeof raw !== 'object' || raw === null) return null
-  const { created, signed: rawSigned, lines: rawLines, refused } = raw as Record<string, unknown>
+  const { created, signed: rawSigned, lines: rawLines } = raw as Record<string, unknown>
   const signed = rawSigned === null ? null : readSignedBill(rawSigned)
   const lines = readAll(rawLines, BILL_LINES_MAX, readLine)
   if (!isCreated(created) || !lines || (rawSigned !== null && signed?.created !== created)) return null
   if (lines.some((line, at) => line.seq !== (signed?.seq ?? 0) + at + 1)) return null
-  return { created, signed, lines, refused: refused === true }
+  return { created, signed, lines }
 }
 
 export function changeLedger(state: ShareState, credentialId: string, step: (ledger: ShareLedger | null) => ShareLedger | null): ShareState {

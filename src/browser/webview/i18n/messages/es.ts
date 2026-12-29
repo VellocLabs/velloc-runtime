@@ -4397,7 +4397,6 @@ export const es: Messages = {
   'modelSharing.people.callsThemselves': 'Se hace llamar {name}',
   'modelSharing.people.sameComputer': 'Probablemente el mismo equipo que {names}',
   'modelSharing.people.billLost': 'No se encuentra el registro de consumo de esta persona, por lo que el uso compartido está en pausa. Para continuar, quítela de la lista y vuelva a invitarla.',
-  'modelSharing.people.billRefused': 'Su equipo no aceptó las cifras de una respuesta',
   'modelSharing.people.infoDeleted': 'Pidió eliminar su información',
   'modelSharing.people.nameTooLong': 'Use 40 caracteres como máximo.',
   'modelSharing.people.ended': 'Finalizados ({count})',

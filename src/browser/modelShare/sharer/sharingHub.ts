@@ -25,7 +25,6 @@ import { MODE_REDEEM, acceptSharerChannel, type ChannelMode, type PeerSecret } f
 import { exportPublicKey, importVerifyKey, sha256 } from '../channel/handshake'
 import {
   CLOSE_SHARE_REFUSED,
-  MODEL_SHARE_BILL_ACTION,
   MODEL_SHARE_CAPABILITY,
   MODEL_SHARE_DIRECT_ACTION,
   MODEL_SHARE_FORGET_INFO_ACTION,
@@ -228,7 +227,6 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       [MODEL_SHARE_STREAM_START_ACTION]: { scope: 'observe', stability: 'beta' },
       [MODEL_SHARE_STREAM_READ_ACTION]: { scope: 'observe', stability: 'beta' },
       [MODEL_SHARE_STREAM_CANCEL_ACTION]: { scope: 'observe', stability: 'beta' },
-      [MODEL_SHARE_BILL_ACTION]: { scope: 'observe', stability: 'beta' },
     },
     handle: async request => {
       const { peer } = request.conn
@@ -237,7 +235,6 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         if (request.route.act === MODEL_SHARE_STREAM_START_ACTION) return requests.start(caller, request.payload)
         if (request.route.act === MODEL_SHARE_STREAM_READ_ACTION) return requests.read(caller, request.payload)
         if (request.route.act === MODEL_SHARE_STREAM_CANCEL_ACTION) return requests.cancel(caller, request.payload)
-        if (request.route.act === MODEL_SHARE_BILL_ACTION) return requests.bill(caller, request.payload)
         if (request.route.act === MODEL_SHARE_DIRECT_ACTION) return answerDirect(peer, (request.payload as { offer: string }).offer)
         if (request.route.act === MODEL_SHARE_FORGET_INFO_ACTION) {
           // The answer is given once it is off the disk.
