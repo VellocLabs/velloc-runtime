@@ -302,8 +302,8 @@ export function toProviderModelConfig(
 let currentRecords: CustomProviderRecord[] = []
 let currentConfigs: Record<string, NexusProviderConfig> = {}
 
-// Entries a realm without the mod registry (the webview) made to hold a mod
-// provider's catalog figures; kept across rebuilds while nothing else has the id.
+// Entries a realm without the provider's definition (the webview) made to hold
+// a mod or shared provider's catalog figures; kept across rebuilds while nothing else has the id.
 const realmMirrorEntries = new WeakSet<NexusProviderModelConfig>()
 
 /** Mark `entry` as a mirror entry, so `setCustomProviderRecords` keeps it in `NEXUS_MODEL_CONFIG`. */
