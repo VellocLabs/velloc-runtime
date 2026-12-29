@@ -95,6 +95,35 @@ describe('a request to a shared model', () => {
     expect(text()).toBe(words.join(''))
   })
 
+  it('takes few messages however many pieces the provider writes', async () => {
+    await sharer.dispose()
+    consumer.service.dispose()
+    sharer = await sharerRig({ readWaitMs: 20_000 })
+    consumer = await consumerRig(sharer)
+    id = await addShared(sharer, consumer)
+    const run = ask()
+    const upstream = await call()
+    let sent = 0
+    const link = sharer.relay.links.at(-1)!
+    const pass = link.tamper
+    link.tamper = (from, message, index) => {
+      sent += 1
+      return pass ? pass(from, message, index) : [message]
+    }
+    const began = Date.now()
+    let pieces = 0
+    for (; Date.now() - began < 2_000; pieces += 1) {
+      upstream.push([textDelta('x')])
+      await quiet(15)
+    }
+    upstream.push([usageDelta(10, 2)], true)
+    await run.ended
+    expect(run.events.map(event => (event.type === 'text_delta' ? event.text : '')).join('')).toBe('x'.repeat(pieces))
+    // Four a second, the read, its answer and the first part.
+    expect(sent).toBeLessThanOrEqual(12)
+    expect(pieces).toBeGreaterThan(30)
+  })
+
   it('fails when a part of it was lost, and is never shown as whole', async () => {
     await sharer.dispose()
     consumer.service.dispose()
