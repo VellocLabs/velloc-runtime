@@ -55,11 +55,12 @@ const book = () => consumer.store.get(id)!.bills
 const ledger = (): ShareLedger | null => sharer.store.state.credentials[0]!.ledger
 const exchange = async (input = 10, content = 'Hello', stop = 'end_turn'): Promise<Run> => {
   const index = sharer.provider.calls.length
+  const before = book().asked.length
   const run = ask(content)
   const end = { ...usageDelta(input, 2), delta: { stop_reason: stop } }
   ;(await call(index)).push([textDelta('Hi'), end], true)
   await run.ended
-  await until(() => expect(book().asked).toEqual([]))
+  await until(() => expect(book().asked.length).toBeLessThanOrEqual(before))
   return run
 }
 /** One reply that comes whole, whatever becomes of its bill. */

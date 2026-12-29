@@ -14,6 +14,9 @@ import { NOW, credential, facts, fakeProvider, freshState, mint, shared, sharedM
 
 export type Conversation = Pick<BridgeModelRequestPayload, 'messages' | 'tools' | 'systemPrompt' | 'maxOutputTokens'> & { thinkingTier?: string }
 
+/** As it goes out, under an id of its own. */
+export const enveloped = (request: unknown): { id: string; request: unknown } => ({ id: mint(16), request })
+
 /** What one request took on the wire and what came of it. */
 export type Sent = {
   /** One entry per message to the sharer. */

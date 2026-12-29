@@ -6,8 +6,7 @@
 import type { ShareAsk } from '../invite/inviteBody'
 import type { InviteFailure } from '../invite/inviteCode'
 import type { ShareTier } from '../wire'
-import { partsTokens } from '../bill/bill'
-import { MICROS_PER_UNIT } from '../bill/price'
+import type { TokenCounts } from '../bill/price'
 import type { DisputeReason } from './billBook'
 import type { SharedProviderRecord, SharedProviderStatus } from './sharedProviders'
 import type { LinkWay } from './sharerConnection'
@@ -56,11 +55,16 @@ export type SharedProvidersState = { providers: SharedProviderView[] }
 function disputeOf({ bills, offer }: SharedProviderRecord): SharedProviderView['billDispute'] {
   if (!bills.dispute) return null
   const { reason, line, most } = bills.dispute
-  const { input, output, cacheRead, cacheWrite } = partsTokens(line.parts)
+  // Loaded at start, for everyone: takes nothing of the bill's own code.
+  const sum = (count: (tokens: TokenCounts) => number): number => line.parts.reduce((total, { tokens }) => total + count(tokens), 0)
   return {
     reason,
     modelName: offer?.models.find(({ row }) => row === line.row)?.displayName ?? null,
-    stated: { input: input + cacheRead + cacheWrite, output, cost: line.micros / MICROS_PER_UNIT },
+    stated: {
+      input: sum(({ input, cacheRead, cacheWrite }) => input + cacheRead + cacheWrite),
+      output: sum(({ output }) => output),
+      cost: line.micros / 100,
+    },
     most,
   }
 }
