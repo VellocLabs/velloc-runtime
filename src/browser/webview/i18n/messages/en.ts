@@ -4269,6 +4269,8 @@ export const en = {
   'settings.models.shared.riskTitle': 'Only add models from someone you trust',
   'settings.models.shared.riskTools': 'A changed reply can run commands or edit files on this computer. In a session that runs tools without asking you first, that happens before you see it.',
   'settings.models.shared.riskAccept': 'I understand the risk and trust {name}',
+  'settings.models.shared.missingInfo': 'To add these models, agree above to give {name} this information.',
+  'settings.models.shared.missingTrust': 'To add these models, confirm above that you trust {name}.',
   'settings.models.shared.systemSent': '{name} also sees this computer\'s system: {system}',
   'settings.models.shared.asksTitle': '{name} asks for this information',
   'settings.models.shared.asksDevice': 'Made from your operating system\'s identifier for this computer, which is not sent itself. With it, {name} can tell when several people use the same computer, also after {product} is installed again. Everyone who shares with you gets a different code.',

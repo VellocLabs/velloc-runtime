@@ -270,7 +270,7 @@ it('shows what a person said about themselves and their computer', async () => {
     person({ id: 'p2', name: 'Kim', standing: 'awaiting', info: { system: { os: 'Ubuntu 26.04' }, country: null, ip: null } }),
     person({ id: 'p3', name: 'Lee' }),
     person({ id: 'p4', name: 'Mia', sameComputer: ['Lee', 'Kim'] }),
-    person({ id: 'p5', name: 'Noa', infoTakenBack: true }),
+    person({ id: 'p5', name: 'Noa', infoTakenBack: true, way: 'direct' }),
   ] })
   const about = (id: string) => screen.queryByTestId(`model-sharing-person-${id}-about`)?.textContent
   expect(about('p1')).toBe('Calls themselves dana77 · Windows 11 Pro 10.0.26200 · x64 · New Zealand · 203.0.113.7')
@@ -278,6 +278,8 @@ it('shows what a person said about themselves and their computer', async () => {
   expect(about('p3')).toBeUndefined()
   expect(about('p4')).toBe('Probably the same computer as Lee, Kim')
   expect(about('p5')).toBe('Had their information deleted')
+  expect(screen.getByTestId('model-sharing-person-p5-way').textContent).toBe('Connected directly now.')
+  expect(screen.queryByTestId('model-sharing-person-p1-way')).toBeNull()
 })
 
 const model = (patch = {}) => ({ ...facts(), price: facts().listPrice, ...patch })
@@ -298,8 +300,8 @@ describe('creating an invite', () => {
     expect(screen.queryByTestId('model-sharing-models')).toBeNull()
     await press('model-sharing-invite')
     expect(screen.getByTestId('model-sharing-models')).toBeTruthy()
-    // It reaches the end of the dialog beside a taller half.
-    expect(screen.getByTestId('model-sharing-list').className).toContain('md:grow')
+    // It fills its pane to the bottom, whatever is opened beside it.
+    expect(screen.getByTestId('model-sharing-list').className).toContain('md:flex-1')
   })
 
   it('makes a share with its title, models and limits, and shows its link', async () => {

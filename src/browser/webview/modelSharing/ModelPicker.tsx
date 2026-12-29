@@ -109,7 +109,7 @@ export function ModelPicker({
   const holds = (provider: Provider, what: 'local' | 'oneAtATime'): boolean =>
     provider.models.some(model => model[what] && chosen.some(choice => isOf(model, choice)))
   return (
-    <div role="group" aria-labelledby={titleId} className="flex min-w-0 flex-col gap-1.5" data-testid="model-sharing-models">
+    <div role="group" aria-labelledby={titleId} className="flex min-w-0 flex-col gap-2 md:min-h-0 md:flex-1" data-testid="model-sharing-models">
       <div className="mb-0.5 flex items-baseline justify-between gap-3">
         <span id={titleId} className="font-medium text-sm">{t('modelSharing.models.title')}</span>
         {chosen.length > 0 ? (
@@ -137,21 +137,20 @@ export function ModelPicker({
           onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }}
           placeholder={t('modelSharing.models.search')}
           aria-label={t('modelSharing.models.search')}
-          className="h-8"
+          className="h-8 shrink-0"
           data-testid="model-sharing-search"
         />
       ) : null}
       {providers.length + gone.length > 0 ? (
-        // Side by side it is as tall as the other half leaves it, and never makes the dialog taller itself.
         <div
-          className="max-h-64 divide-y divide-border/60 overflow-y-auto rounded-md border md:h-0 md:max-h-none md:min-h-[19rem] md:grow"
+          className="-mx-6 max-h-72 divide-y divide-border/60 overflow-y-auto border-y md:max-h-none md:min-h-0 md:flex-1"
           data-testid="model-sharing-list"
         >
           {found.length === 0 && wanted !== '' ? (
-            <p className="px-3 py-2.5 text-muted-foreground text-sm">{t('modelSharing.models.noMatch')}</p>
+            <p className="px-6 py-3 text-muted-foreground text-sm">{t('modelSharing.models.noMatch')}</p>
           ) : null}
           {found.map(provider => (
-            <div key={provider.id} className="flex flex-col gap-2 px-3 py-2.5" data-testid={`model-sharing-provider-${provider.id}`}>
+            <div key={provider.id} className="flex flex-col gap-2 px-6 py-3" data-testid={`model-sharing-provider-${provider.id}`}>
               <ProviderHead provider={provider} chosen={chosen} onChange={on => chooseAll(provider, on)} />
               {provider.models.map(model => (
                 <ModelRow
@@ -210,7 +209,7 @@ function GoneRow({ choice: { providerId, modelId }, onRemove }: { choice: ModelC
   const t = useT()
   const id = useId()
   return (
-    <div className="flex items-start gap-2.5 px-3 py-2.5">
+    <div className="flex items-start gap-2.5 px-6 py-3">
       <input
         id={id}
         type="checkbox"

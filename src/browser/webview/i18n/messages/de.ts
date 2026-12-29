@@ -4214,6 +4214,8 @@ export const de: Messages = {
   'settings.models.shared.riskTitle': 'Füge nur Modelle von Personen hinzu, denen du vertraust',
   'settings.models.shared.riskTools': 'Eine veränderte Antwort kann auf diesem Computer Befehle ausführen oder Dateien bearbeiten. In einer Sitzung, die Tools ohne Rückfrage ausführt, geschieht das, bevor du sie siehst.',
   'settings.models.shared.riskAccept': 'Ich verstehe das Risiko und vertraue {name}',
+  'settings.models.shared.missingInfo': 'Um diese Modelle hinzuzufügen, stimme oben zu, {name} diese Angaben zu geben.',
+  'settings.models.shared.missingTrust': 'Um diese Modelle hinzuzufügen, bestätige oben, dass du {name} vertraust.',
   'settings.models.shared.systemSent': '{name} sieht auch das System dieses Computers: {system}',
   'settings.models.shared.asksTitle': '{name} bittet um diese Angaben',
   'settings.models.shared.asksDevice': 'Er wird aus der Kennung gebildet, die dein Betriebssystem für diesen Computer hat; die Kennung selbst wird nicht gesendet. Damit erkennt {name}, wenn mehrere Personen denselben Computer verwenden, auch nachdem {product} neu installiert wurde. Alle, die mit dir teilen, erhalten einen anderen Code.',

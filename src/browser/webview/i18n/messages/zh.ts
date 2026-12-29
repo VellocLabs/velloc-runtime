@@ -4081,6 +4081,8 @@ export const zh: Messages = {
   'settings.models.shared.riskTitle': '只添加你信任的人共享的模型',
   'settings.models.shared.riskTools': '被改动的回复可以在这台电脑上运行命令或编辑文件。如果会话运行工具前不询问你，这会在你看到之前发生。',
   'settings.models.shared.riskAccept': '我了解风险，并信任 {name}',
+  'settings.models.shared.missingInfo': '要添加这些模型，请先在上方同意向 {name} 提供信息。',
+  'settings.models.shared.missingTrust': '要添加这些模型，请先在上方确认你信任 {name}。',
   'settings.models.shared.systemSent': '{name} 还会看到这台电脑的系统：{system}',
   'settings.models.shared.asksTitle': '{name} 要求提供以下信息',
   'settings.models.shared.asksDevice': '由操作系统为这台电脑分配的标识计算得出，标识本身不会发送。{name} 可以用它看出是否有多个人在用同一台电脑，重新安装 {product} 后也能看出。每个与你共享的人收到的编号都不同。',

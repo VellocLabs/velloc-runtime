@@ -70,7 +70,7 @@ export function InviteField({
       </label>
       <textarea
         id={id}
-        rows={3}
+        rows={isRead ? 1 : 3}
         value={isRead ? MASKED : text}
         maxLength={TEXT_MAX}
         disabled={disabled}

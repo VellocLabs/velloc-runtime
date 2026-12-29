@@ -69,11 +69,11 @@ export function AskedInfo({ name, asks, cannotTell, agreed, disabled, onAgree }:
     ip: t('settings.models.shared.asksWhere'),
   }
   return (
-    <section className="flex flex-col gap-2 rounded-lg border px-4 py-3 text-sm" data-testid="shared-asks">
+    <section className="flex flex-col gap-3 rounded-lg border px-4 py-3.5 text-sm" data-testid="shared-asks">
       <h3 className="font-medium">{t('settings.models.shared.asksTitle', { name })}</h3>
-      <ul className="flex flex-col gap-1.5">
+      <ul className="flex flex-col gap-2">
         {asks.map(ask => (
-          <li key={ask} data-testid={`shared-asks-${ask}`}>
+          <li key={ask} className="grid items-baseline gap-x-4 sm:grid-cols-[10rem_minmax(0,1fr)]" data-testid={`shared-asks-${ask}`}>
             <div>{askNames([ask], t, locale)}</div>
             <p className="text-muted-foreground text-xs">{hints[ask]}</p>
           </li>
@@ -96,17 +96,15 @@ export function AskedInfo({ name, asks, cannotTell, agreed, disabled, onAgree }:
   )
 }
 
-/** The allowance's name, when it has one, and its amount. */
-export function AllowanceLines({ units }: { units: number }) {
+/** The allowance's name, when it has one, and its amount, in a line. */
+export function AllowanceLine({ units }: { units: number }) {
   const t = useT()
   const locale = useLocale()
   const nameKey = allowanceNameKey(units)
   return (
-    <div>
-      {nameKey ? <div>{t(nameKey)}</div> : null}
-      <div className={nameKey ? 'text-muted-foreground' : undefined}>
-        {t('settings.models.shared.allowanceAmount', { amount: money(units, locale) })}
-      </div>
-    </div>
+    <span>
+      {nameKey ? <><span>{t(nameKey)}</span> · </> : null}
+      <span>{t('settings.models.shared.allowanceAmount', { amount: money(units, locale) })}</span>
+    </span>
   )
 }

@@ -4129,6 +4129,8 @@ export const ko: Messages = {
   'settings.models.shared.riskTitle': '신뢰하는 사람의 모델만 추가하세요',
   'settings.models.shared.riskTools': '변경된 응답은 이 컴퓨터에서 명령을 실행하거나 파일을 편집할 수 있습니다. 먼저 묻지 않고 도구를 실행하는 세션에서는 내가 보기 전에 그런 일이 일어납니다.',
   'settings.models.shared.riskAccept': '위험을 이해했으며 {name} 님을 신뢰합니다',
+  'settings.models.shared.missingInfo': '모델을 추가하려면 위에서 {name} 님에게 정보를 제공하는 데 동의하세요.',
+  'settings.models.shared.missingTrust': '모델을 추가하려면 위에서 {name} 님을 신뢰한다고 확인하세요.',
   'settings.models.shared.systemSent': '{name} 님은 이 컴퓨터의 시스템도 볼 수 있습니다: {system}',
   'settings.models.shared.asksTitle': '{name} 님이 다음 정보를 요청합니다',
   'settings.models.shared.asksDevice': '운영 체제가 이 컴퓨터에 부여한 식별자로 만들며, 식별자 자체는 보내지 않습니다. {name} 님은 {product} 앱을 다시 설치한 뒤에도 여러 사람이 같은 컴퓨터를 사용하는지 알 수 있습니다. 나에게 공유하는 사람마다 다른 코드를 받습니다.',

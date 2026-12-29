@@ -5,7 +5,7 @@
  * answers is the sharer's, and is not known here.
  */
 import { TriangleAlertIcon } from 'lucide-react'
-import { useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -19,8 +19,8 @@ import { askNames } from '../modelSharing/askTexts'
 import { compact, day } from '../modelSharing/sharingFormat'
 import { ModelSharingContext, type ModelSharingConnection } from '../modelSharing/useModelSharing'
 import { usePlanResetText } from '../planUsageLabels'
-import { SettingsSection } from '../settings/SettingsSubpageLayout'
-import { AllowanceLines, TrustParagraphs } from './facts'
+import { SettingsCard, SettingsSection } from '../settings/SettingsSubpageLayout'
+import { AllowanceLine, TrustParagraphs } from './facts'
 import { ReplaceInviteDialog } from './ReplaceInviteDialog'
 import { ToneDot } from './SharedRow'
 import { checkedLine, disputeText, endsSoon, showsModels, stateCard, type Words } from './sharedTexts'
@@ -37,13 +37,29 @@ export type SharedProviderPageProps = {
 
 export function SharedProviderPage(props: SharedProviderPageProps) {
   const t = useT()
+  const locale = useLocale()
+  const now = useNow()
   const conn = useContext(ModelSharingContext)?.conn
   const view = useSharedProvider(props.id)
+  const [replacing, setReplacing] = useState(false)
+  const pasteNew = (
+    <Button variant="outline" size="sm" onClick={() => setReplacing(true)} data-testid="shared-replace">
+      {t('settings.models.shared.replaceInvite')}
+    </Button>
+  )
+  /** Only a new invite helps: its button stands first. */
+  const replaceFirst = view ? stateCard(view, { t, locale, now }).replace : false
   return (
     <div className="flex flex-col gap-6" data-testid="shared-provider-page">
-      {conn && view ? <State {...props} conn={conn} view={view} /> : null}
-      <RenameField {...props} />
-      <div className="flex justify-end">
+      {conn && view ? <State id={props.id} conn={conn} view={view} replace={replaceFirst ? pasteNew : null} /> : null}
+      <SettingsCard>
+        <div className={CARD_ROW}><RenameField {...props} /></div>
+        {conn && view ? <div className={CARD_ROW}><Direct view={view} conn={conn} /></div> : null}
+        {conn && view ? <GivenInfo conn={conn} view={view} /> : null}
+      </SettingsCard>
+      {view ? <Trust name={view.sharerName} /> : null}
+      <div className="flex flex-wrap justify-end gap-2">
+        {conn && view && !replaceFirst ? pasteNew : null}
         <Button
           variant="outline"
           size="sm"
@@ -54,17 +70,47 @@ export function SharedProviderPage(props: SharedProviderPageProps) {
           {t('settings.models.shared.remove')}
         </Button>
       </div>
+      {conn && view && replacing ? (
+        <ReplaceInviteDialog
+          id={props.id}
+          sharerName={view.sharerName}
+          conn={conn}
+          labelOf={props.labelOf}
+          onClose={() => setReplacing(false)}
+        />
+      ) : null}
     </div>
   )
 }
 
-function State({ id, conn, view, labelOf }: SharedProviderPageProps & { conn: ModelSharingConnection; view: SharedProviderView }) {
+const CARD_ROW = 'px-4 py-3.5'
+
+function Trust({ name }: { name: string }) {
+  const t = useT()
+  return (
+    <div className="flex flex-col gap-1 text-muted-foreground text-sm">
+      <p>{t('settings.models.shared.trustSummary', { name })}</p>
+      <Fold title={t('settings.models.shared.trustTitle', { name })} testId="shared-trust-open">
+        <div className="flex flex-col gap-2">
+          <TrustParagraphs name={name} />
+        </div>
+      </Fold>
+    </div>
+  )
+}
+
+function State({ id, conn, view, replace }: {
+  id: string
+  conn: ModelSharingConnection
+  view: SharedProviderView
+  /** The button for a new invite, when only that helps. */
+  replace: ReactNode
+}) {
   const t = useT()
   const locale = useLocale()
   const now = useNow()
   const resetText = usePlanResetText()
   const [failed, setFailed] = useState(false)
-  const [replacing, setReplacing] = useState(false)
   const check = useCallback(() => {
     setFailed(false)
     askSharedProviders(conn, 'check', { id }).catch(() => setFailed(true))
@@ -79,11 +125,6 @@ function State({ id, conn, view, labelOf }: SharedProviderPageProps & { conn: Mo
   const { allowance } = view
   const current = allowance !== null && showsModels(view)
   const used = allowance && allowance.resetsAt > now ? Math.round(allowance.usedPercent) : null
-  const pasteNew = (
-    <Button variant="outline" size="sm" onClick={() => setReplacing(true)} data-testid="shared-replace">
-      {t('settings.models.shared.replaceInvite')}
-    </Button>
-  )
   return (
     <>
       <BillDispute conn={conn} view={view} words={words} />
@@ -106,7 +147,7 @@ function State({ id, conn, view, labelOf }: SharedProviderPageProps & { conn: Mo
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
-            {card.replace ? pasteNew : null}
+            {replace}
             <Button variant="outline" size="sm" disabled={view.checking} onClick={check} data-testid="shared-refresh">
               {t('settings.models.shared.refresh')}
             </Button>
@@ -115,7 +156,10 @@ function State({ id, conn, view, labelOf }: SharedProviderPageProps & { conn: Mo
         {failed ? <p role="alert" className="text-destructive text-xs">{t('modelSharing.actionFailed')}</p> : null}
         {current ? (
           <div className="flex flex-col gap-2">
-            <h3 className="font-medium">{t('settings.models.shared.allowanceTitle')}</h3>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+              <h3 className="font-medium">{t('settings.models.shared.allowanceTitle')}</h3>
+              <span className="text-muted-foreground text-xs"><AllowanceLine units={allowance.perDay} /></span>
+            </div>
             {used !== null ? (
               <UseBar
                 used={allowance.usedPercent}
@@ -125,39 +169,18 @@ function State({ id, conn, view, labelOf }: SharedProviderPageProps & { conn: Mo
                   .join(' · ')}
               />
             ) : null}
-            <AllowanceLines units={allowance.perDay} />
           </div>
         ) : null}
         {current && allowance.sharingEnds > 0 ? (
-          <div>
-            <p>{t('settings.models.shared.sharedUntil', { date: day(allowance.sharingEnds, now, locale) })}</p>
-            {soon ? <p className="text-warning text-xs">{soon}</p> : null}
+          <div className="text-xs">
+            <p className="text-muted-foreground">{t('settings.models.shared.sharedUntil', { date: day(allowance.sharingEnds, now, locale) })}</p>
+            {soon ? <p className="text-warning">{soon}</p> : null}
           </div>
         ) : null}
       </section>
-      <SettingsSection title={t('settings.models.shared.previewModels')} description={t('settings.models.shared.modelsHint', { name })}>
+      <SettingsSection title={t('settings.models.shared.previewModels')} description={t('settings.models.shared.modelsHint', { name })} className="mt-0">
         <Models view={view} />
       </SettingsSection>
-      <Direct view={view} conn={conn} />
-      <div className="flex flex-col gap-1 text-muted-foreground text-sm">
-        <p>{t('settings.models.shared.trustSummary', { name })}</p>
-        <Fold title={t('settings.models.shared.trustTitle', { name })} testId="shared-trust-open">
-          <div className="flex flex-col gap-2">
-            <TrustParagraphs name={name} />
-          </div>
-        </Fold>
-      </div>
-      <GivenInfo conn={conn} view={view} />
-      {card.replace ? null : <div>{pasteNew}</div>}
-      {replacing ? (
-        <ReplaceInviteDialog
-          id={id}
-          sharerName={name}
-          conn={conn}
-          labelOf={labelOf}
-          onClose={() => setReplacing(false)}
-        />
-      ) : null}
     </>
   )
 }
@@ -204,14 +227,14 @@ function GivenInfo({ conn, view }: { conn: ModelSharingConnection; view: SharedP
   // The sharer's computer answers nobody whose access is over.
   if (view.status === 'stopped' || view.status === 'ended') {
     return (
-      <p className="text-muted-foreground text-sm" data-testid="shared-told-kept">
+      <p className={cn(CARD_ROW, 'text-muted-foreground text-sm')} data-testid="shared-told-kept">
         {t('settings.models.shared.asksKept', { name, items })}
       </p>
     )
   }
   if (view.forgetting) {
     return (
-      <p role="status" className="text-muted-foreground text-sm" data-testid="shared-told-deleting">
+      <p role="status" className={cn(CARD_ROW, 'text-muted-foreground text-sm')} data-testid="shared-told-deleting">
         {t('settings.models.shared.asksDeleting', { name })}
       </p>
     )
@@ -221,7 +244,7 @@ function GivenInfo({ conn, view }: { conn: ModelSharingConnection; view: SharedP
     askSharedProviders(conn, 'takeBackInfo', { id }).catch(() => setFailed(true))
   }
   return (
-    <div className="flex flex-col gap-2 text-sm" data-testid="shared-told">
+    <div className={cn(CARD_ROW, 'flex flex-col gap-1 text-sm')} data-testid="shared-told">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="min-w-0 flex-1 basis-64">{t('settings.models.shared.asksGiven', { name, items })}</p>
         <Button variant="outline" size="sm" onClick={takeBack} data-testid="shared-told-delete">
@@ -297,6 +320,7 @@ function RenameField({ name, isNameTaken, onRename }: SharedProviderPageProps) {
   const taken = given !== name && isNameTaken(given)
   return (
     <NameField
+      beside
       label={t('settings.models.shared.nameLabel')}
       hint={t('settings.models.shared.nameHint')}
       value={draft}

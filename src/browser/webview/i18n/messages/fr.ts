@@ -4238,6 +4238,8 @@ export const fr: Messages = {
   'settings.models.shared.riskTitle': 'N’ajoutez que les modèles de personnes en qui vous avez confiance',
   'settings.models.shared.riskTools': 'Une réponse modifiée peut exécuter des commandes ou modifier des fichiers sur cet ordinateur. Dans une session qui exécute des outils sans vous demander, cela se produit avant que vous ne la voyiez.',
   'settings.models.shared.riskAccept': 'Je comprends le risque et je fais confiance à {name}',
+  'settings.models.shared.missingInfo': 'Pour ajouter ces modèles, acceptez ci-dessus de donner ces informations à {name}.',
+  'settings.models.shared.missingTrust': 'Pour ajouter ces modèles, confirmez ci-dessus que vous faites confiance à {name}.',
   'settings.models.shared.systemSent': '{name} voit aussi le système de cet ordinateur : {system}',
   'settings.models.shared.asksTitle': '{name} demande ces informations',
   'settings.models.shared.asksDevice': 'Il est créé à partir de l’identifiant que votre système d’exploitation attribue à cet ordinateur ; l’identifiant lui-même n’est pas envoyé. Il permet à {name} de savoir si plusieurs personnes utilisent le même ordinateur, même après une réinstallation de {product}. Chaque personne qui partage avec vous reçoit un code différent.',

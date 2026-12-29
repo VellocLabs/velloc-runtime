@@ -109,10 +109,17 @@ describe('adding what somebody shares', () => {
     expect(screen.getByTestId('shared-asks-country').textContent).toContain('Country or region')
     expect(screen.getByTestId('shared-asks-ip').textContent).toContain('IP address')
     expect(screen.queryByTestId('shared-asks-device')).toBeNull()
+    // The ticks may be out of view, so the line beside the button names the one still to be made.
+    const missing = () => screen.getByTestId('shared-add-missing').textContent
+    expect(missing()).toBe('To add these models, agree above to give Sam this information.')
+    await press('shared-asks-agree')
+    expect(missing()).toBe('To add these models, confirm above that you trust Sam.')
+    await press('shared-asks-agree')
     await accept()
     expect(field('shared-asks-agree').checked).toBe(false)
     expect(field('shared-add-confirm').disabled).toBe(true)
     await press('shared-asks-agree')
+    expect(missing()).toBe('')
     await press('shared-add-confirm')
     expect(conn.asked.at(-1)).toEqual(['add', expect.objectContaining({ infoAgreed: true })])
     expect(problem()).toContain('Ask Sam for the link again')

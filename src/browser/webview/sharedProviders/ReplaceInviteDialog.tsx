@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 import { needsAgreement, type AddOutcome } from '../../modelShare/consumer/sharedProvidersState'
 import { isDisplayText } from '../../modelShare/invite/inviteBody'
@@ -16,6 +16,7 @@ import { NameField } from '../modelSharing/fields'
 import { useNow } from '../modelSharing/parts'
 import { useNameDraft } from '../modelSharing/proposedName'
 import type { ModelSharingConnection } from '../modelSharing/useModelSharing'
+import { WideDialogContent } from '../modelSharing/WideDialog'
 import { holdArrivingInvite } from './arrivingInvite'
 import { AskedInfo } from './facts'
 import { InviteField, useInviteReading } from './InviteField'
@@ -94,45 +95,19 @@ export function ReplaceInviteDialog({
     : fromLink ? 'settings.models.shared.replaceFromLink' : 'settings.models.shared.replaceHint'
   return (
     <Dialog open onOpenChange={open => { if (!open && !contacting) onClose() }}>
-      <DialogContent
-        className="max-h-[90vh] overflow-y-auto"
+      <WideDialogContent
         data-testid="shared-replace-dialog"
         {...(arrivedText !== undefined ? { 'data-takes-invite': '' } : {})}
         onInteractOutside={event => event.preventDefault()}
-      >
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={event => {
-            event.preventDefault()
-            void replace()
-          }}
-        >
+        onSubmit={() => void replace()}
+        header={
           <DialogHeader>
             <DialogTitle>{t('settings.models.shared.replaceTitle')}</DialogTitle>
-            <DialogDescription>
-              {t(about, { name: sharerName })}
-            </DialogDescription>
+            <DialogDescription>{t(about, { name: sharerName })}</DialogDescription>
           </DialogHeader>
-          <InviteField reading={reading} hint="" problem={problem} disabled={contacting} autoFocus={!fromLink} />
-          <NameField
-            label={t('settings.models.shared.yourNameLabel')}
-            hint={t('settings.models.shared.yourNameHint', { name: sharerName })}
-            value={own}
-            onChange={setOwn}
-            problem={own.trim() !== '' && !ownFits ? t('settings.models.shared.yourNameTooLong') : null}
-            testId="shared-your-name"
-          />
-          {readable ? (
-            <AskedInfo
-              name={sharerName}
-              asks={readable.asks}
-              cannotTell={readable.cannotTell}
-              agreed={infoAgreed}
-              disabled={contacting}
-              onAgree={yes => setInfoFor(yes ? text : '')}
-            />
-          ) : null}
-          <DialogFooter className="flex-wrap items-center">
+        }
+        footer={
+          <>
             <span role="status" className="mr-auto text-muted-foreground text-sm">
               {contacting ? t('settings.models.shared.contacting', { name: sharerName }) : null}
             </span>
@@ -152,17 +127,32 @@ export function ReplaceInviteDialog({
             >
               {t('settings.models.cancel')}
             </Button>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={!asksMet || contacting || !ownFits}
-              data-testid="shared-replace-confirm"
-            >
+            <Button type="submit" size="sm" disabled={!asksMet || contacting || !ownFits} data-testid="shared-replace-confirm">
               {t('settings.models.shared.replaceConfirm')}
             </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
+          </>
+        }
+      >
+        <InviteField reading={reading} hint="" problem={problem} disabled={contacting} autoFocus={!fromLink} />
+        <NameField
+          label={t('settings.models.shared.yourNameLabel')}
+          hint={t('settings.models.shared.yourNameHint', { name: sharerName })}
+          value={own}
+          onChange={setOwn}
+          problem={own.trim() !== '' && !ownFits ? t('settings.models.shared.yourNameTooLong') : null}
+          testId="shared-your-name"
+        />
+        {readable ? (
+          <AskedInfo
+            name={sharerName}
+            asks={readable.asks}
+            cannotTell={readable.cannotTell}
+            agreed={infoAgreed}
+            disabled={contacting}
+            onAgree={yes => setInfoFor(yes ? text : '')}
+          />
+        ) : null}
+      </WideDialogContent>
     </Dialog>
   )
 }

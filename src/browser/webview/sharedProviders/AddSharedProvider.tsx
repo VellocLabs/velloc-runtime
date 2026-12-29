@@ -17,15 +17,16 @@ import { needsAgreement, type AddOutcome, type InvitePreview } from '../../model
 import { isDisplayText } from '../../modelShare/invite/inviteBody'
 import { SHARE_NAME_MAX } from '../../modelShare/wire'
 import { useLocale, useT } from '../i18n'
+import type { MessageKey } from '../i18n/messages/en'
 import { DirectSwitch } from '../modelSharing/DirectSwitch'
 import { NameField } from '../modelSharing/fields'
 import { Fold, useNow } from '../modelSharing/parts'
 import { useNameDraft } from '../modelSharing/proposedName'
 import { day, listed } from '../modelSharing/sharingFormat'
 import type { ModelSharingConnection } from '../modelSharing/useModelSharing'
-import { Halves, WideDialogContent } from '../modelSharing/WideDialog'
+import { FieldPair, WideDialogContent } from '../modelSharing/WideDialog'
 import { SettingsNotice } from '../settings/SettingsSubpageLayout'
-import { AllowanceLines, AskedInfo, TrustParagraphs } from './facts'
+import { AllowanceLine, AskedInfo, TrustParagraphs } from './facts'
 import { holdArrivingInvite, sameInvite, type ArrivedInvite } from './arrivingInvite'
 import { InviteField, useInviteReading } from './InviteField'
 import { inviteProblem, refusalText } from './sharedTexts'
@@ -122,6 +123,10 @@ export function AddSharedProvider({
   const problem = preview && !preview.ok
     ? inviteProblem(preview, preview.providerId === undefined ? undefined : labelOf(preview.providerId), words)
     : refused?.text === text ? refused.said : null
+  /** Which tick is still to be made: it may be out of view. */
+  const missing: MessageKey | null = !readable || readable.cannotTell.length > 0 ? null
+    : !asksMet ? 'settings.models.shared.missingInfo'
+    : accepted ? null : 'settings.models.shared.missingTrust'
   const fromLink = arrived !== undefined && sameInvite(arrived.text, text)
   const origin = t(arrived?.fromClipboard ? 'settings.models.shared.linkCopied' : 'settings.models.shared.linkOpened')
   return (
@@ -149,8 +154,10 @@ export function AddSharedProvider({
         }
         footer={
           <>
-            <span role="status" className="mr-auto text-muted-foreground text-sm">
-              {contacting && readable ? t('settings.models.shared.contacting', { name: readable.sharerName }) : null}
+            <span role="status" className="me-auto min-w-0 flex-1 basis-56 text-muted-foreground text-sm" data-testid="shared-add-missing">
+              {!readable ? null
+                : contacting ? t('settings.models.shared.contacting', { name: readable.sharerName })
+                : missing ? t(missing, { name: readable.sharerName }) : null}
             </span>
             <Button type="button" variant="outline" size="sm" disabled={contacting} onClick={onCancel} data-testid="shared-add-cancel">
               {t('settings.models.cancel')}
@@ -174,43 +181,41 @@ export function AddSharedProvider({
         {arrived ? <Announced key={arrived.seq} text={origin} /> : null}
         {readable ? (
           <>
-            <Halves>
-              <Preview preview={readable} now={now} />
-              <div className="flex min-w-0 flex-col gap-5">
-                <NameField
-                  label={t('settings.models.shared.nameLabel')}
-                  hint={t('settings.models.shared.nameHint')}
-                  value={names.provider}
-                  maxLength={PROVIDER_NAME_MAX}
-                  onChange={names.setProvider}
-                  problem={nameProblem}
-                  placeholder={readable.sharerName}
-                  testId="shared-provider-name"
-                />
-                <NameField
-                  label={t('settings.models.shared.yourNameLabel')}
-                  hint={t('settings.models.shared.yourNameHint', { name: readable.sharerName })}
-                  value={names.own}
-                  onChange={names.setOwn}
-                  problem={ownProblem}
-                  testId="shared-your-name"
-                />
-                <AskedInfo
-                  name={readable.sharerName}
-                  asks={readable.asks}
-                  cannotTell={readable.cannotTell}
-                  agreed={infoAgreed}
-                  disabled={contacting}
-                  onAgree={yes => setInfoFor(yes ? text : '')}
-                />
-                <DirectSwitch
-                  on={direct}
-                  hint={t('settings.models.shared.directHint', { name: readable.sharerName })}
-                  disabled={contacting}
-                  onChange={setDirect}
-                />
-              </div>
-            </Halves>
+            <Preview preview={readable} now={now} />
+            <FieldPair>
+              <NameField
+                label={t('settings.models.shared.nameLabel')}
+                hint={t('settings.models.shared.nameHint')}
+                value={names.provider}
+                maxLength={PROVIDER_NAME_MAX}
+                onChange={names.setProvider}
+                problem={nameProblem}
+                placeholder={readable.sharerName}
+                testId="shared-provider-name"
+              />
+              <NameField
+                label={t('settings.models.shared.yourNameLabel')}
+                hint={t('settings.models.shared.yourNameHint', { name: readable.sharerName })}
+                value={names.own}
+                onChange={names.setOwn}
+                problem={ownProblem}
+                testId="shared-your-name"
+              />
+            </FieldPair>
+              <AskedInfo
+                name={readable.sharerName}
+                asks={readable.asks}
+                cannotTell={readable.cannotTell}
+                agreed={infoAgreed}
+                disabled={contacting}
+                onAgree={yes => setInfoFor(yes ? text : '')}
+              />
+              <DirectSwitch
+                on={direct}
+                hint={t('settings.models.shared.directHint', { name: readable.sharerName })}
+                disabled={contacting}
+                onChange={setDirect}
+              />
             <Risk
               name={readable.sharerName}
               accepted={accepted}
@@ -307,7 +312,7 @@ function Preview({ preview, now }: { preview: Readable; now: number }) {
           {more > 0 ? t('settings.models.shared.previewMoreModels', { names, count: more }) : names}
         </Row>
         <Row label={t('settings.models.shared.previewAllowance')}>
-          <AllowanceLines units={preview.perDay} />
+          <AllowanceLine units={preview.perDay} />
         </Row>
         {preview.sharingEnds > 0 ? (
           <Row label={t('settings.models.shared.previewEnds')}>{day(preview.sharingEnds, now, locale)}</Row>

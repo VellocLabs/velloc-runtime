@@ -49,12 +49,12 @@ export function Fold({ title, children, testId, className }: { title: string; ch
   )
 }
 
-/** How much of `limit` is used; full and over it, in the warning colour. */
-export function UseBar({ used, limit, text, title }: { used: number; limit: number; text: string; title?: string }) {
+/** How much of `limit` is used; full and over it, in the warning colour. `stacked` has the figure above the bar. */
+export function UseBar({ used, limit, text, title, stacked = false }: { used: number; limit: number; text: string; title?: string; stacked?: boolean }) {
   const full = used >= limit
   const share = limit > 0 ? Math.min(100, (used / limit) * 100) : 100
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1" title={title}>
+    <div className={stacked ? 'flex flex-col-reverse gap-1.5' : 'flex flex-wrap items-center gap-x-3 gap-y-1'} title={title}>
       <div
         role="progressbar"
         aria-label={text}
@@ -62,11 +62,11 @@ export function UseBar({ used, limit, text, title }: { used: number; limit: numb
         aria-valuemax={limit}
         aria-valuenow={Math.min(used, limit)}
         aria-valuetext={text}
-        className="h-1.5 min-w-24 flex-1 overflow-hidden rounded-full bg-muted"
+        className={cn('h-1.5 overflow-hidden rounded-full bg-muted', !stacked && 'min-w-24 flex-1')}
       >
         <div className={cn('h-full rounded-full', full ? 'bg-warning' : 'bg-primary')} style={{ width: `${share}%` }} />
       </div>
-      <span className={cn('text-xs tabular-nums', full ? 'text-warning' : 'text-muted-foreground')}>{text}</span>
+      <span className={cn('text-xs tabular-nums', stacked && 'text-end', full ? 'text-warning' : 'text-muted-foreground')}>{text}</span>
     </div>
   )
 }

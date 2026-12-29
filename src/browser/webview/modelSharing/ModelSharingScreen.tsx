@@ -14,6 +14,7 @@ import type { ModelSharingState } from '../../modelShare/modelSharingState'
 import { useT } from '../i18n'
 import { getSystemPrefs } from '../nexusBridgeActions'
 import type { SettingsSectionId } from '../settings/settingsNav'
+import { SettingsCard } from '../settings/SettingsSubpageLayout'
 import { DirectSwitch } from './DirectSwitch'
 import { Fold, useNow } from './parts'
 import { SharedGroup, type OpenShare } from './SharedGroup'
@@ -148,13 +149,15 @@ function Direct({ on, conn }: { on: boolean; conn: ModelSharingConnection }) {
   const t = useT()
   const { act, busy, failed } = useSharingAct(conn)
   return (
-    <DirectSwitch
-      on={on}
-      hint={t('modelSharing.directHint')}
-      disabled={busy}
-      failed={failed !== null}
-      onChange={next => void act('setDirect', { on: next })}
-    />
+    <SettingsCard className="px-4 py-3.5">
+      <DirectSwitch
+        on={on}
+        hint={t('modelSharing.directHint')}
+        disabled={busy}
+        failed={failed !== null}
+        onChange={next => void act('setDirect', { on: next })}
+      />
+    </SettingsCard>
   )
 }
 

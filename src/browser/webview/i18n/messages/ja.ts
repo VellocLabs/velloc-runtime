@@ -4141,6 +4141,8 @@ export const ja: Messages = {
   'settings.models.shared.riskTitle': '信頼できる人のモデルだけを追加してください',
   'settings.models.shared.riskTools': '書き換えられた返答は、このコンピューターでコマンドを実行したりファイルを編集したりできます。確認せずにツールを実行するセッションでは、あなたが目にする前にそれが起こります。',
   'settings.models.shared.riskAccept': 'リスクを理解し、{name} さんを信頼します',
+  'settings.models.shared.missingInfo': 'モデルを追加するには、上で {name} さんに情報を渡すことに同意してください。',
+  'settings.models.shared.missingTrust': 'モデルを追加するには、上で {name} さんを信頼することを確認してください。',
   'settings.models.shared.systemSent': '{name} さんには、このコンピューターのシステムも表示されます: {system}',
   'settings.models.shared.asksTitle': '{name} さんは次の情報を求めています',
   'settings.models.shared.asksDevice': 'OS がこのコンピューターに付けた識別子から作られます。識別子そのものは送信されません。{name} さんは、{product} を再インストールした後でも、複数の人が同じコンピューターを使っていることが分かります。共有してくれる相手ごとに異なるコードになります。',
