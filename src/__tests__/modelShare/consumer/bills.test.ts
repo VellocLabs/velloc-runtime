@@ -333,7 +333,7 @@ describe('while bills stop nothing', () => {
   })
 
   it('figures that do not match are counted, signed, and told nobody', async () => {
-    await exchange(5_000_000)
+    await exchange(1_000_000)
     expect(book()).toMatchObject({ dispute: null, total: { seq: 1 } })
     const run = await exchange()
     expect(run.events.at(-1)?.type).toBe('finish')
