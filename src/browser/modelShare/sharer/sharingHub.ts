@@ -19,6 +19,7 @@ import type { RuntimeContext, TopicProvider } from '../../runtimeHub/types'
 import { wireError } from '../../runtimeProtocol'
 import { createWebSocketTransport, type SocketSurface } from '../../runtimeTransport'
 import { base64UrlDecode, base64UrlEncode } from '../base64url'
+import { watchRelay } from '../relayBeat'
 import type { DirectConnection } from '../direct/directSocket'
 import { isDescription } from '../direct/peerWire'
 import { MODE_REDEEM, acceptSharerChannel, type ChannelMode, type PeerSecret } from '../channel'
@@ -30,8 +31,9 @@ import {
   MODEL_SHARE_FORGET_INFO_ACTION,
   MODEL_SHARE_LEAVE_ACTION,
   MODEL_SHARE_OFFER_TOPIC,
+  modelShareReplyTopic,
+  MODEL_SHARE_SIGN_ACTION,
   MODEL_SHARE_STREAM_CANCEL_ACTION,
-  MODEL_SHARE_STREAM_READ_ACTION,
   MODEL_SHARE_STREAM_START_ACTION,
   readRedeemRequest,
   type ModelShareOffer,
@@ -126,6 +128,8 @@ export type SharingHub = {
 }
 
 export type LegWay = 'relay' | 'direct'
+/** Unsent bytes of a connection beyond which nothing is pushed to it; far below where the broker drops events. */
+const PUSH_BACKLOG_BYTES = 128 * 1024
 type Leg = { id: string; way: LegWay; socket: SocketSurface; handle: ConnectionHandle; deviceKey: string }
 
 /** Contract: the sharing hub's handlers get nothing of this machine; reading any of it is a mistake that throws. */
@@ -215,6 +219,12 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     project: (_id, conn) => offerFor(conn.peer),
   }
   broker.registerProvider(offerTopic)
+  broker.registerProvider({
+    matches: id => id.startsWith(modelShareReplyTopic('')),
+    // Security: a reply goes to the connection that asked for it, and to no other of any person.
+    authorize: (id, conn) => conn.peer !== undefined && id === modelShareReplyTopic(conn.connectionId),
+    async *snapshot() {},
+  })
 
   registry.registerCapability({
     cap: MODEL_SHARE_CAPABILITY,
@@ -225,16 +235,16 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       [MODEL_SHARE_DIRECT_ACTION]: { scope: 'observe', stability: 'beta', guard: payload => isDescription((payload as { offer?: unknown } | null)?.offer) },
       // The credential decides what these may do, not the scope: every connection here has the lowest.
       [MODEL_SHARE_STREAM_START_ACTION]: { scope: 'observe', stability: 'beta' },
-      [MODEL_SHARE_STREAM_READ_ACTION]: { scope: 'observe', stability: 'beta' },
       [MODEL_SHARE_STREAM_CANCEL_ACTION]: { scope: 'observe', stability: 'beta' },
+      [MODEL_SHARE_SIGN_ACTION]: { scope: 'observe', stability: 'beta' },
     },
     handle: async request => {
       const { peer } = request.conn
       if (peer !== undefined) {
         const caller = { connectionId: request.conn.connectionId, credentialId: peer, signal: request.signal }
         if (request.route.act === MODEL_SHARE_STREAM_START_ACTION) return requests.start(caller, request.payload)
-        if (request.route.act === MODEL_SHARE_STREAM_READ_ACTION) return requests.read(caller, request.payload)
         if (request.route.act === MODEL_SHARE_STREAM_CANCEL_ACTION) return requests.cancel(caller, request.payload)
+        if (request.route.act === MODEL_SHARE_SIGN_ACTION) return requests.sign(caller, request.payload)
         if (request.route.act === MODEL_SHARE_DIRECT_ACTION) return answerDirect(peer, (request.payload as { offer: string }).offer)
         if (request.route.act === MODEL_SHARE_FORGET_INFO_ACTION) {
           // The answer is given once it is off the disk.
@@ -264,7 +274,12 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     bootstrap: () => undefined,
     now: nowMs,
     log,
-    onConnectionClosed: info => requests.connectionEnded(info.connectionId),
+    // Nobody pings through the relay: each end watches its own way there. A direct connection notices by itself that it is over.
+    heartbeatTimeoutMs: Infinity,
+    onConnectionClosed: info => {
+      requests.connectionEnded(info.connectionId)
+      broker.dropTopic(modelShareReplyTopic(info.connectionId))
+    },
   })
 
   // ---- what a change means for those connected -----------------------------------
@@ -323,6 +338,16 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     takeSpot: takeSpotFor,
     endReply: endReplyOf,
     providerAnswered,
+    replyPath: connectionId => {
+      const topic = modelShareReplyTopic(connectionId)
+      const leg = Array.from(legs).find(({ handle }) => handle.info()?.connectionId === connectionId)
+      if (!leg || !broker.subscribersOf(topic).includes(connectionId)) return null
+      return {
+        relayed: leg.way === 'relay',
+        isBehind: () => leg.socket.bufferedAmount > PUSH_BACKLOG_BYTES,
+        push: part => void broker.publish(topic, part),
+      }
+    },
     endAccess,
     now: nowMs,
     log,
@@ -485,6 +510,12 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     const { socket, handshake } = acceptSharerChannel(under, { longTermKey: store.longTermKey, lookup })
     sockets.add(socket)
     socket.addEventListener('close', () => sockets.delete(socket))
+    if (only === undefined) {
+      watchRelay(under, () => {
+        const connectionId = Array.from(legs).find(leg => leg.socket === socket)?.handle.info()?.connectionId
+        return connectionId !== undefined && requests.isServing(connectionId)
+      })
+    }
     handshake.then(
       peer => {
         // A closed socket fires no more `close`, so nothing would take its leg away.

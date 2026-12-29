@@ -137,6 +137,7 @@ type Client = Dialled & {
   frames: Frame[]
   request(route: string, payload?: unknown): Promise<ResFrame>
   offers(): EvtFrame[]
+  replies(): EvtFrame[]
 }
 const connect = (person: Person, hello: Partial<HelloFrame> = {}): Client => {
   const dialled = dial({ kind: 'credential', credentialId: base64UrlDecode(person.id)!, deviceKey: person.device.keys.privateKey })
@@ -158,13 +159,17 @@ const connect = (person: Person, hello: Partial<HelloFrame> = {}): Client => {
       })
       return res!
     },
-    offers: () => frames.filter((frame): frame is EvtFrame => frame.kind === 'evt'),
+    offers: () => frames.filter((frame): frame is EvtFrame => frame.kind === 'evt' && frame.topic === 'modelShare/offer'),
+    // Subscribing brings an empty one first.
+    replies: () => frames.filter((frame): frame is EvtFrame => frame.kind === 'evt' && frame.topic.startsWith('modelShare/reply/') && frame.payload !== null),
   }
 }
 const ready = async (person: Person): Promise<Client & { welcome: WelcomeFrame }> => {
   const client = connect(person)
   await until(() => expect(client.frames.some(frame => frame.kind === 'welcome')).toBe(true))
-  return { ...client, welcome: client.frames[0] as WelcomeFrame }
+  const welcome = client.frames[0] as WelcomeFrame
+  await client.request('topics.subscribe', { topics: [{ topic: `modelShare/reply/${welcome.connectionId}` }] })
+  return { ...client, welcome }
 }
 const closedWith = async (client: Dialled, reason: string): Promise<void> => {
   await until(() => expect(client.seen.closes).toHaveLength(1))
@@ -233,13 +238,13 @@ describe('what a consumer can reach', () => {
     const { welcome } = await ready(await join())
     expect(welcome.bootstrap).toBeUndefined()
     expect(welcome.scope).toEqual({ mode: 'observe', sessions: [] })
-    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave', 'forgetInfo', 'direct', 'streamStart', 'streamRead', 'streamCancel'] }])
+    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave', 'forgetInfo', 'direct', 'streamStart', 'streamCancel', 'sign'] }])
   })
 
   it('is this closed list', () => {
     expect(hub.registry.capabilities()).toEqual(['modelShare'])
     expect(hub.registry.publicSurface()).toEqual(
-      ['direct', 'forgetInfo', 'leave', 'streamCancel', 'streamRead', 'streamStart'].map(act => ({ route: `modelShare.${act}`, stability: 'beta' })),
+      ['direct', 'forgetInfo', 'leave', 'sign', 'streamCancel', 'streamStart'].map(act => ({ route: `modelShare.${act}`, stability: 'beta' })),
     )
   })
 
@@ -556,17 +561,16 @@ describe('a provider this person removed', () => {
 describe('a model request over a connection', () => {
   const ask = (row: string) => ({ id: mint(16), request: { row, messages: [{ role: 'user', content: 'Hello' }] } })
 
-  it('is offered, sent, read to its end and counted', async () => {
+  it('is offered, sent, answered to its end and counted', async () => {
     const { row } = LARGE
     const client = await ready(await join())
     await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
     await until(() => expect(lastOffer(client).models).toMatchObject([{ row, displayName: 'Acme Large' }]))
-    const started = await client.request('modelShare.streamStart', ask(row))
-    expect(started).toMatchObject({ ok: true, result: { ok: true } })
-    const { stream } = (started as { result: { stream: string } }).result
+    const asked = ask(row)
+    expect(await client.request('modelShare.streamStart', asked)).toMatchObject({ ok: true, result: { ok: true } })
     provider.calls[0]!.push([textDelta('Hi'), usageDelta(1_000_000, 1_000_000)], true)
-    const read = await client.request('modelShare.streamRead', { stream })
-    expect(read).toMatchObject({ ok: true, result: { done: true, chunks: [textDelta('Hi'), { type: 'message_delta' }] } })
+    await until(() => expect(client.replies()).toHaveLength(1))
+    expect(client.replies()[0]!.payload).toMatchObject({ id: asked.id, seq: 0, done: true, chunks: [textDelta('Hi'), { type: 'message_delta' }] })
     // Three dollars, the whole of this person's day.
     await until(() => expect(lastOffer(client).usedPercent).toBe(100))
     expect((await client.request('modelShare.streamStart', ask(row)))).toMatchObject({ result: { ok: false, refusal: 'allowance_used' } })
@@ -594,13 +598,22 @@ describe('a model request over a connection', () => {
     expect(hub.refusing()).toHaveLength(1)
   })
 
+  it('is pushed to nobody but the connection that asked', async () => {
+    const person = await join()
+    const one = await ready(person)
+    const two = await ready(await join())
+    const topic = `modelShare/reply/${one.welcome.connectionId}`
+    expect(refusedCode(await two.request('topics.subscribe', { topics: [{ topic }] }))).toBe('forbidden_scope')
+    expect(await one.request('topics.subscribe', { topics: [{ topic }] })).toMatchObject({ ok: true })
+  })
+
   it('belongs to its connection and ends with it', async () => {
     const { row } = LARGE
     const first = await ready(await join())
     const second = await ready(await join())
-    const { stream } = ((await first.request('modelShare.streamStart', ask(row))) as { result: { stream: string } }).result
-    expect(refusedCode(await second.request('modelShare.streamRead', { stream }))).toBe('not_found')
-    await second.request('modelShare.streamCancel', { stream })
+    const asked = ask(row)
+    await first.request('modelShare.streamStart', asked)
+    await second.request('modelShare.streamCancel', { id: asked.id })
     expect(provider.calls[0]!.cancelled).toBe(false)
     first.socket.close(1000)
     await until(() => expect(provider.calls[0]!.cancelled).toBe(true))

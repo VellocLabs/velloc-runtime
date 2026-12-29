@@ -53,8 +53,16 @@ export function fakeRelay(hub: () => SharingHub): FakeRelay {
       relay.onLink?.(link)
       const inner = link.tamper
       link.tamper = (from, message, index) => {
+        if (from === 'sharer' && message === 'ping') {
+          link.inject('sharer', 'pong')
+          return []
+        }
         if (from === 'sharer' || typeof message !== 'string') return inner ? inner(from, message, index) : [message]
-        const said = message === 'ping' ? null : (JSON.parse(message) as { t: string; value: string; where?: true })
+        if (message === 'ping') {
+          link.inject('consumer', 'pong')
+          return []
+        }
+        const said = (JSON.parse(message) as { t: string; value: string; where?: true })
         if (said?.t === 'knock') {
           relay.knocks.push(said.value)
           if (said.where) relay.asked += 1
@@ -104,7 +112,7 @@ export async function sharerRig(limits: Partial<ShareRequestLimits> = {}, answer
     record: () => undefined,
     ...(answerDirect ? { answerDirect } : {}),
     ...(enforceBills !== undefined ? { enforceBills } : {}),
-    requestLimits: { ...SHARE_REQUEST_LIMITS, waitMs: 50, readWaitMs: 50, gatherMs: 1, ...limits },
+    requestLimits: { ...SHARE_REQUEST_LIMITS, waitMs: 50, gatherMs: 1, relayedPartMs: 1, ...limits },
   })
   const publicKey = store.longTermKey.publicKey
   return {

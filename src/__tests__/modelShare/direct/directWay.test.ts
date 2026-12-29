@@ -72,6 +72,15 @@ describe('the way between two computers', () => {
     expect(relayLink().sent.consumer).toHaveLength(carried)
   })
 
+  it('takes the signature for a reply at once when it is direct', async () => {
+    const ledger = () => sharer.store.state.credentials[0]!.ledger
+    id = await addShared(sharer, consumer)
+    await isDirect()
+    await answered('Hello', 0)
+    await until(() => expect(ledger()).toMatchObject({ signed: { seq: 1 }, lines: [] }))
+    expect(consumer.store.get(id)!.bills.total.seq).toBe(1)
+  })
+
   it('is the relay when the computers cannot reach each other, without a second try soon', async () => {
     net.reachable = false
     id = await addShared(sharer, consumer)
@@ -256,6 +265,24 @@ describe('a direct connection that is held', () => {
     await until(() => expect(sharer.relay.links).toHaveLength(before + 1))
     await quiet(60)
     expect(sharer.relay.links).toHaveLength(before + 1)
+  })
+
+  it('is tried without keeping the unused connection through the relay for ever', async () => {
+    net.reachable = false
+    consumer.service.dispose()
+    consumer = await consumerRig(sharer, {
+      openDirect: () => reachDirectly(RELAY_BASE, net.open),
+      timeouts: { openMs: 1000, pairMs: 1000, replyMs: 1000, idleMs: 150, keep: { soon: 5, steps: [20] } },
+    })
+    id = await addShared(sharer, consumer)
+    const link = relayLink()
+    const failing = setInterval(() => net.cut(), 5)
+    try {
+      await until(() => expect(net.requests.length).toBeGreaterThan(2))
+      await until(() => expect(link.consumer.readyState).toBe(3))
+    } finally {
+      clearInterval(failing)
+    }
   })
 
   it('is made again without a request when it is lost', async () => {

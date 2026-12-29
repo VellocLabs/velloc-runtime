@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { SharedModelExchange } from '../../../models/drivers/sharedModelStream'
 import type { DriverStreamEvent } from '../../../models/drivers/driverTypes'
 import { failureEvent, type SharedFailure } from '../../../browser/modelShare/consumer/failures'
+import { RELAY_BEAT_MS } from '../../../browser/modelShare/relayBeat'
 import { SHARE_REFUSALS, SHARE_STREAM_FAILURES } from '../../../browser/modelShare/wire'
+import { TopicBroker } from '../../../browser/runtimeHub/TopicBroker'
 import { revoke, setPaused } from '../../../browser/modelShare/sharer/people'
 import { classifyProviderConnectivityIssue, ProviderApiError } from '../../../utils/providerConnectivity'
 import { sharedFailureOf } from '../../../utils/sharedProviderFailure'
@@ -62,6 +64,150 @@ describe('a request to a shared model', () => {
     expect(run.events.filter(event => event.type === 'text_delta').map(event => (event as { text: string }).text).join('')).toBe('Hi there')
     expect(run.events.at(-1)).toMatchObject({ type: 'finish', finishReason: 'stop', usage: { promptTokens: 10, completionTokens: 2 } })
     expect(status()).toBe('online')
+  })
+
+  it('is asked for once while its parts arrive', async () => {
+    const run = ask()
+    const upstream = await call()
+    const words = ['One ', 'two ', 'three ', 'four ']
+    upstream.push([textDelta(words[0]!)])
+    const text = () => run.events.map(event => (event.type === 'text_delta' ? event.text : '')).join('')
+    await until(() => expect(text()).toBe(words[0]))
+    const sent = { consumer: 0, sharer: 0 }
+    const link = sharer.relay.links.at(-1)!
+    const pass = link.tamper
+    link.tamper = (from, message, index) => {
+      sent[from] += 1
+      return pass ? pass(from, message, index) : [message]
+    }
+    for (const [index, word] of words.slice(1).entries()) {
+      upstream.push([textDelta(word)])
+      await until(() => expect(text()).toBe(words.slice(0, index + 2).join('')))
+    }
+    expect(sent).toEqual({ consumer: 0, sharer: 3 })
+    upstream.push([usageDelta(10, 2)], true)
+    await run.ended
+    expect(run.events.at(-1)).toMatchObject({ type: 'finish' })
+    expect(text()).toBe(words.join(''))
+  })
+
+  it('takes few messages however many pieces the provider writes', async () => {
+    await sharer.dispose()
+    consumer.service.dispose()
+    sharer = await sharerRig({ relayedPartMs: 30_000 })
+    consumer = await consumerRig(sharer)
+    id = await addShared(sharer, consumer)
+    const run = ask()
+    const upstream = await call()
+    const sent = { consumer: 0, sharer: 0 }
+    const link = sharer.relay.links.at(-1)!
+    const pass = link.tamper
+    link.tamper = (from, message, index) => {
+      sent[from] += 1
+      return pass ? pass(from, message, index) : [message]
+    }
+    for (let pieces = 0; pieces < 40; pieces += 1) {
+      upstream.push([textDelta('x')])
+      await quiet(10)
+    }
+    expect(sent).toEqual({ consumer: 0, sharer: 0 })
+    upstream.push([usageDelta(10, 2)], true)
+    await run.ended
+    expect(run.events.map(event => (event.type === 'text_delta' ? event.text : '')).join('')).toBe('x'.repeat(40))
+    await quiet(50)
+    // The signature.
+    expect(sent.consumer).toBe(1)
+    // The reply, what is left of the allowance, and the answer to the signature.
+    expect(sent.sharer).toBeLessThanOrEqual(3)
+  })
+
+  it('goes on however long the model is silent, and nothing but the relay is asked meanwhile', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await sharer.dispose()
+      consumer.service.dispose()
+      sharer = await sharerRig()
+      consumer = await consumerRig(sharer)
+      id = await addShared(sharer, consumer)
+      const run = ask()
+      const upstream = await call()
+      await until(() => expect(run.answered).toBe(true))
+      const link = sharer.relay.links.at(-1)!
+      const pass = link.tamper!
+      const sent = { asked: 0, forwarded: 0 }
+      link.tamper = (from, message, index) => {
+        sent[message === 'ping' ? 'asked' : 'forwarded'] += 1
+        return pass(from, message, index)
+      }
+      for (let beat = 0; beat < 7; beat += 1) {
+        sharer.clock.ms += RELAY_BEAT_MS
+        vi.advanceTimersByTime(RELAY_BEAT_MS)
+        await quiet(5)
+      }
+      expect(sent.forwarded).toBe(0)
+      expect(sent.asked).toBeGreaterThanOrEqual(6)
+      upstream.push([textDelta('Done'), usageDelta(1, 1)], true)
+      await run.ended
+      expect(run.events.at(-1)?.type).toBe('finish')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('is whole once its text is, also when the provider closes later or the connection ends first', async () => {
+    const run = ask()
+    const upstream = await call()
+    upstream.push([textDelta('Hi'), usageDelta(1, 1)])
+    await until(() => expect(run.events.at(-1)?.type).toBe('finish'))
+    upstream.push([], true)
+    await run.ended
+    expect(status()).toBe('online')
+
+    const second = ask()
+    ;(await call(1)).push([textDelta('Hi'), usageDelta(1, 1)])
+    await until(() => expect(second.events.at(-1)?.type).toBe('finish'))
+    sharer.relay.links.at(-1)!.cut()
+    await second.ended
+    expect(second.events.at(-1)?.type).toBe('finish')
+  })
+
+  it('fails at once when a part cannot be passed on', async () => {
+    const ended = consumer.service.source.run({ providerId: id, model: MODEL_ROW, messages: [{ role: 'user', content: 'Hello' }] }, MODEL_ROW, {
+      signal: new AbortController().signal,
+      checkOutgoing: () => undefined,
+      answered: () => undefined,
+      push: events => { if (events.some(event => event.type === 'text_delta')) throw new Error('cannot be restored') },
+    })
+    const upstream = await call()
+    upstream.push([textDelta('Hi')])
+    await ended
+    await until(() => expect(upstream.cancelled).toBe(true))
+  })
+
+  it('is given up when nothing comes for very long, and the sharer is told', async () => {
+    consumer.service.dispose()
+    consumer = await consumerRig(sharer, { timeouts: { silentMs: 60 } })
+    id = await addShared(sharer, consumer)
+    const run = ask()
+    const upstream = await call()
+    await run.ended
+    expect(failureOf(run)?.kind).toBe('sharer_offline')
+    await until(() => expect(upstream.cancelled).toBe(true))
+  })
+
+  it('fails when a part of it was lost, and is never shown as whole', async () => {
+    const run = ask()
+    const upstream = await call()
+    upstream.push([textDelta('One')])
+    await until(() => expect(run.events).toHaveLength(1))
+    const publish = vi.spyOn(TopicBroker.prototype, 'publish').mockReturnValueOnce(0)
+    upstream.push([textDelta('lost')])
+    await until(() => expect(publish.mock.results.length).toBeGreaterThan(0))
+    publish.mockRestore()
+    upstream.push([usageDelta(10, 2)], true)
+    await run.ended
+    expect(failureOf(run)?.kind).toBe('sharer_offline')
+    expect(run.events.some(event => event.type === 'finish')).toBe(false)
   })
 
   it('says nothing of this machine\u2019s provider, session or context', async () => {
@@ -236,12 +382,16 @@ describe('a connection used again', () => {
     const pass = link.tamper ?? ((_from, message) => [message])
     const runs = [ask()]
     await until(() => expect(runs[0]!.answered).toBe(true))
-    // No answer comes back from here on, so a second request that pinged first would wait.
-    link.tamper = (from, message, index) => (from === 'sharer' ? [] : pass(from, message, index))
+    let asked = 0
+    link.tamper = (from, message, index) => {
+      if (message === 'ping') asked += 1
+      return from === 'sharer' ? [] : pass(from, message, index)
+    }
     runs.push(ask())
     await call(1)
     link.cut()
     await Promise.all(runs.map(run => run.ended))
+    expect(asked).toBe(0)
     expect(sharer.relay.links.at(-1)).toBe(link)
   })
 })

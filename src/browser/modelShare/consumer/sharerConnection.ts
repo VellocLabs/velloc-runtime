@@ -18,9 +18,10 @@
 import { connectRuntime, RuntimeConnectionClosedError, isRuntimeRequestError, type RuntimeConnection } from '../../runtimeClient'
 import { SYS_PING_ROUTE, type RouteKey } from '../../runtimeProtocol'
 import { createWebSocketTransport, type SocketSurface } from '../../runtimeTransport'
+import { RELAY_BEAT_MS, askRelay, watchRelay } from '../relayBeat'
 import { base64UrlDecode } from '../base64url'
 import { ChannelFailure, openConsumerChannel } from '../channel'
-import { MODEL_SHARE_DIRECT_ACTION, MODEL_SHARE_OFFER_TOPIC, type ModelShareOffer } from '../wire'
+import { MODEL_SHARE_DIRECT_ACTION, MODEL_SHARE_OFFER_TOPIC, modelShareReplyTopic, type ModelShareOffer } from '../wire'
 import { readOffer } from './offerReader'
 import { LinkError, failureOfClose, type LinkFailure } from './relayDial'
 
@@ -60,14 +61,19 @@ export type SharerConnectionOptions = {
 
 export type LinkWay = 'relay' | 'direct'
 
+export type ReplyTaker = { part(part: unknown): void; ended(failure: LinkFailure): void }
+
 export type LiveConnection = {
   way: LinkWay
-  request(action: string, payload: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>
-  /** Resolves when the sharer answers. */
+  /** One not answered in time ends the connection, unless it `mayWait`. */
+  request(action: string, payload: unknown, options: { timeoutMs: number; signal?: AbortSignal; mayWait?: boolean }): Promise<unknown>
+  /** Hands over every part, unread, of the reply to the request `id`, or that the connection ended; returns how to stop that. */
+  onReply(id: string, taker: ReplyTaker): () => void
+  /** Resolves when the other end answers: the sharer, or the relay for the way to it. */
   ping(): Promise<void>
   /**
-   * Resolves when the sharer was heard a moment ago, or answers now. Also
-   * while another request is under way: that one finds a dead connection.
+   * Resolves when the sharer was heard a moment ago, or `ping` is answered now.
+   * Also while another request or reply is under way: that one finds a dead connection.
    */
   ensureAlive(): Promise<void>
   /** The last offer, or the first one that is still to come. Rejects with a `LinkError`. */
@@ -86,18 +92,19 @@ export type SharerConnection = {
   close(): void
 }
 
-const IDLE_MS = 60_000
+/** Making a connection counts for more at the relay than many messages. */
+const IDLE_MS = 60 * 60_000
 const WELCOME_TIMEOUT_MS = 10_000
 /** The sharer may read its model lists first. */
 const OFFER_TIMEOUT_MS = 20_000
 const PING_TIMEOUT_MS = 10_000
 /** Heard within this time, a connection is taken to be alive. */
-const ALIVE_MS = 5_000
+const ALIVE_MS = { relay: RELAY_BEAT_MS, direct: 5_000 }
 
 /** Asked while nothing else is under way, so an answer takes one way there and back. */
 const DIRECT_PING_TIMEOUT_MS = 2_000
 const KEEP_MS = { soon: 1_000, steps: [2 * 60_000, 5 * 60_000, 10 * 60_000] }
-/** A direct connection costs the relay nothing, and making it again takes longer. */
+/** One that is to be held is asked about this often. */
 const DIRECT_IDLE_MS = 10 * 60_000
 const DIRECT_RETRY_MS = 2 * 60_000
 const DIRECT_STEADY_MS = 60_000
@@ -124,6 +131,8 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
   const opens = new Set<Open>()
   let users = 0
   let idle: ReturnType<typeof setTimeout> | undefined
+  /** The last use ended. Tries for the held connection are none. */
+  let unusedSince = Date.now()
   let closed = false
   let noDirectBefore = 0
   /** Tries for the held connection that failed since there was a steady one. */
@@ -159,6 +168,8 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
         transport: createWebSocketTransport(socket, { binaryEncoding: 'native' }),
         client: { clientId: identity.clientId, kind: 'browser' },
         handshakeTimeoutMs: options.welcomeTimeoutMs ?? WELCOME_TIMEOUT_MS,
+        // The relay is to forward data alone; `relayBeat` watches the way to it.
+        ...(way === 'relay' ? { heartbeat: false } : {}),
       })
     } catch (error) {
       socket.close(1000)
@@ -191,7 +202,18 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       }
     }
     const ping = async (timeoutMs = PING_TIMEOUT_MS): Promise<void> => void (await ask(SYS_PING_ROUTE, { t: Date.now() }, { timeoutMs }))
+    const reachRelay = async (): Promise<void> => {
+      try {
+        await askRelay(under, PING_TIMEOUT_MS)
+        heardAt = Date.now()
+      } catch {
+        open.ended = true
+        connection.close()
+        throw new LinkError('sharer_offline')
+      }
+    }
     let trying: Promise<void> | null = null
+    const takers = new Map<string, ReplyTaker>()
     const open: Open = {
       connection,
       askDirect: offered =>
@@ -205,28 +227,40 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
         way,
         offer,
         failureOf,
-        request: (action, payload, { timeoutMs, signal }) =>
-          ask(`modelShare.${action}`, payload, { timeoutMs, ...(signal ? { signal } : {}) }),
-        ping: () => ping(),
+        request: (action, payload, { timeoutMs, signal, mayWait }) =>
+          ask(`modelShare.${action}`, payload, { timeoutMs, ...(signal ? { signal } : {}) }, mayWait),
+        onReply(id, taker) {
+          takers.set(id, taker)
+          return () => void takers.delete(id)
+        },
+        ping: () => (way === 'direct' ? ping() : reachRelay()),
         ensureAlive: async () => {
           // Requests that start together share one answer.
           if (trying) return trying
-          const quiet = Date.now() - heardAt >= (options.aliveMs ?? ALIVE_MS)
-          // A ping would wait behind a long upload, and its timeout would end that request too.
-          if (!open.ended && (!quiet || asking > 0)) return
-          trying = ping(way === 'direct' ? DIRECT_PING_TIMEOUT_MS : PING_TIMEOUT_MS).finally(() => (trying = null))
+          const quiet = Date.now() - heardAt >= (options.aliveMs ?? ALIVE_MS[way])
+          // A ping would wait behind a long upload, and its timeout would end what is under way.
+          if (!open.ended && (!quiet || asking > 0 || takers.size > 0)) return
+          trying = (way === 'direct' ? ping(DIRECT_PING_TIMEOUT_MS) : reachRelay()).finally(() => (trying = null))
           return trying
         },
       },
     }
     opens.add(open)
+    if (way === 'relay') watchRelay(under, () => open.users > 0)
     connection.watchLinkState(state => {
       if (state.status !== 'closed') return
       open.ended = true
       opens.delete(open)
       onEnded(open)
       clearTimeout(late)
-      settle.reject(new LinkError(ending ?? 'sharer_offline'))
+      const failure = ending ?? 'sharer_offline'
+      settle.reject(new LinkError(failure))
+      for (const taker of Array.from(takers.values())) taker.ended(failure)
+    })
+    connection.subscribe(modelShareReplyTopic(connection.welcome!.connectionId), event => {
+      heardAt = Date.now()
+      const { id } = (event.payload ?? {}) as { id?: unknown }
+      if (typeof id === 'string') takers.get(id)?.part(event.payload)
     })
     connection.subscribe(MODEL_SHARE_OFFER_TOPIC, event => {
       // A null says that something else changed, or that this device has no view of its own.
@@ -391,7 +425,7 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       // Asked again later: what is kept now may not be wanted for ever.
       if (mayKeep()) restIdle()
       else drop()
-    }, direct ? (options.directIdleMs ?? DIRECT_IDLE_MS) : (options.idleMs ?? IDLE_MS))
+    }, direct ? (options.directIdleMs ?? DIRECT_IDLE_MS) : Math.max(0, unusedSince + (options.idleMs ?? IDLE_MS) - Date.now()))
   }
 
   /** Ends an unused relay connection; the tries for a held one go on. */
@@ -444,6 +478,7 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
         }
       } finally {
         users -= 1
+        unusedSince = Date.now()
         if (users === 0) restIdle()
       }
     },

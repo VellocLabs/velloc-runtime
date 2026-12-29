@@ -35,13 +35,11 @@ export type DialOptions = {
   onWhere?: (where: Record<string, unknown>) => void
   openTimeoutMs?: number
   pairTimeoutMs?: number
-  heartbeatMs?: number
 }
 
 const OPEN_TIMEOUT_MS = 10_000
 /** The relay gives up on a leg nobody claimed after about ten seconds. */
 const PAIR_TIMEOUT_MS = 15_000
-const HEARTBEAT_MS = 30_000
 const CLOSE_NOT_ADMITTED = 4001
 const CLOSE_NOT_CLAIMED = 4002
 /** The sharer paused it, there or not. */
@@ -104,8 +102,6 @@ export function dialSharer(options: DialOptions): Promise<SocketSurface> {
       if (!paired) return
       settle()
       if (typeof paired.where === 'object' && paired.where !== null) options.onWhere?.(paired.where as Record<string, unknown>)
-      const beat = setInterval(() => socket.send('ping'), options.heartbeatMs ?? HEARTBEAT_MS)
-      socket.addEventListener('close', () => clearInterval(beat))
       resolve(socket)
     }
     const onClose = (event: CloseEvent): void => fail((opened && FAILURE_OF_CLOSE.get(event.code)) || 'relay_unreachable')

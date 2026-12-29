@@ -91,11 +91,11 @@ describe('the control connection', () => {
 
   it('notices a connection that died without a word', () => {
     online()
-    vi.advanceTimersByTime(30_000)
+    vi.advanceTimersByTime(45_000)
     dialled[0]!.say('pong')
-    vi.advanceTimersByTime(30_000)
+    vi.advanceTimersByTime(45_000)
     expect(link.state).toBe('online')
-    vi.advanceTimersByTime(30_000)
+    vi.advanceTimersByTime(45_000)
     expect(link.state).toBe('unreachable')
   })
 

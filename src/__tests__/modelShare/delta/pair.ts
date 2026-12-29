@@ -2,7 +2,7 @@ import { requestHash } from '../../../browser/modelShare/delta/requestDelta'
 import { createRequestBases, type RequestBases, type RequestBasesLimits } from '../../../browser/modelShare/delta/requestBases'
 import { createSharedSource } from '../../../browser/modelShare/consumer/sharedSource'
 import type { SharedProviderRecord } from '../../../browser/modelShare/consumer/sharedProviders'
-import type { LiveConnection, SharerConnection } from '../../../browser/modelShare/consumer/sharerConnection'
+import type { LiveConnection, ReplyTaker, SharerConnection } from '../../../browser/modelShare/consumer/sharerConnection'
 import type { SharedFailure } from '../../../browser/modelShare/consumer/failures'
 import { SHARE_REQUEST_LIMITS, createShareRequests, type ShareRequestLimits, type ShareRequests } from '../../../browser/modelShare/sharer/shareRequests'
 import { readShareRequest } from '../../../browser/modelShare/sharer/requestReader'
@@ -57,6 +57,7 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
   const share = shared(await freshState(), { dailyAllowance: 100_000_000, totalLimit: 100_000_000 }, [model])
   const person = credential(share.value.id, { dailyAllowance: 100_000_000 })
   const state = { ...share.state, credentials: [person] }
+  const takers = new Map<string, ReplyTaker>()
   const make = (): ShareRequests => createShareRequests({
     state: () => pair.state,
     credential: id => pair.state.credentials.find(row => row.id === id),
@@ -70,6 +71,11 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
     endReply: () => undefined,
     providerAnswered: () => undefined,
     endAccess: () => undefined,
+    replyPath: () => ({
+      relayed: false,
+      isBehind: () => false,
+      push: part => takers.get(part.id)?.part(JSON.parse(text(part))),
+    }),
     now: () => clock.ms,
     log: () => undefined,
   }, { ...SHARE_REQUEST_LIMITS, perMinute: 1000, gatherMs: 0, ...limits })
@@ -82,7 +88,7 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
     way: 'relay',
     async request(action, payload, { signal }) {
       const whole = JSON.parse(text(payload)) as Record<string, unknown>
-      if (action !== 'streamStart') return sharer[action === 'streamRead' ? 'read' : 'cancel'](caller, whole)
+      if (action !== 'streamStart') return sharer.cancel(caller, whole)
       const received = whole.request as Record<string, unknown>
       sent.how.push('piece' in received ? 'piece' : 'diff' in received ? 'change' : 'whole')
       sent.bytes += bytesOf(received)
@@ -101,6 +107,10 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
       const answer = await Promise.race([pair.between ? pair.between(received, pass) : pass(), gone])
       for (const call of pair.provider.calls.slice(before)) call.push([usageDelta(1, 1)], true)
       return answer
+    },
+    onReply(id, taker) {
+      takers.set(id, taker)
+      return () => void takers.delete(id)
     },
     ping: async () => undefined,
     ensureAlive: async () => undefined,

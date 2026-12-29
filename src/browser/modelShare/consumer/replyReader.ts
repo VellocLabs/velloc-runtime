@@ -11,7 +11,7 @@ import {
   SHARE_STREAM_FAILURES,
   isShareRefusal,
   type ModelShareChunk,
-  type ModelShareStreamReadReply,
+  type ModelShareReplyPart,
   type ModelShareStreamStartReply,
   type ModelShareUsage,
 } from '../wire'
@@ -117,18 +117,19 @@ export function readShareChunk(value: unknown, row: string): ModelShareChunk | n
   }
 }
 
-export function readStreamReply(value: unknown, row: string): ModelShareStreamReadReply | null {
-  if (!isDict(value) || typeof value.done !== 'boolean' || !Array.isArray(value.chunks)) return null
+/** The bill is left to `billIn`. */
+export function readReplyPart(value: unknown, row: string): Pick<ModelShareReplyPart, 'seq' | 'chunks' | 'done'> | null {
+  if (!isDict(value) || typeof value.done !== 'boolean' || !Number.isSafeInteger(value.seq) || !Array.isArray(value.chunks)) return null
   const chunks: ModelShareChunk[] = []
   for (const raw of value.chunks as unknown[]) {
     const chunk = readShareChunk(raw, row)
     if (!chunk) return null
     chunks.push(chunk)
   }
-  return { chunks, done: value.done }
+  return { seq: value.seq as number, chunks, done: value.done }
 }
 
-/** The bill an answer carries, unread; undefined when there is none. */
+/** The bill an answer or a part carries, unread; undefined when there is none. */
 export const billIn = (value: unknown): unknown => (isDict(value) ? (value.bill ?? undefined) : undefined)
 export const isSignFirst = (value: unknown): boolean => isDict(value) && value.ok === false && value.signFirst === true
 
@@ -144,7 +145,7 @@ export const isNeedPieces = (value: unknown): boolean => isDict(value) && value.
 export function readStartReply(value: unknown): ModelShareStreamStartReply | null {
   if (!isDict(value)) return null
   const kept = value.kept === true ? { kept: true as const } : {}
-  if (value.ok === true) return isName(value.stream) ? { ok: true, stream: value.stream, ...kept } : null
+  if (value.ok === true) return { ok: true, ...kept }
   if (value.ok !== false || !isShareRefusal(value.refusal)) return null
   const retryAfterSeconds = secondsOf(value.retryAfterSeconds)
   return { ok: false, refusal: value.refusal, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}), ...kept }
