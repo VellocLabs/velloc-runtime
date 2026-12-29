@@ -297,6 +297,18 @@ describe('the parts of a reply', () => {
     await until(() => expect(partsOf(id)).toHaveLength(1))
   })
 
+  it('look right before they go whether the connection can take them', async () => {
+    world = await setUp({ limits: { gatherMs: 60 } })
+    const id = await started()
+    world.provider.calls[0]!.push([textDelta('Hi')])
+    await quiet(20)
+    world.behind = true
+    await quiet(120)
+    expect(world.parts).toEqual([])
+    world.behind = false
+    await until(() => expect(chunksOf(id)).toEqual([textDelta('Hi')]))
+  })
+
   it('wait while what went out has not left', async () => {
     world.behind = true
     const id = await started()

@@ -1,6 +1,7 @@
 /**
  * Contract: serves `modelShare.streamStart` and `streamCancel` (F-47). A request
- * passes, in this order: who asks and whether they may now; its turn, one of a person at a time; the sending rate; the request rate; the
+ * passes, in this order: who asks and whether they may now; its turn, one of a
+ * person at a time; the sending rate; the request rate; the
  * whole request, its format and size (`requestIntake`); its model; a place to
  * run in; the two limits; a spot. Only then is it built and sent, on the
  * same path as this person's own requests. A refused one leaves nothing
@@ -505,7 +506,6 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     for (let seq = 0; ; seq += 1) {
       while (stream.buffer.length === 0 && !isOver()) await untilChanged(stream, CHANGE_WAIT_MS)
       while (!stream.stopping && (await receiving.wait(stream.identity, stream.stop.signal)) > 0);
-      while (!stream.stopping && path.isBehind()) await pause(BEHIND_LOOK_MS)
       const sendAt = Date.now() + (path.relayed ? limits.relayedPartMs : limits.gatherMs)
       // The end waits for nothing more to come, and a full buffer holds up the provider.
       const mayGrow = (): boolean => !isAtEnd(stream) && !isOver() && stream.buffered <= limits.bufferBytes
@@ -515,6 +515,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       // It waits a moment for its bill, which otherwise comes with the next reply.
       const billBy = Date.now() + BILL_WAIT_MS
       while (isAtEnd(stream) && !isOver() && Date.now() < billBy) await untilChanged(stream, BILL_WAIT_MS)
+      // Right before the push: what is pushed to a connection far behind is dropped.
+      while (!stream.stopping && path.isBehind()) await pause(BEHIND_LOOK_MS)
       if (stream.stopping) return
       const chunks = stream.buffer
       const done = stream.ended

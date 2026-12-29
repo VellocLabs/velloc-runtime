@@ -2,8 +2,8 @@
  * Contract: sends one model request to a sharer and passes the reply on
  * (F-47). It is the consumer's end of `modelShare.streamStart` and
  * `streamCancel`. Once a request is taken its reply arrives in parts by itself,
- * and nothing is asked for again. A reply that breaks off or misses a part is an error, never a short
- * answer. A connection found dead before the request goes out is
+ * and nothing is asked for again. A reply that breaks off or misses a part is
+ * an error, never a short answer. A connection found dead before the request goes out is
  * replaced; a request that went out is never sent again, since the sharer may have
  * taken it, unless the sharer says that it did not (`sendRequest`). When a
  * direct connection is lost meanwhile, the error is one the engine tries again after.
@@ -13,7 +13,8 @@
  * and are cancelled outside that line.
  *
  * Every request is billed under an id of its own (`billKeeper`). The bill comes
- * with the end of the reply; the signature goes with the next request.
+ * with the end of the reply; the signature goes with the next request, over a
+ * direct connection at once.
  *
  * Security: the request is written in the closed format, and the bytes of the
  * whole of it are what the egress check sees, also when only a change is sent.
@@ -81,20 +82,26 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
     live: LiveConnection, { id, row, providerId, billed }: BilledOutgoing, exchange: SharedModelExchange,
   ): { ending: Promise<Ending>; expect(): void; isWhole(): boolean; stop(): void } => {
     const step = createReplyReader(row)
-    let settle!: { resolve(ending: Ending): void; reject(error: LinkError): void }
+    let settle!: { resolve(ending: Ending): void; reject(error: unknown): void }
     const ending = new Promise<Ending>((resolve, reject) => (settle = { resolve, reject }))
     ending.catch(() => undefined)
     let expected = 0
     let silence: ReturnType<typeof setTimeout> | undefined
     const expect = (): void => {
       clearTimeout(silence)
-      silence = setTimeout(() => settle.reject(new LinkError('sharer_offline')), ports.silentMs ?? SILENT_MS)
+      silence = setTimeout(() => lose(new LinkError('sharer_offline')), ports.silentMs ?? SILENT_MS)
     }
     let isOver = false
     let isWhole = false
+    /** Its text is complete; only its bill can still follow. */
+    let finished = false
     const end = (how: Ending): void => {
       isOver = true
       settle.resolve(how)
+    }
+    const lose = (error: unknown): void => {
+      if (finished) end(null)
+      else settle.reject(error)
     }
     const takePart = (raw: unknown): void => {
       if (isOver) return
@@ -107,7 +114,6 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       isWhole = part.done
       exchange.answered()
       let failed: Ending = null
-      let finished = false
       for (const chunk of part.chunks) {
         billed.chunk(chunk)
         const next = step(chunk)
@@ -125,7 +131,17 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
     }
     const onAbort = (): void => end(null)
     exchange.signal.addEventListener('abort', onAbort)
-    const stopTaking = live.onReply(id, { part: takePart, ended: failure => settle.reject(new LinkError(failure)) })
+    const stopTaking = live.onReply(id, {
+      part(raw) {
+        try {
+          takePart(raw)
+        } catch (error) {
+          isOver = true
+          settle.reject(error)
+        }
+      },
+      ended: failure => lose(new LinkError(failure)),
+    })
     return {
       ending,
       expect,

@@ -151,6 +151,36 @@ describe('a request to a shared model', () => {
     }
   })
 
+  it('is whole once its text is, also when the provider closes later or the connection ends first', async () => {
+    const run = ask()
+    const upstream = await call()
+    upstream.push([textDelta('Hi'), usageDelta(1, 1)])
+    await until(() => expect(run.events.at(-1)?.type).toBe('finish'))
+    upstream.push([], true)
+    await run.ended
+    expect(status()).toBe('online')
+
+    const second = ask()
+    ;(await call(1)).push([textDelta('Hi'), usageDelta(1, 1)])
+    await until(() => expect(second.events.at(-1)?.type).toBe('finish'))
+    sharer.relay.links.at(-1)!.cut()
+    await second.ended
+    expect(second.events.at(-1)?.type).toBe('finish')
+  })
+
+  it('fails at once when a part cannot be passed on', async () => {
+    const ended = consumer.service.source.run({ providerId: id, model: MODEL_ROW, messages: [{ role: 'user', content: 'Hello' }] }, MODEL_ROW, {
+      signal: new AbortController().signal,
+      checkOutgoing: () => undefined,
+      answered: () => undefined,
+      push: events => { if (events.some(event => event.type === 'text_delta')) throw new Error('cannot be restored') },
+    })
+    const upstream = await call()
+    upstream.push([textDelta('Hi')])
+    await ended
+    await until(() => expect(upstream.cancelled).toBe(true))
+  })
+
   it('is given up when nothing comes for very long, and the sharer is told', async () => {
     consumer.service.dispose()
     consumer = await consumerRig(sharer, { timeouts: { silentMs: 60 } })
