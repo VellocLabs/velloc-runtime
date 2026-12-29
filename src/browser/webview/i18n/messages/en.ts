@@ -4442,7 +4442,8 @@ export const en = {
   'modelSharing.allowance.generous': 'Generous',
   'modelSharing.models.routerPrice': "Counted at the price of the model each request goes to. Skips models that others share with you.",
   'modelSharing.people.inviteAtMax':
-    'You already share with {max} people, the most {product} supports, counting places nobody has taken yet. To invite someone else, stop sharing with someone or delete a share.',
+    'This share already has {max} people, the most one share can have, counting places nobody has taken yet. To make room, stop sharing with someone in it or allow fewer people.',
+  'modelSharing.shares.atMax': 'You already have {max} shares, the most there can be. To create another, delete one.',
   'modelSharing.people.statusActive': 'Using now',
   'modelSharing.people.statusNotUsed': 'Invite not used yet',
   'modelSharing.people.statusNotUsedInTime': 'Invite was not used in time',
@@ -4482,12 +4483,6 @@ export const en = {
   'modelSharing.people.stop': 'Stop sharing with {name}…',
   'modelSharing.people.removeFromList': 'Remove from list',
   'modelSharing.invite.placesLabel': 'People',
-  'modelSharing.invite.placesHint': 'You can share with {max} people in all.',
-  'modelSharing.invite.approveLabel': 'Ask me before each person can use it',
-  'modelSharing.invite.approveDescription':
-    'Anyone who gets this invite can take its places. With this on, nobody can use your models until you allow them.',
-  'modelSharing.invite.approveOffWarning':
-    'Anyone who gets this invite can take its places and use your models at once, until you stop them or pause this share.',
   'modelSharing.invite.createdBodyPlaces':
     'Send this link to the people it is for. It works for {count} people, on one computer each. It must be used by {date}.',
   'modelSharing.invite.nameLabel': 'Their name',

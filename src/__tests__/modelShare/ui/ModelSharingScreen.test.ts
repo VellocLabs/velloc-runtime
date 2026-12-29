@@ -247,6 +247,21 @@ describe('the people on the list', () => {
     await fromMenu('p1', 'remove')
     expect(changes(conn)).toEqual([['hidePerson', { id: 'p1' }]])
   })
+
+  it('offers no way back into a share that is full, and a new computer to those in it', async () => {
+    const { conn } = await open({
+      shares: [share({ people: 8 })],
+      roster: [person({ standing: 'revoked', endedAt: NOW - DAY }), person({ id: 'p2', name: 'Kim' })],
+    })
+    await press('model-sharing-ended-s1')
+    await fromMenu('p1', 'again')
+    expect(screen.queryByTestId('model-sharing-reinvite-create')).toBeNull()
+    expect(changes(conn)).toEqual([])
+    cleanup()
+    await open({ shares: [share({ people: 8 })], roster: [person({ id: 'p2', name: 'Kim' })] })
+    await fromMenu('p2', 'again')
+    expect(screen.getByTestId('model-sharing-reinvite-create')).toBeTruthy()
+  })
 })
 
 it('shows what a person said about themselves and their computer', async () => {
@@ -273,7 +288,7 @@ const isDisabled = (testId: string) => (screen.getByTestId(testId) as HTMLButton
 
 describe('creating an invite', () => {
   const dialog = async (patch: Partial<SharerView> = {}, answers: Record<string, unknown> = {}) => {
-    const opened = await open({ roster: [], shares: [], people: 0, ...patch }, { ...list(model()), createShare: MADE, ...answers })
+    const opened = await open({ roster: [], shares: [], ...patch }, { ...list(model()), createShare: MADE, ...answers })
     await press('model-sharing-invite')
     return opened
   }
@@ -298,7 +313,7 @@ describe('creating an invite', () => {
     const [[action, draft]] = changes(conn) as [[string, { sharingEnds: number }]]
     expect(action).toBe('createShare')
     expect(draft).toMatchObject({
-      sharerName: 'Sam', label: 'Climbing', models: [LARGE], places: 5, needsApproval: true, tier: 'regular',
+      sharerName: 'Sam', label: 'Climbing', models: [LARGE], places: 5, needsApproval: false, tier: 'regular',
       dailyAllowance: 3 * DOLLAR, totalLimit: 50 * DOLLAR, effortCapped: true, windowLimit: 400_000, spotCount: 8, asks: ['system'],
     })
     expect(Math.abs(draft.sharingEnds - (NOW + 30 * DAY))).toBeLessThan(120)
@@ -369,24 +384,18 @@ describe('creating an invite', () => {
     expect(missing()).toBe('Enter a title.')
   })
 
-  it('asks before each person of an invite for several, and for fewer at once, only when it is for several', async () => {
+  it('is for one person to eight, and for fewer at once only when it is for several', async () => {
     const { conn } = await dialog()
     await press(`model-sharing-tick-${KEY}`)
-    await pick('model-sharing-places', '1')
-    expect(screen.queryByTestId('model-sharing-approve')).toBeNull()
-    await pick('model-sharing-places', '3')
-    expect(screen.getByTestId('model-sharing-approve').getAttribute('aria-checked')).toBe('true')
     await press('model-sharing-more')
+    expect(screen.getByTestId('model-sharing-places-8')).toBeTruthy()
+    expect(screen.queryByTestId('model-sharing-places-9')).toBeNull()
+    await pick('model-sharing-places', '1')
+    expect(screen.queryByTestId('model-sharing-spots')).toBeNull()
+    await pick('model-sharing-places', '3')
     await pick('model-sharing-spots', '2')
     await press('model-sharing-invite-create')
-    expect(changes(conn)[0]![1]).toMatchObject({ places: 3, needsApproval: true, spotCount: 2 })
-  })
-
-  it('is for as many people as are left, where that is fewer than usual', async () => {
-    const { conn } = await dialog({ people: 5 })
-    await press(`model-sharing-tick-${KEY}`)
-    await press('model-sharing-invite-create')
-    expect(changes(conn)[0]![1]).toMatchObject({ places: 3 })
+    expect(changes(conn)[0]![1]).toMatchObject({ places: 3, needsApproval: false, spotCount: 2 })
   })
 
   it('takes typed amounts, and none that is not one', async () => {
@@ -413,17 +422,17 @@ describe('creating an invite', () => {
   })
 
   it('stays open and says why when it was refused', async () => {
-    await dialog({}, { createShare: { ok: false, reason: 'people_limit' } })
+    await dialog({}, { createShare: { ok: false, reason: 'share_limit' } })
     await press(`model-sharing-tick-${KEY}`)
     await press('model-sharing-invite-create')
-    expect(screen.getByTestId('model-sharing-failure')).toBeTruthy()
+    expect(screen.getByTestId('model-sharing-failure').textContent).toContain('3 shares')
     expect(clipboard.writeClipboard).not.toHaveBeenCalled()
   })
 
-  it('is not possible once as many people as there may be are invited', async () => {
-    await open({ people: 8 })
+  it('is not possible once there are as many shares as there may be', async () => {
+    await open({ shares: ['s1', 's2', 's3'].map(id => share({ id, label: id })) })
     expect(isDisabled('model-sharing-invite')).toBe(true)
-    expect(document.getElementById('model-sharing-invite-blocked')!.textContent).toContain('8')
+    expect(document.getElementById('model-sharing-invite-blocked')!.textContent).toContain('3 shares')
   })
 })
 
@@ -560,13 +569,15 @@ describe('the shares', () => {
     await fromMenu('s1', 'edit')
     expect(screen.getByTestId('model-sharing-places-2')).toBeTruthy()
     expect(screen.queryByTestId('model-sharing-places-1')).toBeNull()
+    expect(screen.getByTestId('model-sharing-places-8')).toBeTruthy()
+    expect(screen.queryByTestId('model-sharing-places-9')).toBeNull()
     await act(async () => { fireEvent.click(screen.getByTestId('model-sharing-places-4')) })
     const windows = [300_000, 400_000, 600_000, 1_000_000, 0].map(tokens => screen.getByTestId(`model-sharing-window-${tokens}`).textContent)
     expect(windows).toEqual(['300K', '400K', '600K', '1M', "No limit (each model's own)"])
     await act(async () => { fireEvent.click(screen.getByTestId('model-sharing-window-0')) })
     await press('model-sharing-edit-save')
     expect(changes(conn)).toEqual([['changeShare', {
-      id: 's1', label: 'Friends', models: [LARGE], places: 4, needsApproval: true, tier: 'regular', dailyAllowance: 3 * DOLLAR,
+      id: 's1', label: 'Friends', models: [LARGE], places: 4, tier: 'regular', dailyAllowance: 3 * DOLLAR,
       totalLimit: 50 * DOLLAR, effortCapped: true, windowLimit: 0, spotCount: 2, asks: [],
     }]])
     await waitFor(() => expect(screen.queryByTestId('model-sharing-edit-dialog')).toBeNull())

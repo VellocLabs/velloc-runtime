@@ -7,7 +7,7 @@
  * nothing of what anyone sent.
  */
 import type { ShareInfo, ShareTier } from '../wire'
-import { hasEnded, isExpired, isOpen, openReplacement, peopleCount, shareOf, standingOf } from './people'
+import { hasEnded, isExpired, isOpen, openReplacement, peopleIn, shareOf, standingOf } from './people'
 import { IN_USE_MS } from './limits'
 import type { RelayLinkState } from './relayLink'
 import type { LegWay, RefusingProvider, RunningReply } from './sharingHub'
@@ -61,6 +61,8 @@ export type LinkStanding = 'open' | 'lapsed' | 'full'
 export type ShareView = Pick<ShareInvite, 'id' | 'label' | 'places' | 'used' | 'needsApproval' | 'tier' | 'dailyAllowance' | 'sharingEnds' | 'useBy'> &
   Pick<ShareRules, 'asks' | 'effortCapped' | 'windowLimit' | 'totalLimit' | 'spotCount' | 'paused'> & {
     link: LinkStanding
+    /** Everyone in it and every free place: what counts towards the people limit. */
+    people: number
     /** Its end date has passed. */
     ended: boolean
     limitReached: boolean
@@ -86,8 +88,6 @@ export type SharerView = {
   attention: SharerAttention[]
   /** What the people see; empty before the first share. */
   sharerName: string
-  /** Everyone and every free place that counts towards the people limit. */
-  people: number
   /** People's computers may connect to this one without the relay. */
   direct: boolean
   roster: PersonView[]
@@ -168,6 +168,7 @@ export function sharerView(input: SharerViewInput): SharerView {
     return [{
       id, label, places, used, needsApproval, tier, dailyAllowance, sharingEnds, useBy, asks, effortCapped, windowLimit, totalLimit, spotCount,
       paused,
+      people: peopleIn(state, id, now),
       link: used >= places ? 'full' : isOpen(invite, now) ? 'open' : 'lapsed',
       ended: sharingEnds !== 0 && now > sharingEnds,
       limitReached: limitReached(rules),
@@ -193,7 +194,6 @@ export function sharerView(input: SharerViewInput): SharerView {
     using: { people: busy.size, replying: replying.size, only: only ? { name: only.name, modelName: input.lastModel(only.id) } : null },
     attention,
     sharerName: state.sharerName,
-    people: peopleCount(state, now),
     direct: state.direct,
     roster,
     shares,

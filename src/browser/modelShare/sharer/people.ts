@@ -3,13 +3,13 @@
  * functions from one state to the next. A refused change leaves the state as
  * it was. `now` is Unix seconds; `random(n)` gives n random bytes as base64url.
  *
- * There can be `PEOPLE_LIMIT_MAX` people in all shares together: credentials
- * that have not ended or expired and the free places of links still open. A
- * change is refused only when it would raise that count above the limit.
+ * There can be `SHARES_MAX` shares, with `PEOPLE_LIMIT_MAX` people in each:
+ * credentials that have not ended and the free places. A change is refused
+ * only when it would raise that count above the limit.
  */
 import { isDisplayText, readAsks } from '../invite/inviteBody'
 import { isComplete, NO_SHARE_INFO, readShareInfo, SHARE_NAME_MAX, type RedeemRequest, type ShareRefusal, type ShareTier } from '../wire'
-import { DAILY_ALLOWANCE_MAX, INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, WINDOW_LIMITS } from './limits'
+import { DAILY_ALLOWANCE_MAX, INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, SHARES_MAX, WINDOW_LIMITS } from './limits'
 import { PLACES_MAX, type SharedModel, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
 
 /** How long someone who was revoked or declined is still told so. */
@@ -19,7 +19,7 @@ export const KNOCKS_MAX = 64
 
 export type ShareContext = { now: number; random(byteLength: number): string }
 
-export type ChangeRefusal = 'people_limit' | 'not_found' | 'bad_value' | 'wrong_state'
+export type ChangeRefusal = 'share_limit' | 'people_limit' | 'not_found' | 'bad_value' | 'wrong_state'
 export type Change<T = null> =
   | { ok: true; state: ShareState; value: T }
   | { ok: false; reason: ChangeRefusal }
@@ -57,21 +57,24 @@ export function standingOf(state: ShareState, credential: ShareCredential, now: 
 const counts = (credential: ShareCredential, now: number): boolean =>
   !hasEnded(credential) && !isExpired(credential, now)
 
-export function peopleCount(state: ShareState, now: number): number {
-  const counted = new Set(state.credentials.filter(credential => counts(credential, now)).map(({ id }) => id))
-  let total = counted.size
-  for (const invite of state.invites) {
-    if (!isOpen(invite, now)) continue
-    // A new invite for someone who is already counted takes no second count.
-    if (invite.forCredential !== null && counted.has(invite.forCredential)) continue
-    total += invite.places - invite.used
-  }
-  return total
+const isLive = (invite: ShareInvite): boolean => invite.rules !== null && !invite.cancelled
+
+/**
+ * Who is in a share or can still join it. A passed date takes nobody out: a
+ * later one brings all of them back, and a copied link is open again.
+ */
+export function peopleIn(state: ShareState, shareId: string, now: number): number {
+  const share = state.invites.find(invite => invite.id === shareId)
+  if (!share || !isLive(share)) return 0
+  const mine = state.credentials.filter(credential => credential.share === shareId)
+  // Someone who ended counts again from the moment they are invited back.
+  const counted = mine.filter(credential => !hasEnded(credential) || openReplacement(state, credential.id, now) !== null)
+  return counted.length + share.places - share.used
 }
 
-function withinLimit(before: ShareState, after: ShareState, now: number): boolean {
-  const count = peopleCount(after, now)
-  return count <= PEOPLE_LIMIT_MAX || count <= peopleCount(before, now)
+function withinLimit(before: ShareState, after: ShareState, shareId: string, now: number): boolean {
+  const count = peopleIn(after, shareId, now)
+  return count <= PEOPLE_LIMIT_MAX || count <= peopleIn(before, shareId, now)
 }
 
 const credentialOf = (state: ShareState, id: string): ShareCredential | undefined =>
@@ -143,6 +146,7 @@ export function createShare(
   models: readonly SharedModel[],
 ): Change<ShareInvite> {
   if (!isDraft(draft, ctx.now) || draft.places > PEOPLE_LIMIT_MAX) return refused('bad_value')
+  if (state.invites.filter(isLive).length >= SHARES_MAX) return refused('share_limit')
   const { asks, effortCapped, windowLimit, totalLimit, spotCount, places, needsApproval, ...invite } = draft
   const share: ShareInvite = {
     ...invite,
@@ -155,9 +159,7 @@ export function createShare(
     forCredential: null,
     rules: { models, asks, effortCapped, windowLimit, totalLimit, spotCount, paused: false, spent: 0, since: 0 },
   }
-  const next = { ...state, invites: [...state.invites, share] }
-  if (!withinLimit(state, next, ctx.now)) return refused('people_limit')
-  return { ok: true, state: next, value: share }
+  return { ok: true, state: { ...state, invites: [...state.invites, share] }, value: share }
 }
 
 const liveShare = (state: ShareState, id: string): (ShareInvite & { rules: ShareRules }) | null => {
@@ -208,7 +210,7 @@ export function changeShare(state: ShareState, ctx: ShareContext, id: string, ed
     credentials: state.credentials.map(credential =>
       credential.share === id ? { ...credential, tier, dailyAllowance, sharingEnds: ends, info: readShareInfo(credential.info, asks) } : credential),
   }
-  return withinLimit(state, next, ctx.now) ? done(next) : refused('people_limit')
+  return withinLimit(state, next, id, ctx.now) ? done(next) : refused('people_limit')
 }
 
 const withRules = (state: ShareState, share: ShareInvite & { rules: ShareRules }, patch: Partial<ShareRules>): Change =>
@@ -245,8 +247,7 @@ export function invitedBy(state: ShareState, ctx: ShareContext, id: string): Cha
   if (isOpen(invite, ctx.now)) return { ok: true, state, value: invite }
   if (!invite.rules || (invite.sharingEnds !== 0 && invite.sharingEnds <= ctx.now)) return refused('wrong_state')
   const value = { ...invite, ...freshLink(ctx, invite.sharingEnds) }
-  const next = withInvite(state, id, value)
-  return withinLimit(state, next, ctx.now) ? { ok: true, state: next, value } : refused('people_limit')
+  return { ok: true, state: withInvite(state, id, value), value }
 }
 
 /**
@@ -276,7 +277,7 @@ export function replaceDevice(state: ShareState, ctx: ShareContext, credentialId
   }
   const cleared = withCredential(withoutReplacements(state, credentialId), credentialId, { deviceKey: null, knock: null, ledger: null, billLost: false })
   const next = { ...cleared, invites: [...cleared.invites, invite] }
-  if (!withinLimit(state, next, ctx.now)) return refused('people_limit')
+  if (!withinLimit(state, next, share.id, ctx.now)) return refused('people_limit')
   return { ok: true, state: next, value: invite }
 }
 

@@ -1,8 +1,9 @@
 /** Contract: the fixed numbers of sharing that its screens show too (F-47). Imports nothing, so a window can read them alone. */
 
-/** The most people one person can share with; the relay's connections per room are sized for it. */
+/** The most shares there can be, and people in each; the relay's connections per room are sized for all of them. */
+export const SHARES_MAX = 3
 export const PEOPLE_LIMIT_MAX = 8
-/** How many people a new share is for, unless fewer are left. */
+/** How many people a new share is for. */
 export const PLACES_DEFAULT = 5
 /** The highest amount any limit can be, in hundredths of a US cent. */
 export const DAILY_ALLOWANCE_MAX = 100_000_000

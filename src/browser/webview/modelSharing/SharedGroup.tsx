@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-import { PEOPLE_LIMIT_MAX } from '../../modelShare/sharer/limits'
+import { PEOPLE_LIMIT_MAX, SHARES_MAX } from '../../modelShare/sharer/limits'
 import type { PersonStanding, PersonView, SharerView, ShareView } from '../../modelShare/sharer/sharerView'
 import { systemText } from '../../modelShare/thisComputer'
 import { useLocale, useT } from '../i18n'
@@ -94,9 +94,9 @@ export function SharedGroup({
   const [result, copy] = useCopyResult()
   /** The full shares whose link was copied here: they say that it lets nobody new in. */
   const [copiedFull, setCopiedFull] = useState<ReadonlySet<string>>(new Set())
-  const { people, roster, shares } = sharing
+  const { roster, shares } = sharing
 
-  const noRoom = people >= PEOPLE_LIMIT_MAX ? t('modelSharing.people.inviteAtMax', { max: PEOPLE_LIMIT_MAX }) : null
+  const noRoom = shares.length >= SHARES_MAX ? t('modelSharing.shares.atMax', { max: SHARES_MAX }) : null
   const edited = openShare !== null && openShare !== 'new' ? shares.find(share => share.id === openShare.id) : undefined
   const close = (): void => setAsking(null)
 
@@ -119,7 +119,10 @@ export function SharedGroup({
       label: t('modelSharing.people.newInvite'),
       run: () => setAsking({ kind: 'again', person }),
       // Someone who counts already takes no second place.
-      blocked: share.ended ? t('modelSharing.shares.endedFirst') : isOver(person) || standing === 'lapsed' ? noRoom : null,
+      blocked: share.ended ? t('modelSharing.shares.endedFirst')
+        : share.people >= PEOPLE_LIMIT_MAX && (isOver(person) || (standing === 'lapsed' && person.endedAt !== 0))
+          ? t('modelSharing.people.inviteAtMax', { max: PEOPLE_LIMIT_MAX })
+          : null,
     }
     if (isOver(person)) {
       return [again, { id: 'remove', label: t('modelSharing.people.removeFromList'), run: () => void act('hidePerson', { id }) }]

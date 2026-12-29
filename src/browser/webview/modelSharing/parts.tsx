@@ -7,7 +7,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 
-import { PEOPLE_LIMIT_MAX } from '../../modelShare/sharer/limits'
+import { PEOPLE_LIMIT_MAX, SHARES_MAX } from '../../modelShare/sharer/limits'
 import { useT } from '../i18n'
 
 /** What came of an action that did not work; nothing while `failed` is null. */
@@ -18,6 +18,7 @@ export function ActFailure({ failed }: { failed: string | null }) {
     <p role="alert" className="text-destructive text-xs" data-testid="model-sharing-failure">
       {failed === 'people_limit'
         ? t('modelSharing.people.inviteAtMax', { max: PEOPLE_LIMIT_MAX })
+        : failed === 'share_limit' ? t('modelSharing.shares.atMax', { max: SHARES_MAX })
         : t('modelSharing.actionFailed')}
     </p>
   )
