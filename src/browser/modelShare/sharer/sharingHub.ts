@@ -32,7 +32,6 @@ import {
   MODEL_SHARE_OFFER_TOPIC,
   modelShareReplyTopic,
   MODEL_SHARE_STREAM_CANCEL_ACTION,
-  MODEL_SHARE_STREAM_READ_ACTION,
   MODEL_SHARE_STREAM_START_ACTION,
   readRedeemRequest,
   type ModelShareOffer,
@@ -220,7 +219,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   broker.registerProvider(offerTopic)
   broker.registerProvider({
     matches: id => id.startsWith(modelShareReplyTopic('')),
-    // Security: a reply is read by the connection that asked for it, and by no other of any person.
+    // Security: a reply goes to the connection that asked for it, and to no other of any person.
     authorize: (id, conn) => conn.peer !== undefined && id === modelShareReplyTopic(conn.connectionId),
     async *snapshot() {},
   })
@@ -234,7 +233,6 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       [MODEL_SHARE_DIRECT_ACTION]: { scope: 'observe', stability: 'beta', guard: payload => isDescription((payload as { offer?: unknown } | null)?.offer) },
       // The credential decides what these may do, not the scope: every connection here has the lowest.
       [MODEL_SHARE_STREAM_START_ACTION]: { scope: 'observe', stability: 'beta' },
-      [MODEL_SHARE_STREAM_READ_ACTION]: { scope: 'observe', stability: 'beta' },
       [MODEL_SHARE_STREAM_CANCEL_ACTION]: { scope: 'observe', stability: 'beta' },
     },
     handle: async request => {
@@ -242,7 +240,6 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       if (peer !== undefined) {
         const caller = { connectionId: request.conn.connectionId, credentialId: peer, signal: request.signal }
         if (request.route.act === MODEL_SHARE_STREAM_START_ACTION) return requests.start(caller, request.payload)
-        if (request.route.act === MODEL_SHARE_STREAM_READ_ACTION) return requests.read(caller, request.payload)
         if (request.route.act === MODEL_SHARE_STREAM_CANCEL_ACTION) return requests.cancel(caller, request.payload)
         if (request.route.act === MODEL_SHARE_DIRECT_ACTION) return answerDirect(peer, (request.payload as { offer: string }).offer)
         if (request.route.act === MODEL_SHARE_FORGET_INFO_ACTION) {
@@ -273,6 +270,8 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     bootstrap: () => undefined,
     now: nowMs,
     log,
+    // Through the relay nobody pings: the way to it is watched at each end, and it closes both.
+    heartbeatTimeoutMs: Infinity,
     onConnectionClosed: info => {
       requests.connectionEnded(info.connectionId)
       broker.dropTopic(modelShareReplyTopic(info.connectionId))
@@ -335,12 +334,15 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     takeSpot: takeSpotFor,
     endReply: endReplyOf,
     providerAnswered,
-    reader: connectionId => {
+    replyPath: connectionId => {
       const topic = modelShareReplyTopic(connectionId)
       const leg = Array.from(legs).find(({ handle }) => handle.info()?.connectionId === connectionId)
-      // One that is behind is not pushed more: it asks for the rest when it is through.
-      if (!leg || leg.socket.bufferedAmount > PUSH_BACKLOG_BYTES || !broker.subscribersOf(topic).includes(connectionId)) return null
-      return { relayed: leg.way === 'relay', push: part => void broker.publish(topic, part) }
+      if (!leg || !broker.subscribersOf(topic).includes(connectionId)) return null
+      return {
+        relayed: leg.way === 'relay',
+        isBehind: () => leg.socket.bufferedAmount > PUSH_BACKLOG_BYTES,
+        push: part => void broker.publish(topic, part),
+      }
     },
     endAccess,
     now: nowMs,

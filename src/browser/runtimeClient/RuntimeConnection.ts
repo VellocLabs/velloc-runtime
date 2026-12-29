@@ -173,9 +173,10 @@ export type ConnectRuntimeOptions = {
   scopeCeiling?: ScopeMode
   /**
    * Websocket heartbeat timings (`sys.ping` every `intervalMs`, two `timeoutMs`
-   * misses = dead). Tests shrink these. Ignored off a websocket.
+   * misses = dead). Tests shrink these. Ignored off a websocket. `false`: none,
+   * for a socket whose owner notices a dead wire and closes it.
    */
-  heartbeat?: { intervalMs?: number; timeoutMs?: number }
+  heartbeat?: { intervalMs?: number; timeoutMs?: number } | false
   /** Default per-request timeout. Default 30 s; `0` = no deadline. */
   requestTimeoutMs?: number
   /**
@@ -762,9 +763,10 @@ class RuntimeConnectionImpl implements RuntimeConnection {
    * close event and never ping.
    */
   private beginKeepalive(): void {
-    if (this.transport.kind !== 'websocket') return
-    const intervalMs = this.options.heartbeat?.intervalMs ?? KEEPALIVE_EVERY_MS
-    const timeoutMs = this.options.heartbeat?.timeoutMs ?? PING_TIMEOUT_MS
+    const { heartbeat } = this.options
+    if (this.transport.kind !== 'websocket' || heartbeat === false) return
+    const intervalMs = heartbeat?.intervalMs ?? KEEPALIVE_EVERY_MS
+    const timeoutMs = heartbeat?.timeoutMs ?? PING_TIMEOUT_MS
     let misses = 0
     // Captured so a ping that times out after a swap cannot tear down the
     // NEW wire: `unwire()` has already cleared this interval, but the

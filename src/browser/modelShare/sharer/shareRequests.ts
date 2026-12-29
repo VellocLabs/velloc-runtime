@@ -1,18 +1,18 @@
 /**
- * Contract: serves `modelShare.streamStart`, `streamRead` and `streamCancel`
- * (F-47). A request passes, in this order: who asks and whether they may now;
- * its turn, one of a person at a time; the sending rate; the request rate; the
+ * Contract: serves `modelShare.streamStart` and `streamCancel` (F-47). A request
+ * passes, in this order: who asks and whether they may now; its turn, one of a person at a time; the sending rate; the request rate; the
  * whole request, its format and size (`requestIntake`); its model; a place to
  * run in; the two limits; a spot. Only then is it built and sent, on the
  * same path as this person's own requests. A refused one leaves nothing
  * reserved.
  *
- * A stream belongs to the connection that started it: no other can read or
- * cancel it, and it is cancelled when the connection ends or nobody reads it.
+ * The reply is pushed in parts to the connection that asked, to its end. No
+ * other gets it or can cancel it, and it is cancelled when that connection ends.
  * However it ends, its cost is counted once and one usage row is written; for
  * a router's model, one row per send, each at the price of the model it went to.
- * The same is one line of the person's bill, which the last read or the cancel
- * is answered with. While too much of that is not signed, nothing is served.
+ * The same is one line of the person's bill, which goes out with the last
+ * part or the answer to a cancel. While too much of that is not signed, nothing
+ * is served.
  *
  * Security: of what the consumer sent only a `ShareRequest` goes on. Provider,
  * model, body fields and request context are this side's own, and what comes
@@ -38,7 +38,6 @@ import {
   type ModelShareChunk,
   type ModelShareReplyPart,
   type ModelShareStreamCancelReply,
-  type ModelShareStreamReadReply,
   type ModelShareStreamStartAnswer,
   type ModelShareStreamStartReply,
   type ModelShareUsage,
@@ -59,22 +58,16 @@ import { addCost, costMicros, limitReached, reserve, type EffectivePrice, type T
 export type ShareRequestLimits = RequestGateLimits & RequestIntakeLimits & {
   /** How long a start waits for the same person's last one to be answered. */
   lineWaitMs: number
-  /** Longest the answer to a start and to a read is held back for the rate. All waits of a start together stay well under what the consumer waits. */
+  /** Longest the answer to a start is held back for the rate, and how long a part of a reply waits for it at a time. All waits of a start together stay well under what the consumer waits. */
   startHoldMs: number
   readHoldMs: number
   /** How fast one person may send and receive; absent: no limit. */
   upload?: Rate
   download?: Rate
-  /** Longest a read stays open. */
-  readWaitMs: number
   /** How long chunks are collected after a first one. */
   gatherMs: number
-  /** Between two parts of a reply through the relay, which counts messages and not bytes. */
+  /** The same through the relay, which counts messages and not bytes: a reply that is over goes out at once, of any other what there is after this long. */
   relayedPartMs: number
-  /** Bytes of JSON one read pushes. */
-  pushBytes: number
-  /** A stream nobody has read for this long is cancelled. */
-  unreadMs: number
   /** UTF-8 bytes of reply kept for a slow reader before the provider is read no further. */
   bufferBytes: number
 }
@@ -91,11 +84,8 @@ export const SHARE_REQUEST_LIMITS: ShareRequestLimits = {
   requestBytes: 12 * 1024 * 1024,
   piecesBytes: 32 * 1024 * 1024,
   pieceIdleMs: 300_000,
-  readWaitMs: 20_000,
   gatherMs: 50,
-  relayedPartMs: 250,
-  pushBytes: 128 * 1024,
-  unreadMs: 30_000,
+  relayedPartMs: 30_000,
   bufferBytes: 1024 * 1024,
 }
 
@@ -103,6 +93,9 @@ export const SHARE_REQUEST_LIMITS: ShareRequestLimits = {
 export const SHARED_SOURCE = 'shared'
 /** Longest a cancelled stream may take to stop before its cost is counted anyway. */
 const STOP_WAIT_MS = 2_000
+/** How often a wait looks again at what does not tell of its changes. */
+const BEHIND_LOOK_MS = 50
+const CHANGE_WAIT_MS = 30_000
 /** What a reply without a usage report is charged by. */
 const BYTES_PER_TOKEN = 3
 const BUSY_RETRY_SECONDS = 5
@@ -110,6 +103,13 @@ const BUSY_RETRY_SECONDS = 5
 const BILL_WAIT_MS = 200
 /** Longest an answer to a cancel waits for its use to be counted. */
 const COUNT_WAIT_MS = 3_000
+
+export type ReplyPath = {
+  relayed: boolean
+  /** What went out has not left this computer yet: more has to wait. */
+  isBehind(): boolean
+  push(part: ModelShareReplyPart): void
+}
 
 export type ShareRequestPorts = {
   state(): ShareState
@@ -128,8 +128,8 @@ export type ShareRequestPorts = {
   endReply(credentialId: string, reply: string): void
   /** The sharer's own account at this provider was turned away, or answered again. */
   providerAnswered(provider: { id: string; label: string }, refused: boolean): void
-  /** How parts of a reply are pushed to a connection; null: it does not take them. */
-  reader?(connectionId: string): { relayed: boolean; push(part: ModelShareReplyPart): void } | null
+  /** How a reply gets to a connection; null: it does not take one. */
+  replyPath(connectionId: string): ReplyPath | null
   /** Ends the connection of someone whose access is over, once the answer is out. */
   endAccess(credentialId: string, refusal: Extract<Standing, 'revoked' | 'expired'>): void
   now(): number
@@ -142,7 +142,6 @@ export type Caller = { connectionId: string; credentialId: string; signal: Abort
 
 export type ShareRequests = {
   start(caller: Caller, payload: unknown): Promise<ModelShareStreamStartAnswer>
-  read(caller: Caller, payload: unknown): Promise<ModelShareStreamReadReply>
   cancel(caller: Caller, payload: unknown): Promise<ModelShareStreamCancelReply>
   connectionEnded(connectionId: string): void
   /** Someone's access may be over: what is kept of their requests goes. */
@@ -157,7 +156,8 @@ type AskedModel = LiveModel & { members: ReadonlySet<string> | null }
 type Ending = Pick<RequestLogRow, 'outcome' | 'failureKind' | 'httpStatus'>
 
 type Stream = {
-  id: string
+  /** By connection and request id. */
+  key: string
   identity: string
   credentialId: string
   connectionId: string
@@ -175,12 +175,9 @@ type Stream = {
   stopping: boolean
   /** Resolves with null once `stopping` is set. */
   stopped: Promise<null>
-  halt(): void
-  reading: boolean
-  /** When its last part went out. */
-  sentAt: number
-  unread: ReturnType<typeof setTimeout> | undefined
-  /** Wakes the reader and the pump. */
+  /** Aborts with it. */
+  stop: AbortController
+  /** Wakes the delivery and the pump. */
   changed: Set<() => void>
   replyBytes: number
   usage: ModelShareUsage | null
@@ -217,12 +214,10 @@ const isAtEnd = ({ over, buffer }: Stream): boolean =>
 
 const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
-const isStreamRef = (value: unknown, keys: readonly string[]): value is { stream: string; waitMs?: number } => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const { stream, waitMs } = value as { stream?: unknown; waitMs?: unknown }
-  return typeof stream === 'string' && Object.keys(value).every(key => keys.includes(key)) &&
-    (waitMs === undefined || (typeof waitMs === 'number' && Number.isFinite(waitMs) && waitMs >= 0))
-}
+const isCancel = (value: unknown): value is { id: string } =>
+  typeof value === 'object' && value !== null && Object.keys(value).length === 1 && typeof (value as { id?: unknown }).id === 'string'
+
+const keyOf = ({ connectionId }: Caller, id: string): string => `${connectionId} ${id}`
 
 export function createShareRequests(ports: ShareRequestPorts, limits: ShareRequestLimits = SHARE_REQUEST_LIMITS): ShareRequests {
   const enforceBills = ports.enforceBills ?? BILLS_ENFORCED
@@ -366,7 +361,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     try {
       while (!stream.stopping) {
         if (stream.buffered > limits.bufferBytes) {
-          await untilChanged(stream, limits.unreadMs)
+          await untilChanged(stream, CHANGE_WAIT_MS)
           continue
         }
         // A quiet provider answers no read for a long time; stopping does not wait for it.
@@ -416,22 +411,11 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     }))
 
   const stop = (stream: Stream): void => {
-    clearTimeout(stream.unread)
-    streams.delete(stream.id)
+    streams.delete(stream.key)
     if (stream.stopping || stream.ended) return
     stream.stopping = true
-    stream.halt()
+    stream.stop.abort()
     wake(stream)
-  }
-
-  const armUnread = (stream: Stream): void => {
-    clearTimeout(stream.unread)
-    stream.unread = setTimeout(() => stop(stream), limits.unreadMs)
-  }
-
-  const own = (caller: Caller, id: string): Stream | null => {
-    const stream = streams.get(id)
-    return stream && stream.connectionId === caller.connectionId ? stream : null
   }
 
   const billOf = (credentialId: string): BillStatement | null => statementOf(ports.credential(credentialId)?.ledger ?? null)
@@ -512,8 +496,43 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     }
   }
 
+  /** Passes the reply on until its end is out or it is stopped. */
+  const deliver = async (stream: Stream, id: string, path: ReplyPath): Promise<void> => {
+    const isOver = (): boolean => stream.ended || stream.stopping
+    for (let seq = 0; ; seq += 1) {
+      while (stream.buffer.length === 0 && !isOver()) await untilChanged(stream, CHANGE_WAIT_MS)
+      while (!stream.stopping && (await receiving.wait(stream.identity, stream.stop.signal)) > 0);
+      while (!stream.stopping && path.isBehind()) await pause(BEHIND_LOOK_MS)
+      const sendAt = Date.now() + (path.relayed ? limits.relayedPartMs : limits.gatherMs)
+      // The end waits for nothing more to come, and a full buffer holds up the provider.
+      const mayGrow = (): boolean => !isAtEnd(stream) && !isOver() && stream.buffered <= limits.bufferBytes
+      for (let left = sendAt - Date.now(); left > 0 && mayGrow(); left = sendAt - Date.now()) {
+        await untilChanged(stream, left)
+      }
+      // It waits a moment for its bill, which otherwise comes with the next reply.
+      const billBy = Date.now() + BILL_WAIT_MS
+      while (isAtEnd(stream) && !isOver() && Date.now() < billBy) await untilChanged(stream, BILL_WAIT_MS)
+      if (stream.stopping) return
+      const chunks = stream.buffer
+      const done = stream.ended
+      stream.buffer = []
+      stream.buffered = 0
+      const bill = done ? billOf(stream.credentialId) : null
+      if (limits.download) receiving.spend(stream.identity, utf8(JSON.stringify(chunks)).byteLength)
+      path.push({ id, seq, chunks, done, ...(bill ? { bill } : {}) })
+      if (done) {
+        streams.delete(stream.key)
+        return
+      }
+      wake(stream)
+    }
+  }
+
   const serve = async (caller: Caller, identity: string, billId: string, request: ShareRequest): Promise<ModelShareStreamStartReply> => {
     const device = ports.credential(caller.credentialId)?.deviceKey
+    const key = keyOf(caller, billId)
+    const path = ports.replyPath(caller.connectionId)
+    if (!path || streams.has(key)) throw wireError('bad_payload', path ? 'this request is running' : 'the connection does not take replies')
     if (!(await findModel(caller.credentialId, request.row))) return refuse('model_not_shared')
 
     const leaveGate = await gate.admit(identity, caller.signal)
@@ -550,12 +569,12 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         return refuse(reserved.refusal)
       }
       undo.push(hold(identity, credential.share, reserved.micros))
-      const id = crypto.randomUUID()
-      if (!ports.takeSpot(caller.credentialId, id, live.facts.displayName)) {
+      const spot = crypto.randomUUID()
+      if (!ports.takeSpot(caller.credentialId, spot, live.facts.displayName)) {
         release()
         return refuse('busy')
       }
-      undo.push(() => ports.endReply(caller.credentialId, id))
+      undo.push(() => ports.endReply(caller.credentialId, spot))
 
       const startedMs = ports.now()
       const provider = { id: live.model.providerId, label: live.facts.providerLabel }
@@ -563,11 +582,11 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       const sends: RequestLogRow[] = []
       const outgoing = buildPayload(caller.credentialId, share, request, live, reserved.maxOutputTokens, sends)
       const { streamId } = (await ask(via, 'streamStart', outgoing)) as { streamId: string }
-      let halt!: () => void
-      const stopped = new Promise<null>(resolve => { halt = () => resolve(null) })
+      const stopper = new AbortController()
+      const stopped = new Promise<null>(resolve => stopper.signal.addEventListener('abort', () => resolve(null)))
       const stream: Stream = {
-        id, identity, stopped, halt, credentialId: caller.credentialId, connectionId: caller.connectionId, row: request.row, origin: originOf(outgoing), via, upstream: streamId,
-        buffer: [], buffered: 0, over: false, ended: false, stopping: false, reading: false, sentAt: 0, unread: undefined, changed: new Set(),
+        key, identity, stopped, stop: stopper, credentialId: caller.credentialId, connectionId: caller.connectionId, row: request.row, origin: originOf(outgoing), via, upstream: streamId,
+        buffer: [], buffered: 0, over: false, ended: false, stopping: false, changed: new Set(),
         replyBytes: 0, usage: null, sends, counted: Promise.resolve(),
       }
 
@@ -614,14 +633,23 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         for (const row of rows) ports.record(row, via)
         await counted
       }
-      streams.set(id, stream)
-      stream.counted = finish().catch(error => ports.log(`[modelShare] counting a request failed: ${String(error)}`))
+      streams.set(key, stream)
+      stream.counted = finish().catch(error => {
+        ports.log(`[modelShare] counting a request failed: ${String(error)}`)
+        stream.ended = true
+        wake(stream)
+      })
       counting.add(stream.counted)
       void stream.counted.then(() => counting.delete(stream.counted))
       // The connection went while the provider was being asked: nobody will read this.
       if (caller.signal.aborted || disposed) stop(stream)
-      else armUnread(stream)
-      return { ok: true, stream: id }
+      else {
+        void deliver(stream, billId, path).catch(error => {
+          ports.log(`[modelShare] passing a reply on failed: ${String(error)}`)
+          stop(stream)
+        })
+      }
+      return { ok: true }
     } catch (error) {
       release()
       // No key to send with is the account's; a host that went away says nothing about the provider.
@@ -635,69 +663,9 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
 
   return {
     start,
-    async read(caller, payload) {
-      if (!isStreamRef(payload, ['stream', 'waitMs'])) throw wireError('bad_payload', 'streamRead wants { stream, waitMs? }')
-      const stream = own(caller, payload.stream)
-      if (!stream) throw wireError('not_found', 'no such stream')
-      if (stream.reading) throw wireError('conflict', 'the stream is already being read')
-      stream.reading = true
-      clearTimeout(stream.unread)
-      let late = false
-      let waited: ReturnType<typeof setTimeout> | undefined
-      let pushed = 0
-      let pushedBytes = 0
-      const isOver = (): boolean => stream.ended || stream.stopping || caller.signal.aborted
-      try {
-        waited = setTimeout(() => {
-          late = true
-          wake(stream)
-        }, Math.min(payload.waitMs ?? limits.readWaitMs, limits.readWaitMs))
-        for (;;) {
-          if ((await receiving.wait(stream.identity, caller.signal)) > 0) return { chunks: [], pushed, done: false }
-          while (stream.buffer.length === 0 && !late && !isOver()) await untilChanged(stream, limits.readWaitMs, caller.signal)
-          const reader = ports.reader?.(caller.connectionId) ?? null
-          if (stream.buffer.length > 0) {
-            const now = Date.now()
-            const sendAt = Math.max(now + limits.gatherMs, reader?.relayed ? stream.sentAt + limits.relayedPartMs : 0)
-            // The end waits for nothing more to come.
-            for (let left = sendAt - now; left > 0 && !isAtEnd(stream) && !isOver(); left = sendAt - Date.now()) {
-              await untilChanged(stream, left, caller.signal)
-            }
-          }
-          // The end of a reply waits a moment for its bill, which would take an answer of its own.
-          const billBy = Date.now() + BILL_WAIT_MS
-          while (isAtEnd(stream) && !isOver() && Date.now() < billBy) await untilChanged(stream, BILL_WAIT_MS, caller.signal)
-          // An answer nobody gets must not take the chunks with it.
-          if (caller.signal.aborted) return { chunks: [], pushed, done: false }
-          const chunks = stream.buffer
-          const done = stream.ended || stream.stopping
-          const goesOn = reader !== null && chunks.length > 0 && !late && !done && !isAtEnd(stream)
-          const bytes = goesOn || limits.download ? utf8(JSON.stringify(chunks)).byteLength : 0
-          stream.buffer = []
-          stream.buffered = 0
-          stream.sentAt = Date.now()
-          if (limits.download) receiving.spend(stream.identity, bytes)
-          wake(stream)
-          if (goesOn && pushedBytes + bytes <= limits.pushBytes) {
-            pushed += 1
-            pushedBytes += bytes
-            reader.push({ stream: stream.id, chunks })
-            continue
-          }
-          if (!done) return { chunks, pushed, done }
-          streams.delete(stream.id)
-          const bill = billOf(stream.credentialId)
-          return { chunks, pushed, done, ...(bill ? { bill } : {}) }
-        }
-      } finally {
-        clearTimeout(waited)
-        stream.reading = false
-        if (streams.has(stream.id)) armUnread(stream)
-      }
-    },
     async cancel(caller, payload) {
-      if (!isStreamRef(payload, ['stream'])) throw wireError('bad_payload', 'streamCancel wants { stream }')
-      const stream = own(caller, payload.stream)
+      if (!isCancel(payload)) throw wireError('bad_payload', 'streamCancel wants { id }')
+      const stream = streams.get(keyOf(caller, payload.id))
       if (stream) {
         stop(stream)
         // Not for ever: whoever cancelled takes a sharer that does not answer for gone.

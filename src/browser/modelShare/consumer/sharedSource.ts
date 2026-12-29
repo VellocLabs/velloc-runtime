@@ -1,16 +1,16 @@
 /**
  * Contract: sends one model request to a sharer and passes the reply on
- * (F-47). It is the consumer's end of `modelShare.streamStart`, `streamRead`
- * and `streamCancel`. Parts of the reply arrive while a read is open, the rest
- * with its answer, which counts them. A reply that breaks off is an error, never a short
+ * (F-47). It is the consumer's end of `modelShare.streamStart` and
+ * `streamCancel`. Once a request is taken its reply arrives in parts by itself,
+ * and nothing is asked for again. A reply that breaks off or misses a part is an error, never a short
  * answer. A connection found dead before the request goes out is
  * replaced; a request that went out is never sent again, since the sharer may have
  * taken it, unless the sharer says that it did not (`sendRequest`). When a
  * direct connection is lost meanwhile, the error is one the engine tries again after.
  *
  * One person's requests go out one after the other, from every conversation:
- * the next when the sharer has answered the last one's start. Replies are read
- * and cancelled outside that line.
+ * the next when the sharer has answered the last one's start. Replies come
+ * and are cancelled outside that line.
  *
  * Every request is billed under an id of its own (`billKeeper`). The bill comes
  * with the end of the reply; the signature goes with the next request.
@@ -21,10 +21,10 @@
 import type { SharedModelExchange, SharedModelSource } from '../../../models/drivers/sharedModelStream'
 import type { RequestBases } from '../delta/requestBases'
 import { requestBase } from '../delta/requestDelta'
-import { MODEL_SHARE_STREAM_CANCEL_ACTION, MODEL_SHARE_STREAM_READ_ACTION, type ModelShareStreamReadReply } from '../wire'
+import { MODEL_SHARE_STREAM_CANCEL_ACTION } from '../wire'
 import type { BilledRequest, BillKeeper } from './billKeeper'
 import { failureEvent, type SharedFailure } from './failures'
-import { billIn, readStreamReply } from './replyReader'
+import { billIn, readReplyPart } from './replyReader'
 import { PiecesInterrupted, sendRequest, type Outgoing } from './requestSender'
 import { writeShareRequest } from './requestWriter'
 import { createSendingLine } from './sendingLine'
@@ -39,9 +39,9 @@ const REQUEST_BYTES_MAX = 12 * 1024 * 1024
 const RECONNECTS_MAX = 3
 /** Times a request is asked again after signing: replies of other conversations may be billed meanwhile. */
 const SIGNINGS_MAX = 3
-const READ_WAIT_MS = 15_000
-const READ_TIMEOUT_MS = 40_000
 const CANCEL_TIMEOUT_MS = 5_000
+/** A reply is given up after this long without a part. A connection that ended is noticed long before. */
+const SILENT_MS = 10 * 60_000
 
 export type SharedSourcePorts = {
   record(providerId: string): SharedProviderRecord | undefined
@@ -53,7 +53,7 @@ export type SharedSourcePorts = {
   bills: BillKeeper
   /** A request ended: `null` when the sharer served it. */
   ended(providerId: string, failure: SharedFailure | null): void
-  readTimeoutMs?: number
+  silentMs?: number
 }
 
 type Ending = { failure: SharedFailure; retryAfterSeconds?: number } | null
@@ -63,54 +63,68 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
   const inLine = createSendingLine()
   const { bills } = ports
 
-  /** Reads the reply to its end. `open`: the sharer still holds it. */
-  const readReply = async (
-    live: LiveConnection, stream: string, { row, providerId, billed }: BilledOutgoing, exchange: SharedModelExchange,
-  ): Promise<{ ending: Ending; open: boolean }> => {
+  /**
+   * Takes the reply from now on, so that no part can come before anyone waits
+   * for it. `ending` rejects when the connection ends first.
+   */
+  const receive = (
+    live: LiveConnection, { id, row, providerId, billed }: BilledOutgoing, exchange: SharedModelExchange,
+  ): { ending: Promise<Ending>; expect(): void; isWhole(): boolean; stop(): void } => {
     const step = createReplyReader(row)
-    const timeoutMs = ports.readTimeoutMs ?? READ_TIMEOUT_MS
-    let finished = false
-    let failed: Ending = null
-    /** False: not a reply in the closed format. */
-    const take = (reply: ModelShareStreamReadReply | null): boolean => {
-      if (!reply) return false
+    let settle!: { resolve(ending: Ending): void; reject(error: LinkError): void }
+    const ending = new Promise<Ending>((resolve, reject) => (settle = { resolve, reject }))
+    ending.catch(() => undefined)
+    let expected = 0
+    let silence: ReturnType<typeof setTimeout> | undefined
+    const expect = (): void => {
+      clearTimeout(silence)
+      silence = setTimeout(() => settle.reject(new LinkError('sharer_offline')), ports.silentMs ?? SILENT_MS)
+    }
+    let isOver = false
+    let isWhole = false
+    const end = (how: Ending): void => {
+      isOver = true
+      settle.resolve(how)
+    }
+    const takePart = (raw: unknown): void => {
+      if (isOver) return
+      const part = readReplyPart(raw, row)
+      if (!part) return end({ failure: 'version_mismatch' })
+      // The reply has a hole.
+      if (part.seq !== expected) return end({ failure: 'sharer_offline' })
+      expected += 1
+      expect()
+      isWhole = part.done
       exchange.answered()
-      for (const chunk of reply.chunks) {
-        if (failed) break
+      let failed: Ending = null
+      let finished = false
+      for (const chunk of part.chunks) {
         billed.chunk(chunk)
         const next = step(chunk)
-        if ('failure' in next) failed = next
-        else {
-          exchange.push(next.events)
-          finished ||= chunk.type === 'message_delta'
+        if ('failure' in next) {
+          failed = next
+          break
         }
+        exchange.push(next.events)
+        finished ||= chunk.type === 'message_delta'
       }
-      return true
+      if (part.done) void bills.take(providerId, billIn(raw))
+      if (failed) end(failed)
+      // Over without its end: cut off, not answered.
+      else if (part.done) end(finished ? null : { failure: 'sharer_offline' })
     }
-    let parts = 0
-    let isOdd = false
-    const stopParts = live.onReplyPart(stream, chunks => {
-      parts += 1
-      if (!exchange.signal.aborted && !isOdd) isOdd = !take(readStreamReply({ chunks, done: false }, row))
-    })
-    try {
-      for (;;) {
-        const before = parts
-        const answer = await live.request(MODEL_SHARE_STREAM_READ_ACTION, { stream, waitMs: READ_WAIT_MS }, { timeoutMs, signal: exchange.signal })
-        const reply = readStreamReply(answer, row)
-        if (isOdd || !reply) return { ending: { failure: 'version_mismatch' }, open: true }
-        // Parts arrive before the answer that counts them: one that is missing is lost, and the reply has a hole.
-        if (parts - before !== reply.pushed) return { ending: { failure: 'sharer_offline' }, open: true }
-        take(reply)
-        if (reply.done) void bills.take(providerId, billIn(answer))
-        if (failed) return { ending: failed, open: !reply.done }
-        // A bill that is late comes with that of the next reply.
-        if (finished) return { ending: null, open: false }
-        // Over without its end: cut off, not answered.
-        if (reply.done) return { ending: { failure: 'sharer_offline' }, open: false }
-      }
-    } finally {
-      stopParts()
+    const onAbort = (): void => end(null)
+    exchange.signal.addEventListener('abort', onAbort)
+    const stopTaking = live.onReply(id, { part: takePart, ended: failure => settle.reject(new LinkError(failure)) })
+    return {
+      ending,
+      expect,
+      isWhole: () => isWhole,
+      stop() {
+        clearTimeout(silence)
+        stopTaking()
+        exchange.signal.removeEventListener('abort', onAbort)
+      },
     }
   }
 
@@ -131,8 +145,8 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
 
   const exchangeOver = async (live: LiveConnection, fresh: boolean, outgoing: BilledOutgoing, exchange: SharedModelExchange): Promise<Ending | 'not_started' | 'interrupted'> => {
     const { signal } = exchange
-    let stream: string | null = null
-    let open = true
+    let isSent = false
+    const reply = receive(live, outgoing, exchange)
     try {
       const started = await inLine(outgoing.person, signal, async () => {
         if (!fresh) {
@@ -144,30 +158,34 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
           }
           if (signal.aborted) return null
         }
+        isSent = true
         return startSigned(live, outgoing, signal)
       })
       if (signal.aborted && !started) return null
       if (started === 'not_started') return started
       if (!started) return { failure: 'version_mismatch' }
       if (!started.ok) {
+        isSent = false
         outgoing.billed.refused()
         const { refusal, retryAfterSeconds } = started as { refusal: SharedFailure; retryAfterSeconds?: number }
         return { failure: refusal, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}) }
       }
-      stream = started.stream
       exchange.answered()
-      const read = await readReply(live, stream, outgoing, exchange)
-      open = read.open
-      return read.ending
+      reply.expect()
+      return await reply.ending
     } catch (error) {
-      if (error instanceof PiecesInterrupted) return 'interrupted'
+      if (error instanceof PiecesInterrupted) {
+        isSent = false
+        return 'interrupted'
+      }
       const failure = live.failureOf(error)
       // The sharer may well be there still: the engine asks again, through the relay if need be.
       return { failure: failure === 'sharer_offline' && live.way === 'direct' ? 'direct_lost' : failure }
     } finally {
-      // Not read to its end: the sharer need not go on.
-      if (stream !== null && open) {
-        live.request(MODEL_SHARE_STREAM_CANCEL_ACTION, { stream }, { timeoutMs: CANCEL_TIMEOUT_MS })
+      reply.stop()
+      // Not received to its end: the sharer need not go on.
+      if (isSent && !reply.isWhole()) {
+        live.request(MODEL_SHARE_STREAM_CANCEL_ACTION, { id: outgoing.id }, { timeoutMs: CANCEL_TIMEOUT_MS })
           .then(answer => bills.take(outgoing.providerId, billIn(answer)), () => undefined)
       }
     }

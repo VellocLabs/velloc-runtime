@@ -10,6 +10,7 @@
  * and nothing else. The token travels in the first message, never in a URL.
  */
 import type { SocketSurface } from '../../runtimeTransport'
+import { RELAY_BEAT_MS, RELAY_PING, RELAY_PONG, watchRelay } from '../relayBeat'
 import { base64UrlDecode } from '../base64url'
 import { sha256 } from '../channel/handshake'
 
@@ -41,7 +42,6 @@ export type RelayLink = {
   stop(): void
 }
 
-const HEARTBEAT_MS = 30_000
 const BACKOFF_MIN_MS = 1_000
 const BACKOFF_MAX_MS = 30_000
 /** The relay gives up a leg nobody claimed after about ten seconds. */
@@ -50,11 +50,9 @@ const CLOSE_REFUSED = 4401
 const CLOSE_REPLACED = 4409
 const CLOSE_PROTOCOL = 1002
 const REFUSALS_BEFORE_GIVING_UP = 3
-const PING = 'ping'
-const PONG = 'pong'
 
 function readMessage(data: unknown): Record<string, unknown> | null {
-  if (typeof data !== 'string' || data === PONG) return null
+  if (typeof data !== 'string' || data === RELAY_PONG) return null
   try {
     const value: unknown = JSON.parse(data)
     return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null
@@ -64,7 +62,7 @@ function readMessage(data: unknown): Record<string, unknown> | null {
 }
 
 export function createRelayLink(options: RelayLinkOptions): RelayLink {
-  const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS
+  const heartbeatMs = options.heartbeatMs ?? RELAY_BEAT_MS
   const random = options.random ?? Math.random
   let state: RelayLinkState = 'off'
   let room = ''
@@ -88,11 +86,6 @@ export function createRelayLink(options: RelayLinkOptions): RelayLink {
     control?.send(JSON.stringify({ t: 'knocks', set: admit, ...(paused.length > 0 ? { paused } : {}) }))
   }
 
-  const beat = (socket: SocketSurface): (() => void) => {
-    const timer = setInterval(() => socket.send(PING), heartbeatMs)
-    return () => clearInterval(timer)
-  }
-
   const dialLeg = (leg: string): void => {
     const socket = options.createSocket(`${options.base}/r/${room}/host/leg/${leg}`)
     pendingLegs.add(socket)
@@ -105,8 +98,7 @@ export function createRelayLink(options: RelayLinkOptions): RelayLink {
       if (readMessage(event.data)?.t !== 'paired') return
       settle()
       socket.removeEventListener('message', onMessage)
-      const quiet = beat(socket)
-      socket.addEventListener('close', quiet)
+      watchRelay(socket, heartbeatMs)
       // In the same turn: what the consumer sends next must find the channel listening.
       options.acceptLeg(socket)
     }
@@ -150,7 +142,7 @@ export function createRelayLink(options: RelayLinkOptions): RelayLink {
         return
       }
       heard = false
-      if (socket.readyState === 1) socket.send(PING)
+      if (socket.readyState === 1) socket.send(RELAY_PING)
     }, heartbeatMs)
     socket.addEventListener('open', () => socket.send(auth))
     socket.addEventListener('message', (event: MessageEvent) => {

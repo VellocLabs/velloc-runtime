@@ -66,11 +66,6 @@ describe('a request to a shared model', () => {
   })
 
   it('is asked for once while its parts arrive', async () => {
-    await sharer.dispose()
-    consumer.service.dispose()
-    sharer = await sharerRig({ readWaitMs: 5_000, relayedPartMs: 5 })
-    consumer = await consumerRig(sharer)
-    id = await addShared(sharer, consumer)
     const run = ask()
     const upstream = await call()
     const words = ['One ', 'two ', 'three ', 'four ']
@@ -98,49 +93,54 @@ describe('a request to a shared model', () => {
   it('takes few messages however many pieces the provider writes', async () => {
     await sharer.dispose()
     consumer.service.dispose()
-    sharer = await sharerRig({ readWaitMs: 20_000 })
+    sharer = await sharerRig({ relayedPartMs: 30_000 })
     consumer = await consumerRig(sharer)
     id = await addShared(sharer, consumer)
     const run = ask()
     const upstream = await call()
-    let sent = 0
+    const sent = { consumer: 0, sharer: 0 }
     const link = sharer.relay.links.at(-1)!
     const pass = link.tamper
     link.tamper = (from, message, index) => {
-      sent += 1
+      sent[from] += 1
       return pass ? pass(from, message, index) : [message]
     }
-    const began = Date.now()
-    let pieces = 0
-    for (; Date.now() - began < 2_000; pieces += 1) {
+    for (let pieces = 0; pieces < 40; pieces += 1) {
       upstream.push([textDelta('x')])
-      await quiet(15)
+      await quiet(10)
     }
+    expect(sent).toEqual({ consumer: 0, sharer: 0 })
     upstream.push([usageDelta(10, 2)], true)
     await run.ended
-    expect(run.events.map(event => (event.type === 'text_delta' ? event.text : '')).join('')).toBe('x'.repeat(pieces))
-    // Four a second, the read, its answer and the first part.
-    expect(sent).toBeLessThanOrEqual(12)
-    expect(pieces).toBeGreaterThan(30)
+    expect(run.events.map(event => (event.type === 'text_delta' ? event.text : '')).join('')).toBe('x'.repeat(40))
+    expect(sent.consumer).toBe(0)
+    // The reply, and what is left of the allowance.
+    expect(sent.sharer).toBeLessThanOrEqual(2)
+  })
+
+  it('is given up when nothing comes for very long, and the sharer is told', async () => {
+    consumer.service.dispose()
+    consumer = await consumerRig(sharer, { timeouts: { silentMs: 60 } })
+    id = await addShared(sharer, consumer)
+    const run = ask()
+    const upstream = await call()
+    await run.ended
+    expect(failureOf(run)?.kind).toBe('sharer_offline')
+    await until(() => expect(upstream.cancelled).toBe(true))
   })
 
   it('fails when a part of it was lost, and is never shown as whole', async () => {
-    await sharer.dispose()
-    consumer.service.dispose()
-    sharer = await sharerRig({ readWaitMs: 5_000, relayedPartMs: 5 })
-    consumer = await consumerRig(sharer)
-    id = await addShared(sharer, consumer)
     const run = ask()
     const upstream = await call()
     upstream.push([textDelta('One')])
     await until(() => expect(run.events).toHaveLength(1))
-    const reads = vi.spyOn(TopicBroker.prototype, 'publish').mockReturnValueOnce(0)
+    const publish = vi.spyOn(TopicBroker.prototype, 'publish').mockReturnValueOnce(0)
     upstream.push([textDelta('lost')])
-    await until(() => expect(reads.mock.results.length).toBeGreaterThan(0))
-    reads.mockRestore()
+    await until(() => expect(publish.mock.results.length).toBeGreaterThan(0))
+    publish.mockRestore()
     upstream.push([usageDelta(10, 2)], true)
     await run.ended
-    expect(failureOf(run)).toBe('sharer_offline')
+    expect(failureOf(run)?.kind).toBe('sharer_offline')
     expect(run.events.some(event => event.type === 'finish')).toBe(false)
   })
 

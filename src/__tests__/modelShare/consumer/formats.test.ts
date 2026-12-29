@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { modelsOfOffer, readOffer } from '../../../browser/modelShare/consumer/offerReader'
-import { readShareChunk, readStartReply, readStreamReply } from '../../../browser/modelShare/consumer/replyReader'
+import { readShareChunk, readReplyPart, readStartReply } from '../../../browser/modelShare/consumer/replyReader'
 import { writeShareRequest } from '../../../browser/modelShare/consumer/requestWriter'
 import { createReplyReader } from '../../../browser/modelShare/consumer/sharedReply'
 import { readShareRequest } from '../../../browser/modelShare/sharer/requestReader'
@@ -82,14 +82,15 @@ describe('a reply', () => {
   })
 
   it('is refused whole when one chunk is odd', () => {
-    expect(readStreamReply({ chunks: [{ type: 'message_stop' }], done: true }, MODEL_ROW)).toEqual({ chunks: [{ type: 'message_stop' }], pushed: 0, done: true })
-    expect(readStreamReply({ chunks: [{ type: 'message_stop' }, { type: 'x' }], done: true }, MODEL_ROW)).toBeNull()
-    expect(readStreamReply({ chunks: [] }, MODEL_ROW)).toBeNull()
+    const part = { seq: 0, chunks: [{ type: 'message_stop' }], done: true }
+    expect(readReplyPart({ id: 'r', ...part }, MODEL_ROW)).toEqual(part)
+    expect(readReplyPart({ ...part, chunks: [{ type: 'message_stop' }, { type: 'x' }] }, MODEL_ROW)).toBeNull()
+    for (const odd of [{ seq: undefined }, { seq: 0.5 }, { done: undefined }, { chunks: null }]) expect(readReplyPart({ ...part, ...odd }, MODEL_ROW)).toBeNull()
   })
 
-  it('starts with a stream or a known refusal', () => {
+  it('starts with a yes or a known refusal', () => {
     expect(readStartReply({ ok: false, refusal: 'busy', retryAfterSeconds: 2 })).toEqual({ ok: false, refusal: 'busy', retryAfterSeconds: 2 })
-    for (const odd of [null, {}, { ok: true }, { ok: false, refusal: 'other' }]) expect(readStartReply(odd)).toBeNull()
+    for (const odd of [null, {}, { ok: false, refusal: 'other' }]) expect(readStartReply(odd)).toBeNull()
   })
 })
 

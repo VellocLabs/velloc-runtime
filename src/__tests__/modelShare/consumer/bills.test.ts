@@ -99,8 +99,7 @@ describe('the signature', () => {
     const first = seen.count
     await exchange()
     expect(seen.count - first).toBe(first)
-    // One start and one read of the reply that both of them fit in.
-    expect(first).toBeLessThanOrEqual(3)
+    expect(first).toBe(1)
     // Nor afterwards: the last signature waits for a next request.
     const ended = seen.count
     await quiet(100)

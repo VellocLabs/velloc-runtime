@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   SHARE_REQUEST_LIMITS,
   createShareRequests,
-  type ShareRequestPorts,
   type Caller,
   type ShareRequestLimits,
   type ShareRequests,
@@ -16,13 +15,13 @@ import {
   sourceOf as models, at, credential, facts, fakeProvider, freshState, mint, must, shared, sharedModel, textDelta, usageDelta, NOW, type FakeProvider,
 } from './fixtures'
 import type { ModelSource, SharableModel } from '../../../browser/modelShare/sharer/sharedModels'
-import type { ModelShareStreamStartReply } from '../../../browser/modelShare/wire'
+import type { ModelShareChunk, ModelShareReplyPart, ModelShareStreamStartReply } from '../../../browser/modelShare/wire'
 import { routeTermsOf } from '../../../models/drivers/routeTerms'
 import { isExemptFromMasking } from '../../../models/masking/maskingExemption'
 import type { RequestLogRow } from '../../../models/usage/requestLogStore'
 import { quiet, until } from '../channel/harness'
 
-const FAST: ShareRequestLimits = { ...SHARE_REQUEST_LIMITS, waitMs: 60, gatherMs: 5, readWaitMs: 200, unreadMs: 400 }
+const FAST: ShareRequestLimits = { ...SHARE_REQUEST_LIMITS, waitMs: 60, gatherMs: 5 }
 
 type World = {
   state: ShareState
@@ -30,6 +29,9 @@ type World = {
   requests: ShareRequests
   rows: RequestLogRow[]
   ended: string[]
+  parts: ModelShareReplyPart[]
+  /** What went out has not left yet. */
+  behind: boolean
   spots: Set<string>
   away: boolean
   /** What saving waits for. */
@@ -41,14 +43,14 @@ type World = {
 }
 let world: World
 
-const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Partial<SharableModel>; ada?: Partial<ShareCredential>; source?: Partial<ModelSource>; reader?: ShareRequestPorts['reader'] } = {}): Promise<World> => {
+const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Partial<SharableModel>; ada?: Partial<ShareCredential>; source?: Partial<ModelSource>; relayed?: boolean } = {}): Promise<World> => {
   const model = sharedModel()
   const share = shared(await freshState(), {}, [model])
   const [ada, bob] = [credential(share.value.id, options.ada), credential(share.value.id, { name: 'Bob' })]
   const provider = fakeProvider()
   const made = {
     state: { ...share.state, credentials: [ada, bob] }, share: share.value.id,
-    provider, rows: [], ended: [], spots: new Set<string>(), away: false, row: model.row,
+    provider, rows: [], ended: [], parts: [], behind: false, spots: new Set<string>(), away: false, row: model.row,
     ada: { connectionId: 'c-ada', credentialId: ada.id, signal: new AbortController().signal },
     bob: { connectionId: 'c-bob', credentialId: bob.id, signal: new AbortController().signal },
   } as unknown as World
@@ -67,7 +69,7 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
     takeSpot: (_id, reply) => made.spots.size < 3 && !!made.spots.add(reply),
     endReply: (_id, reply) => made.spots.delete(reply),
     providerAnswered: () => undefined,
-    ...(options.reader ? { reader: options.reader } : {}),
+    replyPath: () => ({ relayed: options.relayed ?? false, isBehind: () => made.behind, push: part => void made.parts.push(part) }),
     endAccess: (_id, refusal) => made.ended.push(refusal),
     now: () => NOW * 1000,
     log: () => undefined,
@@ -78,12 +80,20 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
 beforeEach(async () => { world = await setUp() })
 
 const ask = (patch: object = {}) => ({ row: world.row, messages: [{ role: 'user', content: 'Hello' }], ...patch })
-const start = async (caller = world.ada, patch: object = {}): Promise<ModelShareStreamStartReply> =>
-  (await world.requests.start(caller, { id: mint(16), request: ask(patch) })) as ModelShareStreamStartReply
+const start = async (caller = world.ada, patch: object = {}, id = mint(16)): Promise<ModelShareStreamStartReply> =>
+  (await world.requests.start(caller, { id, request: ask(patch) })) as ModelShareStreamStartReply
+/** The id of the request that was taken. */
 const started = async (caller = world.ada, patch: object = {}): Promise<string> => {
-  const reply = await start(caller, patch)
+  const id = mint(16)
+  const reply = await start(caller, patch, id)
   if (!reply.ok) throw new Error(reply.refusal)
-  return reply.stream
+  return id
+}
+const partsOf = (id: string): ModelShareReplyPart[] => world.parts.filter(part => part.id === id)
+const chunksOf = (id: string): ModelShareChunk[] => partsOf(id).flatMap(({ chunks }) => chunks)
+const wholeOf = async (id: string): Promise<ModelShareChunk[]> => {
+  await until(() => expect(partsOf(id).at(-1)?.done).toBe(true))
+  return chunksOf(id)
 }
 const refusal = (reply: ModelShareStreamStartReply): string | null => (reply.ok ? null : reply.refusal)
 const spent = (caller = world.ada): number => spentToday(world.state, NOW * 1000)(`invite:${caller.credentialId}`)
@@ -206,7 +216,7 @@ describe('starts of one person', () => {
     await started(world.bob)
   })
 
-  it('hold up no reply that is being read or cancelled', async () => {
+  it('hold up no reply that is under way or cancelled', async () => {
     const stream = await started()
     const { via } = world.provider
     world.provider.via = {
@@ -216,75 +226,82 @@ describe('starts of one person', () => {
     void start()
     await quiet(5)
     world.provider.calls[0]!.push([textDelta('Hi')])
-    expect((await world.requests.read(world.ada, { stream })).chunks).not.toEqual([])
-    await world.requests.cancel(world.ada, { stream })
+    await until(() => expect(chunksOf(stream)).toHaveLength(1))
+    await world.requests.cancel(world.ada, { id: stream })
     await until(() => expect(world.provider.calls[0]!.cancelled).toBe(true))
   })
 })
 
 describe('the speed of receiving', () => {
-  it('holds back the next read, which then brings nothing but keeps the reply', async () => {
-    world = await setUp({ limits: { download: { bytesPerSecond: 1, burstBytes: 1 }, readHoldMs: 40 } })
-    const stream = await started()
+  it('holds back the next part, and loses nothing', async () => {
+    world = await setUp({ limits: { download: { bytesPerSecond: 1_000, burstBytes: 1 }, readHoldMs: 20 } })
+    const id = await started()
     const { push } = world.provider.calls[0]!
     push([textDelta('One')])
-    expect((await world.requests.read(world.ada, { stream })).chunks).not.toEqual([])
+    await until(() => expect(partsOf(id)).toHaveLength(1))
     push([textDelta('Two')])
-    const second = world.requests.read(world.ada, { stream })
-    expect(await Promise.race([second, quiet(15)])).toBeUndefined()
-    expect(await second).toEqual({ chunks: [], pushed: 0, done: false })
+    await quiet(20)
+    expect(partsOf(id)).toHaveLength(1)
+    await until(() => expect(chunksOf(id)).toEqual([textDelta('One'), textDelta('Two')]))
   })
 })
 
-describe('a reply that is pushed', () => {
-  type Part = { stream: string; chunks: object[] }
-  const reading = async (limits: Partial<ShareRequestLimits> = {}, relayed = false) => {
-    const parts: Part[] = []
-    const at: number[] = []
-    world = await setUp({
-      limits: { readWaitMs: 2_000, ...limits },
-      reader: () => ({ relayed, push: part => { parts.push(part); at.push(Date.now()) } }),
-    })
-    const stream = await started()
-    return { stream, parts, at, push: world.provider.calls[0]!.push }
-  }
-
-  it('comes in parts while one read is open, and ends with its answer', async () => {
-    const { stream, parts, push } = await reading()
-    const read = world.requests.read(world.ada, { stream })
+describe('the parts of a reply', () => {
+  it('go out by themselves as they come, to the end', async () => {
+    const id = await started()
+    const { push } = world.provider.calls[0]!
     for (const [index, text] of ['One', 'Two', 'Three'].entries()) {
       push([textDelta(text)])
-      await until(() => expect(parts).toHaveLength(index + 1))
+      await until(() => expect(partsOf(id)).toHaveLength(index + 1))
     }
     push([textDelta('End'), usageDelta(10, 1)], true)
-    expect(parts).toEqual(['One', 'Two', 'Three'].map(text => ({ stream, chunks: [textDelta(text)] })))
-    expect(await read).toMatchObject({ pushed: 3, done: true, chunks: [textDelta('End'), {}] })
+    await wholeOf(id)
+    expect(partsOf(id).slice(0, 3)).toEqual(['One', 'Two', 'Three'].map((text, seq) => ({ id, seq, chunks: [textDelta(text)], done: false })))
+    expect(partsOf(id).slice(3)).toMatchObject([{ seq: 3, done: true, chunks: [textDelta('End'), {}], bill: { lines: [{ id }] } }])
   })
 
-  it('leaves time between two parts through the relay, but not before the first or the end', async () => {
-    const { stream, parts, at, push } = await reading({ relayedPartMs: 200 }, true)
-    const began = Date.now()
-    const read = world.requests.read(world.ada, { stream })
+  it('are one through the relay when the reply is over in time', async () => {
+    world = await setUp({ relayed: true })
+    const id = await started()
+    const { push } = world.provider.calls[0]!
     push([textDelta('One')])
-    await until(() => expect(parts).toHaveLength(1))
-    expect(at[0]! - began).toBeLessThan(150)
-    for (const text of ['Two', 'Three']) push([textDelta(text)])
-    await until(() => expect(parts).toHaveLength(2))
-    expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(190)
-    expect(parts[1]!.chunks).toEqual([textDelta('Two'), textDelta('Three')])
+    await quiet(60)
+    push([textDelta('Two')])
+    await quiet(60)
+    expect(world.parts).toEqual([])
     push([usageDelta(10, 1)], true)
-    expect(await read).toMatchObject({ pushed: 2, done: true })
-    expect(Date.now() - at[1]!).toBeLessThan(150)
+    await wholeOf(id)
+    expect(partsOf(id)).toMatchObject([{ seq: 0, done: true, chunks: [textDelta('One'), textDelta('Two'), {}] }])
   })
 
-  it('is asked for again once enough was pushed, or the time of the read is over', async () => {
-    const { stream, parts, push } = await reading({ pushBytes: 200 })
-    const first = world.requests.read(world.ada, { stream })
-    push([textDelta('a')])
-    await until(() => expect(parts).toHaveLength(1))
-    push([textDelta('b'.repeat(200))])
-    expect(await first).toMatchObject({ pushed: 1, done: false, chunks: [textDelta('b'.repeat(200))] })
-    expect(await world.requests.read(world.ada, { stream, waitMs: 20 })).toEqual({ chunks: [], pushed: 0, done: false })
+  it('are through the relay what there is after the longest wait', async () => {
+    world = await setUp({ relayed: true, limits: { relayedPartMs: 100 } })
+    const id = await started()
+    const { push } = world.provider.calls[0]!
+    const began = Date.now()
+    push([textDelta('One')])
+    await quiet(20)
+    push([textDelta('Two')])
+    await until(() => expect(partsOf(id)).toHaveLength(1))
+    expect(Date.now() - began).toBeGreaterThanOrEqual(95)
+    expect(partsOf(id)[0]).toEqual({ id, seq: 0, chunks: [textDelta('One'), textDelta('Two')], done: false })
+  })
+
+  it('do not wait through the relay once no more is kept', async () => {
+    world = await setUp({ relayed: true, limits: { bufferBytes: 10 } })
+    const id = await started()
+    world.provider.calls[0]!.push([textDelta('z'.repeat(20))])
+    await until(() => expect(partsOf(id)).toHaveLength(1))
+  })
+
+  it('wait while what went out has not left', async () => {
+    world.behind = true
+    const id = await started()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await quiet(80)
+    expect(world.parts).toEqual([])
+    world.behind = false
+    expect(await wholeOf(id)).toHaveLength(2)
   })
 })
 
@@ -296,7 +313,7 @@ describe('running side by side', () => {
     const waiting = start()
     await quiet(10)
     expect(world.provider.calls).toHaveLength(1)
-    await world.requests.cancel(world.ada, { stream: first })
+    await world.requests.cancel(world.ada, { id: first })
     expect(refusal(await waiting)).toBeNull()
   })
 
@@ -313,19 +330,21 @@ describe('what a stream costs', () => {
   it('is what the provider reported, counted once', async () => {
     const stream = await started()
     world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(1000, 500, 2000)], true)
-    expect(await world.requests.read(world.ada, { stream })).toMatchObject({ done: true, chunks: [textDelta('Hi'), {}] })
+    expect(await wholeOf(stream)).toMatchObject([textDelta('Hi'), {}])
     await until(() => expect(world.rows).toHaveLength(1))
     expect(spent()).toBe(1000 + 1000 + 200)
     expect(world.rows[0]).toMatchObject({ person: `invite:${world.ada.credentialId}`, costMicros: 2200, outcome: 'ok', provider: 'acme', source: 'shared' })
     expect(world.spots.size).toBe(0)
-    await expect(world.requests.read(world.ada, { stream })).rejects.toMatchObject({ code: 'not_found' })
+    // Over: there is nothing left to cancel.
+    await world.requests.cancel(world.ada, { id: stream })
+    expect(world.rows).toHaveLength(1)
   })
 
-  it('is its input and what was already written, when it is cancelled during a quiet read', async () => {
+  it('is its input and what was already written, when it is cancelled while the provider is quiet', async () => {
     const stream = await started(world.ada, { messages: [{ role: 'user', content: 'x'.repeat(3000) }] })
     world.provider.calls[0]!.push([textDelta('y'.repeat(300))])
-    await world.requests.read(world.ada, { stream })
-    await world.requests.cancel(world.ada, { stream })
+    await until(() => expect(chunksOf(stream)).toHaveLength(1))
+    await world.requests.cancel(world.ada, { id: stream })
     await until(() => expect(world.rows).toHaveLength(1))
     expect(world.provider.calls[0]!.cancelled).toBe(true)
     expect(world.rows[0]!.outcome).toBe('aborted')
@@ -337,9 +356,9 @@ describe('what a stream costs', () => {
     world.saved = new Promise(() => undefined)
     const first = await started()
     world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
-    await until(async () => expect((await world.requests.read(world.ada, { stream: first })).done).toBe(true))
+    await wholeOf(first)
     const second = await started()
-    expect(await world.requests.cancel(world.ada, { stream: second })).toHaveProperty('bill')
+    expect(await world.requests.cancel(world.ada, { id: second })).toHaveProperty('bill')
   }, 10_000)
 
   it('is not put on the bill of the computer that took the place of the one that asked', async () => {
@@ -359,7 +378,7 @@ describe('what a stream costs', () => {
     world.state = changeLedger(world.state, world.ada.credentialId, () => ({ created: NOW, signed: null, lines }))
     const stream = await started()
     world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
-    await until(async () => expect((await world.requests.read(world.ada, { stream })).done).toBe(true))
+    await wholeOf(stream)
     await until(() => expect(world.rows).toHaveLength(1))
     expect(world.state.credentials[0]!.ledger!.lines).toHaveLength(100)
   })
@@ -367,8 +386,7 @@ describe('what a stream costs', () => {
   it('is nothing when the provider turned it away, and the consumer learns only the kind', async () => {
     const stream = await started()
     world.provider.calls[0]!.push([{ type: 'error', error: { type: 'auth', message: 'key sk-secret of acme', httpStatus: 401 } }], true)
-    const { chunks } = await world.requests.read(world.ada, { stream })
-    expect(chunks).toEqual([{ type: 'error', error: { code: 'provider_refused', statusClass: 4 } }])
+    expect(await wholeOf(stream)).toEqual([{ type: 'error', error: { code: 'provider_refused', statusClass: 4 } }])
     await until(() => expect(world.rows).toHaveLength(1))
     expect([spent(), world.rows[0]!.outcome, world.rows[0]!.httpStatus]).toEqual([0, 'failed', 401])
   })
@@ -422,7 +440,7 @@ describe('a model of a router', () => {
     ])
     expect(world.rows.every(row => row.person === `invite:${world.ada.credentialId}`)).toBe(true)
     expect(spent()).toBe(320)
-    const said = JSON.stringify(await world.requests.read(world.ada, { stream: id }))
+    const said = JSON.stringify(await wholeOf(id))
     expect(said).not.toMatch(/free|dear|f-1/)
   })
 
@@ -437,8 +455,7 @@ describe('a model of a router', () => {
 describe('whose a stream is', () => {
   it('is its connection\u2019s alone', async () => {
     const stream = await started()
-    await expect(world.requests.read(world.bob, { stream })).rejects.toMatchObject({ code: 'not_found' })
-    await world.requests.cancel(world.bob, { stream })
+    await world.requests.cancel(world.bob, { id: stream })
     world.requests.connectionEnded(world.bob.connectionId)
     await quiet(20)
     expect(world.provider.calls[0]!.cancelled).toBe(false)
@@ -446,31 +463,24 @@ describe('whose a stream is', () => {
     await until(() => expect(world.provider.calls[0]!.cancelled).toBe(true))
   })
 
-  it('takes one read at a time', async () => {
-    const stream = await started()
-    const first = world.requests.read(world.ada, { stream, waitMs: 50 })
-    await expect(world.requests.read(world.ada, { stream })).rejects.toMatchObject({ code: 'conflict' })
-    expect(await first).toEqual({ chunks: [], pushed: 0, done: false })
+  it('has one reply for one id at a time', async () => {
+    const id = await started()
+    await expect(start(world.ada, {}, id)).rejects.toMatchObject({ code: 'bad_payload' })
+    expect(refusal(await start(world.bob, {}, id))).toBeNull()
   })
 
-  it('is nobody\u2019s when it is not read', async () => {
-    world = await setUp({ limits: { unreadMs: 40 } })
-    await started()
-    await until(() => expect(world.provider.calls[0]!.cancelled).toBe(true))
-    await until(() => expect(world.spots.size).toBe(0))
-  })
-
-  it('stops reading the provider while the consumer reads nothing', async () => {
+  it('stops reading the provider while nothing goes out', async () => {
     world = await setUp({ limits: { bufferBytes: 10 } })
-    const stream = await started()
+    world.behind = true
+    const id = await started()
     const [call] = world.provider.calls
     call!.push([textDelta('z'.repeat(20))])
     await quiet(20)
     call!.push([textDelta('later')], true)
     await quiet(20)
-    expect((await world.requests.read(world.ada, { stream })).chunks).toHaveLength(1)
-    await until(() => expect(world.rows).toHaveLength(1))
-    expect(await world.requests.read(world.ada, { stream })).toMatchObject({ chunks: [textDelta('later')], done: true })
+    expect(world.rows).toHaveLength(0)
+    world.behind = false
+    expect(await wholeOf(id)).toEqual([textDelta('z'.repeat(20)), textDelta('later')])
   })
 
   it('counts everything before turning off is done', async () => {

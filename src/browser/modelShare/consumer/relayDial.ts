@@ -10,6 +10,7 @@
  * knock value travels in the first message, never in the address.
  */
 import type { SocketSurface } from '../../runtimeTransport'
+import { watchRelay } from '../relayBeat'
 import { base64UrlDecode } from '../base64url'
 import { CLOSE_VERSION_UNSUPPORTED } from '../channel'
 import { CLOSE_SHARE_REFUSED, isShareRefusal, type ShareRefusal } from '../wire'
@@ -41,7 +42,6 @@ export type DialOptions = {
 const OPEN_TIMEOUT_MS = 10_000
 /** The relay gives up on a leg nobody claimed after about ten seconds. */
 const PAIR_TIMEOUT_MS = 15_000
-const HEARTBEAT_MS = 30_000
 const CLOSE_NOT_ADMITTED = 4001
 const CLOSE_NOT_CLAIMED = 4002
 /** The sharer paused it, there or not. */
@@ -104,8 +104,7 @@ export function dialSharer(options: DialOptions): Promise<SocketSurface> {
       if (!paired) return
       settle()
       if (typeof paired.where === 'object' && paired.where !== null) options.onWhere?.(paired.where as Record<string, unknown>)
-      const beat = setInterval(() => socket.send('ping'), options.heartbeatMs ?? HEARTBEAT_MS)
-      socket.addEventListener('close', () => clearInterval(beat))
+      watchRelay(socket, options.heartbeatMs)
       resolve(socket)
     }
     const onClose = (event: CloseEvent): void => fail((opened && FAILURE_OF_CLOSE.get(event.code)) || 'relay_unreachable')

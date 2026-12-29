@@ -61,7 +61,7 @@ export type SharedProvidersPorts = {
   device?: { available(): boolean; codeFor(sharerFingerprint: string): Promise<ShareDevice | null> }
   now?(): number
   enforceBills?: boolean
-  timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number; directAnswerMs?: number; directRetryMs?: number; directIdleMs?: number; keep?: { soon: number; steps: readonly number[] } }
+  timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number; directAnswerMs?: number; directRetryMs?: number; directIdleMs?: number; silentMs?: number; keep?: { soon: number; steps: readonly number[] } }
   /** Calls back when a direct connection may be possible again: a network, or a page to hold it. Returns how to stop that. */
   onWayBack?(back: () => void): () => void
   /** Calls back whenever the person does something in the app; returns how to stop that. Absent: they are always there. */
@@ -626,6 +626,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       await saved
     },
     source: createSharedSource({
+      ...(ports.timeouts?.silentMs !== undefined ? { silentMs: ports.timeouts.silentMs } : {}),
       record: id => (ports.entries().has(id) ? store.get(id) : undefined),
       nameOf: id => ports.entries().get(id) ?? store.get(id)?.sharerName ?? '',
       connection: id => {

@@ -16,7 +16,7 @@ import { isDisplayText, SHARE_ASKS, type ShareAsk } from './invite/inviteBody'
 
 export const MODEL_SHARE_CAPABILITY = 'modelShare'
 export const MODEL_SHARE_OFFER_TOPIC = 'modelShare/offer'
-/** What is pushed of the replies that this connection reads (`ModelShareReplyPart`). Only that connection may subscribe to it. */
+/** The replies to this connection's requests, in parts (`ModelShareReplyPart`). Only that connection may subscribe to it. */
 export const modelShareReplyTopic = (connectionId: string): string => `modelShare/reply/${connectionId}`
 export const MODEL_SHARE_LEAVE_ACTION = 'leave'
 /** Has the sharer delete what the caller told about themselves when they joined. */
@@ -242,7 +242,6 @@ export const MODEL_SHARE_STREAM_START_KEYS = [
 ] as const
 
 export const MODEL_SHARE_STREAM_START_ACTION = 'streamStart'
-export const MODEL_SHARE_STREAM_READ_ACTION = 'streamRead'
 export const MODEL_SHARE_STREAM_CANCEL_ACTION = 'streamCancel'
 
 /**
@@ -297,11 +296,12 @@ export function isStreamStartPiece(value: unknown): value is ModelShareStreamSta
 
 /**
  * The answer to a `streamStart` that was read. A request not in the closed
- * format is answered with the protocol error `bad_payload` instead. `kept`:
+ * format is answered with the protocol error `bad_payload` instead. After an
+ * `ok` the reply follows by itself, in parts, to its end. `kept`:
  * the sharer has this request now, and the next may be a change of it.
  */
 export type ModelShareStreamStartReply = (
-  | { ok: true; stream: string }
+  | { ok: true }
   | { ok: false; refusal: ShareRefusal; retryAfterSeconds?: number }
 ) & { kept?: true }
 /** Only to a change: the request was not taken and is wanted whole. */
@@ -322,13 +322,8 @@ export type ModelShareStreamStartAnswer =
   | ModelShareNeedPieces
   | ModelShareSignFirst
 
-/**
- * `streamRead`. What comes while it is open is pushed (`ModelShareReplyPart`).
- * It is answered when `waitMs` are over, which the sharer caps, when enough was
- * pushed, or with the end of the reply. The next one goes on from there.
- */
-export type ModelShareStreamReadRequest = { stream: string; waitMs?: number }
-export type ModelShareStreamCancelRequest = { stream: string }
+/** `streamCancel` of the request with this `id`. One that is over or unknown is no error. */
+export type ModelShareStreamCancelRequest = { id: string }
 
 /**
  * Why a stream that had started ended early. `provider_refused`: the sharer's
@@ -381,8 +376,8 @@ export type ModelShareChunk =
 /** What a `streamCancel` is answered with. */
 export type ModelShareStreamCancelReply = { bill: BillStatement | null }
 
-/** `chunks` come after those of the `pushed` parts. `done`: nothing follows, and the stream is forgotten. `bill` comes with it. */
-export type ModelShareStreamReadReply = { chunks: ModelShareChunk[]; pushed: number; done: boolean; bill?: BillStatement }
-
-/** Part of the reply `stream`, pushed while a `streamRead` of it is open. Never its end. */
-export type ModelShareReplyPart = { stream: string; chunks: ModelShareChunk[] }
+/**
+ * Part `seq`, counted from 0, of the reply to the request `id`. `done`: it is
+ * the last one, and `bill` comes with it.
+ */
+export type ModelShareReplyPart = { id: string; seq: number; chunks: ModelShareChunk[]; done: boolean; bill?: BillStatement }

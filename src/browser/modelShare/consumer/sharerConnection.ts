@@ -18,6 +18,7 @@
 import { connectRuntime, RuntimeConnectionClosedError, isRuntimeRequestError, type RuntimeConnection } from '../../runtimeClient'
 import { SYS_PING_ROUTE, type RouteKey } from '../../runtimeProtocol'
 import { createWebSocketTransport, type SocketSurface } from '../../runtimeTransport'
+import { RELAY_BEAT_MS, askRelay } from '../relayBeat'
 import { base64UrlDecode } from '../base64url'
 import { ChannelFailure, openConsumerChannel } from '../channel'
 import { MODEL_SHARE_DIRECT_ACTION, MODEL_SHARE_OFFER_TOPIC, modelShareReplyTopic, type ModelShareOffer } from '../wire'
@@ -60,11 +61,13 @@ export type SharerConnectionOptions = {
 
 export type LinkWay = 'relay' | 'direct'
 
+export type ReplyTaker = { part(part: unknown): void; ended(failure: LinkFailure): void }
+
 export type LiveConnection = {
   way: LinkWay
   request(action: string, payload: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>
-  /** Calls `take` with the chunks, unread, of every part of the reply `stream` that is pushed; returns how to stop that. */
-  onReplyPart(stream: string, take: (chunks: unknown) => void): () => void
+  /** Hands over every part, unread, of the reply to the request `id`, or that the connection ended; returns how to stop that. */
+  onReply(id: string, taker: ReplyTaker): () => void
   /** Resolves when the sharer answers. */
   ping(): Promise<void>
   /**
@@ -94,7 +97,7 @@ const WELCOME_TIMEOUT_MS = 10_000
 const OFFER_TIMEOUT_MS = 20_000
 const PING_TIMEOUT_MS = 10_000
 /** Heard within this time, a connection is taken to be alive. */
-const ALIVE_MS = 5_000
+const ALIVE_MS = { relay: RELAY_BEAT_MS, direct: 5_000 }
 
 /** Asked while nothing else is under way, so an answer takes one way there and back. */
 const DIRECT_PING_TIMEOUT_MS = 2_000
@@ -161,6 +164,8 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
         transport: createWebSocketTransport(socket, { binaryEncoding: 'native' }),
         client: { clientId: identity.clientId, kind: 'browser' },
         handshakeTimeoutMs: options.welcomeTimeoutMs ?? WELCOME_TIMEOUT_MS,
+        // The relay is to forward data alone; `relayBeat` watches the way to it.
+        ...(way === 'relay' ? { heartbeat: false } : {}),
       })
     } catch (error) {
       socket.close(1000)
@@ -193,8 +198,18 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       }
     }
     const ping = async (timeoutMs = PING_TIMEOUT_MS): Promise<void> => void (await ask(SYS_PING_ROUTE, { t: Date.now() }, { timeoutMs }))
+    const reachRelay = async (): Promise<void> => {
+      try {
+        await askRelay(under, PING_TIMEOUT_MS)
+        heardAt = Date.now()
+      } catch {
+        open.ended = true
+        connection.close()
+        throw new LinkError('sharer_offline')
+      }
+    }
     let trying: Promise<void> | null = null
-    const takers = new Map<string, (chunks: unknown) => void>()
+    const takers = new Map<string, ReplyTaker>()
     const open: Open = {
       connection,
       askDirect: offered =>
@@ -210,18 +225,18 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
         failureOf,
         request: (action, payload, { timeoutMs, signal }) =>
           ask(`modelShare.${action}`, payload, { timeoutMs, ...(signal ? { signal } : {}) }),
-        onReplyPart(stream, take) {
-          takers.set(stream, take)
-          return () => void takers.delete(stream)
+        onReply(id, taker) {
+          takers.set(id, taker)
+          return () => void takers.delete(id)
         },
         ping: () => ping(),
         ensureAlive: async () => {
           // Requests that start together share one answer.
           if (trying) return trying
-          const quiet = Date.now() - heardAt >= (options.aliveMs ?? ALIVE_MS)
+          const quiet = Date.now() - heardAt >= (options.aliveMs ?? ALIVE_MS[way])
           // A ping would wait behind a long upload, and its timeout would end that request too.
           if (!open.ended && (!quiet || asking > 0)) return
-          trying = ping(way === 'direct' ? DIRECT_PING_TIMEOUT_MS : PING_TIMEOUT_MS).finally(() => (trying = null))
+          trying = (way === 'direct' ? ping(DIRECT_PING_TIMEOUT_MS) : reachRelay()).finally(() => (trying = null))
           return trying
         },
       },
@@ -233,12 +248,14 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       opens.delete(open)
       onEnded(open)
       clearTimeout(late)
-      settle.reject(new LinkError(ending ?? 'sharer_offline'))
+      const failure = ending ?? 'sharer_offline'
+      settle.reject(new LinkError(failure))
+      for (const taker of Array.from(takers.values())) taker.ended(failure)
     })
     connection.subscribe(modelShareReplyTopic(connection.welcome!.connectionId), event => {
       heardAt = Date.now()
-      const { stream, chunks } = (event.payload ?? {}) as { stream?: unknown; chunks?: unknown }
-      if (typeof stream === 'string') takers.get(stream)?.(chunks)
+      const { id } = (event.payload ?? {}) as { id?: unknown }
+      if (typeof id === 'string') takers.get(id)?.part(event.payload)
     })
     connection.subscribe(MODEL_SHARE_OFFER_TOPIC, event => {
       // A null says that something else changed, or that this device has no view of its own.
