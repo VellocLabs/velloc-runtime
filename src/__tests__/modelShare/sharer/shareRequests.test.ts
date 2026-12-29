@@ -7,6 +7,7 @@ import {
   type ShareRequestLimits,
   type ShareRequests,
 } from '../../../browser/modelShare/sharer/shareRequests'
+import { changeLedger } from '../../../browser/modelShare/sharer/ledger'
 import { changeShare, pauseShare } from '../../../browser/modelShare/sharer/people'
 import type { ShareCredential, ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { addCost, spentToday } from '../../../browser/modelShare/sharer/spending'
@@ -30,6 +31,8 @@ type World = {
   ended: string[]
   spots: Set<string>
   away: boolean
+  /** What saving waits for. */
+  saved: Promise<void> | undefined
   ada: Caller
   bob: Caller
   row: string
@@ -51,7 +54,10 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
   made.requests = createShareRequests({
     state: () => made.state,
     credential: id => made.state.credentials.find(row => row.id === id),
-    apply: async step => { made.state = step(made.state) },
+    apply: async step => {
+      made.state = step(made.state)
+      await made.saved
+    },
     keep: async step => { made.state = step(made.state) },
     fingerprint: async () => mint(32),
     models: { ...models(facts(options.model)), ...options.source },
@@ -271,6 +277,26 @@ describe('what a stream costs', () => {
     expect(world.rows[0]!.outcome).toBe('aborted')
     expect(spent()).toBeGreaterThanOrEqual(1200)
     expect(spent()).toBeLessThan(1300)
+  })
+
+  it('keeps neither the end of a reply nor a cancel waiting when it cannot be saved', async () => {
+    world.saved = new Promise(() => undefined)
+    const first = await started()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await until(async () => expect((await world.requests.read(world.ada, { stream: first })).done).toBe(true))
+    const second = await started()
+    expect(await world.requests.cancel(world.ada, { stream: second })).toHaveProperty('bill')
+  }, 10_000)
+
+  it('is not added to a bill that nobody signs for ever', async () => {
+    const line = (seq: number) => ({ seq, id: mint(16), row: world.row, parts: [], micros: 0 })
+    const lines = Array.from({ length: 100 }, (_, at) => line(at + 1))
+    world.state = changeLedger(world.state, world.ada.credentialId, () => ({ created: NOW, signed: null, lines, refused: false }))
+    const stream = await started()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await until(async () => expect((await world.requests.read(world.ada, { stream })).done).toBe(true))
+    await until(() => expect(world.rows).toHaveLength(1))
+    expect(world.state.credentials[0]!.ledger!.lines).toHaveLength(100)
   })
 
   it('is nothing when the provider turned it away, and the consumer learns only the kind', async () => {

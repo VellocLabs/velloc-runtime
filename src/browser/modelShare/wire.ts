@@ -246,8 +246,8 @@ export const MODEL_SHARE_STREAM_CANCEL_ACTION = 'streamCancel'
 /**
  * What a `streamStart` carries: a request, a change of one or a piece, under
  * the id the consumer gave the request, by which it is billed. `signed`: the
- * latest bill the consumer signed, when the sharer may not have it yet. It is
- * taken once the request is complete, before anything is served.
+ * latest bill the consumer signed. It is taken once the request is complete,
+ * before anything is served.
  */
 export type ModelShareStreamStartRequest = { id: string; request: unknown; signed?: SignedBill }
 

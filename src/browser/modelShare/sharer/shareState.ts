@@ -199,7 +199,7 @@ export function readCredential(raw: unknown): ShareCredential | null {
     deviceKey: deviceKey as string | null,
     knock,
     ledger,
-    billLost: raw.billLost === true || (BILLS_ENFORCED && !!raw.ledger && !ledger),
+    billLost: BILLS_ENFORCED && (raw.billLost === true || (!!raw.ledger && !ledger)),
   }
 }
 

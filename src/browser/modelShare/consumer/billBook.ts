@@ -17,6 +17,7 @@
  * know: once, and together no more than may be used without a signature.
  */
 import {
+  BILLS_ENFORCED,
   NO_TOTAL,
   addLine,
   isBillId,
@@ -172,7 +173,7 @@ export function readBook(raw: unknown): BillBook {
   const { estimated, stated } = isDict(raw.counted) ? raw.counted : {}
   return {
     created, total, given, asked,
-    dispute: readDispute(raw.dispute),
+    dispute: BILLS_ENFORCED ? readDispute(raw.dispute) : null,
     counted: isCount(estimated) && isCount(stated) ? { estimated, stated } : NEW_BOOK.counted,
   }
 }

@@ -55,7 +55,7 @@ export type BilledRequest = {
 export type BillKeeper = {
   /** Null while the sharer's figures are disputed: nothing is sent then. */
   begin(providerId: string, row: string, request: Record<string, unknown>): BilledRequest | null
-  /** Once every statement that came is checked: the latest signature, to send along. */
+  /** Once every statement that came is checked: the latest signature, to send along; none when that takes too long. */
   toSend(providerId: string): Promise<SignedBill | undefined>
   /** The sharer answered a request that `bill` went with. */
   delivered(providerId: string, bill: SignedBill): void

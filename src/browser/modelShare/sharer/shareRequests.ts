@@ -102,6 +102,8 @@ const BYTES_PER_TOKEN = 3
 const BUSY_RETRY_SECONDS = 5
 /** Longest the end of a reply is held back for its bill. */
 const BILL_WAIT_MS = 200
+/** Longest an answer to a cancel waits for its use to be counted. */
+const COUNT_WAIT_MS = 3_000
 
 export type ShareRequestPorts = {
   state(): ShareState
@@ -671,7 +673,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       const stream = own(caller, payload.stream)
       if (stream) {
         stop(stream)
-        await stream.counted
+        // Not for ever: whoever cancelled takes a sharer that does not answer for gone.
+        await Promise.race([stream.counted, pause(COUNT_WAIT_MS)])
       }
       return { bill: billOf(caller.credentialId) }
     },
@@ -681,7 +684,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       const { credentialId } = caller
       if (said.signed) await takeBill(credentialId, said.signed)
       const { refused } = said
-      if (refused) {
+      if (refused && enforceBills) {
         saved(ports.apply(state => changeLedger(state, credentialId, ledger =>
           ledger && !ledger.refused && ledger.created === refused.created && ledger.lines[0]?.seq === refused.seq ? { ...ledger, refused: true } : ledger)))
       }

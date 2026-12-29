@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DriverStreamEvent } from '../../../models/drivers/driverTypes'
 import type { BillStatement } from '../../../browser/modelShare/bill/bill'
@@ -332,6 +332,15 @@ describe('while bills stop nothing', () => {
     expect(ledger()).toMatchObject({ signed: { seq: 1, micros: 14 }, lines: [{ seq: 2 }] })
     expect(book().total).toEqual({ seq: 2, micros: 28 })
   })
+
+  it('a signature that cannot be made keeps no request waiting', async () => {
+    await exchange()
+    const sign = vi.spyOn(crypto.subtle, 'sign').mockImplementation(() => new Promise(() => undefined))
+    const run = await askOnce(10)
+    sign.mockRestore()
+    expect(run.events.at(-1)?.type).toBe('finish')
+    expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1 }, { seq: 2 }] })
+  }, 10_000)
 
   it('figures that do not match are counted, signed, and told nobody', async () => {
     await exchange(1_000_000)
