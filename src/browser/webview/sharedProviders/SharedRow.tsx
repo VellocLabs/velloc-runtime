@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { useLocale, useT } from '../i18n'
 import { useNow } from '../modelSharing/parts'
 import { ago } from '../modelSharing/sharingFormat'
+import { WayMark } from '../modelSharing/WayMark'
 import { rowAllowance, rowStatus, showsModels, type SharedTone } from './sharedTexts'
 import { useSharedProvider } from './useSharedProviders'
 
@@ -31,6 +32,7 @@ export function SharedRowStatus({ id }: { id: string }) {
     >
       {tone === 'warn' ? <TriangleAlertIcon aria-hidden className="size-3.5" /> : <ToneDot tone={tone} />}
       {text}
+      {view.way ? <WayMark way={view.way} testId={`models-provider-way-${id}`} /> : null}
     </span>
   )
 }

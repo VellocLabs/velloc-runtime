@@ -391,6 +391,14 @@ describe('the row and the mark in the picker', () => {
     return { conn, text: container.textContent! }
   }
 
+  it('say how the two are connected, and nothing when they are not', async () => {
+    await row(sharedProvider({ way: 'direct' }))
+    expect(screen.getByTestId(`models-provider-way-${SHARED_ID}`).textContent).toBe('Connected directly now.')
+    cleanup()
+    await row(sharedProvider({ way: null }))
+    expect(screen.queryByTestId(`models-provider-way-${SHARED_ID}`)).toBeNull()
+  })
+
   it('say what the last check found and start none', async () => {
     const { conn, text } = await row(sharedProvider())
     expect(text).toContain('62% left today')
