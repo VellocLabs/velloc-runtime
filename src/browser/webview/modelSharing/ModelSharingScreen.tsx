@@ -1,7 +1,6 @@
 /**
  * Contract: the sharing screen (F-47), in the conversation's place like the
- * Sessions page. It stays while sharing is
- * turned off in it, so that can be undone and people can still be managed.
+ * Sessions page. While sharing is off only its header shows, with the switch.
  */
 import { XIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
@@ -64,7 +63,11 @@ export function ModelSharingScreen({ source, transport, onOpenSettings }: ModelS
     found?.focus({ preventScroll: true })
   }
 
-  const sharing = state?.sharing ?? null
+  const on = state?.on ?? false
+  useEffect(() => {
+    if (!on) setOpenShare(null)
+  }, [on])
+  const sharing = on ? (state?.sharing ?? null) : null
   return (
     <div
       ref={pageRef}
