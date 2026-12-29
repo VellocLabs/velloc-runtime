@@ -17,7 +17,7 @@ export const REQUEST_LOG_SCHEMA_VERSION = 3
 export const SAME_AS_CURRENT_VERSION = 4
 
 /** Nullable columns of `sends` that a file may still lack, whatever its version. */
-export const ADDED_COLUMNS = ['person', 'cost_micros'] as const
+export const ADDED_COLUMNS = ['person', 'cost_micros', 'rate'] as const
 export const SEND_COLUMNS_INFO_SQL = 'PRAGMA table_info(sends)'
 export const addSendColumnSql = (column: (typeof ADDED_COLUMNS)[number]): string => `ALTER TABLE sends ADD COLUMN ${column} INTEGER`
 
@@ -50,9 +50,9 @@ export const OUTCOME_ABORTED = 2
  * NULL unless the provider reported them. `project`, `purpose`, `source` (the
  * caller tag) and `agent` (the loop under the session: a sub-agent or a side
  * run) and the timing columns (F-27) are NULL when nothing reported them.
- * `person` and `cost_micros` are set only for a request made for someone this
- * person shares models with (F-47): an opaque identity, and the estimated cost
- * in millionths of a US dollar.
+ * `person`, `cost_micros` and `rate` are set only for a request made for
+ * someone this person shares models with (F-47): an opaque identity, the
+ * estimated cost in millionths of a US dollar, and the prices it is made of.
  */
 export const SEND_COLUMNS = [
   'id',
@@ -84,6 +84,7 @@ export const SEND_COLUMNS = [
   'queued_ms',
   'person',
   'cost_micros',
+  'rate',
 ] as const
 
 /** `file_ops.op`. */
@@ -158,7 +159,8 @@ export const CREATE_STATEMENTS: readonly string[] = [
     max_gap_ms INTEGER,
     queued_ms INTEGER,
     person INTEGER,
-    cost_micros INTEGER
+    cost_micros INTEGER,
+    rate INTEGER
   )`,
   'CREATE INDEX IF NOT EXISTS sends_started ON sends (started_ms)',
   `CREATE TABLE IF NOT EXISTS file_ops (
@@ -201,10 +203,10 @@ export const INTERN_NAME_SQL = 'INSERT OR IGNORE INTO names (text) VALUES (?)'
  *  provider, model, router, router_row, from_provider, from_model,
  *  switch_kind, the four token counts, outcome, failure, http_status,
  *  project, purpose, source, agent, first_content_ms, max_gap_ms, queued_ms,
- *  person, cost_micros. */
+ *  person, cost_micros, rate. */
 export const INSERT_SEND_SQL = `INSERT INTO sends (${SEND_COLUMNS.slice(1).join(', ')}) VALUES (
   ?, ?, ${NAME_ID}, ?, ?, ${NAME_ID}, ${NAME_ID}, ${NAME_ID}, ${NAME_ID}, ${NAME_ID}, ${NAME_ID}, ${NAME_ID},
-  ?, ?, ?, ?, ?, ${NAME_ID}, ?, ${NAME_ID}, ${NAME_ID}, ${NAME_ID}, ${NAME_ID}, ?, ?, ?, ${NAME_ID}, ?)`
+  ?, ?, ?, ?, ?, ${NAME_ID}, ?, ${NAME_ID}, ${NAME_ID}, ${NAME_ID}, ${NAME_ID}, ?, ?, ?, ${NAME_ID}, ?, ${NAME_ID})`
 
 /** Parameters, in order: at_ms, session, agent, call_id, project, repo, worktree,
  *  path, from_path, tool, op, bytes, lines, added, removed, partial, created,

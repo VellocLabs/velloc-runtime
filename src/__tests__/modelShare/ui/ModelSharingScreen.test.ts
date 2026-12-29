@@ -691,7 +691,13 @@ describe('picking models', () => {
   it('shows what each model is counted at', async () => {
     const other = model({ modelId: 'acme-small', displayName: 'Acme Small', listPrice: null, price: { input: 0.15, output: 0.6, cacheRead: 0.01 } })
     const { text } = await picker(model(), other)
-    expect(text()).toMatch(/\$1\.00 in · \$2\.00 out(?! · default).*\$0\.15 in · \$0\.60 out · default/)
+    expect(text()).toMatch(/\$1\.00 in · \$2\.00 out(?!\s*Counted).*\$0\.15 in · \$0\.60 out\s*Counted at the minimum price/)
+  })
+
+  it('shows from which length a model is counted at more', async () => {
+    const longer = [{ above: 100_000, input: 0.5, output: 2.5, cacheRead: 0.05 }, { above: 256_000, input: 1, output: 5, cacheRead: 0.1 }]
+    const { text } = await picker(model({ price: { input: 0.15, output: 0.6, cacheRead: 0.01, longer } }))
+    expect(text()).toMatch(/\$0\.60 out\s*Counted at the minimum price\s*Over 100K tokens: \$0\.50 in · \$2\.50 out\s*Over 256K tokens: \$1\.00 in · \$5\.00 out/)
   })
 
   it('puts the models in from their provider, also from one with a single model', async () => {
@@ -803,6 +809,24 @@ describe('usage', () => {
       [today, 'Two', '1', '62,997', '516', '0', '$0.0098'],
       ['Total', '2', '304,947', '3,976', '46,464', '$0.0486'],
     ])
+  })
+
+  it('has a line for each price of a model, with the prices that make up its cost', async () => {
+    await open({}, {
+      usage: {
+        rows: [
+          { ...row('One', { input: 300_000, output: 1_000 }, 12_150), rate: { input: 4, output: 15, cacheRead: 0.4, cacheWrite: 5, above: 272_000 } },
+          { ...row('One', { input: 100_000, output: 1_000 }, 2_100), rate: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, above: 0 } },
+        ],
+      },
+    })
+    await press('model-sharing-usage-open-p1')
+    expect(cells().slice(1).map(line => line.slice(1))).toEqual([
+      ['One', '1', '100,000× $2.00', '1,000× $10.00', '0× $0.20', '$0.21'],
+      ['OnePrompts over 272K tokens', '1', '300,000× $4.00', '1,000× $15.00', '0× $0.40', '$1.215'],
+      ['2', '400,000', '2,000', '0', '$1.425'],
+    ])
+    expect(screen.getByTestId('model-sharing-usage-table').textContent).toContain('price per million tokens')
   })
 
   it('has a column for cache writes when there were any, and no total for one row', async () => {

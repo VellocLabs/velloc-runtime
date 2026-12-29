@@ -6,25 +6,39 @@
 import { MODEL_MAKER_KEYS } from '../../../catalog/snapshotProviders'
 import { findConfiguredModel } from '../../../config/nexusModelConfig/findConfiguredModel'
 import { getModelPricing } from '../../../engine/usageCost'
+import type { CatalogRate } from '../../../catalog/types'
 import type { PeerCostDeps } from '../../../mods/provider/nouns/peerModelCost'
-import { DEFAULT_PRICE, type EffectivePrice } from './spending'
+import { samePrice } from '../bill/price'
+import { DEFAULT_PRICE, type EffectivePrice, type ModelPrice } from './spending'
 
-async function pricedAt(prices: PeerCostDeps, key: string, modelId: string): Promise<EffectivePrice | null> {
+async function pricedAt(prices: PeerCostDeps, key: string, modelId: string): Promise<ModelPrice | null> {
   const cost = (await prices.lookup(key, modelId).catch(() => undefined))?.cost
   if (!cost || !Number.isFinite(cost.input) || !Number.isFinite(cost.output) || !(cost.input + cost.output > 0)) return null
-  // The catalog has no figure for writing to a cache; where one is known, it follows this provider's input price.
+  // Without a figure for writing to a cache, a known one follows this provider's input price.
   const known = getModelPricing(modelId)
-  const input = Math.max(cost.input, DEFAULT_PRICE.input)
-  return {
-    input,
-    output: Math.max(cost.output, DEFAULT_PRICE.output),
-    cacheRead: Math.max(cost.cacheRead ?? input, DEFAULT_PRICE.cacheRead),
-    ...(known ? { cacheWrite: (input * known.cacheCreate) / known.input } : {}),
+  const raised = (rate: CatalogRate): EffectivePrice => {
+    const input = Math.max(rate.input, DEFAULT_PRICE.input)
+    const cacheWrite = rate.cacheWrite ? Math.max(rate.cacheWrite, DEFAULT_PRICE.input) : known ? (input * known.cacheCreate) / known.input : undefined
+    return {
+      input,
+      output: Math.max(rate.output, DEFAULT_PRICE.output),
+      cacheRead: Math.max(rate.cacheRead ?? input, DEFAULT_PRICE.cacheRead),
+      ...(cacheWrite !== undefined ? { cacheWrite } : {}),
+    }
   }
+  const price = raised(cost)
+  const longer: (EffectivePrice & { above: number })[] = []
+  for (const { above, ...rate } of cost.longer ?? []) {
+    // A cache figure left out here rises as the input does.
+    const risen = (short: number | undefined): number | undefined =>
+      short !== undefined && cost.input > 0 ? (short * rate.input) / cost.input : short
+    const next = raised({ ...rate, cacheRead: rate.cacheRead ?? risen(cost.cacheRead), cacheWrite: rate.cacheWrite ?? risen(cost.cacheWrite) })
+    if (!samePrice(next, longer.at(-1) ?? price)) longer.push({ above, ...next })
+  }
+  return longer.length > 0 ? { ...price, longer } : price
 }
 
-const isDefault = (price: EffectivePrice): boolean =>
-  price.input === DEFAULT_PRICE.input && price.output === DEFAULT_PRICE.output && price.cacheRead === DEFAULT_PRICE.cacheRead
+const isDefault = (price: ModelPrice): boolean => !price.longer && samePrice(price, DEFAULT_PRICE)
 
 /**
  * The ids a maker may sell a provider's model under, best first: a plan can
@@ -43,7 +57,7 @@ async function foundPrice(
   prices: PeerCostDeps,
   definition: string,
   modelId: string,
-): Promise<EffectivePrice | null> {
+): Promise<ModelPrice | null> {
   const named = prices.keysOf(definition)
   for (const key of named.length > 0 ? named : [definition]) {
     const price = await pricedAt(prices, key, modelId)
@@ -66,7 +80,7 @@ export async function listPriceOf(
   prices: PeerCostDeps | undefined,
   definition: string,
   modelId: string,
-): Promise<EffectivePrice | null> {
+): Promise<ModelPrice | null> {
   const price = prices ? await foundPrice(prices, definition, modelId) : null
   return price && !isDefault(price) ? price : null
 }

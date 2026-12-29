@@ -55,7 +55,7 @@ import type { ShareRequest } from './requestReader'
 import { allowedTiers, liveModel, tierFor, type LiveModel, type ModelSource } from './sharedModels'
 import { markUsed, shareOf, standingOf, type Standing } from './people'
 import { identityOf, type ShareCredential, type ShareRules, type ShareState } from './shareState'
-import { addCost, costMicros, limitReached, reserve, type EffectivePrice, type TokenCounts } from './spending'
+import { addCost, costMicros, limitReached, rateOf, rateText, reserve, type ModelPrice, type TokenCounts } from './spending'
 
 export type ShareRequestLimits = RequestGateLimits & RequestIntakeLimits & {
   /** Further pieces of large requests one person may send in a minute. */
@@ -224,7 +224,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   /** One made-up session per person: nothing of the consumer's own ids reaches a provider. */
   const sessions = new Map<string, string>()
   /** By row: the price of the model a router last sent it to, to reserve the next request at. */
-  const routedPrices = new Map<string, EffectivePrice>()
+  const routedPrices = new Map<string, ModelPrice>()
   const counting = new Set<Promise<void>>()
   const line = createRequestGate({ perMinute: Infinity, perPerson: 1, total: Infinity, waiting: 1, waitMs: limits.lineWaitMs }, () => ports.now())
   const sending = createPace(limits.upload, limits.startHoldMs, () => ports.now())
@@ -395,7 +395,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       if (last) routedPrices.set(row, price)
       const { inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0 } = usage
       const tokens = { input: inputTokens, output: outputTokens, cacheRead: cacheReadTokens, cacheWrite: cacheWriteTokens }
-      return { row: { ...send, usage, person, costMicros: costMicros(price, tokens) }, part: { price, tokens } }
+      return { row: { ...send, usage, person, costMicros: costMicros(price, tokens), rate: rateText(price, tokens) }, part: { price: rateOf(price, tokens), tokens } }
     }))
 
   /** Also ends the delivery of a reply that is over and has not gone out. */
@@ -577,7 +577,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         const usage = unanswered ? {} : usageOf(tokens)
         const { sessionId, purpose, querySource } = outgoing.requestContext!
         const routed = live.members ? await routedRows(live, identity, stream.sends, usage) : null
-        const parts: BillPart[] = routed?.map(({ part }) => part) ?? (unanswered ? [] : [{ price: live.price, tokens }])
+        const parts: BillPart[] = routed?.map(({ part }) => part) ?? (unanswered ? [] : [{ price: rateOf(live.price, tokens), tokens }])
         const rows: RequestLogRow[] = routed?.map(({ row }) => row) ?? [{
           startedMs,
           durationMs: ports.now() - startedMs,
@@ -588,6 +588,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
           source: querySource,
           person: identity,
           costMicros: unanswered ? 0 : costMicros(live.price, tokens),
+          ...(unanswered ? {} : { rate: rateText(live.price, tokens) }),
           usage,
           ...ending,
           ...timingColumns(startedMs, takeStreamTimings(streamId)),

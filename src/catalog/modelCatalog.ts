@@ -13,12 +13,13 @@ import {
   type CatalogHttp,
 } from './catalogFetcher'
 import { buildIdIndex, findNormalized, normalizeModelId } from './catalogMatch'
-import type {
-  CatalogHit,
-  CatalogIndex,
-  CatalogModel,
-  CatalogProviderRecords,
-  CatalogStatus,
+import {
+  CATALOG_SHAPE,
+  type CatalogHit,
+  type CatalogIndex,
+  type CatalogModel,
+  type CatalogProviderRecords,
+  type CatalogStatus,
 } from './types'
 
 export const CATALOG_TTL_MS = 24 * 60 * 60 * 1000
@@ -75,6 +76,8 @@ export type ModelCatalogDeps = {
 
 type Pick = { reader: CatalogReader; index: CatalogIndex; kind: 'cache' | 'snapshot' }
 
+const isCurrent = (index: CatalogIndex): boolean => index.shape === CATALOG_SHAPE
+
 export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
   let inFlight: Promise<void> | undefined
   let failures = 0
@@ -95,7 +98,7 @@ export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
     }
   }
 
-  /** Readers in preference order: the newer generatedAt first; cache on a tie. */
+  /** Readers in preference order: records of today's shape first, then the newer generatedAt; cache on a tie. */
   async function ordered(): Promise<{ picks: Pick[]; cacheIndex?: CatalogIndex }> {
     const [cacheIndex, snapIndex] = await Promise.all([
       deps.store.readIndex(),
@@ -105,6 +108,7 @@ export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
     if (cacheIndex) picks.push({ reader: deps.store, index: cacheIndex, kind: 'cache' })
     if (snapIndex) picks.push({ reader: deps.snapshot, index: snapIndex, kind: 'snapshot' })
     picks.sort((a, b) =>
+      Number(isCurrent(b.index)) - Number(isCurrent(a.index)) ||
       b.index.generatedAt - a.index.generatedAt || (a.kind === 'cache' ? -1 : 1),
     )
     return { picks, cacheIndex }
@@ -113,11 +117,13 @@ export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
   /**
    * When the best data was current: the cache's fetchedAt, the snapshot's
    * generatedAt. A partial source (the bundle snapshot) does not count for a
-   * provider it does not hold: its age says nothing about that provider.
+   * provider it does not hold: its age says nothing about that provider. Nor
+   * do records of an older shape, which lack something whatever their age.
    */
   function freshAt(picks: Pick[], providerKey?: string): number | undefined {
     let at: number | undefined
     for (const p of picks) {
+      if (!isCurrent(p.index)) continue
       if (p.index.partial && providerKey !== undefined && !(providerKey in p.index.providers)) {
         continue
       }
@@ -168,8 +174,9 @@ export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
         http: deps.http,
         url,
         // A cache with a damaged provider file cannot be confirmed by a 304:
-        // ask for the whole document so the file can be written again.
-        etag: broken.size > 0 ? undefined : cached?.etag,
+        // ask for the whole document so the file can be written again. Nor can
+        // one of an older shape: the same document gives other records now.
+        etag: broken.size > 0 || !cached || !isCurrent(cached) ? undefined : cached.etag,
         cachedModelCount: cached?.modelCount ?? 0,
         parse: deps.parse,
       })
@@ -188,6 +195,7 @@ export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
         const gone = Object.keys(cached?.providers ?? {}).filter(k => !(k in hashes))
         const index: CatalogIndex = {
           version: 1,
+          shape: CATALOG_SHAPE,
           ...(result.etag ? { etag: result.etag } : {}),
           fetchedAt: now,
           generatedAt: now,

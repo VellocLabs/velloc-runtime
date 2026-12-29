@@ -1,6 +1,6 @@
 /** Contract: amounts, dates and times of the sharing screens in the window's language (F-47). Times are unix seconds. */
 import { DAILY_ALLOWANCE_MAX } from '../../modelShare/sharer/limits'
-import type { SharePrice } from '../../modelShare/sharer/spending'
+import { DEFAULT_PRICE, samePrice, type EffectivePrice, type ModelPrice } from '../../modelShare/bill/price'
 import type { TranslateFn } from '../i18n/translate'
 
 /** Allowances and limits are hundredths of a US cent. */
@@ -33,14 +33,19 @@ export function unitsOf(typed: string): number | null {
 }
 
 /** A price is US dollars per million tokens, often a fraction of a cent. */
-const pricePer = (value: number, locale: string): string => dollars(value, locale, 4)
+export const pricePer = (value: number, locale: string): string => dollars(value, locale, 4)
 
-/** The unit is said once for the whole list. */
-export const priceLine = (price: Pick<SharePrice, 'input' | 'output'>, isDefault: boolean, locale: string, t: TranslateFn): string =>
-  t(isDefault ? 'modelSharing.models.priceDefault' : 'modelSharing.models.price', {
-    input: pricePer(price.input, locale),
-    output: pricePer(price.output, locale),
-  })
+const amounts = ({ input, output }: EffectivePrice, locale: string) => ({ input: pricePer(input, locale), output: pricePer(output, locale) })
+
+/** What a model is counted at. The unit is said once for the whole list. */
+export const priceLine = (price: ModelPrice, locale: string, t: TranslateFn): string => t('modelSharing.models.price', amounts(price, locale))
+
+/** What else there is to say about it: that it is the lowest, and each length from which it is something else. */
+export const priceNotes = (price: ModelPrice, locale: string, t: TranslateFn): string[] => [
+  ...(samePrice(price, DEFAULT_PRICE) ? [t('modelSharing.models.priceLowest')] : []),
+  ...(price.longer ?? []).map(({ above, ...rate }) =>
+    t('modelSharing.models.priceLonger', { tokens: compact(above, locale), ...amounts(rate, locale) })),
+]
 
 export const clock = (at: number, locale: string): string =>
   new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(at * 1000)

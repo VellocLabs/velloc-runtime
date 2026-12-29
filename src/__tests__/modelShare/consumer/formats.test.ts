@@ -122,6 +122,17 @@ describe('an offer', () => {
     expect(JSON.stringify(read)).not.toMatch(/evil|apiKey/)
   })
 
+  it('keeps the prices of longer prompts, and leaves out a model where they are none', () => {
+    const rate = { above: 100, input: 3, output: 5, cacheRead: 0.3 }
+    const offered = (longer: unknown) => readOffer({ ...offer, models: [{ ...row, billed: { ...row.billed, longer } }] })!.models[0]?.billed
+    expect(offered([{ ...rate, note: 'x' }, { ...rate, above: 200 }])).toEqual({ ...row.billed, longer: [rate, { ...rate, above: 200 }] })
+    expect(offered(undefined)).toEqual(row.billed)
+    const many = Array.from({ length: 17 }, (_, at) => ({ ...rate, above: at + 1 }))
+    for (const odd of ['x', [null], [{ ...rate, input: -1 }], [{ ...rate, above: 0 }], [{ ...rate, above: 1.5 }], [rate, rate], many]) {
+      expect(offered(odd), JSON.stringify(odd)).toBeUndefined()
+    }
+  })
+
   it('leaves out a model with hardly any room for a conversation', () => {
     const read = readOffer({ ...offer, models: [{ ...row, contextLength: 15_999 }, { ...row, contextLength: 16_000 }] })
     expect(read!.models.map(({ contextLength }) => contextLength)).toEqual([16_000])

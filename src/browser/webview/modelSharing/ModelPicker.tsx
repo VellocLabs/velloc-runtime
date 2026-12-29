@@ -9,15 +9,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
 import type { ModelChoice, SharableModel } from '../../modelShare/sharer/sharedModels'
-import type { SharePrice } from '../../modelShare/sharer/spending'
+import type { ModelPrice } from '../../modelShare/bill/price'
 import { effortTierName } from '../ComposerEffortPicker'
 import { useLocale, useT } from '../i18n'
 import { ChoiceSelect } from './parts'
-import { priceLine } from './sharingFormat'
+import { priceLine, priceNotes } from './sharingFormat'
 import type { ModelSharingConnection } from './useModelSharing'
 
 /** One row of `modelSharing.listModels`; `price` is what its use is counted at. */
-export type SharingModel = SharableModel & { price: SharePrice }
+export type SharingModel = SharableModel & { price: ModelPrice }
 
 type ModelKey = Pick<ModelChoice, 'providerId' | 'modelId'>
 
@@ -256,7 +256,7 @@ function ModelRow({
         type="checkbox"
         checked={choice !== null}
         onChange={event => onChange(event.target.checked ? { providerId, modelId, highestTier: null } : null)}
-        aria-describedby={priceNoteId ?? `${id}-about`}
+        aria-describedby={priceNoteId ?? `${id}-about ${id}-notes`}
         className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary"
         data-testid={`model-sharing-tick-${key}`}
       />
@@ -264,9 +264,14 @@ function ModelRow({
         <div className="flex items-baseline justify-between gap-x-3">
           <label htmlFor={id} className="min-w-0 cursor-pointer break-words text-sm">{model.displayName}</label>
           <span id={`${id}-about`} className="max-w-3/5 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
-            {model.router ? null : priceLine(model.price, model.listPrice === null, locale, t)}
+            {model.router ? null : priceLine(model.price, locale, t)}
           </span>
         </div>
+        {model.router ? null : (
+          <div id={`${id}-notes`} className="text-muted-foreground text-xs tabular-nums">
+            {priceNotes(model.price, locale, t).map(note => <div key={note}>{note}</div>)}
+          </div>
+        )}
         {choice && effortCapped && needsHighestEffort(model) ? (
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
             <span>{t('modelSharing.models.maxEffort')}</span>

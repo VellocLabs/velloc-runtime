@@ -97,7 +97,7 @@ export type SharerRig = {
 }
 
 /** A person who shares one model, behind a relay. */
-export async function sharerRig(limits: Partial<ShareRequestLimits> = {}, answerDirect?: SharingHubDeps['answerDirect'], enforceBills?: boolean): Promise<SharerRig> {
+export async function sharerRig(limits: Partial<ShareRequestLimits> = {}, answerDirect?: SharingHubDeps['answerDirect'], enforceBills?: boolean, model: Parameters<typeof facts>[0] = {}): Promise<SharerRig> {
   const clock = { ms: NOW * 1000 }
   const provider = fakeProvider()
   const store = await ShareStore.open(memoryFiles())
@@ -107,7 +107,7 @@ export async function sharerRig(limits: Partial<ShareRequestLimits> = {}, answer
     runtimeVersion: 'test',
     now: () => clock.ms,
     redeemTimeoutMs: 500,
-    models: sourceOf(facts()),
+    models: sourceOf(facts(model)),
     send: () => provider.via,
     record: () => undefined,
     ...(answerDirect ? { answerDirect } : {}),

@@ -211,6 +211,25 @@ describe('what is read of a model', () => {
     expect((await createModelSource().find('made-up', 'm-1'))!.listPrice).toEqual(counted)
   })
 
+  it('takes the prices of longer prompts with it, no part of them below the default', async () => {
+    const found = async (cost: unknown) => {
+      world.prices.set('made-up/m-1', cost)
+      return (await createModelSource().find('made-up', 'm-1'))!.listPrice
+    }
+    // A model below the default until its prompt is long.
+    expect(await found({
+      input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, longer: [{ above: 100_000, input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625 }],
+    })).toEqual({
+      input: 0.15, output: 0.6, cacheRead: 0.01, cacheWrite: 0.15, longer: [{ above: 100_000, input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625 }],
+    })
+    // What a longer prompt pays for the cache rises as the input does where it is not said.
+    expect(await found({ input: 2, output: 4, cacheRead: 0.2, cacheWrite: 2.5, longer: [{ above: 9, input: 4, output: 6 }] })).toEqual({
+      input: 2, output: 4, cacheRead: 0.2, cacheWrite: 2.5, longer: [{ above: 9, input: 4, output: 6, cacheRead: 0.4, cacheWrite: 5 }],
+    })
+    // Still the default for every length.
+    expect(await found({ input: 0.01, output: 0.02, longer: [{ above: 9, input: 0.02, output: 0.04, cacheRead: 0.002 }], cacheRead: 0.001 })).toBeNull()
+  })
+
   it.each([
     ['x2-pro', 'acme-x2-pro'],
     ['x2-256k', 'acme-x2'],
@@ -264,6 +283,25 @@ describe('a change of what the models can do', () => {
     stop()
     await publishListingsChanged(['made-up'])
     expect(told).toHaveBeenCalledTimes(3)
+  })
+
+  it('is told for new prices, until it is ended', async () => {
+    const listeners = new Set<() => void>()
+    const onUpdated = vi.fn((listener: () => void) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    })
+    configureModelCatalogSource(() => ({ onUpdated }) as never)
+    const told = vi.fn()
+    const stop = createModelSource().onModelsChanged(told)
+    await vi.waitFor(() => expect(listeners.size).toBe(1))
+    for (const listener of listeners) listener()
+    expect(told).toHaveBeenCalledTimes(1)
+    stop()
+    expect(listeners.size).toBe(0)
+    createModelSource().onModelsChanged(told)()
+    await new Promise(resolve => setTimeout(resolve))
+    expect(onUpdated).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -116,6 +116,8 @@ export type RequestLogRow = {
   /** Who a shared model's request was made for (F-47), and its estimated cost in millionths of a US dollar. */
   person?: string
   costMicros?: number
+  /** The prices behind that cost, as model sharing writes them. */
+  rate?: string
 }
 
 /** Who asked, as a request's context names it. */
@@ -329,6 +331,7 @@ export function recordStatements(row: RequestLogRow): Statement[] {
     row.source,
     row.agentId,
     row.person,
+    row.rate,
     row.router?.provider,
     row.router?.row,
     row.switchedFrom?.provider,
@@ -377,6 +380,7 @@ export function recordStatements(row: RequestLogRow): Statement[] {
         optionalCount(row.queuedMs),
         row.person ?? null,
         optionalCount(row.costMicros),
+        row.rate ?? null,
       ],
     },
   ]

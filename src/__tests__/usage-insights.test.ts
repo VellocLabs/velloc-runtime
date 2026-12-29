@@ -309,6 +309,16 @@ describe('usage log insights', () => {
     expect(answer).toMatchObject({ truncated: true, total: { files: FILE_ROWS_MAX + 5, reads: FILE_ROWS_MAX + 5 } })
   })
 
+  it('keeps the prices a person\u2019s use of one model was counted at apart, and names each', async () => {
+    const { store } = makeStore()
+    const shared = (at: number, rate?: string) => store.record(send(T0 + at, { person: 'ada', costMicros: 40, source: 'shared', ...(rate ? { rate } : {}) }))
+    for (const [at, rate] of [[1, '4 15 0.4 5 272000'], [2, '2 10 0.2 2.5 0'], [3, '4 15 0.4 5 272000'], [4]] as const) await shared(at, rate)
+    const answer = await store.query({ ...range, by: 'person_day' })
+    expect(answer.by === 'person_day' && answer.days.map(row => [row.rate, row.requests, row.costMicros])).toEqual([
+      [undefined, 1, 40], ['2 10 0.2 2.5 0', 1, 40], ['4 15 0.4 5 272000', 2, 80],
+    ])
+  })
+
   it('sums what each person models are shared with cost, and leaves this person\u2019s own requests out', async () => {
     const { store } = await seeded()
     await store.record(send(T0 + 1, { person: 'ada', costMicros: 40, source: 'shared' }))

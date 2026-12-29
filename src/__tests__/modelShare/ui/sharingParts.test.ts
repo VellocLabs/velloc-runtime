@@ -43,7 +43,7 @@ describe('names', () => {
 describe('the usage table', () => {
   const row = (patch: Partial<SharedUsageRow>): SharedUsageRow => ({
     person: 'p1', name: 'Dana', day: NOW * 1000, lastMs: NOW * 1000, modelName: 'Acme Large', requests: 1,
-    tokens: { input: 10, output: 1, cacheRead: 5, cacheWrite: 0 }, cost: 100, ...patch,
+    tokens: { input: 10, output: 1, cacheRead: 5, cacheWrite: 0 }, cost: 100, rate: null, ...patch,
   })
 
   it('adds up each person, the dearest first, and lists their days newest first', () => {
@@ -55,6 +55,13 @@ describe('the usage table', () => {
     expect(people.map(person => [person.name, person.requests, person.cost])).toEqual([['Lee', 1, 900], ['Dana', 5, 200]])
     expect(people[1]).toMatchObject({ lastMs: 9_500, tokens: { input: 20, output: 2, cacheRead: 10, cacheWrite: 0 } })
     expect(people[1]!.rows.map(({ day }) => day)).toEqual([9_000, 1_000])
+  })
+
+  it('keeps the prices of one model together, the first price first', () => {
+    const at = (above: number, modelName: string, cost: number) =>
+      row({ modelName, cost, rate: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1, above } })
+    const [dana] = usageByPerson([at(9, 'Acme Large', 300), at(0, 'Acme Small', 200), at(0, 'Acme Large', 100)])
+    expect(dana!.rows.map(({ modelName, rate }) => [modelName, rate!.above])).toEqual([['Acme Large', 0], ['Acme Large', 9], ['Acme Small', 0]])
   })
 
   it('puts requests of people no longer known in one row', () => {

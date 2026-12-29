@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DriverStreamEvent } from '../../../models/drivers/driverTypes'
 import type { BillStatement } from '../../../browser/modelShare/bill/bill'
+import { costMicros } from '../../../browser/modelShare/bill/price'
 import { NEW_BOOK, takeStatement, withAsked } from '../../../browser/modelShare/consumer/billBook'
 import { changeLedger, type ShareLedger } from '../../../browser/modelShare/sharer/ledger'
 import { viewOf } from '../../../browser/modelShare/consumer/sharedProvidersState'
@@ -19,8 +20,8 @@ let sharer: SharerRig
 let consumer: ConsumerRig
 let id: string
 
-const meet = async (enforceBills = true): Promise<void> => {
-  sharer = await sharerRig({}, undefined, enforceBills)
+const meet = async (enforceBills = true, model: Parameters<typeof sharerRig>[3] = {}): Promise<void> => {
+  sharer = await sharerRig({}, undefined, enforceBills, model)
   consumer = await consumerRig(sharer, { timeouts: TIMES, enforceBills })
   id = await addShared(sharer, consumer)
 }
@@ -369,4 +370,39 @@ it('takes no reply of a router that costs more than a whole day may', () => {
   const take = (lineMax: number) => takeStatement(asked, { created: 1, signed: null, lines: [line] }, false, () => null, 0, lineMax)
   expect(take(1_000_000)).toMatchObject({ dispute: null, total: { seq: 1, micros: 1_000_000 } })
   expect(take(999_999)).toMatchObject({ dispute: { reason: 'price' }, total: { seq: 0 } })
+})
+
+it('takes the higher price only for a prompt that was long enough', () => {
+  const short = { input: 1, output: 2, cacheRead: 0.1 }
+  const long = { input: 3, output: 5, cacheRead: 0.3 }
+  const offered = { ...short, longer: [{ above: 1_000, ...long }] }
+  const take = (price: typeof short, input: number, cacheRead: number) => {
+    const [reply, row] = [mint(16), mint(16)]
+    const asked = withAsked(NEW_BOOK, { id: reply, row, estimated: 1_000, input: 2_000, output: 100 })
+    const tokens = { input, output: 100, cacheRead, cacheWrite: 0 }
+    const line = { seq: 1, id: reply, row, parts: [{ price, tokens }], micros: costMicros(price, tokens) }
+    return takeStatement(asked, { created: 1, signed: null, lines: [line] }, false, () => [offered], 0).dispute?.reason ?? null
+  }
+  expect(take(short, 500, 500)).toBeNull()
+  expect(take(long, 500, 500)).toBe('price')
+  // What was read from the cache counts to the length.
+  expect(take(long, 501, 500)).toBeNull()
+  expect(take(short, 501, 500)).toBe('price')
+})
+
+it('agrees on every reply of conversations that run together, some with a short prompt and some with a long one', async () => {
+  await meet(true, { listPrice: { input: 1, output: 2, cacheRead: 0.1, longer: [{ above: 5_000, input: 3, output: 5, cacheRead: 0.3 }] } })
+  loseSignatures()
+  const inputs = [5_001, 10, 5_000, 6_000]
+  const runs: Run[] = []
+  for (const input of inputs) {
+    runs.push(ask(input > 10 ? long(6_000) : 'Hello'))
+    await call(runs.length - 1)
+  }
+  for (const at of [2, 0, 3, 1]) (await call(at)).push([textDelta('Hi'), usageDelta(inputs[at]!, 2)], true)
+  await Promise.all(runs.map(run => run.ended))
+  await until(() => expect(book()).toMatchObject({ dispute: null, asked: [], total: { seq: 4 } }))
+  // 5001x3 + 2x5, 10x1 + 2x2, 5000x1 + 2x2, 6000x3 + 2x5
+  expect([...ledger()!.lines].map(({ micros }) => micros).sort((a, b) => a - b)).toEqual([14, 5_004, 15_013, 18_010])
+  expect(book().total.micros).toBe(38_041)
 })

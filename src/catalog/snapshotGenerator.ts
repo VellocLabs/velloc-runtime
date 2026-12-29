@@ -9,7 +9,7 @@ import { countModels, hashText } from './catalogFetcher'
 import { isSafeProviderKey, providerRelPath } from './catalogReader'
 import { createSnapshotReader, SNAPSHOT_ASSET_ROOT } from './catalogSnapshot'
 import { SNAPSHOT_PROVIDER_KEYS } from './snapshotProviders'
-import type { CatalogIndex, CatalogProviderRecords } from './types'
+import { CATALOG_SHAPE, type CatalogIndex, type CatalogProviderRecords } from './types'
 
 /** Published path (relative to the snapshot root) -> file text. */
 export type SnapshotFiles = Record<string, string>
@@ -51,6 +51,7 @@ export function buildSnapshotFiles(
   }
   const index: CatalogIndex = {
     version: 1,
+    shape: CATALOG_SHAPE,
     generatedAt: now,
     contentHash: hashText(
       keys.sort().map(k => `${k}:${hashes[k]}`).join('|'),

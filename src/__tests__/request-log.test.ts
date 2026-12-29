@@ -197,7 +197,7 @@ describe('request log schema', () => {
     const store = new RequestLogStore({ transport: () => older.transport, dbPath: '/home/tester/.velloc/usage/usage.sqlite' })
     expect(await store.schemaVersion()).toBe(REQUEST_LOG_SCHEMA_VERSION)
     expect(older.all(`SELECT ${SEND_COLUMNS.join(', ')} FROM sends`)).toEqual([
-      [1, 1000, 20, null, 5, 1, 1, 2, null, null, null, null, null, 11, 12, 13, 14, 0, null, null, null, null, null, null, null, null, null, null, null],
+      [1, 1000, 20, null, 5, 1, 1, 2, null, null, null, null, null, 11, 12, 13, 14, 0, null, null, null, null, null, null, null, null, null, null, null, null],
     ])
     const tables = older.all("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map(r => r[0])
     expect(tables).toEqual(['file_ops', 'log_meta', 'names', 'sends'])
@@ -216,12 +216,12 @@ describe('request log schema', () => {
       const older = makeStore()
       await older.store.ensureSchema()
       const kept = version === 3 ? 'person' : null
-      for (const column of ['person', 'cost_micros']) if (version === 3 && column !== kept) older.db.exec(`ALTER TABLE sends DROP COLUMN ${column}`)
+      for (const column of ['person', 'cost_micros', 'rate']) if (version === 3 && column !== kept) older.db.exec(`ALTER TABLE sends DROP COLUMN ${column}`)
       older.db.exec(`UPDATE log_meta SET value = ${version} WHERE key = 'schema_version'`)
       const store = new RequestLogStore({ transport: () => older.transport, dbPath: older.store.dbPath })
-      await store.record(row({ person: 'invite:a', costMicros: 5 }))
+      await store.record(row({ person: 'invite:a', costMicros: 5, rate: '1 2 0.1 1 0' }))
       expect(await store.schemaVersion()).toBe(3)
-      expect(older.all('SELECT cost_micros FROM sends')).toEqual([[5]])
+      expect(older.all('SELECT s.cost_micros, r.text FROM sends s JOIN names r ON r.id = s.rate')).toEqual([[5, '1 2 0.1 1 0']])
       expect(older.all('PRAGMA table_info(sends)').map(r => r[1]).sort()).toEqual([...SEND_COLUMNS].sort())
     }
   })
@@ -229,7 +229,7 @@ describe('request log schema', () => {
   it('goes on when another process adds the columns first', async () => {
     const older = makeStore()
     await older.store.ensureSchema()
-    for (const column of ['person', 'cost_micros']) older.db.exec(`ALTER TABLE sends DROP COLUMN ${column}`)
+    for (const column of ['person', 'cost_micros', 'rate']) older.db.exec(`ALTER TABLE sends DROP COLUMN ${column}`)
     const open = () => new RequestLogStore({ transport: () => older.transport, dbPath: older.store.dbPath })
     await Promise.all([open(), open()].map(store => store.record(row())))
     expect(older.all('SELECT COUNT(*) FROM sends')[0]![0]).toBe(2)
@@ -258,7 +258,7 @@ describe('request log schema', () => {
       'router', 'router_row', 'from_provider', 'from_model', 'switch_kind',
       'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens',
       'outcome', 'failure', 'http_status', 'project', 'purpose', 'source', 'agent',
-      'first_content_ms', 'max_gap_ms', 'queued_ms', 'person', 'cost_micros',
+      'first_content_ms', 'max_gap_ms', 'queued_ms', 'person', 'cost_micros', 'rate',
     ])
     expect(columns('file_ops')).toEqual([...FILE_OP_COLUMNS])
     expect([...FILE_OP_COLUMNS]).toEqual([

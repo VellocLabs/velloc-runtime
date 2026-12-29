@@ -30,7 +30,7 @@ import { runtimePeerInstances, type PeerInstance } from '../../../mods/provider/
 import { runtimePeerCostDeps, type PeerCostDeps } from '../../../mods/provider/nouns/peerModelCost'
 import type { PeerModel } from '../../../mods/provider/nouns/providerPeersTypes'
 import { listPriceOf } from './listPrice'
-import { DEFAULT_PRICE, type EffectivePrice } from './spending'
+import { DEFAULT_PRICE, type ModelPrice } from './spending'
 import type { ModelSource, SharableModel } from './sharedModels'
 
 /** How long the first look at the models waits for a price catalog that holds nothing yet. */
@@ -73,6 +73,18 @@ async function firstPrices(): Promise<void> {
   clearTimeout(timer)
 }
 
+function onPricesUpdated(listener: () => void): () => void {
+  let ended = false
+  let stop: (() => void) | undefined
+  void waitForModelCatalog(FIRST_PRICES_MS).then(catalog => {
+    if (!ended) stop = catalog?.onUpdated(listener)
+  }).catch(() => undefined)
+  return () => {
+    ended = true
+    stop?.()
+  }
+}
+
 function factsOf(instance: PeerInstance, model: PeerModel): Omit<SharableModel, 'listPrice'> {
   const { id: providerId } = instance
   const row = findConfiguredModel(providerId, model.id)
@@ -105,7 +117,7 @@ function factsOf(instance: PeerInstance, model: PeerModel): Omit<SharableModel, 
  * a server, or writes a route, names its models, so such a name must not earn
  * a dear model's price.
  */
-async function priceIn(instance: PeerInstance, modelId: string, prices: PeerCostDeps | undefined): Promise<EffectivePrice | null> {
+async function priceIn(instance: PeerInstance, modelId: string, prices: PeerCostDeps | undefined): Promise<ModelPrice | null> {
   const selfNamed = isRouter(instance) || instance.source === 'custom' || isCustomBackendId(instance.definition) ||
     isOwnNetwork(resolveDriverBaseUrl(instance.id))
   return selfNamed ? null : listPriceOf(prices, instance.definition, modelId)
@@ -124,7 +136,7 @@ export function createModelSource(): ModelSource {
     hasProvider: providerId => !runtimeProviderConfigsLoaded() || Object.prototype.hasOwnProperty.call(runtimeProviderConfigs(), providerId),
     onProvidersChanged: onRuntimeProviderConfigsChanged,
     onModelsChanged(listener) {
-      const stops = [onListingsChanged(listener), onRuntimeProviderConfigsChanged(listener)]
+      const stops = [onListingsChanged(listener), onRuntimeProviderConfigsChanged(listener), onPricesUpdated(listener)]
       return () => stops.forEach(stop => stop())
     },
     async list() {

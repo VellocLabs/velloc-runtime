@@ -19,12 +19,11 @@ describe('modelsDevAdapter', () => {
       expect(m.cost).toEqual({ input: 0, output: 0, cacheRead: 0 })
     })
 
-    it('does not call a priced model free and drops tiered prices', () => {
+    it('does not call a priced model free', () => {
       const m = out.opencode['gpt-5.4']
       expect(m.free).toBe(false)
-      expect(m.cost).toEqual({ input: 2.5, output: 15, cacheRead: 0.25 })
+      expect(m.cost).toMatchObject({ input: 2.5, output: 15, cacheRead: 0.25 })
       expect(m.maxInput).toBe(922000)
-      expect(JSON.stringify(m)).not.toContain('tiers')
     })
 
     it('carries status, the reasoning field and the per-model api marker', () => {
@@ -98,6 +97,18 @@ describe('modelsDevAdapter', () => {
         status: '',
       })
       expect(m).toEqual({ name: 'x', inputModalities: ['text'], free: false })
+    })
+
+    it('keeps the prices of longer prompts, the shortest first, and nothing that is not one', () => {
+      const tier = (size: unknown, input: unknown, more = {}) => ({ input, output: 9, tier: { type: 'context', size }, ...more })
+      const cost = (tiers: unknown) => adaptModel('x', { cost: { input: 1, output: 2, cache_read: 0.1, cache_write: 1.25, tiers } })!.cost
+      expect(cost([tier(200, 4), tier(100, 3, { cache_read: 0.3, cache_write: 3.75 })])).toEqual({
+        input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1.25,
+        longer: [{ above: 100, input: 3, output: 9, cacheRead: 0.3, cacheWrite: 3.75 }, { above: 200, input: 4, output: 9 }],
+      })
+      expect(cost([tier(100, 3), tier(100, 4)])!.longer).toEqual([{ above: 100, input: 4, output: 9 }])
+      const odd = [null, tier(0, 3), tier(0.5, 3), tier('100', 3), tier(100, -1), { input: 3, output: 9 }, { ...tier(100, 3), tier: { type: 'time', size: 100 } }]
+      for (const tiers of [undefined, 'x', [], odd]) expect(cost(tiers)).toEqual({ input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1.25 })
     })
 
     it('is not free without a cost, or with only part of one', () => {

@@ -3,7 +3,7 @@
  * in, per-provider normalized records out. A different source later changes
  * this file only.
  */
-import type { CatalogModel, CatalogProviderRecords } from './types'
+import type { CatalogModel, CatalogProviderRecords, CatalogRate } from './types'
 
 type Obj = Record<string, unknown>
 
@@ -62,6 +62,33 @@ export function adaptReasoningEfforts(raw: unknown): string[] | undefined {
   return out.length > 0 ? out : undefined
 }
 
+function adaptRate(raw: Obj): CatalogRate | undefined {
+  const input = price(raw.input)
+  const output = price(raw.output)
+  if (input === undefined || output === undefined) return undefined
+  const cacheRead = price(raw.cache_read)
+  const cacheWrite = price(raw.cache_write)
+  return {
+    input,
+    output,
+    ...(cacheRead !== undefined ? { cacheRead } : {}),
+    ...(cacheWrite !== undefined ? { cacheWrite } : {}),
+  }
+}
+
+/** The prices of longer prompts, one for each length. A tier of another kind is not one of them. */
+function adaptLonger(raw: unknown): NonNullable<CatalogModel['cost']>['longer'] {
+  if (!Array.isArray(raw)) return undefined
+  const longer = new Map<number, CatalogRate & { above: number }>()
+  for (const entry of raw as unknown[]) {
+    if (!isObj(entry) || !isObj(entry.tier) || entry.tier.type !== 'context') continue
+    const above = posInt(entry.tier.size)
+    const rate = adaptRate(entry)
+    if (above && rate) longer.set(above, { above, ...rate })
+  }
+  return longer.size > 0 ? [...longer.values()].sort((a, b) => a.above - b.above) : undefined
+}
+
 /** One source model entry -> our record, or undefined when unusable. */
 export function adaptModel(
   id: string,
@@ -99,13 +126,11 @@ export function adaptModel(
   const status = str(raw.status)
   if (status !== undefined) model.status = status
   if (isObj(raw.cost)) {
-    const input = price(raw.cost.input)
-    const output = price(raw.cost.output)
-    if (input !== undefined && output !== undefined) {
-      model.cost = { input, output }
-      const cacheRead = price(raw.cost.cache_read)
-      if (cacheRead !== undefined) model.cost.cacheRead = cacheRead
-      model.free = input === 0 && output === 0
+    const rate = adaptRate(raw.cost)
+    if (rate) {
+      const longer = adaptLonger(raw.cost.tiers)
+      model.cost = { ...rate, ...(longer ? { longer } : {}) }
+      model.free = rate.input === 0 && rate.output === 0
     }
   }
   return model

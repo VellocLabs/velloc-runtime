@@ -188,6 +188,13 @@ describe('the two limits', () => {
     expect(reserve(state, NOW_MS, none, { ...wide, share: { ...small, spent: 90_000 } })).toEqual({ ok: false, refusal: 'paused' })
   })
 
+  it('reserves a long prompt, and the reply to it, at the higher price', async () => {
+    const price = { input: 1, output: 2, cacheRead: 0.1, longer: [{ above: 1000, input: 3, output: 5, cacheRead: 0.3 }] }
+    const at = async (inputTokens: number) => reserve(await freshState(), NOW_MS, none, ask({ price, inputTokens, maxOutputTokens: 100 }))
+    expect(await at(1000)).toEqual({ ok: true, micros: 1200, maxOutputTokens: 100 })
+    expect(await at(1001)).toEqual({ ok: true, micros: 3503, maxOutputTokens: 100 })
+  })
+
   it('lets a free model through while a limit has room', async () => {
     const free = ask({ price: { input: 0, output: 0, cacheRead: 0 } })
     expect(reserve(await freshState(), NOW_MS, none, free)).toEqual({ ok: true, micros: 0, maxOutputTokens: 8000 })

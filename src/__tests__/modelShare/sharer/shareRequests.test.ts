@@ -47,7 +47,7 @@ type World = {
 }
 let world: World
 
-const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Partial<SharableModel>; ada?: Partial<ShareCredential>; source?: Partial<ModelSource>; relayed?: boolean } = {}): Promise<World> => {
+const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Partial<SharableModel>; ada?: Partial<ShareCredential>; source?: Partial<ModelSource>; relayed?: boolean; spots?: number } = {}): Promise<World> => {
   const model = sharedModel()
   const share = shared(await freshState(), {}, [model])
   const [ada, bob] = [credential(share.value.id, options.ada), credential(share.value.id, { name: 'Bob' })]
@@ -70,7 +70,7 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
     models: { ...models(facts(options.model)), ...options.source },
     send: () => (made.away ? null : provider.via),
     record: row => made.rows.push(row),
-    takeSpot: (_id, reply) => made.spots.size < 3 && !!made.spots.add(reply),
+    takeSpot: (_id, reply) => made.spots.size < (options.spots ?? 3) && !!made.spots.add(reply),
     endReply: (_id, reply) => made.spots.delete(reply),
     providerAnswered: () => undefined,
     replyPath: () => (made.deaf ? null : { relayed: options.relayed ?? false, isBehind: () => made.behind, push: part => void made.parts.push(part) }),
@@ -487,6 +487,63 @@ describe('what a stream costs', () => {
   })
 })
 
+it('counts a long prompt at the higher price, and says that price on the bill', async () => {
+  const longer = [{ above: 9, input: 3, output: 5, cacheRead: 0.3 }]
+  world = await setUp({ model: { listPrice: { input: 1, output: 2, cacheRead: 0.1, longer } } })
+  for (const [index, input, micros, price] of [[0, 9, 19, { input: 1, output: 2, cacheRead: 0.1 }], [1, 10, 55, { input: 3, output: 5, cacheRead: 0.3 }]] as const) {
+    const id = await started()
+    world.provider.calls[index]!.push([textDelta('Hi'), usageDelta(input, 5)], true)
+    await wholeOf(id)
+    await until(() => expect(world.rows).toHaveLength(index + 1))
+    expect(world.rows[index]).toMatchObject({ costMicros: micros, rate: index === 0 ? '1 2 0.1 1 0' : '3 5 0.3 3 9' })
+    const line = world.state.credentials[0]!.ledger!.lines.at(-1)!
+    expect(line.micros).toBe(micros)
+    expect(line.parts.map(part => part.price)).toEqual([price])
+  }
+})
+
+describe('several conversations at the same time', () => {
+  const PRICE = {
+    input: 2, output: 10, cacheRead: 0.2,
+    longer: [{ above: 100, input: 4, output: 15, cacheRead: 0.4 }, { above: 1_000, input: 8, output: 30, cacheRead: 0.8 }],
+  }
+  /** Prompt read anew, prompt read from the cache, reply, and what that comes to by hand. */
+  const REPLIES = [
+    [60, 40, 10, 228], // exactly 100: 60x2 + 40x0.2 + 10x10
+    [61, 40, 10, 410], // 101: 61x4 + 40x0.4 + 10x15
+    [900, 100, 1, 3_655], // exactly 1000: 900x4 + 100x0.4 + 1x15
+    [1, 1_000, 1, 838], // 1001, nearly all cached: 1x8 + 1000x0.8 + 1x30
+  ] as const
+
+  it('count each at the price of its own length, whatever the order they end in', async () => {
+    world = await setUp({ model: { listPrice: PRICE }, limits: { perPerson: 4, total: 8 }, spots: 8 })
+    const people = [world.ada, world.bob]
+    // Each conversation of the two people is under way before any of them ends.
+    const running: { id: string; person: number; reply: (typeof REPLIES)[number]; call: number }[] = []
+    for (const [at, reply] of REPLIES.entries()) {
+      for (const person of [0, 1]) {
+        const id = await started(people[person])
+        // The second person's come in another order.
+        running.push({ id, person, reply: person === 0 ? reply : REPLIES[REPLIES.length - 1 - at]!, call: running.length })
+      }
+    }
+    expect(world.provider.calls).toHaveLength(8)
+    for (const { call, reply: [input, cached, output] } of [5, 0, 7, 2, 1, 6, 3, 4].map(at => running[at]!)) {
+      world.provider.calls[call]!.push([textDelta('Hi'), usageDelta(input, output, cached)], true)
+    }
+    await until(() => expect(world.rows).toHaveLength(8))
+    for (const { id, person, reply: [input, cached, output, micros] } of running) {
+      const line = world.state.credentials[person]!.ledger!.lines.find(one => one.id === id)!
+      expect(line).toMatchObject({ micros, parts: [{ tokens: { input, cacheRead: cached, output } }] })
+    }
+    expect(world.rows.map(({ costMicros }) => costMicros).sort((a, b) => a! - b!)).toEqual([228, 228, 410, 410, 838, 838, 3_655, 3_655])
+    expect(new Set(world.rows.map(({ rate }) => rate))).toEqual(new Set(['2 10 0.2 2 0', '4 15 0.4 4 100', '8 30 0.8 8 1000']))
+    // Priced by their sum of 2202 tokens, one person's would come to 9780.
+    expect(people.map(spent)).toEqual([5_131, 5_131])
+    expect(world.state.invites[0]!.rules!.spent).toBe(10_262)
+  })
+})
+
 describe('a model of a router', () => {
   const ROUTE = { providerId: 'acme', router: true, listPrice: null } as const
   const send = (patch: Partial<RequestLogRow>): RequestLogRow =>
@@ -524,6 +581,22 @@ describe('a model of a router', () => {
     expect(spent()).toBe(320)
     const said = JSON.stringify(await wholeOf(id))
     expect(said).not.toMatch(/free|dear|f-1/)
+  })
+
+  it('is counted at the higher price where the prompt was long, and says that price on the bill', async () => {
+    const longer = [{ above: 9, input: 3, output: 5, cacheRead: 0.3 }]
+    world = await setUp({ model: ROUTE, source: { membersOf: async () => new Set(['free']), priceAt: async () => ({ input: 1, output: 2, cacheRead: 0.1, longer }) } })
+    const id = await started()
+    terms().sent(send({ usage: { inputTokens: 9, outputTokens: 1 } }))
+    terms().sent(send({}))
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 5)], true)
+    await wholeOf(id)
+    await until(() => expect(world.rows).toHaveLength(2))
+    expect(world.rows).toMatchObject([{ costMicros: 11, rate: '1 2 0.1 1 0' }, { costMicros: 55, rate: '3 5 0.3 3 9' }])
+    expect(spent()).toBe(66)
+    expect(world.state.credentials[0]!.ledger!.lines.at(-1)).toMatchObject({
+      micros: 66, parts: [{ price: { input: 1, output: 2, cacheRead: 0.1 } }, { price: { input: 3, output: 5, cacheRead: 0.3 } }],
+    })
   })
 
   it('ends, gives its place back and is counted when a price cannot be read', async () => {

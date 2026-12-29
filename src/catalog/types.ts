@@ -3,6 +3,9 @@
  * types; the source's own field names never leave `modelsDevAdapter.ts`.
  */
 
+/** USD per 1M tokens. */
+export type CatalogRate = { input: number; output: number; cacheRead?: number; cacheWrite?: number }
+
 export type CatalogModel = {
   name: string
   contextWindow?: number
@@ -19,8 +22,11 @@ export type CatalogModel = {
   npm?: string
   /** e.g. 'deprecated'. */
   status?: string
-  /** USD per 1M tokens. */
-  cost?: { input: number; output: number; cacheRead?: number }
+  /**
+   * `longer`: what a whole request costs instead once its prompt, cached part
+   * included, has more than `above` tokens; the shortest first.
+   */
+  cost?: CatalogRate & { longer?: (CatalogRate & { above: number })[] }
   /** A cost is present and input and output are both 0. */
   free: boolean
 }
@@ -37,9 +43,14 @@ export type CatalogStatus = {
   lastError?: string
 }
 
+/** Raised when records take more from the source than before; what holds older ones is out of date. */
+export const CATALOG_SHAPE = 2
+
 /** `index.json`, in the local cache and in the bundle snapshot alike. */
 export type CatalogIndex = {
   version: 1
+  /** `CATALOG_SHAPE` of the records; absent: the first. */
+  shape?: number
   /** Entity tag of the fetched document (cache only). */
   etag?: string
   /** ms since epoch of the last successful fetch or 304 (cache only). */

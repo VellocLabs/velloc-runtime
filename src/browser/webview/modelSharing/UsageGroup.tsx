@@ -9,7 +9,7 @@ import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
 import { SettingsSection } from '../settings/SettingsSubpageLayout'
 import { ChoiceSelect } from './parts'
-import { ago, compact, day, exactMoney, money } from './sharingFormat'
+import { ago, compact, day, exactMoney, money, pricePer } from './sharingFormat'
 import type { ModelSharingConnection } from './useModelSharing'
 
 type Days = (typeof USAGE_DAYS)[number]
@@ -36,7 +36,7 @@ const plus = (sum: Sum, row: Sum): Sum => ({
   cost: sum.cost + row.cost,
 })
 
-/** The rows by person, the one who cost most first; each one's days newest first. */
+/** The rows by person, the one who cost most first; each one's days newest first, with a model's prices together. */
 export function usageByPerson(rows: readonly SharedUsageRow[]): PersonUsage[] {
   const people = new Map<string, PersonUsage>()
   for (const row of rows) {
@@ -45,7 +45,15 @@ export function usageByPerson(rows: readonly SharedUsageRow[]): PersonUsage[] {
     people.set(key, { ...person, ...plus(person, row), lastMs: Math.max(person.lastMs, row.lastMs), rows: [...person.rows, row] })
   }
   return [...people.values()]
-    .map(person => ({ ...person, rows: person.rows.sort((a, b) => b.day - a.day || b.cost - a.cost) }))
+    .map(person => {
+      const modelOf = (row: SharedUsageRow): string => JSON.stringify([row.day, row.modelName])
+      const costs = new Map<string, number>()
+      for (const row of person.rows) costs.set(modelOf(row), (costs.get(modelOf(row)) ?? 0) + row.cost)
+      const rows = person.rows.sort((a, b) =>
+        b.day - a.day || costs.get(modelOf(b))! - costs.get(modelOf(a))! || a.modelName.localeCompare(b.modelName) ||
+        (a.rate?.above ?? 0) - (b.rate?.above ?? 0) || b.cost - a.cost)
+      return { ...person, rows }
+    })
     .sort((a, b) => b.cost - a.cost || b.lastMs - a.lastMs)
 }
 
@@ -175,57 +183,69 @@ const PARTS: readonly (readonly [keyof Tokens, MessageKey])[] = [
   ['cacheWrite', 'modelSharing.usage.colCacheWrite'],
 ]
 
-/** One person's days and models: what each kind of token came to, and the cost. Narrow, it scrolls sideways. */
+/** One person's days, models and prices: what each kind of token came to, its price, and the cost. Narrow, it scrolls sideways. */
 function Details({ person, now }: { person: PersonUsage; now: number }) {
   const t = useT()
   const locale = useLocale()
   // Most providers report no cache writes; the column is there only for one that does.
   const parts = PARTS.filter(([part]) => part !== 'cacheWrite' || person.tokens.cacheWrite > 0)
-  const figures = (sum: Sum) => (
+  const figures = (sum: Sum, rate: SharedUsageRow['rate'] = null) => (
     <>
-      {[sum.requests, ...parts.map(([part]) => sum.tokens[part])].map((count, index) => (
-        <Cell key={index}>{new Intl.NumberFormat(locale).format(count)}</Cell>
+      <Cell>{new Intl.NumberFormat(locale).format(sum.requests)}</Cell>
+      {parts.map(([part]) => (
+        <Cell key={part}>
+          {new Intl.NumberFormat(locale).format(sum.tokens[part])}
+          {rate ? <Note>{`× ${pricePer(rate[part], locale)}`}</Note> : null}
+        </Cell>
       ))}
       <Cell>{exactMoney(sum.cost, locale)}</Cell>
     </>
   )
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full whitespace-nowrap text-xs">
-        <thead className="text-muted-foreground">
-          <tr>
-            <Head start>{t('modelSharing.usage.colDay')}</Head>
-            <Head start>{t('modelSharing.usage.colModel')}</Head>
-            <Head>{t('modelSharing.usage.colRequests')}</Head>
-            {parts.map(([part, label]) => (
-              <Head key={part}>{t(label)}</Head>
+    <>
+      <div className="overflow-x-auto">
+        <table className="w-full whitespace-nowrap text-xs [&_td]:px-2.5 [&_th]:px-2.5">
+          <thead className="text-muted-foreground">
+            <tr>
+              <Head start>{t('modelSharing.usage.colDay')}</Head>
+              <Head start>{t('modelSharing.usage.colModel')}</Head>
+              <Head>{t('modelSharing.usage.colRequests')}</Head>
+              {parts.map(([part, label]) => (
+                <Head key={part}>{t(label)}</Head>
+              ))}
+              <Head>{t('modelSharing.usage.colTotalCost')}</Head>
+            </tr>
+          </thead>
+          <tbody>
+            {person.rows.map((row, index) => (
+              <tr key={index} className="align-top">
+                <Cell start>{day(Math.floor(row.day / 1000), now, locale)}</Cell>
+                <Cell start>
+                  {row.modelName}
+                  {row.rate?.above ? <Note>{t('modelSharing.usage.longPrompts', { tokens: compact(row.rate.above, locale) })}</Note> : null}
+                </Cell>
+                {figures(row, row.rate)}
+              </tr>
             ))}
-            <Head>{t('modelSharing.usage.colTotalCost')}</Head>
-          </tr>
-        </thead>
-        <tbody>
-          {person.rows.map((row, index) => (
-            <tr key={index}>
-              <Cell start>{day(Math.floor(row.day / 1000), now, locale)}</Cell>
-              <Cell start>{row.modelName}</Cell>
-              {figures(row)}
-            </tr>
-          ))}
-        </tbody>
-        {person.rows.length > 1 ? (
-          <tfoot>
-            <tr className="border-border/60 border-t font-medium">
-              <th scope="row" colSpan={2} className="px-4 py-2 text-start font-medium">
-                {t('modelSharing.usage.total')}
-              </th>
-              {figures(person)}
-            </tr>
-          </tfoot>
-        ) : null}
-      </table>
-    </div>
+          </tbody>
+          {person.rows.length > 1 ? (
+            <tfoot>
+              <tr className="border-border/60 border-t font-medium">
+                <th scope="row" colSpan={2} className="px-4 py-2 text-start font-medium">
+                  {t('modelSharing.usage.total')}
+                </th>
+                {figures(person)}
+              </tr>
+            </tfoot>
+          ) : null}
+        </table>
+      </div>
+      {person.rows.some(row => row.rate) ? <p className="px-2.5 py-2 text-muted-foreground text-xs">{t('modelSharing.usage.pricesNote')}</p> : null}
+    </>
   )
 }
+
+const Note = ({ children }: { children: string }) => <span className="block text-muted-foreground">{children}</span>
 
 /** Narrow, the table keeps the names and the cost. */
 const TOKENS = 'hidden @[22rem]:table-cell'

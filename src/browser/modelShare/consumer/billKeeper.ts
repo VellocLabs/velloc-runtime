@@ -7,7 +7,7 @@
 import { base64UrlEncode } from '../base64url'
 import { BILLS_ENFORCED, isSignedBy, readStatement, signBill, type BillParties, type SignedBill } from '../bill/bill'
 import { estimateTokens, expectedInput } from '../bill/expected'
-import { MICROS_PER_UNIT, unsignedMax, type EffectivePrice } from '../bill/price'
+import { MICROS_PER_UNIT, unsignedMax, type ModelPrice } from '../bill/price'
 import type { ModelShareChunk } from '../wire'
 import { acceptDisputed, begunAgain, takeStatement, withAsked, withReply, withoutAsked, type BillBook } from './billBook'
 import type { DeviceKey } from './deviceKeys'
@@ -57,7 +57,7 @@ type Reply = { tokens: number; thinks: boolean }
 export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
   const enforce = ports.enforce ?? BILLS_ENFORCED
   /** By request: the price the model was on offer at when it was sent. */
-  const pricesSent = new Map<string, EffectivePrice>()
+  const pricesSent = new Map<string, ModelPrice>()
   /** Statements of one sharer are taken in the order they came. */
   const taking = new Map<string, Promise<void>>()
   let disposed = false
@@ -81,7 +81,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
   }
 
   /** Two replies of one model can be priced differently when its price changed between them. */
-  const pricesOf = (record: SharedProviderRecord) => (row: string): readonly EffectivePrice[] | null => {
+  const pricesOf = (record: SharedProviderRecord) => (row: string): readonly ModelPrice[] | null => {
     const offered = record.offer?.models.find(model => model.row === row)
     if (offered?.billed === null) return null
     const sent = pricesSent.get(`${record.id} ${row}`)

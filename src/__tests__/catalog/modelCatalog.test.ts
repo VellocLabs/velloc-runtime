@@ -12,6 +12,7 @@ import {
 import { createModelCatalogService } from '../../catalog/createModelCatalogService'
 import { MAX_DOCUMENT_BYTES, type CatalogHttp } from '../../catalog/catalogFetcher'
 import type { CatalogTimers } from '../../catalog/catalogReader'
+import { CATALOG_SHAPE } from '../../catalog/types'
 import sample from './fixtures/models-dev-sample.json'
 
 const DIR = '/home/.velloc/catalog'
@@ -183,6 +184,23 @@ describe('modelCatalog service', () => {
     expect(after.lastError).toBeUndefined()
   })
 
+  it('fetches the whole document again, however new, when the cache was written before records took as much from it', async () => {
+    const s = setup({})
+    await s.catalog.refresh()
+    const path = `${DIR}/index.json`
+    const { shape, ...older } = JSON.parse(s.mem.store.get(path)!)
+    expect(shape).toBe(CATALOG_SHAPE)
+    const old = setup({ files: { ...Object.fromEntries(s.mem.store), [path]: JSON.stringify(older) }, start: s.clock.t + 1000 })
+    expect(await old.catalog.lookup('opencode', 'ling-3.0-flash-fin-free')).toBeDefined()
+    await settle()
+    expect(old.http.calls).toHaveLength(1)
+    expect(old.http.calls[0].headers['if-none-match']).toBeUndefined()
+    expect(JSON.parse(old.mem.store.get(path)!).shape).toBe(CATALOG_SHAPE)
+    await old.catalog.lookup('opencode', 'ling-3.0-flash-fin-free')
+    await settle()
+    expect(old.http.calls).toHaveLength(1)
+  })
+
   it('backs off 1 h, 6 h, then 24 h after failures and never throws to a caller', async () => {
     const s = setup({ replies: [new Error('offline')] })
     await s.catalog.lookup('opencode', 'x')
@@ -308,6 +326,7 @@ describe('modelCatalog service', () => {
     const snapIndex = (generatedAt: number) =>
       JSON.stringify({
         version: 1,
+        shape: CATALOG_SHAPE,
         generatedAt,
         contentHash: 'h',
         modelCount: 1,
@@ -350,6 +369,16 @@ describe('modelCatalog service', () => {
       const newerSnap = setup({ files, assets: assets(cacheAt + 1), start: cacheAt + 10 })
       expect((await newerSnap.catalog.lookup('opencode', 'snap-model'))?.name).toBe('Snap')
       expect((await newerSnap.catalog.status()).source).toBe('snapshot')
+    })
+
+    it('prefers a snapshot over a newer cache of an older shape', async () => {
+      const ref = setup({})
+      await ref.catalog.refresh()
+      const files = Object.fromEntries(ref.mem.store)
+      const path = `${DIR}/index.json`
+      files[path] = JSON.stringify({ ...JSON.parse(files[path]), shape: undefined })
+      const s = setup({ files, assets: assets(ref.clock.t - 1), start: ref.clock.t + 10 })
+      expect((await s.catalog.lookup('opencode', 'snap-model'))?.name).toBe('Snap')
     })
 
     it('falls back to the other source when the preferred one lacks the provider', async () => {

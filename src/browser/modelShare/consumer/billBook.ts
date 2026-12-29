@@ -12,8 +12,9 @@
  *
  * Security: a line has to name a request that was sent and not billed yet, so
  * none is paid twice, and its price has to be one the sharer had on offer, for
- * the one model that was asked. A router's price depends on where the request
- * went, and is taken as stated. No reply costs more than a day's allowance.
+ * the one model that was asked and a prompt of that length. A router's price
+ * depends on where the request went, and is taken as stated. No reply costs
+ * more than a day's allowance.
  * Only a side whose own record is gone takes lines for requests it does not
  * know: once, and together no more than may be used without a signature.
  */
@@ -33,7 +34,7 @@ import {
   type BillTotal,
 } from '../bill/bill'
 import { atMost } from '../bill/expected'
-import { samePrice, type EffectivePrice } from '../bill/price'
+import { rateOf, samePrice, type ModelPrice } from '../bill/price'
 
 /** A request that was sent and is not billed yet. */
 export type AskedReply = {
@@ -75,10 +76,10 @@ export const withReply = (book: BillBook, id: string, estimated: number): BillBo
   asked: book.asked.map(one => (one.id === id ? { ...one, output: Math.min(one.output, atMost(estimated)) } : one)),
 })
 
-function problemOf(line: BillLine, asked: AskedReply | undefined, prices: readonly EffectivePrice[] | null, lineMax: number): DisputeReason | null {
+function problemOf(line: BillLine, asked: AskedReply | undefined, prices: readonly ModelPrice[] | null, lineMax: number): DisputeReason | null {
   if (!asked || asked.row !== line.row) return 'unknown_request'
   if (line.micros !== partsMicros(line.parts)) return 'sum'
-  if (prices && (line.parts.length !== 1 || !prices.some(known => samePrice(known, line.parts[0]!.price)))) return 'price'
+  if (prices && (line.parts.length !== 1 || !prices.some(known => samePrice(rateOf(known, line.parts[0]!.tokens), line.parts[0]!.price)))) return 'price'
   if (line.micros > lineMax) return 'price'
   // A router's request may have been read by several models; each reads it once.
   if (line.parts.some(({ tokens }) => tokens.input + tokens.cacheRead + tokens.cacheWrite > asked.input)) return 'input'
@@ -107,7 +108,7 @@ export function takeStatement(
   before: BillBook,
   statement: BillStatement,
   isOwn: boolean,
-  pricesOf: (row: string) => readonly EffectivePrice[] | null,
+  pricesOf: (row: string) => readonly ModelPrice[] | null,
   uncheckedMax: number,
   lineMax = Infinity,
 ): BillBook {

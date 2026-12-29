@@ -5,13 +5,10 @@
  * is what a token count times a price per million tokens gives; limits are
  * hundredths of a US cent. A day is one of this machine's local calendar.
  */
-import { MICROS_PER_UNIT, costMicros, type EffectivePrice, type SharePrice, type TokenCounts } from '../bill/price'
+import { DEFAULT_PRICE, MICROS_PER_UNIT, costMicros, rateOf, rateText, type EffectivePrice, type ModelPrice, type SharePrice, type TokenCounts } from '../bill/price'
 import { identityOf, type ShareRules, type ShareState } from './shareState'
 
-export { MICROS_PER_UNIT, costMicros, type EffectivePrice, type SharePrice, type TokenCounts }
-
-/** What a model without a list price, a free one included, counts as; no model counts for less. */
-export const DEFAULT_PRICE: Readonly<SharePrice> = { input: 0.15, output: 0.6, cacheRead: 0.01 }
+export { DEFAULT_PRICE, MICROS_PER_UNIT, costMicros, rateOf, rateText, type EffectivePrice, type ModelPrice, type SharePrice, type TokenCounts }
 
 export type Spending = {
   /** The day `people` is about, `YYYY-MM-DD`; empty before the first cost. */
@@ -89,10 +86,12 @@ export function reserve(
   state: ShareState,
   nowMs: number,
   held: { person: number; share: number },
-  request: { share: ShareRules; identity: string; dailyAllowance: number; price: EffectivePrice; inputTokens: number; maxOutputTokens: number },
+  request: { share: ShareRules; identity: string; dailyAllowance: number; price: ModelPrice; inputTokens: number; maxOutputTokens: number },
 ): Reservation {
   const today = spentToday(state, nowMs)(request.identity)
-  const input = costMicros(request.price, { input: request.inputTokens, output: 0, cacheRead: 0, cacheWrite: 0 })
+  const prompt = { input: request.inputTokens, output: 0, cacheRead: 0, cacheWrite: 0 }
+  const input = costMicros(request.price, prompt)
+  const perOutput = rateOf(request.price, prompt).output
   const least = Math.min(request.maxOutputTokens, MIN_OUTPUT_TOKENS)
   const limits = [
     { left: request.share.totalLimit * MICROS_PER_UNIT - request.share.spent, held: held.share, refusal: 'paused' as const },
@@ -100,7 +99,7 @@ export function reserve(
   ]
   const outputWithin = (left: number): number => {
     if (left <= 0 || left < input) return -1
-    return request.price.output === 0 ? Infinity : Math.floor((left - input) / request.price.output)
+    return perOutput === 0 ? Infinity : Math.floor((left - input) / perOutput)
   }
   let output = request.maxOutputTokens
   let crowded = false
@@ -111,5 +110,5 @@ export function reserve(
     output = Math.min(output, free)
   }
   if (crowded) return { ok: false, refusal: 'busy' }
-  return { ok: true, maxOutputTokens: output, micros: input + Math.ceil(output * request.price.output) }
+  return { ok: true, maxOutputTokens: output, micros: input + Math.ceil(output * perOutput) }
 }

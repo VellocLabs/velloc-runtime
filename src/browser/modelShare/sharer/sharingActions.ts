@@ -15,6 +15,7 @@ import { isDisplayText, readAsks, type ShareAsk } from '../invite/inviteBody'
 import { writeInvite, type InviteLinks } from '../invite/inviteCode'
 import { SHARE_NAME_MAX, type ModelShareOfferRow, type ShareTier } from '../wire'
 import type { InsightPersonDay } from '../../../models/usage/requestLogInsights'
+import { readRateText } from '../bill/price'
 import {
   approve, changeShare, createShare, decline, deleteShare, hide, invitedBy, markSeen, pauseShare, rename, replaceDevice, restartShare, revoke,
   setPaused, shareOf, type Change, type ShareContext, type ShareDraft,
@@ -163,6 +164,7 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
         requests: row.requests - row.aborted - row.unanswered,
         tokens: { input: row.inputTokens, output: row.outputTokens, cacheRead: row.cacheReadTokens, cacheWrite: row.cacheWriteTokens },
         cost: Math.round(row.costMicros / MICROS_PER_UNIT),
+        rate: readRateText(row.rate),
       }
     })
   }

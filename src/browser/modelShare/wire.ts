@@ -11,7 +11,7 @@
  */
 import { base64UrlDecode } from './base64url'
 import { isBillId, readSignedBill, type BillStatement, type SignedBill } from './bill/bill'
-import type { EffectivePrice } from './bill/price'
+import type { ModelPrice } from './bill/price'
 import { isDisplayText, SHARE_ASKS, type ShareAsk } from './invite/inviteBody'
 
 export const MODEL_SHARE_CAPABILITY = 'modelShare'
@@ -204,7 +204,7 @@ export type ModelShareOfferRow = {
   providerTools: boolean
   effortCapped: boolean
   /** What a reply is billed at; null for a router's, which is billed at the price of the model it went to. */
-  billed: EffectivePrice | null
+  billed: ModelPrice | null
   /** US dollars per million tokens; only when the price in effect is the list price. */
   price?: { input: number; output: number; cacheRead: number }
 }

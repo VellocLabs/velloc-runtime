@@ -9,7 +9,7 @@
 import { THINKING_TIER_ORDER } from '../../../config/nexusModelConfig/providers/shared/listing'
 import type { ModelShareOfferRow } from '../wire'
 import { SHARED_MODELS_MAX, type SharedModel, type ShareRules, type ShareState } from './shareState'
-import { DEFAULT_PRICE, type EffectivePrice } from './spending'
+import { DEFAULT_PRICE, type ModelPrice } from './spending'
 import type { ChangeRefusal, ShareContext } from './people'
 
 /** One model of a provider this person has set up. */
@@ -27,7 +27,7 @@ export type SharableModel = {
   tools: boolean
   images: boolean
   pdfs: boolean
-  listPrice: EffectivePrice | null
+  listPrice: ModelPrice | null
   /** Requests go to a server on this computer or its own network. */
   local: boolean
   /** The provider is a router: it sends each request through another provider. */
@@ -44,7 +44,7 @@ export type ModelSource = {
   /** The providers a shared request to this router may go to. */
   membersOf(routerId: string): Promise<ReadonlySet<string>>
   /** What a model a router sent to is counted at. */
-  priceAt(providerId: string, modelId: string): Promise<EffectivePrice>
+  priceAt(providerId: string, modelId: string): Promise<ModelPrice>
   /** False only when this person's saved providers are known and this one is not among them. */
   hasProvider(providerId: string): boolean
   /** `listener` runs after the saved providers changed; the result ends that. */
@@ -54,7 +54,7 @@ export type ModelSource = {
 }
 
 /** The price a model's use is counted at. */
-export const priceOf = (facts: SharableModel): EffectivePrice => facts.listPrice ?? DEFAULT_PRICE
+export const priceOf = (facts: SharableModel): ModelPrice => facts.listPrice ?? DEFAULT_PRICE
 
 const rank = (tier: string): number => (THINKING_TIER_ORDER as readonly string[]).indexOf(tier)
 
@@ -151,7 +151,7 @@ export function withoutRemovedProviders(state: ShareState, source: Pick<ModelSou
 }
 
 /** A model a consumer may use now, with its facts and price. */
-export type LiveModel = { model: SharedModel; facts: SharableModel; price: EffectivePrice }
+export type LiveModel = { model: SharedModel; facts: SharableModel; price: ModelPrice }
 
 export function liveModel(model: SharedModel, facts: SharableModel | null): LiveModel | null {
   if (!facts) return null

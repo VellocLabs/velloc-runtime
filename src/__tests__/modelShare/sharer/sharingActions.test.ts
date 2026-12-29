@@ -229,14 +229,15 @@ describe('usage', () => {
 
   it('is per person, day and model, by the names shown now', async () => {
     const id = await join()
-    log = [row({ person: `invite:${id}` }), row({ model: 'old-model' })]
+    log = [row({ person: `invite:${id}`, rate: '4 15 0.4 5 272000' }), row({ model: 'old-model' })]
     expect(await act('usage', { days: 7 })).toEqual({
       rows: [
         {
           person: id, name: 'Mia', day: 1, lastMs: 2, modelName: 'Acme Large', requests: 2, cost: 400,
           tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
+          rate: { input: 4, output: 15, cacheRead: 0.4, cacheWrite: 5, above: 272_000 },
         },
-        expect.objectContaining({ person: null, name: null, modelName: 'old-model' }),
+        expect.objectContaining({ person: null, name: null, modelName: 'old-model', rate: null }),
       ],
     })
     // Seven days with today as the last of them.
