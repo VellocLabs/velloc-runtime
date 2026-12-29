@@ -575,6 +575,7 @@ export const ko: Messages = {
   'providerIssue.shared.relayUnreachable.summary':
     '요청이 이 컴퓨터의 네트워크를 벗어나지 못했습니다. 연결 또는 프록시를 확인한 다음 다시 시도하세요.',
   'providerIssue.shared.chooseModel': '다른 모델 선택',
+  'providerIssue.shared.resume': '재개',
   'providerIssue.shared.openSettings': '제공업체 설정 열기',
   'providerIssue.localStreamLimit.title': '열린 모델 요청이 너무 많음',
   'providerIssue.localStreamLimit.summary':

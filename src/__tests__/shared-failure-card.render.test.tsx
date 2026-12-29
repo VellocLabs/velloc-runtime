@@ -38,19 +38,25 @@ describe('the card', () => {
     }
   })
 
-  it('offers another model when waiting does not help', () => {
+  it.each(['paused', 'allowance_used_up'] as const)('offers another model, or to send it again: %s', kind => {
     const onChooseModel = vi.fn()
-    const { getByTestId, queryByTestId } = show({ kind: 'allowance_used_up', sharer: 'Sam' }, { onChooseModel })
+    const { getByTestId, run } = show({ kind, sharer: 'Sam' }, { onChooseModel })
     fireEvent.click(getByTestId('shared-failure-action'))
     expect(onChooseModel).toHaveBeenCalledTimes(1)
-    expect(queryByTestId('provider-api-error-try-again')).toBeNull()
+    expect(run).not.toHaveBeenCalled()
+    const resume = getByTestId('provider-api-error-try-again')
+    expect(resume.textContent).toBe('Resume')
+    fireEvent.click(resume)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(onChooseModel).toHaveBeenCalledTimes(1)
   })
 
   it('offers the settings when access was taken away', () => {
     const onOpenModelSettings = vi.fn()
-    const { getByTestId } = show({ kind: 'stopped', sharer: 'Sam' }, { onOpenModelSettings })
+    const { getByTestId, queryByTestId } = show({ kind: 'stopped', sharer: 'Sam' }, { onOpenModelSettings })
     fireEvent.click(getByTestId('shared-failure-action'))
     expect(onOpenModelSettings).toHaveBeenCalledTimes(1)
+    expect(queryByTestId('provider-api-error-try-again')).toBeNull()
   })
 
   it('offers to try again otherwise, also where the picker is not this thread\u2019s', () => {

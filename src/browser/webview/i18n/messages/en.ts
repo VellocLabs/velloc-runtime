@@ -611,6 +611,7 @@ export const en = {
   'providerIssue.shared.relayUnreachable.summary':
     'The request did not get past this computer\'s network. Check your connection or proxy, then try again.',
   'providerIssue.shared.chooseModel': 'Choose another model',
+  'providerIssue.shared.resume': 'Resume',
   'providerIssue.shared.openSettings': 'Open provider settings',
   'providerIssue.localStreamLimit.title': 'Too many open model requests',
   'providerIssue.localStreamLimit.summary':

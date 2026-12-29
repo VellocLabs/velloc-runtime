@@ -583,6 +583,7 @@ export const es: Messages = {
   'providerIssue.shared.relayUnreachable.summary':
     'La solicitud no salió de la red de este equipo. Compruebe la conexión o el proxy y vuelva a intentarlo.',
   'providerIssue.shared.chooseModel': 'Elegir otro modelo',
+  'providerIssue.shared.resume': 'Reanudar',
   'providerIssue.shared.openSettings': 'Abrir la configuración del proveedor',
   'providerIssue.localStreamLimit.title': 'Demasiadas solicitudes al modelo abiertas',
   'providerIssue.localStreamLimit.summary':

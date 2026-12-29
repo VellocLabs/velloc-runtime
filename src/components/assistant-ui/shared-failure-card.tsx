@@ -7,8 +7,10 @@ import { sharedFailureCard } from "@/utils/sharedProviderIssue";
 
 /**
  * The card of a request to a shared model that failed (F-47): what is the
- * matter on the sharer's side, and the one thing that helps. Where that thing
- * is not available in this thread, the card offers to try again.
+ * matter on the sharer's side, and the one thing that helps. Beside another
+ * model it offers to send the request again, as the sharer may have changed
+ * things meanwhile. Where the one thing is not available in this thread, the
+ * card offers to try again.
  */
 export const SharedFailureCard: FC<{
   failure: SharedProviderFailure;
@@ -41,30 +43,25 @@ export const SharedFailureCard: FC<{
               {t(summary, facts)}
             </div>
           </div>
-          {open ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={open}
-              data-testid="shared-failure-action"
-              className="shrink-0"
-            >
-              {t(action === "choose_model" ? "providerIssue.shared.chooseModel" : "providerIssue.shared.openSettings")}
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={retry.run}
-              disabled={retry.disabled}
-              data-testid="provider-api-error-try-again"
-              className="shrink-0"
-            >
-              {retry.running ? t("thread.retrying") : t("thread.tryAgain")}
-            </Button>
-          )}
+          <div className="flex shrink-0 flex-wrap gap-2">
+            {open ? (
+              <Button type="button" size="sm" variant="outline" onClick={open} data-testid="shared-failure-action">
+                {t(action === "choose_model" ? "providerIssue.shared.chooseModel" : "providerIssue.shared.openSettings")}
+              </Button>
+            ) : null}
+            {!open || action === "choose_model" ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={retry.run}
+                disabled={retry.disabled}
+                data-testid="provider-api-error-try-again"
+              >
+                {retry.running ? t("thread.retrying") : t(open ? "providerIssue.shared.resume" : "thread.tryAgain")}
+              </Button>
+            ) : null}
+          </div>
         </div>
       </div>
     </div>

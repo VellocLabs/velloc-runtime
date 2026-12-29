@@ -3,11 +3,13 @@
  * link, how it runs, and the people who joined it, with what each one used
  * today and what can be done about each.
  */
-import { CalendarClockIcon, EllipsisIcon, PauseIcon, PlayIcon } from 'lucide-react'
+import {
+  ActivityIcon, CalendarClockIcon, CalendarOffIcon, CpuIcon, EllipsisIcon, GaugeIcon, HistoryIcon, InfoIcon, MailIcon, MailXIcon,
+  PauseIcon, PlayIcon, PowerOffIcon, RadioIcon, SparklesIcon, TriangleAlertIcon, UsersIcon, WalletIcon, type LucideIcon,
+} from 'lucide-react'
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui'
 import { useState, type ReactNode } from 'react'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -25,6 +27,7 @@ import { DeleteShareDialog, RenameDialog, StopDialog } from './PersonDialogs'
 import { ShareDialog } from './ShareDialog'
 import { ago, day, dayOrClock, listed, money, regionName } from './sharingFormat'
 import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
+import { IconMark, type Mark } from './IconMark'
 import { WayMark } from './WayMark'
 
 type Over = Extract<PersonStanding, 'expired' | 'revoked' | 'declined' | 'left'>
@@ -66,10 +69,17 @@ function runOf(share: ShareView, on: boolean, using: boolean, now: number, local
     : { state: 'sharing', text: t('modelSharing.shares.statusSharing') }
 }
 
-const RUN_DOTS: Record<ShareRun['state'], string> = {
-  off: 'bg-muted-foreground/50', ended: 'bg-muted-foreground/50', paused: 'bg-muted-foreground/50',
-  limit: 'bg-warning', unavailable: 'bg-warning', using: 'bg-success', sharing: 'bg-success',
+const RUN_MARKS: Record<ShareRun['state'], { icon: LucideIcon; tone: NonNullable<Mark['tone']> }> = {
+  off: { icon: PowerOffIcon, tone: 'muted' },
+  ended: { icon: CalendarOffIcon, tone: 'muted' },
+  paused: { icon: PauseIcon, tone: 'warning' },
+  limit: { icon: TriangleAlertIcon, tone: 'warning' },
+  unavailable: { icon: TriangleAlertIcon, tone: 'warning' },
+  using: { icon: ActivityIcon, tone: 'good' },
+  sharing: { icon: RadioIcon, tone: 'good' },
 }
+/** These say in words what is wrong, as the sharer has to do something about it. */
+const RUN_IN_WORDS: ReadonlySet<ShareRun['state']> = new Set(['limit', 'unavailable'])
 
 export function SharedGroup({
   sharing,
@@ -129,7 +139,8 @@ export function SharedGroup({
       return [again, { id: 'remove', label: t('modelSharing.people.removeFromList'), run: () => void act('hidePerson', { id }) }]
     }
     // Someone who had ended and has a new invite waiting has nothing to pause yet.
-    const pausable = standing !== 'lapsed' && person.endedAt === 0
+    // Where a share has one place, pausing the person is pausing the share, which has its own button.
+    const pausable = standing !== 'lapsed' && person.endedAt === 0 && (share.places > 1 || paused)
     return [
       ...(pausable
         ? [{
@@ -300,22 +311,21 @@ function ShareRow({
   const t = useT()
   const locale = useLocale()
   const { id, label, places, used, models, dailyAllowance, totalLimit, spent, sharingEnds, paused, ended } = share
-  const about = [
-    t('modelSharing.shares.joined', { used, total: places }),
-    models.length === 1 ? t('modelSharing.shares.modelsOne') : t('modelSharing.shares.models', { count: models.length }),
-    t('modelSharing.shares.eachDay', { amount: money(dailyAllowance, locale) }),
-    ...(sharingEnds > 0 && !ended ? [t('modelSharing.shares.ends', { date: day(sharingEnds, now, locale) })] : []),
-  ].join(' · ')
+  const perDay = money(dailyAllowance, locale)
   const total = { used: money(spent.used, locale), limit: money(totalLimit, locale) }
   return (
     <div className="flex flex-col gap-2 px-4 py-3.5" data-testid={`model-sharing-row-${id}`} data-run={run.state}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-1 basis-56 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm">
           <h3 className="min-w-0 break-words font-medium">{label}</h3>
-          <span className="flex items-center gap-1.5 text-muted-foreground">
-            <span aria-hidden className={cn('size-2 shrink-0 rounded-full', RUN_DOTS[run.state])} />
-            {run.text}
-          </span>
+          {RUN_IN_WORDS.has(run.state) ? (
+            <span className="flex items-center gap-1.5 text-warning">
+              <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+              {run.text}
+            </span>
+          ) : (
+            <IconMark {...RUN_MARKS[run.state]} text={run.text} />
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {note}
@@ -353,7 +363,22 @@ function ShareRow({
           ? t('modelSharing.shares.totalUsed', total)
           : t('modelSharing.limits.totalUsed', { ...total, date: day(spent.since, now, locale) })}
       />
-      <p className="text-muted-foreground text-xs">{about}</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <IconMark icon={UsersIcon} text={t('modelSharing.shares.joined', { used, total: places })} value={`${used}/${places}`} />
+        <IconMark
+          icon={CpuIcon}
+          text={models.length === 1 ? t('modelSharing.shares.modelsOne') : t('modelSharing.shares.models', { count: models.length })}
+          value={String(models.length)}
+        />
+        <IconMark icon={WalletIcon} text={t('modelSharing.shares.eachDay', { amount: perDay })} value={perDay} />
+        {sharingEnds > 0 && !ended ? (
+          <IconMark
+            icon={CalendarClockIcon}
+            text={t('modelSharing.shares.ends', { date: day(sharingEnds, now, locale) })}
+            value={day(sharingEnds, now, locale)}
+          />
+        ) : null}
+      </div>
       {fullSaid ? (
         <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-sm text-warning" data-testid={`model-sharing-full-${id}`}>
           {t('modelSharing.shares.linkFull')}
@@ -384,13 +409,16 @@ function PersonRow({
   const { id, name, standing, usedToday, dailyAllowance } = person
   const testId = `model-sharing-person-${id}`
   /** What they said about themselves: another name than the one on the list, and their computer. */
-  const about = [
+  const said = [
     ...(person.ownName !== null ? [t('modelSharing.people.callsThemselves', { name: person.ownName })] : []),
     ...(person.info.system ? [systemText(person.info.system)] : []),
     ...(person.info.country ? [regionName(person.info.country, locale)] : []),
     ...(person.info.ip ? [person.info.ip] : []),
-    ...(person.billLost ? [t('modelSharing.people.billLost')] : []),
     ...(person.infoTakenBack ? [t('modelSharing.people.infoDeleted')] : []),
+  ]
+  /** What the sharer should know without looking for it. */
+  const notice = [
+    ...(person.billLost ? [t('modelSharing.people.billLost')] : []),
     ...(person.sameComputer.length > 0
       ? [t('modelSharing.people.sameComputer', { names: listed(person.sameComputer, t) })]
       : []),
@@ -404,8 +432,12 @@ function PersonRow({
         awaiting
         name={name}
         status={t('modelSharing.people.statusWaiting')}
-        detail={[joined('modelSharing.people.asked', person.joinedAt), ...(person.nameTyped ? [t('modelSharing.people.nameTypedHint')] : [])].join(' · ')}
-        about={about}
+        line={[
+          joined('modelSharing.people.asked', person.joinedAt),
+          ...(person.nameTyped ? [t('modelSharing.people.nameTypedHint')] : []),
+          ...said,
+          ...(notice ? [notice] : []),
+        ].join(' · ')}
         end={
           <div className="flex shrink-0 gap-2">
             <Button
@@ -436,33 +468,36 @@ function PersonRow({
         testId={testId}
         name={name}
         paused={person.paused}
-        status={t(standing === 'invited' ? 'modelSharing.people.statusNotUsed' : 'modelSharing.people.statusNotUsedInTime')}
+        status={standing === 'invited'
+          ? { icon: MailIcon, text: t('modelSharing.people.statusNotUsed') }
+          : { icon: MailXIcon, tone: 'warning', text: t('modelSharing.people.statusNotUsedInTime') }}
         detail={person.invite ? t('modelSharing.people.useBy', { date: day(person.invite.useBy, now, locale) }) : null}
         note={note}
         end={menu}
       />
     )
   }
-  const status = person.using
-    ? t('modelSharing.people.statusActive')
+  const status: Mark | null = person.using
+    ? { icon: ActivityIcon, tone: 'good', text: t('modelSharing.people.statusActive') }
     : usedToday >= dailyAllowance
-      ? t('modelSharing.people.statusUsedUp')
+      ? { icon: GaugeIcon, tone: 'warning', text: t('modelSharing.people.statusUsedUp') }
       : person.lastUsedAt === 0
         ? null
-        : now - person.lastUsedAt < 60
-          ? t('modelSharing.people.lastUsedNow')
-          : t('modelSharing.people.lastUsed', { when: ago(person.lastUsedAt, now, locale) })
-  const detail = joined('modelSharing.people.joined', person.joinedAt)
+        : {
+            icon: HistoryIcon,
+            text: now - person.lastUsedAt < 60
+              ? t('modelSharing.people.lastUsedNow')
+              : t('modelSharing.people.lastUsed', { when: ago(person.lastUsedAt, now, locale) }),
+          }
   return (
     <Row
       testId={testId}
       name={name}
       paused={person.paused}
       isNew={person.isNew}
-      using={person.using}
       status={status}
-      detail={detail}
-      about={about}
+      detail={[joined('modelSharing.people.joined', person.joinedAt), ...said].join(' · ')}
+      line={notice}
       note={note}
       way={person.way}
       end={menu}
@@ -485,21 +520,23 @@ function Row({
   name,
   status,
   detail,
-  about = '',
+  line = '',
   way = null,
   end,
   use = null,
   note = null,
   paused = false,
   isNew = false,
-  using = false,
   awaiting = false,
 }: {
   testId: string
   name: string
-  status: string | null
+  /** Words for someone who waits for an answer or who it is over for, else an icon. */
+  status: string | Mark | null
+  /** Behind an icon at the end of the first line. */
   detail?: string | null
-  about?: string
+  /** In plain sight below the name. */
+  line?: string
   /** How their computer is connected now. */
   way?: PersonView['way']
   end: ReactNode
@@ -509,7 +546,6 @@ function Row({
   note?: ReactNode
   paused?: boolean
   isNew?: boolean
-  using?: boolean
   awaiting?: boolean
 }) {
   const t = useT()
@@ -524,22 +560,14 @@ function Row({
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm">
             <span className="min-w-0 break-words font-medium">{name}</span>
             {way ? <WayMark way={way} testId={`${testId}-way`} /> : null}
-            {paused ? <Badge variant="secondary">{t('modelSharing.people.statusPaused')}</Badge> : null}
-            {isNew ? <Badge variant="secondary">{t('modelSharing.people.statusNew')}</Badge> : null}
-            {status ? (
-              <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground" title={status}>
-                {using ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-success" /> : null}
-                <span className="truncate">{status}</span>
-              </span>
-            ) : null}
+            {isNew ? <IconMark icon={SparklesIcon} text={t('modelSharing.people.statusNew')} /> : null}
+            {paused ? <IconMark icon={PauseIcon} tone="warning" text={t('modelSharing.people.statusPaused')} /> : null}
+            {typeof status === 'string'
+              ? <span className="min-w-0 truncate text-muted-foreground" title={status}>{status}</span>
+              : status ? <IconMark {...status} /> : null}
+            {detail ? <IconMark icon={InfoIcon} text={detail} testId={`${testId}-detail`} /> : null}
           </div>
-          {detail || about ? (
-            <p className="text-muted-foreground text-xs">
-              {detail}
-              {detail && about ? ' · ' : null}
-              {about ? <span data-testid={`${testId}-about`}>{about}</span> : null}
-            </p>
-          ) : null}
+          {line ? <p className="text-muted-foreground text-xs" data-testid={`${testId}-line`}>{line}</p> : null}
         </div>
         {use ? <div className="w-44 shrink-0">{use}</div> : null}
       </div>
