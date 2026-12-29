@@ -68,6 +68,7 @@ function isForbiddenCodePoint(point: number): boolean {
     point <= 0x1f ||
     (point >= 0x7f && point <= 0x9f) ||
     (point >= 0xd800 && point <= 0xdfff) ||
+    point === 0x061c ||
     point === 0x2028 ||
     point === 0x2029 ||
     point === 0x200e ||
@@ -77,7 +78,12 @@ function isForbiddenCodePoint(point: number): boolean {
   )
 }
 
-/** Lengths count Unicode code points; an unpaired surrogate iterates as itself and is refused. */
+const VISIBLE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\u2800]/u
+
+/**
+ * Lengths count Unicode code points; an unpaired surrogate iterates as itself and is refused.
+ * Security: a name of characters nobody can see would look like no name, so one must be visible.
+ */
 export function isDisplayText(value: unknown, maxLength: number): value is string {
   if (typeof value !== 'string') return false
   let length = 0
@@ -86,7 +92,7 @@ export function isDisplayText(value: unknown, maxLength: number): value is strin
     if (length > maxLength) return false
     if (isForbiddenCodePoint(char.codePointAt(0)!)) return false
   }
-  return length >= 1
+  return VISIBLE.test(value)
 }
 
 function bytesOf(value: unknown, byteLength: number): Uint8Array | null {
