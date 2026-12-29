@@ -20,7 +20,7 @@ import { SYS_PING_ROUTE, type RouteKey } from '../../runtimeProtocol'
 import { createWebSocketTransport, type SocketSurface } from '../../runtimeTransport'
 import { base64UrlDecode } from '../base64url'
 import { ChannelFailure, openConsumerChannel } from '../channel'
-import { MODEL_SHARE_DIRECT_ACTION, MODEL_SHARE_OFFER_TOPIC, type ModelShareOffer } from '../wire'
+import { MODEL_SHARE_DIRECT_ACTION, MODEL_SHARE_OFFER_TOPIC, modelShareReplyTopic, type ModelShareOffer } from '../wire'
 import { readOffer } from './offerReader'
 import { LinkError, failureOfClose, type LinkFailure } from './relayDial'
 
@@ -63,6 +63,8 @@ export type LinkWay = 'relay' | 'direct'
 export type LiveConnection = {
   way: LinkWay
   request(action: string, payload: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>
+  /** Calls `take` with the chunks, unread, of every part of the reply `stream` that is pushed; returns how to stop that. */
+  onReplyPart(stream: string, take: (chunks: unknown) => void): () => void
   /** Resolves when the sharer answers. */
   ping(): Promise<void>
   /**
@@ -192,6 +194,7 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
     }
     const ping = async (timeoutMs = PING_TIMEOUT_MS): Promise<void> => void (await ask(SYS_PING_ROUTE, { t: Date.now() }, { timeoutMs }))
     let trying: Promise<void> | null = null
+    const takers = new Map<string, (chunks: unknown) => void>()
     const open: Open = {
       connection,
       askDirect: offered =>
@@ -207,6 +210,10 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
         failureOf,
         request: (action, payload, { timeoutMs, signal }) =>
           ask(`modelShare.${action}`, payload, { timeoutMs, ...(signal ? { signal } : {}) }),
+        onReplyPart(stream, take) {
+          takers.set(stream, take)
+          return () => void takers.delete(stream)
+        },
         ping: () => ping(),
         ensureAlive: async () => {
           // Requests that start together share one answer.
@@ -227,6 +234,11 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       onEnded(open)
       clearTimeout(late)
       settle.reject(new LinkError(ending ?? 'sharer_offline'))
+    })
+    connection.subscribe(modelShareReplyTopic(connection.welcome!.connectionId), event => {
+      heardAt = Date.now()
+      const { stream, chunks } = (event.payload ?? {}) as { stream?: unknown; chunks?: unknown }
+      if (typeof stream === 'string') takers.get(stream)?.(chunks)
     })
     connection.subscribe(MODEL_SHARE_OFFER_TOPIC, event => {
       // A null says that something else changed, or that this device has no view of its own.

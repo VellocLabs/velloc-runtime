@@ -1,7 +1,8 @@
 /**
  * Contract: sends one model request to a sharer and passes the reply on
  * (F-47). It is the consumer's end of `modelShare.streamStart`, `streamRead`
- * and `streamCancel`. A reply that breaks off is an error, never a short
+ * and `streamCancel`. Parts of the reply arrive while a read is open, the rest
+ * with its answer, which counts them. A reply that breaks off is an error, never a short
  * answer. A connection found dead before the request goes out is
  * replaced; a request that went out is never sent again, since the sharer may have
  * taken it, unless the sharer says that it did not (`sendRequest`). When a
@@ -20,7 +21,7 @@
 import type { SharedModelExchange, SharedModelSource } from '../../../models/drivers/sharedModelStream'
 import type { RequestBases } from '../delta/requestBases'
 import { requestBase } from '../delta/requestDelta'
-import { MODEL_SHARE_STREAM_CANCEL_ACTION, MODEL_SHARE_STREAM_READ_ACTION } from '../wire'
+import { MODEL_SHARE_STREAM_CANCEL_ACTION, MODEL_SHARE_STREAM_READ_ACTION, type ModelShareStreamReadReply } from '../wire'
 import type { BilledRequest, BillKeeper } from './billKeeper'
 import { failureEvent, type SharedFailure } from './failures'
 import { billIn, readStreamReply } from './replyReader'
@@ -69,28 +70,47 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
     const step = createReplyReader(row)
     const timeoutMs = ports.readTimeoutMs ?? READ_TIMEOUT_MS
     let finished = false
-    for (;;) {
-      const answer = await live.request(MODEL_SHARE_STREAM_READ_ACTION, { stream, waitMs: READ_WAIT_MS }, { timeoutMs, signal: exchange.signal })
-      const reply = readStreamReply(answer, row)
-      if (!reply) return { ending: { failure: 'version_mismatch' }, open: true }
+    let failed: Ending = null
+    /** False: not a reply in the closed format. */
+    const take = (reply: ModelShareStreamReadReply | null): boolean => {
+      if (!reply) return false
       exchange.answered()
-      let failed: Ending = null
       for (const chunk of reply.chunks) {
+        if (failed) break
         billed.chunk(chunk)
         const next = step(chunk)
-        if ('failure' in next) {
-          failed = next
-          break
+        if ('failure' in next) failed = next
+        else {
+          exchange.push(next.events)
+          finished ||= chunk.type === 'message_delta'
         }
-        exchange.push(next.events)
-        finished ||= chunk.type === 'message_delta'
       }
-      if (reply.done) void bills.take(providerId, billIn(answer))
-      if (failed) return { ending: failed, open: !reply.done }
-      // A bill that is late comes with that of the next reply.
-      if (finished) return { ending: null, open: false }
-      // Over without its end: cut off, not answered.
-      if (reply.done) return { ending: { failure: 'sharer_offline' }, open: false }
+      return true
+    }
+    let parts = 0
+    let isOdd = false
+    const stopParts = live.onReplyPart(stream, chunks => {
+      parts += 1
+      if (!exchange.signal.aborted && !isOdd) isOdd = !take(readStreamReply({ chunks, done: false }, row))
+    })
+    try {
+      for (;;) {
+        const before = parts
+        const answer = await live.request(MODEL_SHARE_STREAM_READ_ACTION, { stream, waitMs: READ_WAIT_MS }, { timeoutMs, signal: exchange.signal })
+        const reply = readStreamReply(answer, row)
+        if (isOdd || !reply) return { ending: { failure: 'version_mismatch' }, open: true }
+        // Parts arrive before the answer that counts them: one that is missing is lost, and the reply has a hole.
+        if (parts - before !== reply.pushed) return { ending: { failure: 'sharer_offline' }, open: true }
+        take(reply)
+        if (reply.done) void bills.take(providerId, billIn(answer))
+        if (failed) return { ending: failed, open: !reply.done }
+        // A bill that is late comes with that of the next reply.
+        if (finished) return { ending: null, open: false }
+        // Over without its end: cut off, not answered.
+        if (reply.done) return { ending: { failure: 'sharer_offline' }, open: false }
+      }
+    } finally {
+      stopParts()
     }
   }
 

@@ -16,6 +16,8 @@ import { isDisplayText, SHARE_ASKS, type ShareAsk } from './invite/inviteBody'
 
 export const MODEL_SHARE_CAPABILITY = 'modelShare'
 export const MODEL_SHARE_OFFER_TOPIC = 'modelShare/offer'
+/** What is pushed of the replies that this connection reads (`ModelShareReplyPart`). Only that connection may subscribe to it. */
+export const modelShareReplyTopic = (connectionId: string): string => `modelShare/reply/${connectionId}`
 export const MODEL_SHARE_LEAVE_ACTION = 'leave'
 /** Has the sharer delete what the caller told about themselves when they joined. */
 export const MODEL_SHARE_FORGET_INFO_ACTION = 'forgetInfo'
@@ -320,7 +322,11 @@ export type ModelShareStreamStartAnswer =
   | ModelShareNeedPieces
   | ModelShareSignFirst
 
-/** `streamRead`. `waitMs` is how long the answer may wait for a first chunk; the sharer caps it. */
+/**
+ * `streamRead`. What comes while it is open is pushed (`ModelShareReplyPart`).
+ * It is answered when `waitMs` are over, which the sharer caps, when enough was
+ * pushed, or with the end of the reply. The next one goes on from there.
+ */
 export type ModelShareStreamReadRequest = { stream: string; waitMs?: number }
 export type ModelShareStreamCancelRequest = { stream: string }
 
@@ -375,5 +381,8 @@ export type ModelShareChunk =
 /** What a `streamCancel` is answered with. */
 export type ModelShareStreamCancelReply = { bill: BillStatement | null }
 
-/** `done`: nothing follows, and the stream is forgotten. `bill` comes with it. */
-export type ModelShareStreamReadReply = { chunks: ModelShareChunk[]; done: boolean; bill?: BillStatement }
+/** `chunks` come after those of the `pushed` parts. `done`: nothing follows, and the stream is forgotten. `bill` comes with it. */
+export type ModelShareStreamReadReply = { chunks: ModelShareChunk[]; pushed: number; done: boolean; bill?: BillStatement }
+
+/** Part of the reply `stream`, pushed while a `streamRead` of it is open. Never its end. */
+export type ModelShareReplyPart = { stream: string; chunks: ModelShareChunk[] }

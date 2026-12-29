@@ -594,6 +594,15 @@ describe('a model request over a connection', () => {
     expect(hub.refusing()).toHaveLength(1)
   })
 
+  it('is pushed to nobody but the connection that reads it', async () => {
+    const person = await join()
+    const one = await ready(person)
+    const two = await ready(await join())
+    const topic = `modelShare/reply/${one.welcome.connectionId}`
+    expect(refusedCode(await two.request('topics.subscribe', { topics: [{ topic }] }))).toBe('forbidden')
+    expect(await one.request('topics.subscribe', { topics: [{ topic }] })).toMatchObject({ ok: true })
+  })
+
   it('belongs to its connection and ends with it', async () => {
     const { row } = LARGE
     const first = await ready(await join())

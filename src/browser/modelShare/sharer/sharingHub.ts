@@ -30,6 +30,7 @@ import {
   MODEL_SHARE_FORGET_INFO_ACTION,
   MODEL_SHARE_LEAVE_ACTION,
   MODEL_SHARE_OFFER_TOPIC,
+  modelShareReplyTopic,
   MODEL_SHARE_STREAM_CANCEL_ACTION,
   MODEL_SHARE_STREAM_READ_ACTION,
   MODEL_SHARE_STREAM_START_ACTION,
@@ -126,6 +127,8 @@ export type SharingHub = {
 }
 
 export type LegWay = 'relay' | 'direct'
+/** Unsent bytes of a connection beyond which nothing is pushed to it; far below where the broker drops events. */
+const PUSH_BACKLOG_BYTES = 128 * 1024
 type Leg = { id: string; way: LegWay; socket: SocketSurface; handle: ConnectionHandle; deviceKey: string }
 
 /** Contract: the sharing hub's handlers get nothing of this machine; reading any of it is a mistake that throws. */
@@ -215,6 +218,12 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     project: (_id, conn) => offerFor(conn.peer),
   }
   broker.registerProvider(offerTopic)
+  broker.registerProvider({
+    matches: id => id.startsWith(modelShareReplyTopic('')),
+    // Security: a reply is read by the connection that asked for it, and by no other of any person.
+    authorize: (id, conn) => conn.peer !== undefined && id === modelShareReplyTopic(conn.connectionId),
+    async *snapshot() {},
+  })
 
   registry.registerCapability({
     cap: MODEL_SHARE_CAPABILITY,
@@ -264,7 +273,10 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     bootstrap: () => undefined,
     now: nowMs,
     log,
-    onConnectionClosed: info => requests.connectionEnded(info.connectionId),
+    onConnectionClosed: info => {
+      requests.connectionEnded(info.connectionId)
+      broker.dropTopic(modelShareReplyTopic(info.connectionId))
+    },
   })
 
   // ---- what a change means for those connected -----------------------------------
@@ -323,6 +335,13 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     takeSpot: takeSpotFor,
     endReply: endReplyOf,
     providerAnswered,
+    reader: connectionId => {
+      const topic = modelShareReplyTopic(connectionId)
+      const leg = Array.from(legs).find(({ handle }) => handle.info()?.connectionId === connectionId)
+      // One that is behind is not pushed more: it asks for the rest when it is through.
+      if (!leg || leg.socket.bufferedAmount > PUSH_BACKLOG_BYTES || !broker.subscribersOf(topic).includes(connectionId)) return null
+      return { relayed: leg.way === 'relay', push: part => void broker.publish(topic, part) }
+    },
     endAccess,
     now: nowMs,
     log,

@@ -36,6 +36,7 @@ import {
   isStreamStartPiece,
   readStreamStart,
   type ModelShareChunk,
+  type ModelShareReplyPart,
   type ModelShareStreamCancelReply,
   type ModelShareStreamReadReply,
   type ModelShareStreamStartAnswer,
@@ -64,10 +65,14 @@ export type ShareRequestLimits = RequestGateLimits & RequestIntakeLimits & {
   /** How fast one person may send and receive; absent: no limit. */
   upload?: Rate
   download?: Rate
-  /** Longest a read waits for a first chunk. */
+  /** Longest a read stays open. */
   readWaitMs: number
-  /** How long a read goes on collecting after it. */
+  /** How long chunks are collected after a first one. */
   gatherMs: number
+  /** Between two parts of a reply through the relay, which counts messages and not bytes. */
+  relayedPartMs: number
+  /** Bytes of JSON one read pushes. */
+  pushBytes: number
   /** A stream nobody has read for this long is cancelled. */
   unreadMs: number
   /** UTF-8 bytes of reply kept for a slow reader before the provider is read no further. */
@@ -88,6 +93,8 @@ export const SHARE_REQUEST_LIMITS: ShareRequestLimits = {
   pieceIdleMs: 300_000,
   readWaitMs: 20_000,
   gatherMs: 50,
+  relayedPartMs: 250,
+  pushBytes: 128 * 1024,
   unreadMs: 30_000,
   bufferBytes: 1024 * 1024,
 }
@@ -121,6 +128,8 @@ export type ShareRequestPorts = {
   endReply(credentialId: string, reply: string): void
   /** The sharer's own account at this provider was turned away, or answered again. */
   providerAnswered(provider: { id: string; label: string }, refused: boolean): void
+  /** How parts of a reply are pushed to a connection; null: it does not take them. */
+  reader?(connectionId: string): { relayed: boolean; push(part: ModelShareReplyPart): void } | null
   /** Ends the connection of someone whose access is over, once the answer is out. */
   endAccess(credentialId: string, refusal: Extract<Standing, 'revoked' | 'expired'>): void
   now(): number
@@ -168,6 +177,8 @@ type Stream = {
   stopped: Promise<null>
   halt(): void
   reading: boolean
+  /** When its last part went out. */
+  sentAt: number
   unread: ReturnType<typeof setTimeout> | undefined
   /** Wakes the reader and the pump. */
   changed: Set<() => void>
@@ -556,7 +567,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       const stopped = new Promise<null>(resolve => { halt = () => resolve(null) })
       const stream: Stream = {
         id, identity, stopped, halt, credentialId: caller.credentialId, connectionId: caller.connectionId, row: request.row, origin: originOf(outgoing), via, upstream: streamId,
-        buffer: [], buffered: 0, over: false, ended: false, stopping: false, reading: false, unread: undefined, changed: new Set(),
+        buffer: [], buffered: 0, over: false, ended: false, stopping: false, reading: false, sentAt: 0, unread: undefined, changed: new Set(),
         replyBytes: 0, usage: null, sends, counted: Promise.resolve(),
       }
 
@@ -633,33 +644,51 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       clearTimeout(stream.unread)
       let late = false
       let waited: ReturnType<typeof setTimeout> | undefined
+      let pushed = 0
+      let pushedBytes = 0
+      const isOver = (): boolean => stream.ended || stream.stopping || caller.signal.aborted
       try {
-        if ((await receiving.wait(stream.identity, caller.signal)) > 0) return { chunks: [], done: false }
         waited = setTimeout(() => {
           late = true
           wake(stream)
         }, Math.min(payload.waitMs ?? limits.readWaitMs, limits.readWaitMs))
-        while (stream.buffer.length === 0 && !stream.ended && !stream.stopping && !late && !caller.signal.aborted) {
-          await untilChanged(stream, limits.readWaitMs, caller.signal)
+        for (;;) {
+          if ((await receiving.wait(stream.identity, caller.signal)) > 0) return { chunks: [], pushed, done: false }
+          while (stream.buffer.length === 0 && !late && !isOver()) await untilChanged(stream, limits.readWaitMs, caller.signal)
+          const reader = ports.reader?.(caller.connectionId) ?? null
+          if (stream.buffer.length > 0) {
+            const now = Date.now()
+            const sendAt = Math.max(now + limits.gatherMs, reader?.relayed ? stream.sentAt + limits.relayedPartMs : 0)
+            // The end waits for nothing more to come.
+            for (let left = sendAt - now; left > 0 && !isAtEnd(stream) && !isOver(); left = sendAt - Date.now()) {
+              await untilChanged(stream, left, caller.signal)
+            }
+          }
+          // The end of a reply waits a moment for its bill, which would take an answer of its own.
+          const billBy = Date.now() + BILL_WAIT_MS
+          while (isAtEnd(stream) && !isOver() && Date.now() < billBy) await untilChanged(stream, BILL_WAIT_MS, caller.signal)
+          // An answer nobody gets must not take the chunks with it.
+          if (caller.signal.aborted) return { chunks: [], pushed, done: false }
+          const chunks = stream.buffer
+          const done = stream.ended || stream.stopping
+          const goesOn = reader !== null && chunks.length > 0 && !late && !done && !isAtEnd(stream)
+          const bytes = goesOn || limits.download ? utf8(JSON.stringify(chunks)).byteLength : 0
+          stream.buffer = []
+          stream.buffered = 0
+          stream.sentAt = Date.now()
+          if (limits.download) receiving.spend(stream.identity, bytes)
+          wake(stream)
+          if (goesOn && pushedBytes + bytes <= limits.pushBytes) {
+            pushed += 1
+            pushedBytes += bytes
+            reader.push({ stream: stream.id, chunks })
+            continue
+          }
+          if (!done) return { chunks, pushed, done }
+          streams.delete(stream.id)
+          const bill = billOf(stream.credentialId)
+          return { chunks, pushed, done, ...(bill ? { bill } : {}) }
         }
-        if (stream.buffer.length > 0 && !stream.ended) await pause(limits.gatherMs)
-        // The end of a reply waits a moment for its bill, which would take an answer of its own.
-        const billBy = Date.now() + BILL_WAIT_MS
-        while (isAtEnd(stream) && !stream.ended && !stream.stopping && !caller.signal.aborted && Date.now() < billBy) {
-          await untilChanged(stream, BILL_WAIT_MS, caller.signal)
-        }
-        // An answer nobody gets must not take the chunks with it.
-        if (caller.signal.aborted) return { chunks: [], done: false }
-        const chunks = stream.buffer
-        const done = stream.ended || stream.stopping
-        stream.buffer = []
-        stream.buffered = 0
-        if (limits.download) receiving.spend(stream.identity, utf8(JSON.stringify(chunks)).byteLength)
-        wake(stream)
-        if (!done) return { chunks, done }
-        streams.delete(stream.id)
-        const bill = billOf(stream.credentialId)
-        return { chunks, done, ...(bill ? { bill } : {}) }
       } finally {
         clearTimeout(waited)
         stream.reading = false

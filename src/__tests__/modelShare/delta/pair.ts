@@ -102,6 +102,7 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
       for (const call of pair.provider.calls.slice(before)) call.push([usageDelta(1, 1)], true)
       return answer
     },
+    onReplyPart: () => () => undefined,
     ping: async () => undefined,
     ensureAlive: async () => undefined,
     offer: new Promise(() => undefined),

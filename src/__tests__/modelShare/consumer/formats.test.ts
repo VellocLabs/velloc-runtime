@@ -82,7 +82,7 @@ describe('a reply', () => {
   })
 
   it('is refused whole when one chunk is odd', () => {
-    expect(readStreamReply({ chunks: [{ type: 'message_stop' }], done: true }, MODEL_ROW)).toEqual({ chunks: [{ type: 'message_stop' }], done: true })
+    expect(readStreamReply({ chunks: [{ type: 'message_stop' }], done: true }, MODEL_ROW)).toEqual({ chunks: [{ type: 'message_stop' }], pushed: 0, done: true })
     expect(readStreamReply({ chunks: [{ type: 'message_stop' }, { type: 'x' }], done: true }, MODEL_ROW)).toBeNull()
     expect(readStreamReply({ chunks: [] }, MODEL_ROW)).toBeNull()
   })

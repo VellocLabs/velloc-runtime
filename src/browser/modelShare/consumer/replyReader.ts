@@ -125,7 +125,9 @@ export function readStreamReply(value: unknown, row: string): ModelShareStreamRe
     if (!chunk) return null
     chunks.push(chunk)
   }
-  return { chunks, done: value.done }
+  // Absent in a part that was pushed.
+  const { pushed = 0 } = value
+  return Number.isSafeInteger(pushed) ? { chunks, pushed: pushed as number, done: value.done } : null
 }
 
 /** The bill an answer carries, unread; undefined when there is none. */

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   SHARE_REQUEST_LIMITS,
   createShareRequests,
+  type ShareRequestPorts,
   type Caller,
   type ShareRequestLimits,
   type ShareRequests,
@@ -40,7 +41,7 @@ type World = {
 }
 let world: World
 
-const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Partial<SharableModel>; ada?: Partial<ShareCredential>; source?: Partial<ModelSource> } = {}): Promise<World> => {
+const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Partial<SharableModel>; ada?: Partial<ShareCredential>; source?: Partial<ModelSource>; reader?: ShareRequestPorts['reader'] } = {}): Promise<World> => {
   const model = sharedModel()
   const share = shared(await freshState(), {}, [model])
   const [ada, bob] = [credential(share.value.id, options.ada), credential(share.value.id, { name: 'Bob' })]
@@ -66,6 +67,7 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
     takeSpot: (_id, reply) => made.spots.size < 3 && !!made.spots.add(reply),
     endReply: (_id, reply) => made.spots.delete(reply),
     providerAnswered: () => undefined,
+    ...(options.reader ? { reader: options.reader } : {}),
     endAccess: (_id, refusal) => made.ended.push(refusal),
     now: () => NOW * 1000,
     log: () => undefined,
@@ -230,7 +232,59 @@ describe('the speed of receiving', () => {
     push([textDelta('Two')])
     const second = world.requests.read(world.ada, { stream })
     expect(await Promise.race([second, quiet(15)])).toBeUndefined()
-    expect(await second).toEqual({ chunks: [], done: false })
+    expect(await second).toEqual({ chunks: [], pushed: 0, done: false })
+  })
+})
+
+describe('a reply that is pushed', () => {
+  type Part = { stream: string; chunks: object[] }
+  const reading = async (limits: Partial<ShareRequestLimits> = {}, relayed = false) => {
+    const parts: Part[] = []
+    const at: number[] = []
+    world = await setUp({
+      limits: { readWaitMs: 2_000, ...limits },
+      reader: () => ({ relayed, push: part => { parts.push(part); at.push(Date.now()) } }),
+    })
+    const stream = await started()
+    return { stream, parts, at, push: world.provider.calls[0]!.push }
+  }
+
+  it('comes in parts while one read is open, and ends with its answer', async () => {
+    const { stream, parts, push } = await reading()
+    const read = world.requests.read(world.ada, { stream })
+    for (const [index, text] of ['One', 'Two', 'Three'].entries()) {
+      push([textDelta(text)])
+      await until(() => expect(parts).toHaveLength(index + 1))
+    }
+    push([textDelta('End'), usageDelta(10, 1)], true)
+    expect(parts).toEqual(['One', 'Two', 'Three'].map(text => ({ stream, chunks: [textDelta(text)] })))
+    expect(await read).toMatchObject({ pushed: 3, done: true, chunks: [textDelta('End'), {}] })
+  })
+
+  it('leaves time between two parts through the relay, but not before the first or the end', async () => {
+    const { stream, parts, at, push } = await reading({ relayedPartMs: 200 }, true)
+    const began = Date.now()
+    const read = world.requests.read(world.ada, { stream })
+    push([textDelta('One')])
+    await until(() => expect(parts).toHaveLength(1))
+    expect(at[0]! - began).toBeLessThan(150)
+    for (const text of ['Two', 'Three']) push([textDelta(text)])
+    await until(() => expect(parts).toHaveLength(2))
+    expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(190)
+    expect(parts[1]!.chunks).toEqual([textDelta('Two'), textDelta('Three')])
+    push([usageDelta(10, 1)], true)
+    expect(await read).toMatchObject({ pushed: 2, done: true })
+    expect(Date.now() - at[1]!).toBeLessThan(150)
+  })
+
+  it('is asked for again once enough was pushed, or the time of the read is over', async () => {
+    const { stream, parts, push } = await reading({ pushBytes: 200 })
+    const first = world.requests.read(world.ada, { stream })
+    push([textDelta('a')])
+    await until(() => expect(parts).toHaveLength(1))
+    push([textDelta('b'.repeat(200))])
+    expect(await first).toMatchObject({ pushed: 1, done: false, chunks: [textDelta('b'.repeat(200))] })
+    expect(await world.requests.read(world.ada, { stream, waitMs: 20 })).toEqual({ chunks: [], pushed: 0, done: false })
   })
 })
 
@@ -396,7 +450,7 @@ describe('whose a stream is', () => {
     const stream = await started()
     const first = world.requests.read(world.ada, { stream, waitMs: 50 })
     await expect(world.requests.read(world.ada, { stream })).rejects.toMatchObject({ code: 'conflict' })
-    expect(await first).toEqual({ chunks: [], done: false })
+    expect(await first).toEqual({ chunks: [], pushed: 0, done: false })
   })
 
   it('is nobody\u2019s when it is not read', async () => {

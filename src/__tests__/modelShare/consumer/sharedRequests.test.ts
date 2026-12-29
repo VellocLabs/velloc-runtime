@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { SharedModelExchange } from '../../../models/drivers/sharedModelStream'
 import type { DriverStreamEvent } from '../../../models/drivers/driverTypes'
 import { failureEvent, type SharedFailure } from '../../../browser/modelShare/consumer/failures'
 import { SHARE_REFUSALS, SHARE_STREAM_FAILURES } from '../../../browser/modelShare/wire'
+import { TopicBroker } from '../../../browser/runtimeHub/TopicBroker'
 import { revoke, setPaused } from '../../../browser/modelShare/sharer/people'
 import { classifyProviderConnectivityIssue, ProviderApiError } from '../../../utils/providerConnectivity'
 import { sharedFailureOf } from '../../../utils/sharedProviderFailure'
@@ -62,6 +63,56 @@ describe('a request to a shared model', () => {
     expect(run.events.filter(event => event.type === 'text_delta').map(event => (event as { text: string }).text).join('')).toBe('Hi there')
     expect(run.events.at(-1)).toMatchObject({ type: 'finish', finishReason: 'stop', usage: { promptTokens: 10, completionTokens: 2 } })
     expect(status()).toBe('online')
+  })
+
+  it('is asked for once while its parts arrive', async () => {
+    await sharer.dispose()
+    consumer.service.dispose()
+    sharer = await sharerRig({ readWaitMs: 5_000, relayedPartMs: 5 })
+    consumer = await consumerRig(sharer)
+    id = await addShared(sharer, consumer)
+    const run = ask()
+    const upstream = await call()
+    const words = ['One ', 'two ', 'three ', 'four ']
+    upstream.push([textDelta(words[0]!)])
+    const text = () => run.events.map(event => (event.type === 'text_delta' ? event.text : '')).join('')
+    await until(() => expect(text()).toBe(words[0]))
+    const sent = { consumer: 0, sharer: 0 }
+    const link = sharer.relay.links.at(-1)!
+    const pass = link.tamper
+    link.tamper = (from, message, index) => {
+      sent[from] += 1
+      return pass ? pass(from, message, index) : [message]
+    }
+    for (const [index, word] of words.slice(1).entries()) {
+      upstream.push([textDelta(word)])
+      await until(() => expect(text()).toBe(words.slice(0, index + 2).join('')))
+    }
+    expect(sent).toEqual({ consumer: 0, sharer: 3 })
+    upstream.push([usageDelta(10, 2)], true)
+    await run.ended
+    expect(run.events.at(-1)).toMatchObject({ type: 'finish' })
+    expect(text()).toBe(words.join(''))
+  })
+
+  it('fails when a part of it was lost, and is never shown as whole', async () => {
+    await sharer.dispose()
+    consumer.service.dispose()
+    sharer = await sharerRig({ readWaitMs: 5_000, relayedPartMs: 5 })
+    consumer = await consumerRig(sharer)
+    id = await addShared(sharer, consumer)
+    const run = ask()
+    const upstream = await call()
+    upstream.push([textDelta('One')])
+    await until(() => expect(run.events).toHaveLength(1))
+    const reads = vi.spyOn(TopicBroker.prototype, 'publish').mockReturnValueOnce(0)
+    upstream.push([textDelta('lost')])
+    await until(() => expect(reads.mock.results.length).toBeGreaterThan(0))
+    reads.mockRestore()
+    upstream.push([usageDelta(10, 2)], true)
+    await run.ended
+    expect(failureOf(run)).toBe('sharer_offline')
+    expect(run.events.some(event => event.type === 'finish')).toBe(false)
   })
 
   it('says nothing of this machine\u2019s provider, session or context', async () => {
