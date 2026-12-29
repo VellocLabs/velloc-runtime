@@ -160,7 +160,8 @@ const connect = (person: Person, hello: Partial<HelloFrame> = {}): Client => {
       return res!
     },
     offers: () => frames.filter((frame): frame is EvtFrame => frame.kind === 'evt' && frame.topic === 'modelShare/offer'),
-    replies: () => frames.filter((frame): frame is EvtFrame => frame.kind === 'evt' && frame.topic.startsWith('modelShare/reply/')),
+    // Subscribing brings an empty one first.
+    replies: () => frames.filter((frame): frame is EvtFrame => frame.kind === 'evt' && frame.topic.startsWith('modelShare/reply/') && frame.payload !== null),
   }
 }
 const ready = async (person: Person): Promise<Client & { welcome: WelcomeFrame }> => {
