@@ -1,6 +1,6 @@
 /**
- * Contract: keeps the bill with each sharer (F-47) and gets the
- * signatures to them. A signature goes with the next request, whichever
+ * Contract: keeps the bill with each sharer (F-47) and gets the signatures
+ * to them. A signature goes with the next request, whichever
  * conversation it is from. It is sent alone only once nothing of that sharer's
  * is in use: soon after a turn that ended, and before the unused connection
  * would close after one that did not. Every request carries the latest one, so
@@ -22,6 +22,8 @@ export type BillDelays = {
   idleMs: number
 }
 const DELAYS: BillDelays = { endedMs: 1_500, idleMs: 45_000 }
+/** A request goes without its signature rather than wait longer. */
+const SIGN_WAIT_MS = 2_000
 const NO_LIMIT = 1_000_000_000
 
 export type BillKeeperPorts = {
@@ -221,13 +223,15 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
       }
     },
     toSend: async id => {
-      await taking.get(id)
-      try {
-        return await sign(id)
-      } catch (error) {
+      const signed = (taking.get(id) ?? Promise.resolve()).then(() => sign(id)).catch(error => {
         ports.log(`[sharedProviders] bill: could not be signed: ${String(error)}`)
         return undefined
-      }
+      })
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const late = new Promise<undefined>(resolve => {
+        timer = setTimeout(resolve, SIGN_WAIT_MS)
+      })
+      return Promise.race([signed, late]).finally(() => clearTimeout(timer))
     },
     delivered,
     take: (id, statement) => take(id, statement),
