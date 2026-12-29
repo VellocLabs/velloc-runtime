@@ -100,12 +100,19 @@ describe('opening and leaving the screen', () => {
     expect(close).toHaveBeenCalledTimes(1)
   })
 
-  it('stays with everything in it when sharing is turned off', async () => {
-    const { conn } = await open({}, {}, { on: false, phase: 'off' })
+  it('shows only its header while sharing is off, and everything again when it is on', async () => {
+    const parts = ['model-sharing-person-p1', 'model-sharing-share-s1', 'shared-direct', 'model-sharing-how']
+    const { conn } = await open()
+    await fromMenu('s1', 'edit')
+    expect(screen.queryByRole('dialog')).not.toBeNull()
+    conn.publish(sharing({ sharing: view(), on: false, phase: 'off' }))
     expect(screen.getByTestId('model-sharing-status').dataset.kind).toBe('off')
-    expect(screen.getByTestId('model-sharing-person-p1')).toBeTruthy()
-    await fromMenu('p1', 'pause')
-    expect(changes(conn)).toEqual([['pausePerson', { id: 'p1', paused: true }]])
+    expect(screen.getByTestId('model-sharing-switch')).toBeTruthy()
+    expect(screen.getByTestId('model-sharing-close')).toBeTruthy()
+    for (const part of parts) expect(screen.queryByTestId(part)).toBeNull()
+    conn.publish(sharing({ sharing: view() }))
+    for (const part of parts) expect(screen.getByTestId(part)).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
 
@@ -528,10 +535,9 @@ describe('the shares', () => {
     expect(row().dataset.run).toBe(run)
   })
 
-  it('are off while sharing is, each with its own people and use', async () => {
+  it('each have their own people and use', async () => {
     const other = share({ id: 's2', label: 'Family', spent: { used: 2 * DOLLAR, since: NOW - DAY } })
-    await open({ shares: [other, share()] }, {}, { on: false, phase: 'off' })
-    expect(row().dataset.run).toBe('off')
+    await open({ shares: [other, share()] })
     expect(row('s2').textContent).toMatch(/Family.*\$2\.00 of \$50\.00 used since/)
     expect(within(screen.getByTestId('model-sharing-share-s1')).queryByTestId('model-sharing-person-p1')).not.toBeNull()
     expect(within(screen.getByTestId('model-sharing-share-s2')).queryByTestId('model-sharing-person-p1')).toBeNull()
