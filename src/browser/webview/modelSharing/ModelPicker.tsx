@@ -152,21 +152,24 @@ export function ModelPicker({
           {found.map(provider => (
             <div key={provider.id} className="flex flex-col gap-2 px-6 py-3" data-testid={`model-sharing-provider-${provider.id}`}>
               <ProviderHead provider={provider} chosen={chosen} onChange={on => chooseAll(provider, on)} />
-              {provider.models.map(model => (
-                <ModelRow
-                  key={model.modelId}
-                  model={model}
-                  choice={chosen.find(one => isOf(model, one)) ?? null}
-                  effortCapped={effortCapped}
-                  priceNoteId={model.router ? `${routerNoteId}-${provider.id}` : undefined}
-                  onChange={choice => choose(model, choice)}
-                />
-              ))}
-              {provider.models.some(model => model.router) ? (
-                <p id={`${routerNoteId}-${provider.id}`} className="text-muted-foreground text-xs">{t('modelSharing.models.routerPrice')}</p>
-              ) : null}
-              {holds(provider, 'local') ? <p className="text-muted-foreground text-xs">{t('modelSharing.models.localNotice')}</p> : null}
-              {holds(provider, 'oneAtATime') ? <p className="text-muted-foreground text-xs">{t('modelSharing.models.oneAtATime')}</p> : null}
+              {/* As wide as a tick box and its gap: a model's box is under the provider's name. */}
+              <div className="flex flex-col gap-2 pl-6.5" data-testid={`model-sharing-under-${provider.id}`}>
+                {provider.models.map(model => (
+                  <ModelRow
+                    key={model.modelId}
+                    model={model}
+                    choice={chosen.find(one => isOf(model, one)) ?? null}
+                    effortCapped={effortCapped}
+                    priceNoteId={model.router ? `${routerNoteId}-${provider.id}` : undefined}
+                    onChange={choice => choose(model, choice)}
+                  />
+                ))}
+                {provider.models.some(model => model.router) ? (
+                  <p id={`${routerNoteId}-${provider.id}`} className="text-muted-foreground text-xs">{t('modelSharing.models.routerPrice')}</p>
+                ) : null}
+                {holds(provider, 'local') ? <p className="text-muted-foreground text-xs">{t('modelSharing.models.localNotice')}</p> : null}
+                {holds(provider, 'oneAtATime') ? <p className="text-muted-foreground text-xs">{t('modelSharing.models.oneAtATime')}</p> : null}
+              </div>
             </div>
           ))}
           {gone.map(choice => (
@@ -185,7 +188,7 @@ function ProviderHead({ provider, chosen, onChange }: { provider: Provider; chos
   const { models } = provider
   const ticked = models.filter(model => chosen.some(choice => isOf(model, choice))).length
   const all = ticked === models.length
-  if (models.length < 2) return <h3 className="font-medium text-muted-foreground text-xs">{provider.label}</h3>
+  if (models.length < 2) return <h3 className="break-words font-semibold text-sm">{provider.label}</h3>
   return (
     <div className="flex items-center gap-2.5">
       <input
@@ -197,7 +200,7 @@ function ProviderHead({ provider, chosen, onChange }: { provider: Provider; chos
         className="size-4 shrink-0 cursor-pointer accent-primary"
         data-testid={`model-sharing-all-${provider.id}`}
       />
-      <h3 className="min-w-0 flex-1 font-medium text-muted-foreground text-xs">
+      <h3 className="min-w-0 flex-1 font-semibold text-sm">
         <label htmlFor={id} className="block cursor-pointer truncate">{provider.label}</label>
       </h3>
     </div>
@@ -258,9 +261,9 @@ function ModelRow({
         data-testid={`model-sharing-tick-${key}`}
       />
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <div className="flex items-baseline justify-between gap-x-3">
           <label htmlFor={id} className="min-w-0 cursor-pointer break-words text-sm">{model.displayName}</label>
-          <span id={`${id}-about`} className="text-muted-foreground text-xs tabular-nums">
+          <span id={`${id}-about`} className="max-w-3/5 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
             {model.router ? null : priceLine(model.price, model.listPrice === null, locale, t)}
           </span>
         </div>
