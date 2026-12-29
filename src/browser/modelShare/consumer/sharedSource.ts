@@ -13,8 +13,7 @@
  * and are cancelled outside that line.
  *
  * Every request is billed under an id of its own (`billKeeper`). The bill comes
- * with the end of the reply; the signature goes with the next request, over a
- * direct connection at once.
+ * with the end of the reply, and the signature goes back at once.
  *
  * Security: the request is written in the closed format, and the bytes of the
  * whole of it are what the egress check sees, also when only a change is sent.
@@ -64,11 +63,11 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
   const inLine = createSendingLine()
   const { bills } = ports
 
-  /** Takes the bill that came with the end of a reply; where a message costs nothing, the signature goes back at once. */
+  /** Takes the bill that came with the end of a reply; the signature goes back at once. */
   const settleBill = async (live: LiveConnection, providerId: string, answer: unknown): Promise<void> => {
     const statement = billIn(answer)
     await bills.take(providerId, statement)
-    if (live.way !== 'direct' || !statement || bills.isDisputed(providerId)) return
+    if (!statement || bills.isDisputed(providerId)) return
     const signed = await bills.toSend(providerId)
     // One that does not arrive goes with the next request.
     if (signed) await live.request(MODEL_SHARE_SIGN_ACTION, { signed }, { timeoutMs: CANCEL_TIMEOUT_MS, mayWait: true }).catch(() => undefined)

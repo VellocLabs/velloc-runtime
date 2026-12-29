@@ -113,9 +113,11 @@ describe('a request to a shared model', () => {
     upstream.push([usageDelta(10, 2)], true)
     await run.ended
     expect(run.events.map(event => (event.type === 'text_delta' ? event.text : '')).join('')).toBe('x'.repeat(40))
-    expect(sent.consumer).toBe(0)
-    // The reply, and what is left of the allowance.
-    expect(sent.sharer).toBeLessThanOrEqual(2)
+    await quiet(50)
+    // The signature.
+    expect(sent.consumer).toBe(1)
+    // The reply, what is left of the allowance, and the answer to the signature.
+    expect(sent.sharer).toBeLessThanOrEqual(3)
   })
 
   it('goes on however long the model is silent, and nothing but the relay is asked meanwhile', async () => {

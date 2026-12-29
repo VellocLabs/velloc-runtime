@@ -92,7 +92,8 @@ export type SharerConnection = {
   close(): void
 }
 
-const IDLE_MS = 60_000
+/** Making a connection counts for more at the relay than many messages. */
+const IDLE_MS = 60 * 60_000
 const WELCOME_TIMEOUT_MS = 10_000
 /** The sharer may read its model lists first. */
 const OFFER_TIMEOUT_MS = 20_000
@@ -103,7 +104,7 @@ const ALIVE_MS = { relay: RELAY_BEAT_MS, direct: 5_000 }
 /** Asked while nothing else is under way, so an answer takes one way there and back. */
 const DIRECT_PING_TIMEOUT_MS = 2_000
 const KEEP_MS = { soon: 1_000, steps: [2 * 60_000, 5 * 60_000, 10 * 60_000] }
-/** A direct connection costs the relay nothing, and making it again takes longer. */
+/** One that is to be held is asked about this often. */
 const DIRECT_IDLE_MS = 10 * 60_000
 const DIRECT_RETRY_MS = 2 * 60_000
 const DIRECT_STEADY_MS = 60_000
@@ -130,6 +131,8 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
   const opens = new Set<Open>()
   let users = 0
   let idle: ReturnType<typeof setTimeout> | undefined
+  /** The last use ended. Tries for the held connection are none. */
+  let unusedSince = Date.now()
   let closed = false
   let noDirectBefore = 0
   /** Tries for the held connection that failed since there was a steady one. */
@@ -421,7 +424,7 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       // Asked again later: what is kept now may not be wanted for ever.
       if (mayKeep()) restIdle()
       else drop()
-    }, direct ? (options.directIdleMs ?? DIRECT_IDLE_MS) : (options.idleMs ?? IDLE_MS))
+    }, direct ? (options.directIdleMs ?? DIRECT_IDLE_MS) : Math.max(0, unusedSince + (options.idleMs ?? IDLE_MS) - Date.now()))
   }
 
   /** Ends an unused relay connection; the tries for a held one go on. */
@@ -474,6 +477,7 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
         }
       } finally {
         users -= 1
+        unusedSince = Date.now()
         if (users === 0) restIdle()
       }
     },

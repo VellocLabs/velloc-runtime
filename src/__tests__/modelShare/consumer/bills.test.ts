@@ -24,8 +24,22 @@ const meet = async (enforceBills = true): Promise<void> => {
   consumer = await consumerRig(sharer, { timeouts: TIMES, enforceBills })
   id = await addShared(sharer, consumer)
 }
-beforeEach(() => meet())
+/** The signatures that go back by themselves do not arrive. */
+const loseSignatures = (): void => {
+  const { registry } = sharer.hub
+  const resolve = registry.resolve.bind(registry)
+  vi.spyOn(registry, 'resolve').mockImplementation((cap, act) => {
+    const entry = resolve(cap, act)
+    return entry && act === 'sign' ? { ...entry, handle: async () => null } : entry
+  })
+}
+// What is not signed is what most of this is about.
+beforeEach(async () => {
+  await meet()
+  loseSignatures()
+})
 afterEach(async () => {
+  vi.restoreAllMocks()
   consumer.service.dispose()
   await sharer.dispose()
 })
@@ -83,28 +97,25 @@ const requestsOn = (link: Link): { count: number } => {
 }
 
 describe('the signature', () => {
-  it('goes with the next request, for everything up to then', async () => {
+  it('goes back at once, in one message, and nothing follows', async () => {
+    vi.restoreAllMocks()
+    await exchange()
+    await until(() => expect(ledger()).toMatchObject({ signed: { seq: 1, micros: 14 }, lines: [] }))
+    const seen = requestsOn(sharer.relay.links.at(-1)!)
+    await exchange()
+    await until(() => expect(ledger()).toMatchObject({ signed: { seq: 2, micros: 28 }, lines: [] }))
+    await quiet(100)
+    // The request and the signature.
+    expect(seen.count).toBe(2)
+  })
+
+  it('goes with the next request when it was lost, for everything up to then', async () => {
     await exchange()
     expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1, micros: 14 }] })
     expect(book()).toMatchObject({ total: { seq: 1, micros: 14 } })
     await exchange()
     expect(ledger()).toMatchObject({ signed: { seq: 1, micros: 14 }, lines: [{ seq: 2 }] })
     expect(book()).toMatchObject({ total: { seq: 2, micros: 28 } })
-  })
-
-  it('takes no message of its own while the conversation goes on', async () => {
-    await exchange()
-    const seen = requestsOn(sharer.relay.links.at(-1)!)
-    await exchange()
-    const first = seen.count
-    await exchange()
-    expect(seen.count - first).toBe(first)
-    expect(first).toBe(1)
-    // Nor afterwards: the last signature waits for a next request.
-    const ended = seen.count
-    await quiet(100)
-    expect(seen.count).toBe(ended)
-    expect(ledger()?.lines).toHaveLength(1)
   })
 
   it('is asked for when too much is open, and the request then goes on by itself', async () => {
@@ -296,6 +307,7 @@ describe('while bills stop nothing', () => {
     consumer.service.dispose()
     await sharer.dispose()
     await meet(false)
+    loseSignatures()
   })
 
   it('they are stated and signed all the same', async () => {
