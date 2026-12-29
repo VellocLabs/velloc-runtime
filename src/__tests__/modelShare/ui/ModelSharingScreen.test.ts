@@ -281,6 +281,8 @@ describe('creating an invite', () => {
     expect(screen.queryByTestId('model-sharing-models')).toBeNull()
     await press('model-sharing-invite')
     expect(screen.getByTestId('model-sharing-models')).toBeTruthy()
+    // It reaches the end of the dialog beside a taller half.
+    expect(screen.getByTestId('model-sharing-list').className).toContain('md:grow')
   })
 
   it('makes a share with its title, models and limits, and copies its link at once', async () => {
@@ -294,7 +296,7 @@ describe('creating an invite', () => {
     const [[action, draft]] = changes(conn) as [[string, { sharingEnds: number }]]
     expect(action).toBe('createShare')
     expect(draft).toMatchObject({
-      sharerName: 'Sam', label: 'Climbing', models: [LARGE], places: 1, needsApproval: false, tier: 'regular',
+      sharerName: 'Sam', label: 'Climbing', models: [LARGE], places: 5, needsApproval: true, tier: 'regular',
       dailyAllowance: 3 * DOLLAR, totalLimit: 50 * DOLLAR, effortCapped: true, windowLimit: 400_000, spotCount: 8, asks: ['system'],
     })
     expect(Math.abs(draft.sharingEnds - (NOW + 30 * DAY))).toBeLessThan(120)
@@ -308,6 +310,8 @@ describe('creating an invite', () => {
     const { conn } = await dialog()
     await press(`model-sharing-tick-${KEY}`)
     expect(screen.getByTestId('model-sharing-asks').textContent).toBe("Information you ask for: Computer's system")
+    // On two lines it still starts at the left.
+    expect(screen.getByTestId('model-sharing-asks').className).toContain('text-start')
     await press('model-sharing-asks')
     for (const ask of ['ip', 'device', 'system']) await press(`model-sharing-ask-${ask}`)
     expect(screen.getByTestId('model-sharing-asks').textContent).toBe('Information you ask for: Device code, IP address')
@@ -366,6 +370,7 @@ describe('creating an invite', () => {
   it('asks before each person of an invite for several, and for fewer at once, only when it is for several', async () => {
     const { conn } = await dialog()
     await press(`model-sharing-tick-${KEY}`)
+    await pick('model-sharing-places', '1')
     expect(screen.queryByTestId('model-sharing-approve')).toBeNull()
     await pick('model-sharing-places', '3')
     expect(screen.getByTestId('model-sharing-approve').getAttribute('aria-checked')).toBe('true')
@@ -373,6 +378,13 @@ describe('creating an invite', () => {
     await pick('model-sharing-spots', '2')
     await press('model-sharing-invite-create')
     expect(changes(conn)[0]![1]).toMatchObject({ places: 3, needsApproval: true, spotCount: 2 })
+  })
+
+  it('is for as many people as are left, where that is fewer than usual', async () => {
+    const { conn } = await dialog({ people: 5 })
+    await press(`model-sharing-tick-${KEY}`)
+    await press('model-sharing-invite-create')
+    expect(changes(conn)[0]![1]).toMatchObject({ places: 3 })
   })
 
   it('takes typed amounts, and none that is not one', async () => {

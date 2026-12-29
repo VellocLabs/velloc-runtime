@@ -2,6 +2,8 @@
 
 /** The most people one person can share with; the relay's connections per room are sized for it. */
 export const PEOPLE_LIMIT_MAX = 8
+/** How many people a new share is for, unless fewer are left. */
+export const PLACES_DEFAULT = 5
 /** The highest amount any limit can be, in hundredths of a US cent. */
 export const DAILY_ALLOWANCE_MAX = 100_000_000
 /** The context windows a share can be limited to, in tokens; 0 leaves each model its own. */

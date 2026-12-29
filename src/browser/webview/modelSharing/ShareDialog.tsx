@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 
 import { isDisplayText, SHARE_ASKS, type ShareAsk } from '../../modelShare/invite/inviteBody'
-import { INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, SPOT_HOLD_MS, WINDOW_LIMIT_DEFAULT, WINDOW_LIMITS } from '../../modelShare/sharer/limits'
+import { INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, PLACES_DEFAULT, SPOT_HOLD_MS, WINDOW_LIMIT_DEFAULT, WINDOW_LIMITS } from '../../modelShare/sharer/limits'
 import type { ModelChoice } from '../../modelShare/sharer/sharedModels'
 import type { SharerView, ShareView } from '../../modelShare/sharer/sharerView'
 import { SHARE_NAME_MAX, type ShareTier } from '../../modelShare/wire'
@@ -153,7 +153,13 @@ export function ShareDialog({
   const total = totalPresets(locale)
   const [title, setTitle] = useState(() => share?.label ?? freeTitle(sharing.shares, t))
   const [models, setModels] = useState<ModelChoice[]>(share?.models ?? [])
-  const [places, setPlaces] = useState(share?.places ?? 1)
+  // Taken once: people who join while it is open do not change what can be picked.
+  const [range] = useState(() => {
+    const room = Math.max(0, PEOPLE_LIMIT_MAX - sharing.people)
+    const least = Math.max(1, share?.used ?? 0)
+    return { least, most: share ? Math.max(least, share.places + room) : Math.max(1, room) }
+  })
+  const [places, setPlaces] = useState(share?.places ?? Math.min(PLACES_DEFAULT, range.most))
   const [allowance, setAllowance] = useState(() => draftOf(daily, share?.dailyAllowance ?? TIER_AMOUNTS.regular))
   const [limit, setLimit] = useState(() => draftOf(total, share?.totalLimit ?? 50 * UNITS_PER_DOLLAR))
   /** `keep`: the date in force, passed or not. */
@@ -165,12 +171,6 @@ export function ShareDialog({
   const [atOnce, setAtOnce] = useState(share?.spotCount ?? PEOPLE_LIMIT_MAX)
   const [from, setFrom] = useNameDraft(sharing.sharerName)
   const [made, setMade] = useState<MadeLink | null>(null)
-  // Taken once: people who join while it is open do not change what can be picked.
-  const [range] = useState(() => {
-    const room = Math.max(0, PEOPLE_LIMIT_MAX - sharing.people)
-    const least = Math.max(1, share?.used ?? 0)
-    return { least, most: share ? Math.max(least, share.places + room) : Math.max(1, room) }
-  })
   const approveId = useId()
   const effortId = useId()
   const asksId = useId()

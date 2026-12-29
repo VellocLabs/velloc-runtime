@@ -37,10 +37,10 @@ export function Fold({ title, children, testId, className }: { title: string; ch
   return (
     <Collapsible className={className}>
       <CollapsibleTrigger
-        className="group flex items-center gap-1.5 rounded-sm py-1 text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:focus-ring"
+        className="group flex items-start gap-1.5 rounded-sm py-1 pe-1.5 text-start text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:focus-ring"
         data-testid={testId}
       >
-        <ChevronRightIcon aria-hidden className="size-4 transition-transform group-data-[state=open]:rotate-90 rtl:-scale-x-100" />
+        <ChevronRightIcon aria-hidden className="mt-0.5 size-4 shrink-0 transition-transform group-data-[state=open]:rotate-90 rtl:-scale-x-100" />
         {title}
       </CollapsibleTrigger>
       <CollapsibleContent className="pt-2">{children}</CollapsibleContent>

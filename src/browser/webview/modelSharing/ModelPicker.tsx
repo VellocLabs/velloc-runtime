@@ -142,7 +142,11 @@ export function ModelPicker({
         />
       ) : null}
       {providers.length + gone.length > 0 ? (
-        <div className="max-h-64 divide-y divide-border/60 overflow-y-auto rounded-md border md:max-h-[19rem]">
+        // Side by side it is as tall as the other half leaves it, and never makes the dialog taller itself.
+        <div
+          className="max-h-64 divide-y divide-border/60 overflow-y-auto rounded-md border md:h-0 md:max-h-none md:min-h-[19rem] md:grow"
+          data-testid="model-sharing-list"
+        >
           {found.length === 0 && wanted !== '' ? (
             <p className="px-3 py-2.5 text-muted-foreground text-sm">{t('modelSharing.models.noMatch')}</p>
           ) : null}
