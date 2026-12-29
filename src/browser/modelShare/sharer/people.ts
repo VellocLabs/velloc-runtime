@@ -45,7 +45,7 @@ export type Standing = 'usable' | Extract<ShareRefusal, 'paused' | 'awaiting_app
 
 /** Paused in person or with the whole share, let in already or not. */
 const isHeld = (state: ShareState, credential: ShareCredential): boolean =>
-  credential.paused || shareOf(state, credential.share)?.paused !== false
+  credential.paused || credential.billLost || shareOf(state, credential.share)?.paused !== false
 
 export function standingOf(state: ShareState, credential: ShareCredential, now: number): Standing {
   if (hasEnded(credential)) return 'revoked'
@@ -274,7 +274,7 @@ export function replaceDevice(state: ShareState, ctx: ShareContext, credentialId
     forCredential: credentialId,
     rules: null,
   }
-  const cleared = withCredential(withoutReplacements(state, credentialId), credentialId, { deviceKey: null, knock: null })
+  const cleared = withCredential(withoutReplacements(state, credentialId), credentialId, { deviceKey: null, knock: null, ledger: null, billLost: false })
   const next = { ...cleared, invites: [...cleared.invites, invite] }
   if (!withinLimit(state, next, ctx.now)) return refused('people_limit')
   return { ok: true, state: next, value: invite }
@@ -329,6 +329,8 @@ export function redeemPlace(
 
   const device = {
     deviceKey: request.deviceKey, knock: ctx.random(16), inviteId, redeemedAt: ctx.now, info, infoTakenBack: false,
+    ledger: null,
+    billLost: false,
   }
   const taken = withInvite(state, inviteId, { used: invite.used + 1 })
 

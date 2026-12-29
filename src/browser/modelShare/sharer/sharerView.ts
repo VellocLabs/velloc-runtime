@@ -30,6 +30,8 @@ export type PersonView = {
   /** What they told when they joined, as far as it is asked for. */
   info: Omit<ShareInfo, 'device'>
   infoTakenBack: boolean
+  /** The bill with them is not here any more: they are served nothing. */
+  billLost: boolean
   /** Names of others on the list whose computer gave the same device code. */
   sameComputer: string[]
   isNew: boolean
@@ -147,6 +149,7 @@ export function sharerView(input: SharerViewInput): SharerView {
     return {
       id, name, nameTyped, info, infoTakenBack, isNew, share, paused, dailyAllowance, lastUsedAt, joinedAt, redeemedAt, endedAt,
       ownName: credential.ownName === name ? null : credential.ownName,
+      billLost: credential.billLost && !hasEnded(credential),
       sameComputer: device === null
         ? []
         : listed.filter(other => other.id !== id && other.info.device?.code === device.code).map(other => other.name),

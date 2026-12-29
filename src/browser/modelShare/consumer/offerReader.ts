@@ -10,6 +10,7 @@
  */
 import type { ProviderModelInfo } from '../../../config/nexusModelConfig/providerDefinition'
 import { THINKING_TIER_ORDER } from '../../../config/nexusModelConfig/providers/shared/listing'
+import { readPrice as readBilled } from '../bill/price'
 import { isDisplayText } from '../invite/inviteBody'
 import { SHARE_NAME_MAX, isFixedBytes, type ModelShareOffer, type ModelShareOfferRow, type ShareTier } from '../wire'
 
@@ -42,6 +43,8 @@ function readRow(value: unknown): ModelShareOfferRow | null {
   if (!isFixedBytes(row, 16) || !isDisplayText(displayName, MODEL_NAME_MAX)) return null
   if (!isWithin(contextLength, 1, TOKENS_MAX) || !isWithin(maxOutputTokens, 1, TOKENS_MAX)) return null
   if (!isWithin(defaultOutputTokens, 1, TOKENS_MAX)) return null
+  const billed = value.billed === null ? null : readBilled(value.billed)
+  if (!billed && value.billed !== null) return null
   if (!isFlag(tools) || !isFlag(images) || !isFlag(pdfs) || !isFlag(providerTools) || !isFlag(effortCapped)) return null
   const given: readonly unknown[] = Array.isArray(value.thinkingTiers) ? value.thinkingTiers : []
   const thinkingTiers = THINKING_TIER_ORDER.filter(tier => given.includes(tier))
@@ -60,6 +63,7 @@ function readRow(value: unknown): ModelShareOfferRow | null {
     pdfs,
     providerTools,
     effortCapped,
+    billed,
     ...(price ? { price } : {}),
   }
 }

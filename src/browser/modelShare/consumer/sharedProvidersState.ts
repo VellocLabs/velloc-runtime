@@ -6,6 +6,8 @@
 import type { ShareAsk } from '../invite/inviteBody'
 import type { InviteFailure } from '../invite/inviteCode'
 import type { ShareTier } from '../wire'
+import type { TokenCounts } from '../bill/price'
+import type { DisputeReason } from './billBook'
 import type { SharedProviderRecord, SharedProviderStatus } from './sharedProviders'
 import type { LinkWay } from './sharerConnection'
 
@@ -38,10 +40,34 @@ export type SharedProviderView = {
   /** What the sharer has, or will get, about this person; `forgetting`: it is still to be deleted there. */
   told: readonly ShareAsk[]
   forgetting: boolean
+  /** The reply whose bill was not accepted: what the sharer stated, in tokens and hundredths of a US cent, and the most this side takes it for. */
+  billDispute: {
+    reason: DisputeReason
+    modelName: string | null
+    stated: { input: number; output: number; cost: number }
+    most: { input: number; output: number } | null
+  } | null
   allowance: { tier: ShareTier; perDay: number; usedPercent: number; resetsAt: number; sharingEnds: number } | null
   models: { row: string; displayName: string; contextLength: number; effortCapped: boolean }[]
 }
 export type SharedProvidersState = { providers: SharedProviderView[] }
+
+function disputeOf({ bills, offer }: SharedProviderRecord): SharedProviderView['billDispute'] {
+  if (!bills.dispute) return null
+  const { reason, line, most } = bills.dispute
+  // Loaded at start, for everyone: takes nothing of the bill's own code.
+  const sum = (count: (tokens: TokenCounts) => number): number => line.parts.reduce((total, { tokens }) => total + count(tokens), 0)
+  return {
+    reason,
+    modelName: offer?.models.find(({ row }) => row === line.row)?.displayName ?? null,
+    stated: {
+      input: sum(({ input, cacheRead, cacheWrite }) => input + cacheRead + cacheWrite),
+      output: sum(({ output }) => output),
+      cost: line.micros / 100,
+    },
+    most,
+  }
+}
 
 export function viewOf(record: SharedProviderRecord, checking: boolean, way: LinkWay | null): SharedProviderView {
   const { offer } = record
@@ -59,6 +85,7 @@ export function viewOf(record: SharedProviderRecord, checking: boolean, way: Lin
     way,
     told: record.told,
     forgetting: record.tellToForget,
+    billDispute: disputeOf(record),
     allowance: offer && {
       tier: offer.tier,
       perDay: offer.dailyAllowance,

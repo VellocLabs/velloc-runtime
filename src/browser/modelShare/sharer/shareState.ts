@@ -10,6 +10,8 @@
 import { isDisplayText, readAsks, SHARE_ASKS, type ShareAsk } from '../invite/inviteBody'
 import { DAILY_ALLOWANCE_MAX, PEOPLE_LIMIT_MAX, WINDOW_LIMITS } from './limits'
 import { NO_SHARE_INFO, SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, readShareInfo, type ShareInfo, type ShareTier } from '../wire'
+import { BILLS_ENFORCED } from '../bill/bill'
+import { readLedger, type ShareLedger } from './ledger'
 import { NO_SPENDING, type Spending } from './spending'
 
 /** Models of one share. */
@@ -62,6 +64,10 @@ export type ShareCredential = {
   /** Null from the moment a new invite was made for this person until it is redeemed. */
   deviceKey: string | null
   knock: string | null
+  /** Their running bill; null before the first reply on the computer in use now. */
+  ledger: ShareLedger | null
+  /** The bill that was running with this person is not here any more: they are served nothing. */
+  billLost: boolean
 }
 
 /** One model of a share. */
@@ -168,6 +174,7 @@ function readKey(raw: unknown): ShareKeyJwk | null {
 
 export function readCredential(raw: unknown): ShareCredential | null {
   if (!isDict(raw) || raw.kind !== 'invite') return null
+  const ledger = readLedger(raw.ledger)
   const { id, inviteId, share, name, tier, dailyAllowance, status, paused, sharingEnds, joinedAt, endedAt, deviceKey, knock } = raw
   if (!isId(id) || !isId(inviteId) || !isId(share) || !isDisplayText(name, SHARE_NAME_MAX) || !isTier(tier)) return null
   if (!isInt(dailyAllowance, 0, DAILY_ALLOWANCE_MAX) || !STATUSES.includes(status) || typeof paused !== 'boolean') return null
@@ -191,6 +198,8 @@ export function readCredential(raw: unknown): ShareCredential | null {
     hidden: raw.hidden === true && ended,
     deviceKey: deviceKey as string | null,
     knock,
+    ledger,
+    billLost: BILLS_ENFORCED && (raw.billLost === true || (!!raw.ledger && !ledger)),
   }
 }
 

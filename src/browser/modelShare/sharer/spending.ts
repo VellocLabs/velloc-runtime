@@ -5,17 +5,13 @@
  * is what a token count times a price per million tokens gives; limits are
  * hundredths of a US cent. A day is one of this machine's local calendar.
  */
+import { MICROS_PER_UNIT, costMicros, type EffectivePrice, type SharePrice, type TokenCounts } from '../bill/price'
 import { identityOf, type ShareRules, type ShareState } from './shareState'
 
-/** US dollars per million tokens. */
-export type SharePrice = { input: number; output: number; cacheRead: number }
-/** `cacheWrite` absent: a cache write costs what input does. */
-export type EffectivePrice = SharePrice & { cacheWrite?: number }
+export { MICROS_PER_UNIT, costMicros, type EffectivePrice, type SharePrice, type TokenCounts }
 
 /** What a model without a list price, a free one included, counts as; no model counts for less. */
 export const DEFAULT_PRICE: Readonly<SharePrice> = { input: 0.15, output: 0.6, cacheRead: 0.01 }
-
-export type TokenCounts = { input: number; output: number; cacheRead: number; cacheWrite: number }
 
 export type Spending = {
   /** The day `people` is about, `YYYY-MM-DD`; empty before the first cost. */
@@ -25,18 +21,6 @@ export type Spending = {
 }
 
 export const NO_SPENDING: Spending = { day: '', people: {} }
-
-/** Millionths of a dollar in a hundredth of a cent. */
-export const MICROS_PER_UNIT = 100
-
-export function costMicros(price: EffectivePrice, tokens: TokenCounts): number {
-  return Math.ceil(
-    tokens.input * price.input +
-      tokens.output * price.output +
-      tokens.cacheRead * price.cacheRead +
-      tokens.cacheWrite * (price.cacheWrite ?? price.input),
-  )
-}
 
 export function dayOf(nowMs: number): string {
   const now = new Date(nowMs)

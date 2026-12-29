@@ -13,8 +13,9 @@ import { utf8 } from '../bytes'
 import type { RequestBase, RequestBases } from '../delta/requestBases'
 import { writeDelta } from '../delta/requestDelta'
 import { PIECE_BYTES, inPieces } from '../delta/requestPieces'
+import type { SignedBill } from '../bill/bill'
 import { MODEL_SHARE_STREAM_START_ACTION, type ModelShareStreamStartReply } from '../wire'
-import { isNeedFull, isNeedPieces, readMore, readStartReply } from './replyReader'
+import { billIn, isNeedFull, isNeedPieces, isSignFirst, readMore, readStartReply } from './replyReader'
 import type { LiveConnection } from './sharerConnection'
 
 /** Longer than a sharer lets a request wait for its turn. */
@@ -25,6 +26,10 @@ const PIECE_WAIT_MAX_MS = 240_000
 export type Outgoing = {
   person: string
   row: string
+  /** What the request is billed under. */
+  id: string
+  /** Goes with it. */
+  signed?: SignedBill | undefined
   request: Record<string, unknown>
   whole: RequestBase
   /** The next piece the sharer has not confirmed, of the payload with this hash. */
@@ -46,7 +51,7 @@ const waitFor = (ms: number, signal: AbortSignal): Promise<void> =>
   })
 
 async function sendPayload(live: LiveConnection, outgoing: Outgoing, payload: unknown, encoded: Uint8Array, signal: AbortSignal): Promise<unknown> {
-  const send = (part: unknown): Promise<unknown> => live.request(MODEL_SHARE_STREAM_START_ACTION, part, { timeoutMs: START_TIMEOUT_MS, signal })
+  const send = (part: unknown): Promise<unknown> => live.request(MODEL_SHARE_STREAM_START_ACTION, { id: outgoing.id, request: part, ...(outgoing.signed ? { signed: outgoing.signed } : {}) }, { timeoutMs: START_TIMEOUT_MS, signal })
   if (encoded.byteLength <= PIECE_BYTES) return send(payload)
   const pieces = await inPieces(encoded)
   if (!pieces) return { ok: false, refusal: 'request_too_large' }
@@ -75,8 +80,10 @@ async function sendPayload(live: LiveConnection, outgoing: Outgoing, payload: un
   }
 }
 
-/** The sharer's answer; null for one that nobody understands. */
-export async function sendRequest(live: LiveConnection, outgoing: Outgoing, bases: RequestBases, signal: AbortSignal): Promise<ModelShareStreamStartReply | null> {
+/** The sharer's answer, or the bill they want signed first; null for one that nobody understands. */
+export async function sendRequest(
+  live: LiveConnection, outgoing: Outgoing, bases: RequestBases, signal: AbortSignal,
+): Promise<ModelShareStreamStartReply | { signFirst: unknown } | null> {
   const { person, request, whole } = outgoing
   const delta = writeDelta(bases.of(person), whole, request)
   let answer: unknown = null
@@ -91,6 +98,11 @@ export async function sendRequest(live: LiveConnection, outgoing: Outgoing, base
     if (isNeedFull(answer)) bases.drop(person, delta.base)
   }
   if (!delta || isNeedFull(answer)) answer = await sendPayload(live, outgoing, request, whole.encoded, signal)
+  if (isSignFirst(answer)) {
+    // They have the request: asking again sends next to nothing.
+    if ((answer as { kept?: unknown }).kept === true) bases.keep(person, whole)
+    return { signFirst: billIn(answer) }
+  }
   const reply = readStartReply(answer)
   if (reply?.kept) bases.keep(person, whole)
   return reply

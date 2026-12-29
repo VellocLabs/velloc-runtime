@@ -10,6 +10,8 @@
  * `ShareRefusal` as the reason.
  */
 import { base64UrlDecode } from './base64url'
+import { isBillId, readSignedBill, type BillStatement, type SignedBill } from './bill/bill'
+import type { EffectivePrice } from './bill/price'
 import { isDisplayText, SHARE_ASKS, type ShareAsk } from './invite/inviteBody'
 
 export const MODEL_SHARE_CAPABILITY = 'modelShare'
@@ -199,6 +201,8 @@ export type ModelShareOfferRow = {
   pdfs: boolean
   providerTools: boolean
   effortCapped: boolean
+  /** What a reply is billed at; null for a router's, which is billed at the price of the model it went to. */
+  billed: EffectivePrice | null
   /** US dollars per million tokens; only when the price in effect is the list price. */
   price?: { input: number; output: number; cacheRead: number }
 }
@@ -238,6 +242,25 @@ export const MODEL_SHARE_STREAM_START_KEYS = [
 export const MODEL_SHARE_STREAM_START_ACTION = 'streamStart'
 export const MODEL_SHARE_STREAM_READ_ACTION = 'streamRead'
 export const MODEL_SHARE_STREAM_CANCEL_ACTION = 'streamCancel'
+
+/**
+ * What a `streamStart` carries: a request, a change of one or a piece, under
+ * the id the consumer gave the request, by which it is billed. `signed`: the
+ * latest bill the consumer signed. It is taken once the request is complete,
+ * before anything is served.
+ */
+export type ModelShareStreamStartRequest = { id: string; request: unknown; signed?: SignedBill }
+
+const hasOnly = (value: object, keys: readonly string[]): boolean => Object.keys(value).every(key => keys.includes(key))
+
+export function readStreamStart(value: unknown): ModelShareStreamStartRequest | null {
+  if (typeof value !== 'object' || value === null || !hasOnly(value, ['id', 'request', 'signed'])) return null
+  const { id, request, signed } = value as Record<string, unknown>
+  if (!isBillId(id) || request === undefined) return null
+  // One that cannot be read counts as not signed.
+  const bill = readSignedBill(signed)
+  return { id, request, ...(bill ? { signed: bill } : {}) }
+}
 
 /**
  * A `streamStart` that says only what changed since a request the sharer kept
@@ -288,7 +311,14 @@ export type ModelShareNeedFull = { ok: false; needFull: true }
 export type ModelShareMorePieces = { ok: true; more: true; waitSeconds?: number }
 /** To a piece whose earlier ones are gone, or that made another whole than meant: wanted again from the first. */
 export type ModelShareNeedPieces = { ok: false; needPieces: true }
-export type ModelShareStreamStartAnswer = ModelShareStreamStartReply | ModelShareNeedFull | ModelShareMorePieces | ModelShareNeedPieces
+/** Too much is not signed yet: nothing was served. The consumer signs `bill` and asks again. `kept` as in a reply. */
+export type ModelShareSignFirst = { ok: false; signFirst: true; bill: BillStatement; kept?: true }
+export type ModelShareStreamStartAnswer =
+  | ModelShareStreamStartReply
+  | ModelShareNeedFull
+  | ModelShareMorePieces
+  | ModelShareNeedPieces
+  | ModelShareSignFirst
 
 /** `streamRead`. `waitMs` is how long the answer may wait for a first chunk; the sharer caps it. */
 export type ModelShareStreamReadRequest = { stream: string; waitMs?: number }
@@ -342,5 +372,8 @@ export type ModelShareChunk =
       error: { code: ShareStreamFailure; statusClass?: 4 | 5; retryAfterSeconds?: number }
     }
 
-/** `done`: nothing follows, and the stream is forgotten. */
-export type ModelShareStreamReadReply = { chunks: ModelShareChunk[]; done: boolean }
+/** What a `streamCancel` is answered with. */
+export type ModelShareStreamCancelReply = { bill: BillStatement | null }
+
+/** `done`: nothing follows, and the stream is forgotten. `bill` comes with it. */
+export type ModelShareStreamReadReply = { chunks: ModelShareChunk[]; done: boolean; bill?: BillStatement }

@@ -14,6 +14,7 @@ import { isSharedProviderId } from '../../../config/sharedProviderId'
 import { isDisplayText, readAsks, type ShareAsk } from '../invite/inviteBody'
 import type { StateFiles } from '../stateFiles'
 import { SHARE_NAME_MAX, isFixedBytes, type ModelShareOffer } from '../wire'
+import { readBook, type BillBook } from './billBook'
 import { readOffer } from './offerReader'
 
 export const SHARED_PROVIDERS_FILE = 'shared-providers.json'
@@ -82,6 +83,8 @@ export type SharedProviderRecord = {
   told: readonly ShareAsk[]
   /** They want it deleted and the sharer has not been told yet. */
   tellToForget: boolean
+  /** The running bill with this sharer. */
+  bills: BillBook
 }
 
 type Dict = Record<string, unknown>
@@ -134,6 +137,7 @@ export function readSharedProvider(raw: unknown): SharedProviderRecord | null {
     direct: raw.direct !== false,
     told: readAsks(raw.told) ?? [],
     tellToForget: raw.tellToForget === true,
+    bills: readBook(raw.bills),
   }
 }
 

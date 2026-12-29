@@ -19,6 +19,8 @@ export const SHARED_FAILURE_KINDS = [
   'sharer_provider_failed',
   'too_large',
   'relay_unreachable',
+  /** The sharer's figures for a reply were not accepted on this side. */
+  'bill_disputed',
 ] as const
 export type SharedFailureKind = (typeof SHARED_FAILURE_KINDS)[number]
 

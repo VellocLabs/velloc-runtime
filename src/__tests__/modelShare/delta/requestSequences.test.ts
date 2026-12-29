@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { REQUEST_BASES_LIMITS } from '../../../browser/modelShare/delta/requestBases'
 import { revoke } from '../../../browser/modelShare/sharer/people'
 import { NOW, must } from '../sharer/fixtures'
-import { bytesOf, hashOf, pairOf, type Conversation, type Pair, type Sent } from './pair'
+import { bytesOf, enveloped, hashOf, pairOf, type Conversation, type Pair, type Sent } from './pair'
 
 /** Text that differs from seed to seed and does not repeat. */
 const words = (seed: number, length: number): string => {
@@ -290,7 +290,7 @@ describe('when the two sides do not hold the same', () => {
     // A change that cannot be rebuilt gets the same answer: nobody looked.
     const caller = { connectionId: 'c', credentialId: pair.credentialId, signal: new AbortController().signal }
     const strange = { ...over.payloads[0], base: await hashOf('unknown') }
-    expect(await pair.requests().start(caller, strange)).toMatchObject({ ok: false, refusal: 'busy' })
+    expect(await pair.requests().start(caller, enveloped(strange))).toMatchObject({ ok: false, refusal: 'busy' })
     pair.clock.ms += 61_000
     next(3)
     await sendsChange(bytesOf([...round(2), ...round(3)]) + FRAME)
@@ -312,14 +312,14 @@ describe('who can refer to a request', () => {
     const [bob] = pair.state.credentials.map(one => ({ ...one, id: 'B'.repeat(22), name: 'Bob' }))
     pair.state = { ...pair.state, credentials: [...pair.state.credentials, bob!] }
     const { payloads } = await sendsChange(FRAME)
-    expect(await pair.requests().start(caller(bob!.id), payloads[0])).toEqual({ ok: false, needFull: true })
-    expect(await pair.requests().start(caller(pair.credentialId), payloads[0])).toMatchObject({ ok: true, kept: true })
+    expect(await pair.requests().start(caller(bob!.id), enveloped(payloads[0]))).toEqual({ ok: false, needFull: true })
+    expect(await pair.requests().start(caller(pair.credentialId), enveloped(payloads[0]))).toMatchObject({ ok: true, kept: true })
 
     const before = pair.state
     pair.state = must(revoke(pair.state, NOW, pair.credentialId)).state
     pair.requests().peopleChanged()
     pair.state = before
-    expect(await pair.requests().start(caller(pair.credentialId), payloads[0])).toEqual({ ok: false, needFull: true })
+    expect(await pair.requests().start(caller(pair.credentialId), enveloped(payloads[0]))).toEqual({ ok: false, needFull: true })
   })
 
   it('is nobody when access ended while the request was being hashed', async () => {
@@ -335,11 +335,11 @@ describe('who can refer to a request', () => {
       pair.state = must(revoke(pair.state, NOW, pair.credentialId)).state
       return digest(...args)
     })
-    const answer = await pair.requests().start(caller, whole)
+    const answer = await pair.requests().start(caller, enveloped(whole))
     spy.mockRestore()
     expect(answer).toEqual({ ok: false, refusal: 'revoked' })
     pair.state = before
-    expect(await pair.requests().start(caller, payloads[0])).toEqual({ ok: false, needFull: true })
+    expect(await pair.requests().start(caller, enveloped(payloads[0]))).toEqual({ ok: false, needFull: true })
   })
 
   it('is nobody once it is too old', async () => {
@@ -360,5 +360,5 @@ it('reads a rebuilt request in the closed format', async () => {
   const named = { ...whole!, providerId: 'x' }
   const delta = { base, hash: await hashOf(named), diff: { o: { providerId: { v: 'x' } }, k: Object.keys(named) } }
   const caller = { connectionId: 'c', credentialId: pair.credentialId, signal: new AbortController().signal }
-  await expect(pair.requests().start(caller, delta)).rejects.toMatchObject({ code: 'bad_payload' })
+  await expect(pair.requests().start(caller, enveloped(delta))).rejects.toMatchObject({ code: 'bad_payload' })
 })

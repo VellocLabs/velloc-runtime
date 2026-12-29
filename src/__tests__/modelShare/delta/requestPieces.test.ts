@@ -4,7 +4,7 @@ import { inPieces } from '../../../browser/modelShare/delta/requestPieces'
 import { createPieceCollector, type PieceCollector } from '../../../browser/modelShare/sharer/pieceCollector'
 import { isStreamStartPiece } from '../../../browser/modelShare/wire'
 import { RuntimeRequestError } from '../../../browser/runtimeClient/RuntimeConnection'
-import { hashOf, pairOf, type Conversation, type Pair } from './pair'
+import { enveloped, hashOf, pairOf, type Conversation, type Pair } from './pair'
 
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text)
 
@@ -197,12 +197,12 @@ describe('a large request', () => {
   it('leaves no piece behind when the access ends', async () => {
     const caller = { connectionId: 'c', credentialId: pair.credentialId, signal: new AbortController().signal }
     const message = await hashOf(['some', 'text'])
-    expect(await pair.requests().start(caller, { message, piece: 1, pieces: 2, text: '["some",' })).toEqual({ ok: true, more: true })
+    expect(await pair.requests().start(caller, enveloped({ message, piece: 1, pieces: 2, text: '["some",' }))).toEqual({ ok: true, more: true })
     const before = pair.state
     pair.state = { ...before, credentials: before.credentials.map(row => ({ ...row, status: 'revoked' as const, endedAt: 1 })) }
     pair.requests().peopleChanged()
     pair.state = before
-    expect(await pair.requests().start(caller, { message, piece: 2, pieces: 2, text: '"text"]' })).toEqual({ ok: false, needPieces: true })
+    expect(await pair.requests().start(caller, enveloped({ message, piece: 2, pieces: 2, text: '"text"]' }))).toEqual({ ok: false, needPieces: true })
   })
 
   it('counts as one request, and text that is no request is refused', async () => {
@@ -211,8 +211,8 @@ describe('a large request', () => {
     const caller = { connectionId: 'c', credentialId: pair.credentialId, signal: new AbortController().signal }
     const message = await hashOf(['not', 'one'])
     const [one, two] = ['["not",', '"one"]']
-    expect(await pair.requests().start(caller, { message, piece: 1, pieces: 2, text: one })).toEqual({ ok: true, more: true })
-    await expect(pair.requests().start(caller, { message, piece: 2, pieces: 2, text: two })).rejects.toMatchObject({ code: 'bad_payload' })
+    expect(await pair.requests().start(caller, enveloped({ message, piece: 1, pieces: 2, text: one }))).toEqual({ ok: true, more: true })
+    await expect(pair.requests().start(caller, enveloped({ message, piece: 2, pieces: 2, text: two }))).rejects.toMatchObject({ code: 'bad_payload' })
     expect((await pair.send({ messages: large('h') })).failure).toBe('busy')
   })
 })

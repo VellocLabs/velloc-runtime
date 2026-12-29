@@ -554,7 +554,7 @@ describe('a provider this person removed', () => {
 })
 
 describe('a model request over a connection', () => {
-  const ask = (row: string) => ({ row, messages: [{ role: 'user', content: 'Hello' }] })
+  const ask = (row: string) => ({ id: mint(16), request: { row, messages: [{ role: 'user', content: 'Hello' }] } })
 
   it('is offered, sent, read to its end and counted', async () => {
     const { row } = LARGE

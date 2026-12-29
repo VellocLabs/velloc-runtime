@@ -216,6 +216,10 @@ export async function startConsumerHalf(
       }
       if (action === 'check' && isText(id)) return service.check(id)
       if (action === 'acceptAutoRun' && isText(id)) return service.acceptAutoRun(id).then(() => ({ ok: true }))
+      if (action === 'acceptBill' && isText(id)) {
+        service.acceptBill(id)
+        return { ok: true }
+      }
       if (action === 'setDirect' && isText(id) && typeof on === 'boolean') return service.setDirect(id, on).then(() => ({ ok: true }))
       if (action === 'takeBackInfo' && isText(id)) return service.takeBackInfo(id).then(() => ({ ok: true }))
       if (action === 'replaceInvite' && isText(id) && isText(text)) return service.replaceInvite(id, text, given, infoAgreed === true)

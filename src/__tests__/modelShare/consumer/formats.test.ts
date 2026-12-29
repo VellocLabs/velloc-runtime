@@ -96,7 +96,7 @@ describe('a reply', () => {
 describe('an offer', () => {
   const row = {
     row: MODEL_ROW, displayName: 'Acme Large', contextLength: 200_000, maxOutputTokens: 32_000, defaultOutputTokens: 8_000,
-    thinkingTiers: ['high', 'low', 'odd'], defaultThinkingTier: 'low', tools: true, images: true, pdfs: false, providerTools: false, effortCapped: false,
+    thinkingTiers: ['high', 'low', 'odd'], defaultThinkingTier: 'low', tools: true, images: true, pdfs: false, providerTools: false, effortCapped: false, billed: { input: 1, output: 2, cacheRead: 0.1 },
     price: { input: 1, output: 2, cacheRead: 0.1 },
   }
   const offer = {

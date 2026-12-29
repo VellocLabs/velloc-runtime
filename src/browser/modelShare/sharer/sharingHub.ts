@@ -22,7 +22,7 @@ import { base64UrlDecode, base64UrlEncode } from '../base64url'
 import type { DirectConnection } from '../direct/directSocket'
 import { isDescription } from '../direct/peerWire'
 import { MODE_REDEEM, acceptSharerChannel, type ChannelMode, type PeerSecret } from '../channel'
-import { importVerifyKey, sha256 } from '../channel/handshake'
+import { exportPublicKey, importVerifyKey, sha256 } from '../channel/handshake'
 import {
   CLOSE_SHARE_REFUSED,
   MODEL_SHARE_CAPABILITY,
@@ -73,6 +73,7 @@ const CLOSE_NORMAL = 1000
 const SOCKET_OPEN = 1
 
 export type SharingHubDeps = {
+  enforceBills?: boolean
   store: ShareStore
   runtimeVersion: string
   /** Milliseconds. */
@@ -196,7 +197,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       resetsAt: Math.floor(dayEndOf(nowMs()) / 1000),
       sharingEnds: credential.sharingEnds,
       // The person, their share, or its total limit reached: which of them it is stays here.
-      paused: credential.paused || !share || share.paused || limitReached(share),
+      paused: credential.paused || credential.billLost || !share || share.paused || limitReached(share),
       awaitingApproval: standing === 'awaiting_approval',
       direct: store.state.direct && standing === 'usable',
       models: standing === 'awaiting_approval' || !share ? [] : view.offer(share),
@@ -302,6 +303,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     changed()
   }
 
+  let fingerprint: Promise<string> | undefined
   const providerAnswered = (provider: RefusingProvider, refused: boolean): void => {
     if (refusing.has(provider.id) === refused) return
     if (refused) refusing.set(provider.id, provider)
@@ -313,6 +315,8 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     state: () => store.state,
     credential: credentialOf,
     apply: step => store.change(state => ({ state: step(state), value: undefined })),
+    keep: step => store.keep(step),
+    fingerprint: () => (fingerprint ??= exportPublicKey(store.longTermKey.publicKey).then(sha256).then(base64UrlEncode)),
     models: deps.models,
     send: deps.send,
     record: deps.record,
@@ -322,6 +326,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     endAccess,
     now: nowMs,
     log,
+    ...(deps.enforceBills !== undefined ? { enforceBills: deps.enforceBills } : {}),
   }, deps.requestLimits)
 
   const settleLegs = (): void => {

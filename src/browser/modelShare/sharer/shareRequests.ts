@@ -11,6 +11,8 @@
  * cancel it, and it is cancelled when the connection ends or nobody reads it.
  * However it ends, its cost is counted once and one usage row is written; for
  * a router's model, one row per send, each at the price of the model it went to.
+ * The same is one line of the person's bill, which the last read or the cancel
+ * is answered with. While too much of that is not signed, nothing is served.
  *
  * Security: of what the consumer sent only a `ShareRequest` goes on. Provider,
  * model, body fields and request context are this side's own, and what comes
@@ -28,10 +30,13 @@ import type { RequestLogRow } from '../../../models/usage/requestLogStore'
 import { createBridgeRoute, type BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
 import type { BridgeModelRequestContext, BridgeModelRequestPayload, BridgeModelStreamChunk } from '../../bridge/protocol/nexus_llm'
 import { wireError } from '../../runtimeProtocol'
+import { BILLS_ENFORCED, isSignedBy, type BillPart, type BillStatement, type SignedBill } from '../bill/bill'
 import { utf8 } from '../bytes'
 import {
   isStreamStartPiece,
+  readStreamStart,
   type ModelShareChunk,
+  type ModelShareStreamCancelReply,
   type ModelShareStreamReadReply,
   type ModelShareStreamStartAnswer,
   type ModelShareStreamStartReply,
@@ -39,12 +44,14 @@ import {
   type ShareRefusal,
 } from '../wire'
 import { createPace, type Rate } from './pace'
+import { billed, changeLedger, UNSIGNED_LINES, isSignatureDue, statementOf, takeBill as withBill } from './ledger'
 import { readFailure, replyBytes, restoreSignatures, shareChunk, type SignatureOrigin, type StreamFailure } from './replyFilter'
 import { createRequestGate, type RequestGateLimits } from './requestGate'
 import { createRequestIntake, type RequestIntakeLimits } from './requestIntake'
 import type { ShareRequest } from './requestReader'
 import { allowedTiers, liveModel, tierFor, type LiveModel, type ModelSource } from './sharedModels'
 import { markUsed, shareOf, standingOf, type Standing } from './people'
+import { randomBase64Url } from './shareStore'
 import { identityOf, type ShareCredential, type ShareRules, type ShareState } from './shareState'
 import { addCost, costMicros, limitReached, reserve, type EffectivePrice, type TokenCounts } from './spending'
 
@@ -92,12 +99,20 @@ const STOP_WAIT_MS = 2_000
 /** What a reply without a usage report is charged by. */
 const BYTES_PER_TOKEN = 3
 const BUSY_RETRY_SECONDS = 5
+/** Longest the end of a reply is held back for its bill. */
+const BILL_WAIT_MS = 200
+/** Longest an answer to a cancel waits for its use to be counted. */
+const COUNT_WAIT_MS = 3_000
 
 export type ShareRequestPorts = {
   state(): ShareState
   credential(id: string): ShareCredential | undefined
   /** Applies a change that cannot be refused, and saves it. */
   apply(step: (state: ShareState) => ShareState): Promise<void>
+  /** The same for a change that nobody else sees. */
+  keep(step: (state: ShareState) => ShareState): Promise<void>
+  /** The fingerprint of this sharer's key, base64url. */
+  fingerprint(): Promise<string>
   models: ModelSource
   /** The path this person's own model requests take, or null while the host is away. */
   send(): BrowserBridgeTransport | null
@@ -110,6 +125,8 @@ export type ShareRequestPorts = {
   endAccess(credentialId: string, refusal: Extract<Standing, 'revoked' | 'expired'>): void
   now(): number
   log(message: string): void
+  /** `BILLS_ENFORCED` unless said otherwise. */
+  enforceBills?: boolean
 }
 
 export type Caller = { connectionId: string; credentialId: string; signal: AbortSignal }
@@ -117,7 +134,7 @@ export type Caller = { connectionId: string; credentialId: string; signal: Abort
 export type ShareRequests = {
   start(caller: Caller, payload: unknown): Promise<ModelShareStreamStartAnswer>
   read(caller: Caller, payload: unknown): Promise<ModelShareStreamReadReply>
-  cancel(caller: Caller, payload: unknown): Promise<null>
+  cancel(caller: Caller, payload: unknown): Promise<ModelShareStreamCancelReply>
   connectionEnded(connectionId: string): void
   /** Someone's access may be over: what is kept of their requests goes. */
   peopleChanged(): void
@@ -133,6 +150,7 @@ type Ending = Pick<RequestLogRow, 'outcome' | 'failureKind' | 'httpStatus'>
 type Stream = {
   id: string
   identity: string
+  credentialId: string
   connectionId: string
   row: string
   /** Who the provider's replay signatures say they are from. */
@@ -142,6 +160,8 @@ type Stream = {
   buffer: ModelShareChunk[]
   buffered: number
   /** The provider's reply is over: nothing is added to `buffer`. */
+  over: boolean
+  /** It is counted too. */
   ended: boolean
   stopping: boolean
   /** Resolves with null once `stopping` is set. */
@@ -180,6 +200,10 @@ const originOf = ({ providerId = '', model = '' }: Pick<BridgeModelRequestPayloa
 const usageOf = (tokens: TokenCounts): RequestLogRow['usage'] =>
   ({ inputTokens: tokens.input, outputTokens: tokens.output, cacheReadTokens: tokens.cacheRead, cacheWriteTokens: tokens.cacheWrite })
 
+/** Its last chunk is here, and only the count of it can still follow. */
+const isAtEnd = ({ over, buffer }: Stream): boolean =>
+  over || buffer.some(({ type }) => type === 'message_delta' || type === 'error')
+
 const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
 const isStreamRef = (value: unknown, keys: readonly string[]): value is { stream: string; waitMs?: number } => {
@@ -190,6 +214,7 @@ const isStreamRef = (value: unknown, keys: readonly string[]): value is { stream
 }
 
 export function createShareRequests(ports: ShareRequestPorts, limits: ShareRequestLimits = SHARE_REQUEST_LIMITS): ShareRequests {
+  const enforceBills = ports.enforceBills ?? BILLS_ENFORCED
   const gate = createRequestGate(limits, () => ports.now())
   const streams = new Map<string, Stream>()
   /** Reserved by requests still running, by identity. */
@@ -368,15 +393,15 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   }
 
   /** A router's sends as usage rows. What the reply used is the last one's; an earlier one has what it reported before it failed. */
-  const routedRows = (row: string, person: string, sends: readonly RequestLogRow[], replied: RequestLogRow['usage']): Promise<RequestLogRow[]> =>
+  const routedRows = (row: string, person: string, sends: readonly RequestLogRow[], replied: RequestLogRow['usage']): Promise<{ row: RequestLogRow; part: BillPart }[]> =>
     Promise.all(sends.map(async (send, at) => {
       const last = at === sends.length - 1
       const usage = (last ? replied : send.usage) ?? {}
       const price = await ports.models.priceAt(send.provider, send.model)
       if (last) routedPrices.set(row, price)
       const { inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0 } = usage
-      const micros = costMicros(price, { input: inputTokens, output: outputTokens, cacheRead: cacheReadTokens, cacheWrite: cacheWriteTokens })
-      return { ...send, usage, person, costMicros: micros }
+      const tokens = { input: inputTokens, output: outputTokens, cacheRead: cacheReadTokens, cacheWrite: cacheWriteTokens }
+      return { row: { ...send, usage, person, costMicros: costMicros(price, tokens) }, part: { price, tokens } }
     }))
 
   const stop = (stream: Stream): void => {
@@ -398,10 +423,45 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     return stream && stream.connectionId === caller.connectionId ? stream : null
   }
 
+  const billOf = (credentialId: string): BillStatement | null => statementOf(ports.credential(credentialId)?.ledger ?? null)
+  /** The bill the person has to sign before anything is served; null when nothing is due. */
+  const billDue = (credentialId: string): BillStatement | null => {
+    const credential = ports.credential(credentialId)
+    if (!credential || !isSignatureDue(credential.ledger, credential.dailyAllowance)) return null
+    if (enforceBills) return billOf(credentialId)
+    ports.log(`[modelShare] bill: ${credential.ledger!.lines.length} replies are not signed; a request would wait here`)
+    return null
+  }
+  const saved = (work: Promise<void>): void =>
+    void work.catch(error => ports.log(`[modelShare] saving a bill failed: ${String(error)}`))
+
+  /** Security: a signature that does not check out is dropped, and what it was for stays unsigned. */
+  const checkBill = async (credentialId: string, bill: SignedBill): Promise<void> => {
+    const consumer = ports.credential(credentialId)?.deviceKey
+    if (!consumer || !(await isSignedBy({ consumer, sharer: await ports.fingerprint() }, bill))) return
+    // Another computer may have taken the place while that was checked.
+    if (ports.credential(credentialId)?.deviceKey !== consumer) return
+    const { ledger } = ports.credential(credentialId)!
+    if (!ledger) ports.log('[modelShare] bill: signed, and not known here')
+    if (!ledger && !enforceBills) return
+    const step = (state: ShareState): ShareState => withBill(state, credentialId, bill)
+    // That it is lost is shown in the list.
+    saved(ledger ? ports.keep(step) : ports.apply(step))
+    const { signed = null } = ports.credential(credentialId)?.ledger ?? {}
+    if (ledger && signed !== ledger.signed) ports.log(`[modelShare] bill: signed up to reply ${bill.seq}, ${bill.micros} millionths of a dollar`)
+    else if (ledger && bill.seq > (ledger.signed?.seq ?? 0)) ports.log(`[modelShare] bill: the total signed for reply ${bill.seq} is not the one here`)
+  }
+  /** One whose check fails counts as not signed. */
+  const takeBill = (credentialId: string, bill: SignedBill): Promise<void> =>
+    checkBill(credentialId, bill).catch(error => ports.log(`[modelShare] bill: could not be checked: ${String(error)}`))
+
   /** One start of a person at a time; of the next, one waits and the others are turned away unread. */
   const start = async (caller: Caller, payload: unknown): Promise<ModelShareStreamStartAnswer> => {
     const first = checkCaller(caller.credentialId)
     if ('refusal' in first) return refuse(first.refusal)
+    const asked = readStreamStart(payload)
+    if (!asked) throw wireError('bad_payload', 'not a shared model request')
+    const { request } = asked
     const identity = identityOf(first.credential)
     const received = (): void => {
       if (limits.upload) sending.spend(identity, utf8(JSON.stringify(payload)).byteLength)
@@ -418,23 +478,31 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       const now = checkCaller(caller.credentialId)
       if ('refusal' in now) return refuse(now.refusal)
       // Before the payload is read or rebuilt: that is the costly part of refusing it.
-      const goesOn = isStreamStartPiece(payload) && payload.piece > 1
+      const goesOn = isStreamStartPiece(request) && request.piece > 1
       if (!goesOn && !gate.countRequest(identity)) return refuse('busy')
-      const taken = await intake.take(caller.credentialId, payload)
+      const taken = await intake.take(caller.credentialId, request)
       if ('answer' in taken) {
         const waitSeconds = Math.ceil(sending.owedMs(identity) / 1000)
         // Refused as too fast, the next piece would have the whole request start again.
         return 'more' in taken.answer && waitSeconds > 0 ? { ...taken.answer, waitSeconds } : taken.answer
       }
       if ('refusal' in taken) return refuse(taken.refusal)
-      const reply = await serve(caller, identity, taken.request)
-      return taken.kept ? { ...reply, kept: true } : reply
+      const kept = taken.kept ? { kept: true as const } : {}
+      if (asked.signed) {
+        await takeBill(caller.credentialId, asked.signed)
+        const known = checkCaller(caller.credentialId)
+        if ('refusal' in known) return refuse(known.refusal)
+      }
+      const unsigned = billDue(caller.credentialId)
+      if (unsigned) return { ok: false, signFirst: true, bill: unsigned, ...kept }
+      return { ...(await serve(caller, identity, asked.id, taken.request)), ...kept }
     } finally {
       leaveLine()
     }
   }
 
-  const serve = async (caller: Caller, identity: string, request: ShareRequest): Promise<ModelShareStreamStartReply> => {
+  const serve = async (caller: Caller, identity: string, billId: string, request: ShareRequest): Promise<ModelShareStreamStartReply> => {
+    const device = ports.credential(caller.credentialId)?.deviceKey
     if (!(await findModel(caller.credentialId, request.row))) return refuse('model_not_shared')
 
     const leaveGate = await gate.admit(identity, caller.signal)
@@ -487,14 +555,15 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       let halt!: () => void
       const stopped = new Promise<null>(resolve => { halt = () => resolve(null) })
       const stream: Stream = {
-        id, identity, stopped, halt, connectionId: caller.connectionId, row: request.row, origin: originOf(outgoing), via, upstream: streamId,
-        buffer: [], buffered: 0, ended: false, stopping: false, reading: false, unread: undefined, changed: new Set(),
+        id, identity, stopped, halt, credentialId: caller.credentialId, connectionId: caller.connectionId, row: request.row, origin: originOf(outgoing), via, upstream: streamId,
+        buffer: [], buffered: 0, over: false, ended: false, stopping: false, reading: false, unread: undefined, changed: new Set(),
         replyBytes: 0, usage: null, sends, counted: Promise.resolve(),
       }
 
       const finish = async (): Promise<void> => {
         // Settles as soon as either the reply ends or someone stops it.
         const { ending, unanswered, refused } = await pump(stream)
+        stream.over = true
         if (refused || ending.outcome === 'ok') ports.providerAnswered(provider, refused)
         if (ending.outcome === 'aborted') {
           await Promise.race([ask(via, 'streamCancel', { streamId }).catch(() => undefined), pause(STOP_WAIT_MS)])
@@ -503,27 +572,32 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         // Turned away, or never sent: the provider charges nothing for it.
         const usage = unanswered ? {} : usageOf(tokens)
         const { sessionId, purpose, querySource } = outgoing.requestContext!
-        const rows: RequestLogRow[] = live.members
-          ? await routedRows(live.model.row, identity, stream.sends, usage)
-          : [{
-              startedMs,
-              durationMs: ports.now() - startedMs,
-              sessionId,
-              provider: live.model.providerId,
-              model: live.model.modelId,
-              purpose,
-              source: querySource,
-              person: identity,
-              costMicros: unanswered ? 0 : costMicros(live.price, tokens),
-              usage,
-              ...ending,
-              ...timingColumns(startedMs, takeStreamTimings(streamId)),
-            }]
+        const routed = live.members ? await routedRows(live.model.row, identity, stream.sends, usage) : null
+        const parts: BillPart[] = routed?.map(({ part }) => part) ?? (unanswered ? [] : [{ price: live.price, tokens }])
+        const rows: RequestLogRow[] = routed?.map(({ row }) => row) ?? [{
+          startedMs,
+          durationMs: ports.now() - startedMs,
+          sessionId,
+          provider: live.model.providerId,
+          model: live.model.modelId,
+          purpose,
+          source: querySource,
+          person: identity,
+          costMicros: unanswered ? 0 : costMicros(live.price, tokens),
+          usage,
+          ...ending,
+          ...timingColumns(startedMs, takeStreamTimings(streamId)),
+        }]
         const micros = rows.reduce((sum, row) => sum + row.costMicros!, 0)
         release()
         // In the turn that gives the reservation back, so nothing slips in between.
         const counted = ports.apply(state =>
-          markUsed(addCost(state, ports.now(), identity, micros), Math.floor(ports.now() / 1000), caller.credentialId))
+          changeLedger(
+            markUsed(addCost(state, ports.now(), identity, micros), Math.floor(ports.now() / 1000), caller.credentialId),
+            caller.credentialId,
+            // Not on the bill of a computer that took this one's place. While nobody has to sign, the statement is not to grow for ever.
+            ledger => ports.credential(caller.credentialId)?.deviceKey !== device || (!enforceBills && (ledger?.lines.length ?? 0) >= UNSIGNED_LINES) ? ledger : billed(ledger, ports.now(), { id: billId, row: request.row, parts }),
+          ))
         stream.ended = true
         wake(stream)
         for (const row of rows) ports.record(row, via)
@@ -569,6 +643,11 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
           await untilChanged(stream, limits.readWaitMs, caller.signal)
         }
         if (stream.buffer.length > 0 && !stream.ended) await pause(limits.gatherMs)
+        // The end of a reply waits a moment for its bill, which would take an answer of its own.
+        const billBy = Date.now() + BILL_WAIT_MS
+        while (isAtEnd(stream) && !stream.ended && !stream.stopping && !caller.signal.aborted && Date.now() < billBy) {
+          await untilChanged(stream, BILL_WAIT_MS, caller.signal)
+        }
         // An answer nobody gets must not take the chunks with it.
         if (caller.signal.aborted) return { chunks: [], done: false }
         const chunks = stream.buffer
@@ -577,8 +656,10 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         stream.buffered = 0
         if (limits.download) receiving.spend(stream.identity, utf8(JSON.stringify(chunks)).byteLength)
         wake(stream)
-        if (done) streams.delete(stream.id)
-        return { chunks, done }
+        if (!done) return { chunks, done }
+        streams.delete(stream.id)
+        const bill = billOf(stream.credentialId)
+        return { chunks, done, ...(bill ? { bill } : {}) }
       } finally {
         clearTimeout(waited)
         stream.reading = false
@@ -588,8 +669,12 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     async cancel(caller, payload) {
       if (!isStreamRef(payload, ['stream'])) throw wireError('bad_payload', 'streamCancel wants { stream }')
       const stream = own(caller, payload.stream)
-      if (stream) stop(stream)
-      return null
+      if (stream) {
+        stop(stream)
+        // Not for ever: whoever cancelled takes a sharer that does not answer for gone.
+        await Promise.race([stream.counted, pause(COUNT_WAIT_MS)])
+      }
+      return { bill: billOf(caller.credentialId) }
     },
     connectionEnded(connectionId) {
       for (const stream of Array.from(streams.values())) if (stream.connectionId === connectionId) stop(stream)

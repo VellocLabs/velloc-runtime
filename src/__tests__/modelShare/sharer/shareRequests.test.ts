@@ -7,6 +7,7 @@ import {
   type ShareRequestLimits,
   type ShareRequests,
 } from '../../../browser/modelShare/sharer/shareRequests'
+import { changeLedger } from '../../../browser/modelShare/sharer/ledger'
 import { changeShare, pauseShare } from '../../../browser/modelShare/sharer/people'
 import type { ShareCredential, ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { addCost, spentToday } from '../../../browser/modelShare/sharer/spending'
@@ -30,6 +31,8 @@ type World = {
   ended: string[]
   spots: Set<string>
   away: boolean
+  /** What saving waits for. */
+  saved: Promise<void> | undefined
   ada: Caller
   bob: Caller
   row: string
@@ -51,7 +54,12 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
   made.requests = createShareRequests({
     state: () => made.state,
     credential: id => made.state.credentials.find(row => row.id === id),
-    apply: async step => { made.state = step(made.state) },
+    apply: async step => {
+      made.state = step(made.state)
+      await made.saved
+    },
+    keep: async step => { made.state = step(made.state) },
+    fingerprint: async () => mint(32),
     models: { ...models(facts(options.model)), ...options.source },
     send: () => (made.away ? null : provider.via),
     record: row => made.rows.push(row),
@@ -69,7 +77,7 @@ beforeEach(async () => { world = await setUp() })
 
 const ask = (patch: object = {}) => ({ row: world.row, messages: [{ role: 'user', content: 'Hello' }], ...patch })
 const start = async (caller = world.ada, patch: object = {}): Promise<ModelShareStreamStartReply> =>
-  (await world.requests.start(caller, ask(patch))) as ModelShareStreamStartReply
+  (await world.requests.start(caller, { id: mint(16), request: ask(patch) })) as ModelShareStreamStartReply
 const started = async (caller = world.ada, patch: object = {}): Promise<string> => {
   const reply = await start(caller, patch)
   if (!reply.ok) throw new Error(reply.refusal)
@@ -271,6 +279,37 @@ describe('what a stream costs', () => {
     expect(spent()).toBeLessThan(1300)
   })
 
+  it('keeps neither the end of a reply nor a cancel waiting when it cannot be saved', async () => {
+    world.saved = new Promise(() => undefined)
+    const first = await started()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await until(async () => expect((await world.requests.read(world.ada, { stream: first })).done).toBe(true))
+    const second = await started()
+    expect(await world.requests.cancel(world.ada, { stream: second })).toHaveProperty('bill')
+  }, 10_000)
+
+  it('is not put on the bill of the computer that took the place of the one that asked', async () => {
+    await started()
+    world.provider.calls[0]!.push([textDelta('Hi')])
+    const other = { deviceKey: world.bob.credentialId, ledger: null }
+    world.state = { ...world.state, credentials: world.state.credentials.map(row => (row.id === world.ada.credentialId ? { ...row, ...other } : row)) }
+    world.requests.connectionEnded(world.ada.connectionId)
+    await until(() => expect(world.rows).toHaveLength(1))
+    expect(spent()).toBeGreaterThan(0)
+    expect(world.state.credentials[0]!.ledger).toBeNull()
+  })
+
+  it('is not added to a bill that nobody signs for ever', async () => {
+    const line = (seq: number) => ({ seq, id: mint(16), row: world.row, parts: [], micros: 0 })
+    const lines = Array.from({ length: 100 }, (_, at) => line(at + 1))
+    world.state = changeLedger(world.state, world.ada.credentialId, () => ({ created: NOW, signed: null, lines }))
+    const stream = await started()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await until(async () => expect((await world.requests.read(world.ada, { stream })).done).toBe(true))
+    await until(() => expect(world.rows).toHaveLength(1))
+    expect(world.state.credentials[0]!.ledger!.lines).toHaveLength(100)
+  })
+
   it('is nothing when the provider turned it away, and the consumer learns only the kind', async () => {
     const stream = await started()
     world.provider.calls[0]!.push([{ type: 'error', error: { type: 'auth', message: 'key sk-secret of acme', httpStatus: 401 } }], true)
@@ -377,7 +416,7 @@ describe('whose a stream is', () => {
     await quiet(20)
     expect((await world.requests.read(world.ada, { stream })).chunks).toHaveLength(1)
     await until(() => expect(world.rows).toHaveLength(1))
-    expect(await world.requests.read(world.ada, { stream })).toEqual({ chunks: [textDelta('later')], done: true })
+    expect(await world.requests.read(world.ada, { stream })).toMatchObject({ chunks: [textDelta('later')], done: true })
   })
 
   it('counts everything before turning off is done', async () => {

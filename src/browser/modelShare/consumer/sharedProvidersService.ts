@@ -40,6 +40,8 @@ import type { SharedProviderRecord, SharedProviderStatus, SharedProviderStore } 
 import { needsAgreement, type AddOutcome, type CheckOutcome, type InvitePreview, type InviteRefusal } from './sharedProvidersState'
 import { createRequestBases } from '../delta/requestBases'
 import { createSharedSource } from './sharedSource'
+import { NEW_BOOK } from './billBook'
+import { createBillKeeper } from './billKeeper'
 
 export type SharedProvidersPorts = {
   store: SharedProviderStore
@@ -58,6 +60,7 @@ export type SharedProvidersPorts = {
   /** This computer's device code. `codeFor` is asked only for a sharer who wants it and whom the person agreed to give it to. */
   device?: { available(): boolean; codeFor(sharerFingerprint: string): Promise<ShareDevice | null> }
   now?(): number
+  enforceBills?: boolean
   timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number; directAnswerMs?: number; directRetryMs?: number; directIdleMs?: number; keep?: { soon: number; steps: readonly number[] } }
   /** Calls back when a direct connection may be possible again: a network, or a page to hold it. Returns how to stop that. */
   onWayBack?(back: () => void): () => void
@@ -89,6 +92,8 @@ export type SharedProvidersService = {
   setDirect(id: string, on: boolean): Promise<void>
   /** The person wants what the sharer was told deleted. The sharer hears it now, or the next time they are reached. */
   takeBackInfo(id: string): Promise<void>
+  /** The person takes the figures of the sharer that this computer did not accept, and goes on. */
+  acceptBill(id: string): void
   /** This person removed the provider. */
   removed(id: string): Promise<void>
   dispose(): void
@@ -335,6 +340,8 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         waiting: null,
         told: asks,
         tellToForget: false,
+        // The bill was with the last place.
+        bills: NEW_BOOK,
         status,
         checkedAt: nowMs(),
         onlineAt: nowMs(),
@@ -391,6 +398,15 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       }
     }
   }
+
+  const bills = createBillKeeper({
+    record: id => store.get(id),
+    save: (id, book) => note(id, { bills: book }),
+    key: storedKey,
+    now: nowSeconds,
+    log,
+    ...(ports.enforceBills !== undefined ? { enforce: ports.enforceBills } : {}),
+  })
 
   const sendForget = async (id: string): Promise<void> => {
     const knock = store.get(id)?.knock
@@ -518,6 +534,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         direct,
         told: asks,
         tellToForget: false,
+        bills: NEW_BOOK,
       })
     } else {
       await store.update(id, {
@@ -616,6 +633,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         return connection(id)
       },
       bases,
+      bills,
       ended(id, failure) {
         if (failure !== null) return noteFailure(id, failure)
         const offer = store.get(id)?.offer
@@ -654,6 +672,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       })
       await tellToForget(id)
     },
+    acceptBill: id => bills.accept(id),
     acceptAutoRun: id => store.update(id, { autoRunAccepted: true }),
     removed: id =>
       inTurn(async () => {
@@ -666,6 +685,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       }),
     dispose() {
       disposed = true
+      bills.dispose()
       stopWayBack?.()
       stopActive?.()
       for (const made of connections.values()) made.close()
