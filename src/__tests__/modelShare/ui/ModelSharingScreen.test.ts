@@ -494,7 +494,7 @@ describe('the shares', () => {
   })
 
   it('say so when the link could not be had or copied', async () => {
-    const { conn } = await open({}, { inviteLink: { ok: false, reason: 'people_limit' } })
+    const { conn } = await open({}, { inviteLink: { ok: false, reason: 'wrong_state' } })
     const button = () => screen.getByTestId('model-sharing-copy-s1').dataset.copy
     await press('model-sharing-copy-s1')
     expect(button()).toBe('failed')
