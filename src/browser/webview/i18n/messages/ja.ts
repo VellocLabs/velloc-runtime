@@ -4124,6 +4124,7 @@ export const ja: Messages = {
   'settings.models.shared.trustSummary': 'これらのモデルに送る内容はすべて {name} さんのコンピューターで処理され、{name} さんは返答を書き換えることができます。',
   'settings.models.shared.nameLabel': '名前',
   'settings.models.shared.nameHint': 'モデル一覧でのこのプロバイダの表示名です。',
+  'settings.models.shared.nameEdit': '名前を変更',
   'settings.models.shared.yourNameLabel': 'あなたの名前',
   'settings.models.shared.yourNameHint': 'あなたが誰か分かるように、{name} さんに表示されます。',
   'settings.models.shared.yourNameRequired': 'あなたの名前を入力してください。',

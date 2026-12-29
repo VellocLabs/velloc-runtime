@@ -76,6 +76,7 @@ describe('adding what somebody shares', () => {
   it('contacts the sharer once it is pressed, and says how it went', async () => {
     const { conn, onAdded } = await open({ preview: readable(), add: { ok: true, id: SHARED_ID, status: 'online' } })
     await enter('shared-invite', LINK)
+    await press('shared-name-edit')
     expect(field('shared-provider-name').value).toBe('Sam')
     await enter('shared-provider-name', ' Sam at work ')
     await enter('shared-your-name', 'Ada')
@@ -189,8 +190,36 @@ describe('adding what somebody shares', () => {
   it('takes no name another provider has', async () => {
     await open({ preview: readable() })
     await enter('shared-invite', LINK)
+    await press('shared-name-edit')
     await enter('shared-provider-name', 'Taken')
     expect(field('shared-add-confirm').disabled).toBe(true)
+    // The box stays, with what is wrong, until the name can be used.
+    fireEvent.blur(field('shared-provider-name'))
+    fireEvent.keyDown(field('shared-provider-name'), { key: 'Enter' })
+    expect(field('shared-provider-name').getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('changes the name where it says who the invite is from: Enter keeps it, Escape puts it back', async () => {
+    const { conn } = await open({ preview: readable() })
+    await enter('shared-invite', LINK)
+    const shown = () => screen.getByTestId('shared-provider-name-shown').textContent
+    expect(shown()).toBe('Sam')
+    expect(screen.queryByTestId('shared-provider-name')).toBeNull()
+    await press('shared-name-edit')
+    await enter('shared-provider-name', 'Sam at work')
+    fireEvent.keyDown(field('shared-provider-name'), { key: 'Enter' })
+    expect(shown()).toBe('Sam at work')
+    expect(names(conn)).not.toContain('add')
+    await press('shared-name-edit')
+    await enter('shared-provider-name', 'Other')
+    fireEvent.keyDown(field('shared-provider-name'), { key: 'Escape' })
+    expect(shown()).toBe('Sam at work')
+    expect(screen.getByTestId('shared-add-dialog')).toBeTruthy()
+    // Left empty, it is the sharer's name.
+    await press('shared-name-edit')
+    await enter('shared-provider-name', '')
+    fireEvent.blur(field('shared-provider-name'))
+    expect(shown()).toBe('Sam')
   })
 
   it.each<[InvitePreview, string]>([

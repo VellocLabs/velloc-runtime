@@ -4252,6 +4252,7 @@ export const en = {
   'settings.models.shared.trustSummary': 'Everything you send to these models is processed on {name}\'s computer, and {name} can change the replies.',
   'settings.models.shared.nameLabel': 'Name',
   'settings.models.shared.nameHint': 'How this provider appears in your model list.',
+  'settings.models.shared.nameEdit': 'Change name',
   'settings.models.shared.yourNameLabel': 'Your name',
   'settings.models.shared.yourNameHint': 'Shown to {name}, so they know who you are.',
   'settings.models.shared.yourNameRequired': 'Enter your name.',

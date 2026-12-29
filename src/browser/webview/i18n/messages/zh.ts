@@ -4064,6 +4064,7 @@ export const zh: Messages = {
   'settings.models.shared.trustSummary': '你发送给这些模型的所有内容都在 {name} 的电脑上处理，{name} 可以改动回复。',
   'settings.models.shared.nameLabel': '名称',
   'settings.models.shared.nameHint': '此服务商在你的模型列表中显示的名称。',
+  'settings.models.shared.nameEdit': '修改名称',
   'settings.models.shared.yourNameLabel': '你的名称',
   'settings.models.shared.yourNameHint': '会显示给 {name}，让对方知道你是谁。',
   'settings.models.shared.yourNameRequired': '请输入你的名称。',

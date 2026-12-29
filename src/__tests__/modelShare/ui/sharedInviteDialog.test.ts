@@ -96,13 +96,14 @@ it('says what is still missing when the sharer was not there', async () => {
 
 it('keeps what was filled in when the same link is opened again, and starts over with another', async () => {
   const { arrive } = await open(link(1, 'first0'))
+  await press('shared-name-edit')
   await enter('shared-provider-name', 'Kim at work')
   await press('shared-risk-accept')
   await arrive(link(2, 'first0'))
   expect(field('shared-provider-name').value).toBe('Kim at work')
   expect(field('shared-risk-accept').checked).toBe(true)
   await arrive(link(3, 'second0', { ...readable, sharerName: 'Lee' }))
-  expect(field('shared-provider-name').value).toBe('Lee')
+  expect(screen.getByTestId('shared-provider-name-shown').textContent).toBe('Lee')
   expect(field('shared-risk-accept').checked).toBe(false)
 })
 

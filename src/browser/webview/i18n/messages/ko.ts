@@ -4112,6 +4112,7 @@ export const ko: Messages = {
   'settings.models.shared.trustSummary': '이 모델에 보내는 모든 내용은 {name} 님의 컴퓨터에서 처리되며, {name} 님은 응답을 변경할 수 있습니다.',
   'settings.models.shared.nameLabel': '이름',
   'settings.models.shared.nameHint': '모델 목록에 표시되는 이 제공업체의 이름입니다.',
+  'settings.models.shared.nameEdit': '이름 변경',
   'settings.models.shared.yourNameLabel': '내 이름',
   'settings.models.shared.yourNameHint': '내가 누구인지 알 수 있도록 {name} 님에게 표시됩니다.',
   'settings.models.shared.yourNameRequired': '이름을 입력하세요.',

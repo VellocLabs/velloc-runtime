@@ -4197,6 +4197,7 @@ export const de: Messages = {
   'settings.models.shared.trustSummary': 'Alles, was du an diese Modelle sendest, wird auf dem Computer von {name} verarbeitet, und {name} kann die Antworten verändern.',
   'settings.models.shared.nameLabel': 'Name',
   'settings.models.shared.nameHint': 'So erscheint dieser Anbieter in deiner Modellliste.',
+  'settings.models.shared.nameEdit': 'Namen ändern',
   'settings.models.shared.yourNameLabel': 'Dein Name',
   'settings.models.shared.yourNameHint': 'Wird {name} angezeigt, damit klar ist, wer du bist.',
   'settings.models.shared.yourNameRequired': 'Gib deinen Namen ein.',
