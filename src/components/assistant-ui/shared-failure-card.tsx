@@ -8,8 +8,8 @@ import { sharedFailureCard } from "@/utils/sharedProviderIssue";
 /**
  * The card of a request to a shared model that failed (F-47): what is the
  * matter on the sharer's side, and the one thing that helps. Beside another
- * model it offers to send the request again, as the sharer may have changed
- * things meanwhile. Where the one thing is not available in this thread, the
+ * model it offers to go on with the refused turn, as the sharer may have
+ * changed things meanwhile. Where the one thing is not available in this thread, the
  * card offers to try again.
  */
 export const SharedFailureCard: FC<{

@@ -4,7 +4,7 @@
  * today and what can be done about each.
  */
 import {
-  ActivityIcon, CalendarClockIcon, CalendarOffIcon, CpuIcon, EllipsisIcon, GaugeIcon, HistoryIcon, InfoIcon, MailIcon, MailXIcon,
+  ActivityIcon, CalendarClockIcon, CalendarOffIcon, CpuIcon, EllipsisIcon, GaugeIcon, HistoryIcon, InfoIcon, MailIcon,
   PauseIcon, PlayIcon, PowerOffIcon, RadioIcon, SparklesIcon, TriangleAlertIcon, UsersIcon, WalletIcon, type LucideIcon,
 } from 'lucide-react'
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui'
@@ -470,7 +470,7 @@ function PersonRow({
         paused={person.paused}
         status={standing === 'invited'
           ? { icon: MailIcon, text: t('modelSharing.people.statusNotUsed') }
-          : { icon: MailXIcon, tone: 'warning', text: t('modelSharing.people.statusNotUsedInTime') }}
+          : t('modelSharing.people.statusNotUsedInTime')}
         detail={person.invite ? t('modelSharing.people.useBy', { date: day(person.invite.useBy, now, locale) }) : null}
         note={note}
         end={menu}
@@ -531,7 +531,7 @@ function Row({
 }: {
   testId: string
   name: string
-  /** Words for someone who waits for an answer or who it is over for, else an icon. */
+  /** Words for someone who waits for an answer or a new invite, or who it is over for; else an icon. */
   status: string | Mark | null
   /** Behind an icon at the end of the first line. */
   detail?: string | null
