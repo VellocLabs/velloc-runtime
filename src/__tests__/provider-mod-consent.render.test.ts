@@ -162,7 +162,7 @@ describe('ProviderConsentDialog', () => {
     expect(screen.getByText(/runs in the background and asks to reach folders of yours/)).toBeTruthy()
     expect(screen.getByTestId('consent-folders-read').textContent).toBe('May read: ~/Downloads')
     expect(screen.getByTestId('consent-folders-write').textContent).toBe('May read and write: ~/Documents/invoices')
-    expect(screen.getByTestId('consent-folders-standing').textContent).toMatch(/with no session open/)
+    expect(screen.getByTestId('consent-folders-standing').textContent).toMatch(/while Velloc Code runs, with no session open/)
     expect(screen.queryByTestId('consent-standing')).toBeNull()
     cleanup()
     open({}, status({ grant: { ...GRANT, folders: { read: ['~/Downloads'], write: [] } } }))
@@ -363,7 +363,7 @@ describe('ProviderUpdatePanel', () => {
     ['integrity', 'the download does not match its checksum'],
     ['invalid-archive', 'the update package is not valid'],
     ['invalid-manifest', 'its description file is not valid'],
-    ['unsupported-provider-api', 'it needs a newer version of Velloc'],
+    ['unsupported-provider-api', 'it needs a newer version of Velloc Code'],
     ['no-providers', 'it no longer adds any provider'],
     ['name-mismatch', 'it is for a different plugin'],
     ['source-missing', 'the plugin is no longer listed at its update source'],

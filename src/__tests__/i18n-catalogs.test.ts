@@ -86,6 +86,16 @@ describe('i18n catalogs', () => {
     })
   }
 
+  // A name spelled out would also miss the word the full name has after it.
+  for (const [locale, catalog] of Object.entries(ALL)) {
+    it(`${locale}: names the product only through the {product} token`, () => {
+      const spelled = enKeys.filter((k) =>
+        /\bVelloc(?!Labs)/.test((catalog as Record<string, string>)[k]!),
+      )
+      expect(spelled).toEqual([])
+    })
+  }
+
   // User-facing strings/links carry only Velloc's own brand: none of the
   // third-party tool names the regex below lists, and no `claude.com` URL
   // (e.g. the bypass-dialog "Learn more about security" link points at the
