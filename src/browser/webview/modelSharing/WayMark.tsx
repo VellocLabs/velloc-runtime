@@ -14,7 +14,7 @@ export function WayMark({ way, testId }: { way: 'direct' | 'relay'; testId: stri
         <TooltipTrigger asChild>
           <span
             tabIndex={0}
-            className="inline-flex shrink-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="relative inline-flex shrink-0 rounded-sm"
             data-testid={testId}
             data-way={way}
           >
