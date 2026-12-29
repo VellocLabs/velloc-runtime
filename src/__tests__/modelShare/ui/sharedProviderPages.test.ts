@@ -25,7 +25,7 @@ afterEach(() => {
 const LINK = 'https://share.velloc.app/#vshare1.secretsecret'
 const readable = (patch: Partial<Extract<InvitePreview, { ok: true }>> = {}): InvitePreview => ({
   ok: true, sharerName: 'Sam', modelNames: ['Acme Large', 'Acme Small'], modelCount: 2, perDay: 3 * DOLLAR, useBy: NOW + 5 * DAY,
-  sharingEnds: NOW + 30 * DAY, nameNeeded: false, needsApproval: false, asks: [], cannotTell: [], sameSharer: [], ...patch,
+  sharingEnds: NOW + 30 * DAY, nameNeeded: false, asks: [], cannotTell: [], sameSharer: [], ...patch,
 })
 const within = (conn: FakeConnection, child: ReactElement) =>
   createElement(ModelSharingContext.Provider, { value: { conn, shown: false, open: () => {}, close: () => {} } }, child)
@@ -47,12 +47,11 @@ describe('adding what somebody shares', () => {
   }
 
   it('shows what the invite says and stops there', async () => {
-    const { conn } = await open({ preview: readable({ modelCount: 5, needsApproval: true }) })
+    const { conn } = await open({ preview: readable({ modelCount: 5 }) })
     expect(field('shared-add-confirm').disabled).toBe(true)
     await enter('shared-invite', LINK)
     const page = screen.getByTestId('shared-add-dialog').textContent!
-    for (const said of ['Acme Large, Acme Small and 3 more', 'About $3.00 of use a day', 'What you are trusting Sam with',
-      'Sam lets you in before you can use these models.']) expect(page).toContain(said)
+    for (const said of ['Acme Large, Acme Small and 3 more', 'About $3.00 of use a day', 'What you are trusting Sam with']) expect(page).toContain(said)
     expect(names(conn)).toEqual(['preview'])
   })
 
@@ -315,7 +314,6 @@ describe('the page of a shared provider', () => {
   it.each<[Partial<SharedProviderView>, string, boolean]>([
     [{ status: 'offline' }, 'is not running.', false],
     [{ status: 'paused' }, "Sam's sharing is paused.", false],
-    [{ status: 'awaiting_approval' }, 'Sam has not let you in yet.', false],
     [{ status: 'waiting', redeemBy: NOW + DAY, allowance: null, models: [], checkedAt: null }, 'Waiting for Sam.', false],
     [{ status: 'relay_unreachable' }, "Can't reach the relay.", false],
     [{ status: 'version_mismatch' }, 'is a different version.', false],
@@ -409,7 +407,6 @@ describe('the row and the mark in the picker', () => {
   it.each<[Partial<SharedProviderView>, string]>([
     [{ status: 'allowance_used_up' }, 'Used up for today'],
     [{ status: 'waiting', checkedAt: null }, 'Waiting for Sam'],
-    [{ status: 'awaiting_approval' }, 'Waiting for Sam to let you in'],
     [{ status: 'paused' }, 'Paused · checked'],
     [{ status: 'stopped' }, 'Sharing ended'],
     [{ checkedAt: null }, 'Not checked yet'],

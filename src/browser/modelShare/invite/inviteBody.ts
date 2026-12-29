@@ -31,7 +31,6 @@ export type InviteSnapshot = {
   /** Unix seconds; 0 means sharing has no end date. */
   sharingEnds: number
   places: number
-  needsApproval: boolean
   asks: readonly ShareAsk[]
 }
 
@@ -42,6 +41,8 @@ export type Invite = {
   sharerFingerprint: Uint8Array
   redeemCode: Uint8Array
   snapshot: InviteSnapshot
+  /** The format's `ap` when it is set. It means nothing: it is kept so that the body reads back byte for byte. */
+  apBit?: true
 }
 
 const MAX_TIME = 2 ** 40
@@ -145,9 +146,9 @@ export function inviteFromWire(wire: unknown): Invite | null {
       useBy: s.u,
       sharingEnds: s.e as number,
       places: s.p,
-      needsApproval: s.ap,
       asks,
     },
+    ...(s.ap ? { apBit: true as const } : {}),
   }
 }
 
@@ -172,7 +173,7 @@ export function inviteToWire(invite: Invite): Record<string, unknown> {
     f: base64UrlEncode(invite.sharerFingerprint),
     c: base64UrlEncode(invite.redeemCode),
     s: {
-      n: s.sharerName, m: [...s.modelNames], mc: s.modelCount, a: s.dailyAllowance, u: s.useBy, e: s.sharingEnds, p: s.places, ap: s.needsApproval,
+      n: s.sharerName, m: [...s.modelNames], mc: s.modelCount, a: s.dailyAllowance, u: s.useBy, e: s.sharingEnds, p: s.places, ap: invite.apBit === true,
       ...(s.asks.length > 0 ? { [ASKS_KEY]: [...s.asks] } : {}),
     },
   }

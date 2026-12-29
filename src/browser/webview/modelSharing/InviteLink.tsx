@@ -3,7 +3,6 @@
  * a person's next computer its link (F-47). It is copied only when asked for,
  * and lets whoever holds it join, so it is never drawn in full.
  */
-import { LinkIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -13,8 +12,7 @@ import type { PersonView, SharerView } from '../../modelShare/sharer/sharerView'
 import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
 import { CopyButton, copyOut, messageOf, useCopyResult } from './copying'
-import { Hint } from './fields'
-import { ActFailure } from './parts'
+import { ActFailure, DIALOG_CLASS } from './parts'
 import { day } from './sharingFormat'
 import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
 
@@ -44,7 +42,7 @@ export function InviteLinkView({
   const date = day(made.useBy, now, locale)
   const resultOf = (what: string): boolean | null => (result?.of === what ? result.ok : null)
   return (
-    <div className="flex min-w-0 flex-col gap-4" data-testid="model-sharing-invite-created">
+    <div className="flex min-w-0 flex-col gap-3.5" data-testid="model-sharing-invite-created">
       <DialogHeader>
         <DialogTitle>{t('modelSharing.invite.createdTitle')}</DialogTitle>
         <DialogDescription>
@@ -53,34 +51,29 @@ export function InviteLinkView({
             : t('modelSharing.invite.createdBody', { date })}
         </DialogDescription>
       </DialogHeader>
-      <div className="flex min-w-0 items-center gap-2 rounded-lg border bg-muted/40 p-1.5 ps-3">
-        <LinkIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate text-sm" title={t('modelSharing.invite.linkAria')} data-testid="model-sharing-invite-link">
-          {masked(made.link)}
-        </span>
+      <div
+        className="rounded-[10px] border bg-muted/40 px-3 py-2.5 text-[13px] [overflow-wrap:anywhere]"
+        title={t('modelSharing.invite.linkAria')}
+        data-testid="model-sharing-invite-link"
+      >
+        <span className="whitespace-pre-line">{messageOf(masked(made.link), from, t)}</span>
+      </div>
+      <DialogFooter>
         <CopyButton
-          autoFocus
           label={t('modelSharing.invite.copyLink')}
           result={resultOf('link')}
           onClick={() => void copy('link', () => copyOut(conn, made.link))}
           data-testid="model-sharing-invite-copy"
         />
-      </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-4">
-        <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
-          <span className="font-medium text-sm">{t('modelSharing.invite.messageTitle')}</span>
-          <Hint>{t('modelSharing.invite.messageHint')}</Hint>
-        </div>
         <CopyButton
+          autoFocus
+          variant="default"
           label={t('modelSharing.invite.copyMessage')}
           result={resultOf('message')}
           onClick={() => void copy('message', () => copyOut(conn, messageOf(made.link, from, t)))}
           data-testid="model-sharing-invite-copy-message"
         />
-      </div>
-      <DialogFooter className="items-center">
-        <p className="me-auto text-muted-foreground text-xs">{t('modelSharing.invite.createdNote')}</p>
-        <Button size="sm" onClick={onDone} data-testid="model-sharing-invite-done">
+        <Button variant="outline" size="sm" onClick={onDone} data-testid="model-sharing-invite-done">
           {t('modelSharing.invite.done')}
         </Button>
       </DialogFooter>
@@ -118,7 +111,7 @@ export function NewInviteDialog({
   }
   return (
     <Dialog open onOpenChange={open => (open ? undefined : onClose())}>
-      <DialogContent className="max-w-xl" data-testid="model-sharing-reinvite-dialog">
+      <DialogContent className={DIALOG_CLASS} data-testid="model-sharing-reinvite-dialog">
         {made ? (
           <InviteLinkView made={made} places={1} from={sharing.sharerName} conn={conn} now={now} onDone={onClose} />
         ) : (

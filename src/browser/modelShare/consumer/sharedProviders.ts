@@ -27,7 +27,6 @@ const FILE_VERSION = 1
 /** What the last check found. `waiting`: the invite is not redeemed, because the sharer was not reached yet. */
 export const SHARED_PROVIDER_STATUSES = [
   'waiting',
-  'awaiting_approval',
   'online',
   'allowance_used_up',
   'paused',

@@ -21,6 +21,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
+import { cn } from "@/lib/utils";
+
 import { useT } from "../i18n";
 import { useCan } from "../useCan";
 import { isTeammateSessionId } from "../../../utils/sidechainStoragePaths";
@@ -49,6 +51,7 @@ import { AppPressMenu } from "./AppPressMenu";
 import { ModelSharingButton, useModelSharingButton } from "./ModelSharingButton";
 import {
   PluginTopbarItems,
+  appBadgeText,
   menuPointOf,
   pluginFoldKey,
   usePluginTopbarItems,
@@ -815,8 +818,10 @@ export function NexusTopBar({
                   >
                     <Share2Icon aria-hidden className="size-4 text-muted-foreground" />
                     <span className="flex-1">{t("topbar.modelSharing.open")}</span>
-                    {sharing.badge > 0 ? (
-                      <span aria-hidden className="text-destructive text-xs">{sharing.badge}</span>
+                    {sharing.badge ? (
+                      <span aria-hidden className={cn("text-xs", sharing.badge.kind === "attention" ? "text-destructive" : "text-success")}>
+                        {appBadgeText(sharing.badge.count)}
+                      </span>
                     ) : null}
                     <DropdownMenuPrimitive.ItemIndicator>
                       <CheckIcon aria-hidden className="size-4 text-info" />

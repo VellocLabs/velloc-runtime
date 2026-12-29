@@ -1,12 +1,13 @@
 /**
  * Contract: the top bar's way to the sharing screen (F-47): shown while sharing
- * is on, or while its screen is open. A ring turns while someone's reply runs;
- * the badge counts what waits for the person.
+ * is on, or while its screen is open. The badge counts the people using the
+ * models now, or first what needs the person; its ground breathes.
  */
 import * as React from "react";
 import { Share2Icon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { useT } from "../i18n";
@@ -14,9 +15,6 @@ import { sharingButtonLook, type SharingButtonLook } from "../modelSharing/shari
 import { ModelSharingContext, useModelSharingPart, type ModelSharingSource } from "../modelSharing/useModelSharing";
 import { appBadgeText } from "./PluginTopbarItems";
 import { FOLD_ATTR } from "./useTopbarFit";
-
-/** The ring outlives a reply by this much, so a run of short requests does not flicker. */
-const RING_LINGER_MS = 2_000;
 
 export type ModelSharingButtonState = SharingButtonLook & { source: ModelSharingSource; toggle: () => void };
 
@@ -30,24 +28,10 @@ export function useModelSharingButton(): ModelSharingButtonState | null {
   return { ...look, source, toggle: source.shown ? source.close : source.open };
 }
 
-function useLinger(on: boolean): boolean {
-  const [held, setHeld] = React.useState(on);
-  React.useEffect(() => {
-    if (on) {
-      setHeld(true);
-      return;
-    }
-    const timer = setTimeout(() => setHeld(false), RING_LINGER_MS);
-    return () => clearTimeout(timer);
-  }, [on]);
-  return on || held;
-}
-
 export function ModelSharingButton({ state }: { state: ModelSharingButtonState }) {
   const t = useT();
   const { shown } = state.source;
-  const busy = useLinger(state.busy);
-  const badge = appBadgeText(state.badge);
+  const badge = appBadgeText(state.badge?.count);
   const ref = React.useRef<HTMLButtonElement>(null);
   const wasShown = React.useRef(shown);
   React.useEffect(() => {
@@ -69,23 +53,22 @@ export function ModelSharingButton({ state }: { state: ModelSharingButtonState }
           aria-label={t("topbar.modelSharing.open")}
           aria-description={state.text}
           aria-pressed={shown}
-          aria-busy={busy || undefined}
           onClick={state.toggle}
         >
-          <Share2Icon className={busy ? "size-4 opacity-50" : "size-4"} />
-          {busy ? (
-            <span
-              aria-hidden="true"
-              data-testid="topbar-model-sharing-busy"
-              className="pointer-events-none absolute inset-0.5 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground motion-reduce:animate-none"
-            />
-          ) : null}
+          <Share2Icon className="size-4" />
           {badge ? (
             <span
               aria-hidden="true"
               data-testid="topbar-model-sharing-badge"
-              className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--destructive)_16%,var(--background))] px-1 text-[10px] font-semibold leading-none text-destructive ring-1 ring-background"
+              data-kind={state.badge?.kind}
+              className={cn(
+                "pointer-events-none absolute right-0 top-px isolate flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-[3px] text-[10px] font-semibold leading-none",
+                state.badge?.kind === "attention"
+                  ? "bg-[color-mix(in_oklab,var(--destructive)_18%,var(--background))] text-destructive"
+                  : "bg-[color-mix(in_oklab,var(--success)_20%,var(--background))] text-success",
+              )}
             >
+              <span className="absolute inset-0 -z-10 animate-sharing-breathe rounded-full bg-inherit motion-reduce:hidden" />
               {badge}
             </span>
           ) : null}

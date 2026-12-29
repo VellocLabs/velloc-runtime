@@ -72,13 +72,13 @@ function readRow(value: unknown): ModelShareOfferRow | null {
 
 export function readOffer(value: unknown): ModelShareOffer | null {
   if (!isDict(value) || !Array.isArray(value.models) || value.models.length > MODELS_MAX) return null
-  const { sharerName, dailyAllowance, usedPercent, resetsAt, sharingEnds, paused, awaitingApproval } = value
+  const { sharerName, dailyAllowance, usedPercent, resetsAt, sharingEnds, paused } = value
   const tier = TIERS.find(known => known === value.tier)
   if (!tier || !isDisplayText(sharerName, SHARE_NAME_MAX)) return null
   if (!isWithin(dailyAllowance, 0, ALLOWANCE_MAX)) return null
   if (typeof usedPercent !== 'number' || !(usedPercent >= 0 && usedPercent <= 100)) return null
   if (!isWithin(resetsAt, 0, TIME_MAX) || !isWithin(sharingEnds, 0, TIME_MAX)) return null
-  if (!isFlag(paused) || !isFlag(awaitingApproval)) return null
+  if (!isFlag(paused)) return null
   const models = new Map<string, ModelShareOfferRow>()
   for (const raw of value.models as unknown[]) {
     const row = readRow(raw)
@@ -92,7 +92,6 @@ export function readOffer(value: unknown): ModelShareOffer | null {
     resetsAt,
     sharingEnds,
     paused,
-    awaitingApproval,
     direct: value.direct === true,
     models: [...models.values()],
   }

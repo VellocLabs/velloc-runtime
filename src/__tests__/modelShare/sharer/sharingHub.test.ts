@@ -4,14 +4,13 @@ import { base64UrlDecode, base64UrlEncode } from '../../../browser/modelShare/ba
 import { openConsumerChannel, type ConsumerIdentity } from '../../../browser/modelShare/channel'
 import { sha256 } from '../../../browser/modelShare/channel/handshake'
 import {
-  approve,
   changeShare,
+  changePerson,
   createShare,
   deleteShare,
   pauseShare,
   replaceDevice,
   revoke,
-  setPaused,
   type ShareDraft,
 } from '../../../browser/modelShare/sharer/people'
 import { createSharingHub, type SharingHub } from '../../../browser/modelShare/sharer/sharingHub'
@@ -25,7 +24,7 @@ import type { EvtFrame, Frame, HelloFrame, ResFrame, WelcomeFrame } from '../../
 import { createWebSocketTransport, type SocketSurface } from '../../../browser/runtimeTransport'
 import { Link, quiet, record, until, type Recorder } from '../channel/harness'
 import {
-  DAY, NOW, draft, facts, fakeProvider, memoryFiles, mint, must, sharedModel, sourceOf, textDelta, usageDelta, type FakeProvider, type MemoryFiles,
+  DAY, NOW, draft, facts, fakeProvider, memoryFiles, midnightAfter, mint, must, setPaused, sharedModel, sourceOf, textDelta, usageDelta, type FakeProvider, type MemoryFiles,
 } from './fixtures'
 
 /** The real channel, but a test may be given the sharer's socket the moment it is made. */
@@ -360,6 +359,42 @@ describe('the offer', () => {
     expect(JSON.stringify(bobClient.frames)).not.toContain(ada.id)
   })
 
+  it('counts what was added for today, and tells everyone connected when midnight takes it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    try {
+      clock = (midnightAfter(NOW) - 30) * 1000
+      const person = await join()
+      const client = await ready(person)
+      await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
+      await until(() => expect(client.offers()).toHaveLength(1))
+      await hub.change((state, ctx) => changePerson(state, ctx, person.id, { allowance: 100_000, addForToday: 50_000 }))
+      await until(() => expect(lastOffer(client)).toMatchObject({ dailyAllowance: 150_000, tier: 'custom' }))
+      clock += 30_000
+      await vi.advanceTimersByTimeAsync(31_000)
+      await until(() => expect(lastOffer(client)).toMatchObject({ dailyAllowance: 100_000 }))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps an own allowance and what was added over a restart', async () => {
+    const person = await join()
+    await hub.change((state, ctx) => changePerson(state, ctx, person.id, { allowance: 100_000, addForToday: 50_000 }))
+    await hub.dispose()
+    store = await ShareStore.open(files)
+    hub = start()
+    const client = await ready(person)
+    await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
+    await until(() => expect(lastOffer(client)).toMatchObject({ dailyAllowance: 150_000 }))
+  })
+
+  it('adds up what two windows add at the same moment', async () => {
+    const person = await join()
+    const add = () => hub.change((state, ctx) => changePerson(state, ctx, person.id, { addForToday: 10_000 }))
+    await Promise.all([add(), add(), add()])
+    expect(hub.state().credentials[0]!.extra!.amount).toBe(30_000)
+  })
+
   it('follows a context window that is only known later, while the person is connected', async () => {
     await hub.dispose()
     let known = facts({ contextLength: 200_000 })
@@ -394,16 +429,6 @@ describe('the offer', () => {
     await until(() => expect(lastOffer(client)).toMatchObject({ models: [{ contextLength: 300_000 }] }))
     await hub.dispose()
     expect(listeners.size).toBe(0)
-  })
-
-  it('tells someone who waits that they wait, and then that they need not', async () => {
-    const person = await join({ places: 2, needsApproval: true })
-    const client = await ready(person)
-    await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
-    await until(() => expect(client.offers()).toHaveLength(1))
-    expect(lastOffer(client)).toMatchObject({ awaitingApproval: true, models: [] })
-    await hub.change(state => approve(state, person.id))
-    await until(() => expect(lastOffer(client)).toMatchObject({ awaitingApproval: false }))
   })
 })
 

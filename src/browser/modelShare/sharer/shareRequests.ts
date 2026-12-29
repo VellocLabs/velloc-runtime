@@ -55,7 +55,7 @@ import type { ShareRequest } from './requestReader'
 import { allowedTiers, liveModel, tierFor, type LiveModel, type ModelSource } from './sharedModels'
 import { markUsed, shareOf, standingOf, type Standing } from './people'
 import { identityOf, type ShareCredential, type ShareRules, type ShareState } from './shareState'
-import { addCost, costMicros, limitReached, rateOf, rateText, reserve, type ModelPrice, type TokenCounts } from './spending'
+import { addCost, allowanceOn, costMicros, limitReached, rateOf, rateText, reserve, type ModelPrice, type TokenCounts } from './spending'
 
 export type ShareRequestLimits = RequestGateLimits & RequestIntakeLimits & {
   /** Further pieces of large requests one person may send in a minute. */
@@ -524,7 +524,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       const reserved = reserve(ports.state(), ports.now(), { person: held.get(identity)?.micros ?? 0, share: together }, {
         share,
         identity,
-        dailyAllowance: credential.dailyAllowance,
+        dailyAllowance: allowanceOn(credential, ports.now()),
         price: routedPrices.get(live.model.row) ?? live.price,
         inputTokens,
         maxOutputTokens: Math.min(request.maxOutputTokens ?? live.facts.defaultOutputTokens, live.facts.maxOutputTokens),

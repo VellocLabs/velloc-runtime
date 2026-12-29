@@ -15,7 +15,6 @@ import { fakeConnection, inEnglish, sharing, show, view, type FakeConnection } f
 beforeEach(() => __setUiChannelForTest('beta'))
 afterEach(() => {
   cleanup()
-  vi.useRealTimers()
   __setUiChannelForTest(null)
 })
 
@@ -59,23 +58,30 @@ describe('the button in the top bar', () => {
     expect(opened.close).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps the ring a moment after a reply, so short requests do not make it flicker', async () => {
-    vi.useFakeTimers()
-    const busy = sharing({ sharing: view({ using: { people: 1, replying: 1, only: null } }) })
-    const conn = fakeConnection(busy)
+  const badge = () => screen.queryByTestId('topbar-model-sharing-badge')
+
+  it('counts the people using the models now, and has no badge while nobody does', async () => {
+    const using = (people: number) => sharing({ sharing: view({ using: { people, replying: 0, only: null } }) })
+    const conn = fakeConnection(using(2))
     await show(within(sourceOf(conn), bar()))
-    expect(button()!.getAttribute('aria-busy')).toBe('true')
-    conn.publish(sharing())
-    act(() => { vi.advanceTimersByTime(1_000) })
-    expect(button()!.getAttribute('aria-busy')).toBe('true')
-    act(() => { vi.advanceTimersByTime(1_500) })
-    expect(button()!.getAttribute('aria-busy')).toBeNull()
+    expect(badge()!.textContent).toBe('2')
+    expect(badge()!.dataset.kind).toBe('using')
+    // The number is said by the button's description.
+    expect(badge()!.closest('[aria-hidden="true"]')).not.toBeNull()
+    expect(button()!.getAttribute('aria-description')).toBe('2 people are using your models now.')
+    // It keeps still for whoever asked for less motion.
+    expect(badge()!.querySelector('.animate-sharing-breathe')!.className).toContain('motion-reduce:hidden')
+    conn.publish(using(120))
+    expect(badge()!.textContent).toBe('99+')
+    conn.publish(using(0))
+    expect(badge()).toBeNull()
   })
 
-  it('counts what waits for the person', async () => {
-    const attention = [{ kind: 'relay' as const }, { kind: 'awaiting' as const, id: 'p1', name: 'Mia' }]
+  it('counts what needs the person before who uses the models', async () => {
+    const attention = [{ kind: 'relay' as const }, { kind: 'limit' as const, id: 's1', label: 'Friends' }]
     await show(within(sourceOf(fakeConnection(sharing({ sharing: view({ attention }) }))), bar()))
-    expect(screen.getByTestId('topbar-model-sharing-badge').textContent).toBe('2')
+    expect(badge()!.textContent).toBe('2')
+    expect(badge()!.dataset.kind).toBe('attention')
     expect(button()!.getAttribute('aria-description')).toBe('Needs attention: 2')
   })
 
@@ -116,8 +122,8 @@ describe('the switch in Settings', () => {
     expect(screen.getByRole('alert').textContent).toContain('Try again')
   })
 
-  it('opens the screen from its button while on', async () => {
-    const source = sourceOf(fakeConnection(sharing()))
+  it.each([true, false])('opens the screen from its button (on: %s)', async on => {
+    const source = sourceOf(fakeConnection(sharing({ on, phase: on ? 'running' : 'off' })))
     await show(within(source, group()))
     fireEvent.click(screen.getByTestId('models-sharing-open'))
     expect(source.open).toHaveBeenCalledTimes(1)

@@ -115,7 +115,6 @@ export type InvitePreview =
       sharingEnds: number
       /** The person has to say what they call themselves. */
       nameNeeded: boolean
-      needsApproval: boolean
       /** What the sharer asks for; it is sent when the invite is redeemed, all of it or nobody joins. */
       asks: ShareAsk[]
       /** What of it this computer cannot tell. */

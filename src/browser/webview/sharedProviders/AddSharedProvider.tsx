@@ -406,7 +406,6 @@ function Preview({ preview, now, from }: { preview: Readable; now: number; from:
       </dl>
       <p className="text-muted-foreground text-xs">
         {t('settings.models.shared.previewNote', { name })}
-        {preview.needsApproval ? ` ${t('settings.models.shared.previewApproval', { name })}` : null}
       </p>
     </div>
   )

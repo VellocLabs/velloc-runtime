@@ -6,12 +6,12 @@ import { failureEvent, type SharedFailure } from '../../../browser/modelShare/co
 import { RELAY_BEAT_MS } from '../../../browser/modelShare/relayBeat'
 import { SHARE_REFUSALS, SHARE_STREAM_FAILURES } from '../../../browser/modelShare/wire'
 import { TopicBroker } from '../../../browser/runtimeHub/TopicBroker'
-import { revoke, setPaused } from '../../../browser/modelShare/sharer/people'
+import { revoke } from '../../../browser/modelShare/sharer/people'
 import { classifyProviderConnectivityIssue, ProviderApiError } from '../../../utils/providerConnectivity'
 import { isSharedFailureTitle } from '../../../utils/sharedProviderIssue'
 import { sharedFailureOf } from '../../../utils/sharedProviderFailure'
 import { quiet, until } from '../channel/harness'
-import { textDelta, usageDelta } from '../sharer/fixtures'
+import { setPaused, textDelta, usageDelta } from '../sharer/fixtures'
 import { MODEL_ROW, addShared, consumerRig, sharerRig, type ConsumerRig, type SharerRig } from './rig'
 
 let sharer: SharerRig

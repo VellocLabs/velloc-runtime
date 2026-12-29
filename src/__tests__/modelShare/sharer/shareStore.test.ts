@@ -23,7 +23,9 @@ describe('reading the stored state', () => {
     ['no name', { name: undefined }],
     ['a negative allowance', { dailyAllowance: -1 }],
     ['an allowance as text', { dailyAllowance: '1' }],
+    ['an own allowance that cannot be read', { ownAllowance: '5' }],
     ['an unknown status', { status: 'admin' }],
+    ['the status of someone not let in, which there was once', { status: 'awaiting' }],
     ['an unknown tier', { tier: 'unlimited' }],
     ['a pause that is not yes or no', { paused: 0 }],
     ['no end date field', { sharingEnds: undefined }],
@@ -62,6 +64,16 @@ describe('reading the stored state', () => {
     const [invite] = full.invites
     const read = readShareState({ ...full, invites: [{ ...invite, rules: patch && { ...invite!.rules, ...patch } }] })!
     expect([read.invites, read.credentials]).toEqual([[], []])
+  })
+
+  it('keeps an own allowance and what was added for a day, and takes one that cannot be read for none', () => {
+    const read = (patch: object) => readShareState({ ...full, credentials: [{ ...full.credentials[0], ...patch }] })!.credentials[0]!
+    const extra = { day: '2027-01-15', amount: 5 }
+    expect(read({ ownAllowance: 0, extra })).toMatchObject({ ownAllowance: 0, extra })
+    for (const odd of [undefined, 5, { ...extra, amount: -5 }, { ...extra, amount: '5' }, { ...extra, day: 'today' }, { ...extra, amount: 1e9 }]) {
+      expect(read({ extra: odd }).extra).toBeNull()
+    }
+    expect([read({ total: undefined }).total, read({ total: -1 }).total, read({ total: 7 }).total]).toEqual([null, null, 7])
   })
 
   it('drops only the model it cannot read', () => {

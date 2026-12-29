@@ -37,7 +37,6 @@ export const CLOSE_SHARE_REFUSED = 4420
 export const SHARE_REFUSALS = [
   'allowance_used',
   'paused',
-  'awaiting_approval',
   'revoked',
   'expired',
   'model_not_shared',
@@ -66,14 +65,18 @@ const DEVICE_KEY_BYTES = 65
 const SHARE_SYSTEM_TEXT_MAX = 80
 
 /** The system of the computer a place is used on. The sharer only shows it: it is what the other side says, unproved. */
-export type ShareSystem = { os: string; arch?: string }
+export type ShareSystem = { os: string; arch?: string; /** Of the app. */ version?: string }
 
 /** The system in `value`, or null when there is none that can be shown. */
 export function readShareSystem(value: unknown): ShareSystem | null {
   if (typeof value !== 'object' || value === null) return null
-  const { os, arch } = value as Record<string, unknown>
+  const { os, arch, version } = value as Record<string, unknown>
   if (!isDisplayText(os, SHARE_SYSTEM_TEXT_MAX)) return null
-  return { os, ...(isDisplayText(arch, SHARE_SYSTEM_TEXT_MAX) ? { arch } : {}) }
+  return {
+    os,
+    ...(isDisplayText(arch, SHARE_SYSTEM_TEXT_MAX) ? { arch } : {}),
+    ...(typeof version === 'string' && /^[\w.+-]{1,40}$/.test(version) ? { version } : {}),
+  }
 }
 
 export const DEVICE_CODE_SOURCES = ['tpm', 'uefi', 'install'] as const
@@ -93,9 +96,14 @@ export function readShareDevice(value: unknown): ShareDevice | null {
   return isFixedBytes(code, 32) && source ? { code, source } : null
 }
 
-/** Two letters that name a country or region; those that stand for an unknown one are none. */
+/** Stands for a country or region that the relay could not tell, which keeps nobody from joining. */
+export const UNKNOWN_COUNTRY = 'XX'
+/** Two letters that name a country or region, or `UNKNOWN_COUNTRY`. */
 const readCountry = (value: unknown): string | null =>
-  typeof value === 'string' && /^[A-Z]{2}$/.test(value) && value !== 'XX' ? value : null
+  typeof value === 'string' && /^[A-Z]{2}$/.test(value) ? value : null
+/** What the relay said of where someone connects from, for a redeem. */
+export const whereFrom = ({ country, ip }: Record<string, unknown>): Record<string, unknown> =>
+  ({ country: readCountry(country) ?? UNKNOWN_COUNTRY, ip })
 const readIp = (value: unknown): string | null =>
   typeof value === 'string' && /^(?=.*[.:])[0-9a-fA-F.:]{2,45}$/.test(value) ? value : null
 
@@ -136,7 +144,7 @@ export type RedeemRequest = {
 } & ToldInfo
 
 export type RedeemReply =
-  | { ok: true; credentialId: string; knock: string; awaitingApproval: boolean }
+  | { ok: true; credentialId: string; knock: string }
   | { ok: false; refusal: ShareRefusal }
 
 function parseObject(text: unknown): Record<string, unknown> | null {
@@ -176,13 +184,12 @@ export function readRedeemReply(text: unknown): RedeemReply | null {
   const value = parseObject(text)
   if (!value) return null
   if (value.ok === false) return isShareRefusal(value.refusal) ? { ok: false, refusal: value.refusal } : null
-  if (value.ok !== true || typeof value.awaitingApproval !== 'boolean') return null
+  if (value.ok !== true) return null
   if (!isFixedBytes(value.credentialId, 16) || !isFixedBytes(value.knock, 16)) return null
   return {
     ok: true,
     credentialId: value.credentialId,
     knock: value.knock,
-    awaitingApproval: value.awaitingApproval,
   }
 }
 
@@ -222,7 +229,6 @@ export type ModelShareOffer = {
   /** Unix seconds; 0 means sharing has no end date. */
   sharingEnds: number
   paused: boolean
-  awaitingApproval: boolean
   /** The sharer lets this person's computer connect to theirs directly. */
   direct: boolean
   models: readonly ModelShareOfferRow[]

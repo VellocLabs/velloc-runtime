@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HALF_ACTIONS } from '../../../browser/modelShare/modelShareGate'
 import { redeemPlace, type Change, type ShareContext } from '../../../browser/modelShare/sharer/people'
+import { readInvite } from '../../../browser/modelShare/invite/inviteCode'
 import { importShareKey } from '../../../browser/modelShare/sharer/shareStore'
 import type { ModelSource } from '../../../browser/modelShare/sharer/sharedModels'
 import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
@@ -58,39 +59,31 @@ const join = async (patch = {}): Promise<string> => {
 const person = (id: string) => state.credentials.find(row => row.id === id)!
 
 describe('acting on a person', () => {
-  it('pauses and lets go on', async () => {
+  it('changes what was sent and nothing else', async () => {
     const id = await join()
-    expect(await act('pausePerson', { id, paused: true })).toEqual({ ok: true })
-    expect(person(id).paused).toBe(true)
-    await act('pausePerson', { id, paused: false })
-    expect(person(id).paused).toBe(false)
+    const before = person(id)
+    expect(await act('changePerson', { id, paused: true })).toEqual({ ok: true })
+    expect(person(id)).toEqual({ ...before, paused: true })
+    expect(await act('changePerson', { id, paused: false, name: 'Mia B', allowance: 5, addForToday: 2 })).toEqual({ ok: true })
+    expect(person(id)).toMatchObject({ paused: false, name: 'Mia B', nameTyped: false, ownAllowance: 5, extra: { amount: 2 } })
+    await act('changePerson', { id, allowance: null })
+    expect(person(id)).toMatchObject({ ownAllowance: null, extra: { amount: 2 } })
+    expect(await act('changePerson', { id, name: '' })).toEqual({ ok: false, reason: 'bad_value' })
+    expect(await act('changePerson', { id: 'nobody', name: 'x' })).toEqual({ ok: false, reason: 'not_found' })
   })
 
-  it('gives them another name', async () => {
+  it('gives a new link for the same person, which states their own allowance', async () => {
     const id = await join()
-    expect(await act('renamePerson', { id, name: '' })).toEqual({ ok: false, reason: 'bad_value' })
-    expect(await act('renamePerson', { id, name: 'Mia B' })).toEqual({ ok: true })
-    expect(person(id)).toMatchObject({ name: 'Mia B', nameTyped: false })
-    expect(await act('renamePerson', { id: 'nobody', name: 'x' })).toEqual({ ok: false, reason: 'not_found' })
+    await act('changePerson', { id, allowance: 12_345 })
+    const { link } = await act('inviteAgain', { id })
+    expect(await readInvite(link as string, NOW)).toMatchObject({ result: 'ok', invite: { snapshot: { dailyAllowance: 12_345 } } })
   })
 
-  it('lets in or turns away someone who waits', async () => {
-    const ask = { places: 2, needsApproval: true, label: 'Team' }
-    const [one, two] = [await join(ask), await join(ask)]
-    await act('answerPerson', { id: one, allow: true })
-    await act('answerPerson', { id: two, allow: false })
-    expect([person(one).status, person(two).status]).toEqual(['active', 'declined'])
-    expect(await act('answerPerson', { id: one, allow: false })).toEqual({ ok: false, reason: 'wrong_state' })
-  })
-
-  it('stops someone, takes them off the list, or gives a new link for the same person', async () => {
+  it('takes someone off the list in one step, whoever they are', async () => {
     const id = await join()
-    await act('stopPerson', { id })
-    expect(await act('inviteAgain', { id })).toMatchObject({ ok: true, link: expect.stringContaining('#') })
-    expect(await act('hidePerson', { id })).toEqual({ ok: false, reason: 'wrong_state' })
-    await act('stopPerson', { id })
-    expect(await act('hidePerson', { id })).toEqual({ ok: true })
-    expect(person(id)).toMatchObject({ status: 'revoked', hidden: true })
+    await act('inviteAgain', { id })
+    expect(await act('removePerson', { id })).toEqual({ ok: true })
+    expect(person(id)).toMatchObject({ status: 'revoked', hidden: true, name: 'Mia' })
   })
 })
 
@@ -203,11 +196,13 @@ describe('what is asked for', () => {
   })
 
   it.each([
-    ['pausePerson', { id: 'x' }],
-    ['pausePerson', { id: 'x', paused: 1 }],
-    ['stopPerson', {}],
-    ['stopPerson', { id: 'x', why: 'y' }],
-    ['answerPerson', { id: 'x', allow: 'yes' }],
+    ['changePerson', { paused: true }],
+    ['changePerson', { id: 'x', paused: 1 }],
+    ['changePerson', { id: 'x', allowance: '5' }],
+    ['changePerson', { id: 'x', addForToday: null }],
+    ['changePerson', { id: 'x', dailyAllowance: 5 }],
+    ['removePerson', {}],
+    ['removePerson', { id: 'x', why: 'y' }],
     ['createShare', { ...draft(), sharerName: 'Sam' }],
     ['createShare', { ...draft(), models: [LARGE] }],
     ['changeShare', { label: 'x' }],
@@ -250,15 +245,42 @@ describe('usage', () => {
     expect(await act('usage', { days: 7 })).toEqual({
       rows: [
         {
-          person: id, name: 'Mia', day: 1, lastMs: 2, modelName: 'Acme Large', requests: 2, cost: 400,
+          person: id, name: 'Mia', removed: false, day: 1, lastMs: 2, modelName: 'Acme Large', requests: 2, cost: 400,
           tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
           rate: { input: 4, output: 15, cacheRead: 0.4, cacheWrite: 5, above: 272_000 },
         },
-        expect.objectContaining({ person: null, name: null, modelName: 'old-model', rate: null }),
+        expect.objectContaining({ person: null, name: null, removed: true, modelName: 'old-model', rate: null }),
       ],
     })
     // Seven days with today as the last of them.
     expect(askedFrom).toBe(dayStartOf(NOW * 1000, 6))
+  })
+
+  it('is one row for a day, model and price', async () => {
+    const one = { person: `invite:${await join()}`, aborted: 0, unanswered: 0, requests: 1 }
+    log = [
+      row({ ...one, rate: '4 15 0.4 5 0', lastMs: 5 }), row({ ...one, rate: '4 15 0.4 5 0', provider: 'other' }), row({ ...one, rate: '3 15 0.4 5 0' }), row({ ...one }), row({ ...one, rate: '8 30 0.8 5 272000' }),
+      row({ ...one, start: 86_400_001, rate: '4 15 0.4 5 0' }),
+    ]
+    models.find = async () => facts()
+    const { rows } = (await act('usage', { days: 7 })) as { rows: Record<string, unknown>[] }
+    expect(rows).toMatchObject([
+      { day: 1, requests: 2, cost: 801, lastMs: 5, tokens: { input: 2, output: 4, cacheRead: 6, cacheWrite: 8 }, rate: { input: 4, above: 0 } },
+      { day: 1, requests: 1, rate: { input: 3, above: 0 } },
+      { day: 1, requests: 1, rate: null },
+      { day: 1, requests: 1, rate: { above: 272_000 } },
+      { day: 86_400_001, requests: 1, rate: { input: 4 } },
+    ])
+  })
+
+  it('keeps the name of someone taken off the list or whose share was deleted', async () => {
+    const [mia, lee] = [await join(), await join()]
+    await act('removePerson', { id: mia })
+    await act('deleteShare', { id: person(lee).share })
+    log = [row({ person: `invite:${mia}` }), row({ person: `invite:${lee}` })]
+    expect(await act('usage', { days: 7 })).toMatchObject({
+      rows: [{ person: mia, name: 'Mia', removed: true }, { person: lee, name: person(lee).name, removed: true }],
+    })
   })
 
   it('leaves out a model that never answered, and keeps one that failed after using tokens', async () => {

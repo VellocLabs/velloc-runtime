@@ -1,18 +1,22 @@
 /** Contract: amounts, dates and times of the sharing screens in the window's language (F-47). Times are unix seconds. */
 import { DAILY_ALLOWANCE_MAX } from '../../modelShare/sharer/limits'
 import { DEFAULT_PRICE, samePrice, type EffectivePrice, type ModelPrice } from '../../modelShare/bill/price'
+import type { SharedUsageRow } from '../../modelShare/sharer/usageRows'
 import type { TranslateFn } from '../i18n/translate'
 
 /** Allowances and limits are hundredths of a US cent. */
 export const UNITS_PER_DOLLAR = 10_000
 
-const dollars = (value: number, locale: string, maximumFractionDigits = 2): string =>
-  new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits }).format(value)
+const dollars = (value: number, locale: string, maximumFractionDigits = 2, minimumFractionDigits = 2): string =>
+  new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits, maximumFractionDigits }).format(value)
 
 export const money = (units: number, locale: string): string => dollars(units / UNITS_PER_DOLLAR, locale)
 
 /** To the hundredth of a cent, for what a few requests came to. */
 export const exactMoney = (units: number, locale: string): string => dollars(units / UNITS_PER_DOLLAR, locale, 4)
+
+/** The same, with all four decimals, so that a column of them lines up. */
+export const columnMoney = (units: number, locale: string): string => dollars(units / UNITS_PER_DOLLAR, locale, 4, 4)
 
 /** Without cents where there are none. */
 export const roundMoney = (units: number, locale: string): string =>
@@ -40,6 +44,14 @@ const amounts = ({ input, output }: EffectivePrice, locale: string) => ({ input:
 /** What a model is counted at. The unit is said once for the whole list. */
 export const priceLine = (price: ModelPrice, locale: string, t: TranslateFn): string => t('modelSharing.models.price', amounts(price, locale))
 
+/** The price a line of usage was counted at, with those of the cache where it was used. */
+export const countedAt = ({ rate, tokens }: Pick<SharedUsageRow, 'rate' | 'tokens'>, locale: string, t: TranslateFn): string | null =>
+  rate && [
+    t('modelSharing.models.price', amounts(rate, locale)),
+    ...(tokens.cacheRead > 0 ? [t('modelSharing.usage.priceCacheRead', { price: pricePer(rate.cacheRead, locale) })] : []),
+    ...(tokens.cacheWrite > 0 ? [t('modelSharing.usage.priceCacheWrite', { price: pricePer(rate.cacheWrite, locale) })] : []),
+  ].join(' · ')
+
 /** What else there is to say about it: that it is the lowest, and each length from which it is something else. */
 export const priceNotes = (price: ModelPrice, locale: string, t: TranslateFn): string[] => [
   ...(samePrice(price, DEFAULT_PRICE) ? [t('modelSharing.models.priceLowest')] : []),
@@ -56,9 +68,11 @@ export function day(at: number, now: number, locale: string): string {
   return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) }).format(date)
 }
 
-/** The time for today, the date for any other day. */
-export const dayOrClock = (at: number, now: number, locale: string): string =>
-  new Date(at * 1000).toDateString() === new Date(now * 1000).toDateString() ? clock(at, locale) : day(at, now, locale)
+/** The date, and the time to the minute in 24 hours, as in a table. */
+export function dayAndClock(at: number, now: number, locale: string): string {
+  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at * 1000)
+  return `${day(at, now, locale)} ${time}`
+}
 
 /** "2 hours ago"; the date once it is more than a week. */
 export function ago(at: number, now: number, locale: string): string {

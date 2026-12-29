@@ -61,7 +61,7 @@ import { createShareRequests, type ShareRequestLimits, type ShareRequestPorts, t
 import { randomBase64Url, type ShareStore } from './shareStore'
 import { SPOT_HOLD_MS } from './limits'
 import { endReply, fitSpots, releaseSpots, takeSpot, type SpotRules, type SpotTable } from './spots'
-import { dayEndOf, limitReached, usedPercentOf } from './spending'
+import { allowanceOn, dayEndOf, limitReached, usedPercentOf } from './spending'
 
 /**
  * Connections a minute that proved to be one person's, or to hold one invite,
@@ -213,18 +213,19 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     if (!credential) return undefined
     const standing = standingOf(store.state, credential, nowSeconds())
     const share = shareOf(store.state, credential.share)
+    const allowance = allowanceOn(credential, nowMs())
     return {
       sharerName: store.state.sharerName,
-      tier: credential.tier,
-      dailyAllowance: credential.dailyAllowance,
-      usedPercent: usedPercentOf(store.state, nowMs(), identityOf(credential), credential.dailyAllowance),
+      tier: allowance === credential.dailyAllowance ? credential.tier : 'custom',
+      // Today's with what was added: the consumer checks its bill against it.
+      dailyAllowance: allowance,
+      usedPercent: usedPercentOf(store.state, nowMs(), identityOf(credential), allowance),
       resetsAt: Math.floor(dayEndOf(nowMs()) / 1000),
       sharingEnds: credential.sharingEnds,
       // The person, their share, or its total limit reached: which of them it is stays here.
       paused: credential.paused || credential.billLost || !share || share.paused || limitReached(share),
-      awaitingApproval: standing === 'awaiting_approval',
       direct: store.state.direct && standing === 'usable',
-      models: standing === 'awaiting_approval' || !share ? [] : view.offer(share),
+      models: share ? view.offer(share) : [],
     }
   }
 
@@ -460,8 +461,8 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
           : { state, value: { ok: false as const, refusal: 'invite_invalid' as const } }
       })
       if (!redeemed.ok) return redeemed
-      const { id, knock, status } = redeemed.credential
-      return { ok: true, credentialId: id, knock: knock!, awaitingApproval: status === 'awaiting' }
+      const { id, knock } = redeemed.credential
+      return { ok: true, credentialId: id, knock: knock! }
     }
     const onMessage = (event: MessageEvent): void => {
       socket.removeEventListener('message', onMessage)

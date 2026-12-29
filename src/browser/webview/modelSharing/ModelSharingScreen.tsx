@@ -1,11 +1,12 @@
 /**
  * Contract: the sharing screen (F-47), in the conversation's place like the
- * Sessions page. While sharing is off only its header shows, with the switch.
+ * Sessions page. It shows the links and the people also while sharing is off.
  */
 import { XIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 
 import type { BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
@@ -13,29 +14,28 @@ import type { ModelSharingState } from '../../modelShare/modelSharingState'
 import { useT } from '../i18n'
 import { getSystemPrefs } from '../nexusBridgeActions'
 import type { SettingsSectionId } from '../settings/settingsNav'
-import { SettingsCard } from '../settings/SettingsSubpageLayout'
-import { DirectSwitch } from './DirectSwitch'
 import { Fold, useNow } from './parts'
 import { StartOverDialog } from './PersonDialogs'
 import { SharedGroup, type OpenShare } from './SharedGroup'
 import { sharingStatus, type SharingStatus } from './sharingStatus'
-import { MEANING_KEYS, SharingSwitch } from './SharingSwitch'
-import { UsageGroup } from './UsageGroup'
+import { MEANING_KEYS, MORE_MEANING_KEYS, SharingSwitch } from './SharingSwitch'
+import { RemovedUsage } from './UsageDetails'
 import { useModelSharing, useSharingAct, useSharingLinkUp, type ModelSharingConnection, type ModelSharingSource } from './useModelSharing'
 
 export type ModelSharingScreenProps = {
   source: ModelSharingSource
   transport: BrowserBridgeTransport
   onOpenSettings: (section: SettingsSectionId) => void
+  /** The model this person works with now; a new link starts with it. */
+  currentModel?: { providerId: string; modelId: string } | null
 }
 
-export function ModelSharingScreen({ source, transport, onOpenSettings }: ModelSharingScreenProps) {
+export function ModelSharingScreen({ source, transport, onOpenSettings, currentModel = null }: ModelSharingScreenProps) {
   const t = useT()
   const { conn, close } = source
   const state = useModelSharing(conn)
   const now = useNow()
   const titleRef = useRef<HTMLHeadingElement>(null)
-  const pageRef = useRef<HTMLDivElement>(null)
   const [openShare, setOpenShare] = useState<OpenShare>(null)
 
   useEffect(() => {
@@ -57,34 +57,23 @@ export function ModelSharingScreen({ source, transport, onOpenSettings }: ModelS
     event.preventDefault()
     close()
   }
-  const focusOn = (selector: string): void => {
-    const found = pageRef.current?.querySelector<HTMLElement>(selector)
-    found?.scrollIntoView({ block: 'center' })
-    found?.focus({ preventScroll: true })
-  }
-
-  const on = state?.on ?? false
-  useEffect(() => {
-    if (!on) setOpenShare(null)
-  }, [on])
-  const sharing = on ? (state?.sharing ?? null) : null
+  const sharing = state?.sharing ?? null
   return (
     <div
-      ref={pageRef}
       role="region"
       aria-labelledby="model-sharing-title"
       data-testid="model-sharing-screen"
       onKeyDown={onKeyDown}
       className="@container h-full min-w-0 flex-1 overflow-y-auto bg-background"
     >
-      <header className="sticky top-0 z-10 mx-auto w-full max-w-[860px] bg-background px-6">
-        <div className="flex flex-col gap-1 border-b py-4">
-          <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-10 mx-auto w-full max-w-[940px] bg-background px-7">
+        <div className="flex flex-col gap-1 border-b pt-[26px] pb-[18px]">
+          <div className="mb-1 flex items-center gap-3">
             <h1
               ref={titleRef}
               id="model-sharing-title"
               tabIndex={-1}
-              className="min-w-0 truncate font-semibold text-[22px] leading-tight tracking-tight outline-none"
+              className="min-w-0 truncate font-semibold text-[26px] leading-8 outline-none"
             >
               {t('modelSharing.title')}
             </h1>
@@ -114,14 +103,13 @@ export function ModelSharingScreen({ source, transport, onOpenSettings }: ModelS
               conn={conn}
               transport={transport}
               onOpenSettings={onOpenSettings}
-              onReview={() => focusOn('[data-awaiting] button')}
               onChangeLimit={id => setOpenShare({ id })}
             />
           ) : null}
         </div>
       </header>
       {state && sharing ? (
-        <div className="mx-auto flex w-full max-w-[860px] flex-col gap-8 px-6 py-6">
+        <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[30px] px-7 pt-[30px] pb-11">
           <SharedGroup
             sharing={sharing}
             on={state.on}
@@ -129,39 +117,51 @@ export function ModelSharingScreen({ source, transport, onOpenSettings }: ModelS
             now={now}
             openShare={openShare}
             setOpenShare={setOpenShare}
+            currentModel={currentModel}
             onOpenModels={() => {
               setOpenShare(null)
               onOpenSettings('models')
             }}
           />
-          <UsageGroup conn={conn} now={now} about={sharing.roster.map(person => person.lastUsedAt).join()} />
-          <Direct on={sharing.direct} conn={conn} />
-          <Fold title={t('modelSharing.howTitle')} testId="model-sharing-how">
-            <ul className="flex list-disc flex-col gap-2 ps-5 text-muted-foreground text-sm">
-              {[...MEANING_KEYS, 'modelSharing.howRelay' as const, 'modelSharing.howAllowance' as const].map(key => (
-                <li key={key}>{t(key)}</li>
-              ))}
-            </ul>
-          </Fold>
+          <div className="flex flex-col gap-1.5">
+            <RemovedUsage conn={conn} now={now} about={sharing.roster.map(person => person.id).join()} />
+            <Fold title={t('modelSharing.settingsTitle')} testId="model-sharing-settings">
+              <Direct on={sharing.direct} conn={conn} />
+            </Fold>
+            <Fold title={t('modelSharing.howTitle')} testId="model-sharing-how">
+              <ul className="flex list-disc flex-col gap-1.5 ps-[18px] text-muted-foreground text-sm">
+                {[...MEANING_KEYS, ...MORE_MEANING_KEYS].map(key => (
+                  <li key={key}>{t(key)}</li>
+                ))}
+              </ul>
+            </Fold>
+          </div>
         </div>
       ) : null}
     </div>
   )
 }
 
+/** The switch that lets their computers connect without the relay. */
 function Direct({ on, conn }: { on: boolean; conn: ModelSharingConnection }) {
   const t = useT()
   const { act, busy, failed } = useSharingAct(conn)
   return (
-    <SettingsCard className="px-4 py-3.5">
-      <DirectSwitch
-        on={on}
-        hint={t('modelSharing.directHint')}
+    <div className="flex items-start gap-2.5 py-2 text-sm" data-testid="shared-direct">
+      <Switch
+        checked={on}
         disabled={busy}
-        failed={failed !== null}
-        onChange={next => void act('setDirect', { on: next })}
+        onCheckedChange={next => void act('setDirect', { on: next })}
+        aria-labelledby="model-sharing-direct"
+        aria-describedby="model-sharing-direct-hint"
+        data-testid="shared-direct-switch"
       />
-    </SettingsCard>
+      <div className="min-w-0">
+        <div id="model-sharing-direct" className="font-semibold">{t('modelSharing.directLabel')}</div>
+        <p id="model-sharing-direct-hint" className="text-muted-foreground text-xs">{t('modelSharing.directHint')}</p>
+        {failed !== null ? <p role="alert" className="text-destructive text-xs">{t('modelSharing.actionFailed')}</p> : null}
+      </div>
+    </div>
   )
 }
 
@@ -193,14 +193,12 @@ function StatusLines({
   conn,
   transport,
   onOpenSettings,
-  onReview,
   onChangeLimit,
 }: {
   state: ModelSharingState
   conn: ModelSharingConnection
   transport: BrowserBridgeTransport
   onOpenSettings: (section: SettingsSectionId) => void
-  onReview: () => void
   onChangeLimit: (share: string) => void
 }) {
   const t = useT()
@@ -220,7 +218,6 @@ function StatusLines({
   const action =
     status.kind === 'unreadable' ? next('modelSharing.startOver.open', () => setStartingOver(true), 'model-sharing-start-over')
     : status.kind === 'failed' ? next('modelSharing.retryNow', () => void retry.act('setOn', { on: true }), 'model-sharing-start-again')
-    : status.kind === 'awaiting' ? next('modelSharing.review', onReview, 'model-sharing-review')
     : status.share !== undefined ? next('modelSharing.changeLimit', () => onChangeLimit(status.share!), 'model-sharing-change-limit')
     : status.kind === 'provider' ? next('modelSharing.openModels', () => onOpenSettings('models'), 'model-sharing-open-models')
     : null
@@ -233,9 +230,8 @@ function StatusLines({
         {next('modelSharing.openNetwork', () => onOpenSettings('network'), 'model-sharing-open-network')}
       </>
     ) : status.kind === 'unreadable' || status.kind === 'failed' ? null
-    : !state.on ? (
-      t('modelSharing.offReturnHint')
-    ) : inBackground === false ? (
+    : !state.on ? null
+    : inBackground === false ? (
       <>
         {t('modelSharing.backgroundOffHint')}
         {next('modelSharing.openGeneral', () => onOpenSettings('general'), 'model-sharing-open-general')}
@@ -257,7 +253,7 @@ function StatusLines({
       <span role="status" className="sr-only">
         {spoken}
       </span>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">{third}</div>
+      {third ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">{third}</div> : null}
       {startingOver ? <StartOverDialog conn={conn} onClose={() => setStartingOver(false)} /> : null}
     </>
   )

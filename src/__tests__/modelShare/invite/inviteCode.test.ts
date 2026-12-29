@@ -46,7 +46,6 @@ const sample = (snapshot: Partial<Invite['snapshot']> = {}): Invite => ({
     useBy: 1_800_000_000,
     sharingEnds: 0,
     places: 3,
-    needsApproval: false,
     asks: [],
     ...snapshot,
   },
@@ -99,7 +98,6 @@ describe('writeInvite', () => {
       useBy: 2 ** 40,
       sharingEnds: 2 ** 40,
       places: 8,
-      needsApproval: true,
       asks: ['system', 'device', 'country', 'ip'],
     })
     const written = await writeInvite(invite)
@@ -158,6 +156,14 @@ describe('writeInvite', () => {
 
 describe('readInvite, the exact form of the body', () => {
   const wire = JSON.stringify(inviteToWire(sample()))
+
+  it('reads one that asks for approval as one that does not, and writes it back as it was', async () => {
+    const asking = wire.replace('"ap":false', '"ap":true')
+    const read = await readInvite(await codeOfBody(asking), NOW)
+    if (read.result !== 'ok') throw new Error(read.result)
+    expect(read.invite.snapshot).toEqual(sample().snapshot)
+    expect(JSON.stringify(inviteToWire(read.invite))).toBe(asking)
+  })
 
   it('reads the exact form', async () => {
     expect((await readInvite(await codeOfBody(wire), NOW)).result).toBe('ok')

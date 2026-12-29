@@ -14,6 +14,7 @@ import { stateFilesOver } from '../stateFiles'
 import { createModelSource } from './modelSource'
 import { createRelayLink, type RelayLinkState } from './relayLink'
 import type { ModelSource } from './sharedModels'
+import { identityOf, type ShareState } from './shareState'
 import { createSharingActions } from './sharingActions'
 import { nextQuiet, sharerView, type SharerView } from './sharerView'
 import { dayEndOf, dayOf, dayStartOf, type Spending } from './spending'
@@ -67,6 +68,27 @@ export async function rebuildSpending(
   return { day: dayOf(nowMs), people }
 }
 
+/** The log answers for no longer range at once. */
+const LOG_RANGE_MS = 90 * 24 * 3600_000
+
+/** What the people whose `total` is not known used since they joined, by the usage log. */
+export async function rebuildTotals(
+  state: ShareState,
+  nowMs: number,
+  costs: (from: number, to: number) => Promise<readonly { person: string; costMicros: number }[]>,
+): Promise<ReadonlyMap<string, number>> {
+  const missing = state.credentials.filter(({ total }) => total === null)
+  const totals = new Map(missing.map(credential => [identityOf(credential), 0]))
+  const first = Math.min(...missing.map(({ joinedAt }) => joinedAt * 1000))
+  for (let to = nowMs + 1; to > first; to -= LOG_RANGE_MS) {
+    for (const { person, costMicros } of await costs(Math.max(first, to - LOG_RANGE_MS), to)) {
+      const sum = totals.get(person)
+      if (sum !== undefined) totals.set(person, sum + Math.ceil(costMicros))
+    }
+  }
+  return totals
+}
+
 export type SharerHalfDeps = {
   runtimeVersion: string
   log?(message: string): void
@@ -91,16 +113,29 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
   const store = await ShareStore.open(shareFilesOver(context))
   const send = modelPath(context)
   const hostPort = () => context().webUiBridge?.directBridge
+  const costs = async (from: number, to: number) => {
+    const answer = await readRequestLog(hostPort, usage => usage.query({ from, to, by: 'person' }))
+    return answer.by === 'person' ? answer.people : []
+  }
   if (store.state.spending === null) {
-    const spending = await rebuildSpending(Date.now(), async (from, to) => {
-      const answer = await readRequestLog(hostPort, usage => usage.query({ from, to, by: 'person' }))
-      return answer.by === 'person' ? answer.people : []
-    }).catch(error => {
+    const spending = await rebuildSpending(Date.now(), costs).catch(error => {
       log(`[modelShare] rebuilding the day's costs failed: ${String(error)}`)
       return null
     })
     // A record that could not be rebuilt stays missing, so the next start tries again.
     if (spending) await store.change(state => ({ state: { ...state, spending: state.spending ?? spending }, value: null }))
+  }
+  if (store.state.credentials.some(({ total }) => total === null)) {
+    const totals = await rebuildTotals(store.state, Date.now(), costs).catch(error => {
+      log(`[modelShare] rebuilding the people's totals failed: ${String(error)}`)
+      return null
+    })
+    if (totals) {
+      await store.change(state => ({
+        state: { ...state, credentials: state.credentials.map(one => ({ ...one, total: one.total ?? totals.get(identityOf(one)) ?? null })) },
+        value: null,
+      }))
+    }
   }
   const models = deps.models ?? createModelSource()
   let hub: SharingHub | null = null

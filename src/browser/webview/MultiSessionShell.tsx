@@ -51,6 +51,7 @@ import { ShellBackdrop, ShellThemeProviders } from './shellTheme'
 import { ThemeSwitchPanel } from './mods/ThemeSwitchPanel'
 import { useModAgentView } from './mods/useModAgentView'
 import { TopbarSearch } from './topbar/TopbarSearch'
+import { activeModelKey } from './activeModel'
 import { createConfiguredModelCatalog, orderCatalogProviders } from './modelCatalog'
 import {
   deriveSessionTabs,
@@ -1848,7 +1849,7 @@ export function MultiSessionShell({
         ) : null}
         {sharingPageOpen && sharingSource ? (
           <Suspense fallback={null}>
-            <ModelSharingScreen source={sharingSource} transport={hostBridgeTransport} onOpenSettings={handleOpenNexusSettings} />
+            <ModelSharingScreen source={sharingSource} transport={hostBridgeTransport} onOpenSettings={handleOpenNexusSettings} currentModel={activeModelKey(configuredActiveCatalog, topbarSelection)} />
           </Suspense>
         ) : null}
         {/* `contents` keeps PaneArea a flex child of the session area; hidden,

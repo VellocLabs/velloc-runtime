@@ -21,7 +21,6 @@ const KIND_OF: Record<Exclude<SharedFailure, 'context_too_long'>, SharedFailureK
   version_differs: 'version_mismatch',
   allowance_used: 'allowance_used_up',
   paused: 'paused',
-  awaiting_approval: 'awaiting_approval',
   revoked: 'stopped',
   expired: 'ended',
   model_not_shared: 'model_withdrawn',
@@ -88,8 +87,6 @@ export function statusOfFailure(failure: SharedFailure): SharedProviderStatus | 
       return 'allowance_used_up'
     case 'paused':
       return 'paused'
-    case 'awaiting_approval':
-      return 'awaiting_approval'
     case 'revoked':
       return 'stopped'
     case 'expired':
@@ -100,7 +97,6 @@ export function statusOfFailure(failure: SharedFailure): SharedProviderStatus | 
 }
 
 export function statusOfOffer(offer: ModelShareOffer): SharedProviderStatus {
-  if (offer.awaitingApproval) return 'awaiting_approval'
   if (offer.paused) return 'paused'
   return offer.usedPercent >= 100 ? 'allowance_used_up' : 'online'
 }

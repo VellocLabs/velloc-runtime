@@ -26,6 +26,15 @@ export function findActiveModel(
   return { provider, model }
 }
 
+/** The provider and the model that answer now: a row that follows a model line stands for the one it runs today. */
+export function activeModelKey(
+  catalog: BrowserLlmCatalog | null | undefined,
+  selection: BrowserLlmSelection | null | undefined,
+): { providerId: string; modelId: string } | null {
+  const active = findActiveModel(catalog, selection)
+  return active && { providerId: active.provider.id, modelId: active.model.entry?.resolvedId ?? active.model.id }
+}
+
 /**
  * What a surface names for the active model. A Latest entry names the model it runs today: the
  * trigger says what is answering, the row says it follows upgrades.

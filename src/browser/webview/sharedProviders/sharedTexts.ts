@@ -21,8 +21,6 @@ export function rowStatus(view: SharedProviderView, { t, locale, now }: Words): 
   if (view.checkedAt === null) return quiet(t('settings.models.shared.notChecked'))
   const when = ago(secondsOf(view.checkedAt), now, locale)
   switch (view.status) {
-    case 'awaiting_approval':
-      return quiet(t('settings.models.shared.waitingApproval', { name: view.sharerName }))
     case 'online':
     case 'allowance_used_up':
       return { tone: 'good', text: t('settings.models.shared.onlineChecked', { when }) }
@@ -39,7 +37,7 @@ export function rowStatus(view: SharedProviderView, { t, locale, now }: Words): 
 
 /** Whether the models on offer still say something: not before the place is taken, nor once it is gone. */
 export const showsModels = (view: SharedProviderView): boolean =>
-  !['waiting', 'awaiting_approval', 'stopped', 'ended', 'invite_used', 'invite_invalid', 'invite_lapsed'].includes(view.status)
+  !['waiting', 'stopped', 'ended', 'invite_used', 'invite_invalid', 'invite_lapsed'].includes(view.status)
 
 /** What is left of today, as far as the last check knows; null when it says nothing about now. */
 export function rowAllowance(view: SharedProviderView, { t, now }: Words): string | null {
@@ -64,8 +62,6 @@ export function stateCard(view: SharedProviderView, { t, locale, now }: Words): 
   switch (view.status) {
     case 'waiting':
       return quiet(t('settings.models.shared.statusWaiting', { name, date: useBy }))
-    case 'awaiting_approval':
-      return quiet(t('settings.models.shared.statusWaitingApproval', { name }))
     case 'online':
     case 'allowance_used_up':
       return { tone: 'good', text: t('settings.models.shared.statusOnline', { name }), replace: false }
@@ -144,7 +140,6 @@ export function endsSoon(view: SharedProviderView, { t, now }: Words): string | 
 export function addedText(added: { name: string; sharerName: string; status: SharedProviderView['status'] }, t: TranslateFn): string {
   const names = { name: added.name, sharer: added.sharerName }
   if (added.status === 'waiting') return t('settings.models.shared.addedWaiting', names)
-  if (added.status === 'awaiting_approval') return t('settings.models.shared.addedApproval', names)
   return t('settings.models.providerAdded', { name: added.name })
 }
 

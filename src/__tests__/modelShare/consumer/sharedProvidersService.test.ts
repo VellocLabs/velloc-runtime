@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createDeviceKeys } from '../../../browser/modelShare/consumer/deviceKeys'
 import { viewOf } from '../../../browser/modelShare/consumer/sharedProvidersState'
-import { approve, deleteShare, invitedBy, replaceDevice, revoke, setPaused } from '../../../browser/modelShare/sharer/people'
+import { deleteShare, invitedBy, replaceDevice, revoke } from '../../../browser/modelShare/sharer/people'
 import { inviteLinks } from '../../../browser/modelShare/sharer/sharingActions'
 import { quiet, until } from '../channel/harness'
-import { DAY, storedJson } from '../sharer/fixtures'
+import { DAY, setPaused, storedJson } from '../sharer/fixtures'
 import { MODEL_ROW, RELAY_BASE, addShared, consumerRig, sharerRig, type ConsumerRig, type SharerRig } from './rig'
 
 let sharer: SharerRig
@@ -116,10 +116,17 @@ describe('adding a provider from an invite', () => {
       const { link } = await sharer.invite({ asks: ['system', 'device'] })
       expect(await rig.service.preview(link)).toMatchObject({ cannotTell: ['device'] })
       expect(await rig.service.add(link, 'Ada', undefined, true, true)).toEqual({ ok: false, refusal: 'info_needed' })
-      sharer.relay.where = { ip: '203.0.113.7', country: 'XX' }
-      expect(await rig.service.add((await sharer.invite({ asks: ['country'] })).link, 'Ada', undefined, true, true))
-        .toEqual({ ok: false, refusal: 'info_needed' })
       expect(held()).toEqual([])
+      rig.service.dispose()
+    })
+
+    it.each([['XX'], ['T1'], [undefined]])('keeps nobody out whose country the relay cannot tell, once they agreed: %s', async country => {
+      const { rig, held } = await rigged()
+      sharer.relay.where = { ip: '203.0.113.7', ...(country && { country }) }
+      const { link } = await sharer.invite({ asks: ['system', 'country'] })
+      expect(await rig.service.add(link, 'Ada', undefined, true)).toEqual({ ok: false, refusal: 'info_not_agreed' })
+      expect(await rig.service.add(link, 'Ada', undefined, true, true)).toMatchObject({ ok: true })
+      expect(held()).toEqual([{ ...NOTHING, system, country: 'XX' }])
       rig.service.dispose()
     })
 
@@ -207,9 +214,9 @@ describe('adding a provider from an invite', () => {
   })
 
   it('shows what an invite says before anything is sent', async () => {
-    const { link } = await sharer.invite({ places: 3, needsApproval: true })
+    const { link } = await sharer.invite({ places: 3 })
     expect(await consumer.service.preview(link)).toMatchObject({
-      ok: true, sharerName: 'Sam', perDay: 30_000, nameNeeded: true, needsApproval: true, sameSharer: [],
+      ok: true, sharerName: 'Sam', perDay: 30_000, nameNeeded: true, sameSharer: [],
     })
     expect(sharer.relay.urls).toEqual([])
     expect(consumer.store.all()).toEqual([])
@@ -225,11 +232,9 @@ describe('adding a provider from an invite', () => {
     expect(sharer.hub.state().credentials[0]).toMatchObject({ name: 'Ada' })
   })
 
-  it('waits to be let in, and is online once it was', async () => {
-    const id = await addShared(sharer, consumer, { places: 2, needsApproval: true })
-    expect(only()).toMatchObject({ status: 'awaiting_approval' })
-    await sharer.hub.change(state => approve(state, only().credentialId!))
-    await until(() => expect(only().status).toBe('online'))
+  it('can be used as soon as it was added', async () => {
+    const id = await addShared(sharer, consumer, { places: 2 })
+    expect(only()).toMatchObject({ status: 'online' })
     expect(await consumer.service.check(id)).toEqual({ status: 'online' })
   })
 

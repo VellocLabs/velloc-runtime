@@ -35,10 +35,24 @@ export function useNow(): number {
   return now
 }
 
-export function Fold({ title, children, testId, className }: { title: string; children: ReactNode; testId?: string; className?: string }) {
+/** The one column of the sharer's dialogs. */
+export const DIALOG_CLASS = 'max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-[520px] grid-cols-[minmax(0,1fr)] gap-3.5 overflow-y-auto rounded-2xl p-5 [&_[data-slot=dialog-title]]:text-[17px] [&_[data-slot=dialog-title]]:leading-snug [&_[data-slot=dialog-header]]:text-start'
+
+export function Fold({ title, titleId, children, testId, className, open, onOpenChange }: {
+  title: string
+  /** Given, what is inside can be named by the title. */
+  titleId?: string
+  children: ReactNode
+  testId?: string
+  className?: string
+  /** Given, the reader opens and closes it. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+}) {
   return (
-    <Collapsible className={className}>
+    <Collapsible className={className} open={open} onOpenChange={onOpenChange}>
       <CollapsibleTrigger
+        id={titleId}
         className="group flex items-start gap-1.5 rounded-sm py-1 pe-1.5 text-start text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:focus-ring"
         data-testid={testId}
       >
@@ -50,24 +64,31 @@ export function Fold({ title, children, testId, className }: { title: string; ch
   )
 }
 
-/** How much of `limit` is used; full and over it, in the warning colour. `stacked` has the figure above the bar. */
-export function UseBar({ used, limit, text, title, stacked = false }: { used: number; limit: number; text: string; title?: string; stacked?: boolean }) {
+/** How much of `limit` is used; full and over it, in the warning colour. */
+export function UseBar({ used, limit, text }: { used: number; limit: number; text: string }) {
   const full = used >= limit
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <Meter used={used} limit={limit} text={text} className={cn('h-1.5 min-w-24 flex-1', full ? '[&>div]:bg-warning' : '[&>div]:bg-primary')} />
+      <span className={cn('text-xs tabular-nums', full ? 'text-warning' : 'text-muted-foreground')}>{text}</span>
+    </div>
+  )
+}
+
+/** The bar alone; `text` says it to a screen reader. */
+export function Meter({ used, limit, text, className }: { used: number; limit: number; text: string; className?: string }) {
   const share = limit > 0 ? Math.min(100, (used / limit) * 100) : 100
   return (
-    <div className={stacked ? 'flex flex-col-reverse gap-1.5' : 'flex flex-wrap items-center gap-x-3 gap-y-1'} title={title}>
-      <div
-        role="progressbar"
-        aria-label={text}
-        aria-valuemin={0}
-        aria-valuemax={limit}
-        aria-valuenow={Math.min(used, limit)}
-        aria-valuetext={text}
-        className={cn('h-1.5 overflow-hidden rounded-full bg-muted', !stacked && 'min-w-24 flex-1')}
-      >
-        <div className={cn('h-full rounded-full', full ? 'bg-warning' : 'bg-primary')} style={{ width: `${share}%` }} />
-      </div>
-      <span className={cn('text-xs tabular-nums', stacked && 'text-end', full ? 'text-warning' : 'text-muted-foreground')}>{text}</span>
+    <div
+      role="progressbar"
+      aria-label={text}
+      aria-valuemin={0}
+      aria-valuemax={limit}
+      aria-valuenow={Math.min(used, limit)}
+      aria-valuetext={text}
+      className={cn('overflow-hidden rounded-full bg-muted', className)}
+    >
+      <div className="h-full rounded-full" style={{ width: `${share}%` }} />
     </div>
   )
 }
@@ -113,16 +134,8 @@ export function ChoiceSelect({
   )
 }
 
-/** One of a few, all of them in view. The hint stands beside the label. */
-export function ChoicePills({
-  label,
-  hint,
-  value,
-  choices,
-  onChange,
-  testId,
-  children,
-}: {
+/** One of a few, all of them in view, side by side in one frame. */
+export function Segments({ label, hint, value, choices, onChange, testId, children }: {
   label: string
   hint: string | null
   value: string
@@ -135,24 +148,21 @@ export function ChoicePills({
   const id = useId()
   const hintId = useId()
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <span id={id} className="font-medium text-sm">{label}</span>
-        {hint ? <span id={hintId} className="text-muted-foreground text-xs">{hint}</span> : null}
-      </div>
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span id={id} className="font-semibold text-sm">{label}</span>
       <RadioGroupPrimitive.Root
         value={value}
         onValueChange={onChange}
         aria-labelledby={id}
         aria-describedby={hint ? hintId : undefined}
-        className="flex flex-wrap gap-1.5"
+        className="flex flex-wrap overflow-hidden rounded-lg border"
         data-testid={testId}
       >
         {choices.map(choice => (
           <RadioGroupPrimitive.Item
             key={choice.value}
             value={choice.value}
-            className="h-8 min-w-9 rounded-md border px-3 text-sm outline-none transition-colors hover:bg-highlight focus-visible:focus-ring data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground"
+            className="min-h-[30px] px-[11px] py-1 text-sm outline-none transition-colors hover:bg-highlight focus-visible:focus-ring data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground"
             data-testid={`${testId}-${choice.value}`}
           >
             {choice.label}
@@ -160,6 +170,7 @@ export function ChoicePills({
         ))}
       </RadioGroupPrimitive.Root>
       {children}
+      {hint ? <span id={hintId} className="text-muted-foreground text-xs">{hint}</span> : null}
     </div>
   )
 }

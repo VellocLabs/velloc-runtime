@@ -5,7 +5,6 @@ import { startConsumerHalf } from '../../../browser/modelShare/consumer/consumer
 import { createDeviceKeys, memoryDeviceKeyRecords } from '../../../browser/modelShare/consumer/deviceKeys'
 import type { AddOutcome } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import type { SharedProvidersHalf } from '../../../browser/modelShare/sharedProvidersGate'
-import { setPaused } from '../../../browser/modelShare/sharer/people'
 import { getProviderDefinition } from '../../../config/nexusModelConfig/providers'
 import { withModelProviders } from '../../../models/drivers/driverTransport'
 import { resetProviderUsage, cachedUsage } from '../../../models/drivers/providerUsageService'
@@ -21,7 +20,7 @@ import { runtimePeerInstances } from '../../../mods/provider/nouns/providerPeers
 import { normalizeSettings } from '../../../settings/settingsNormalize'
 import { resolveProviderTrust } from '../../../settings/providerTrust'
 import { until } from '../channel/harness'
-import { memoryFiles, textDelta, usageDelta, type MemoryFiles } from '../sharer/fixtures'
+import { memoryFiles, setPaused, textDelta, usageDelta, type MemoryFiles } from '../sharer/fixtures'
 import { MODEL_ROW, RELAY_BASE, sharerRig, type SharerRig } from './rig'
 
 let sharer: SharerRig

@@ -10,11 +10,11 @@ import {
 import { inPieces } from '../../../browser/modelShare/delta/requestPieces'
 import { signBill } from '../../../browser/modelShare/bill/bill'
 import { changeLedger } from '../../../browser/modelShare/sharer/ledger'
-import { changeShare, pauseShare } from '../../../browser/modelShare/sharer/people'
+import { changePerson, changeShare, pauseShare } from '../../../browser/modelShare/sharer/people'
 import type { ShareCredential, ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { addCost, spentToday } from '../../../browser/modelShare/sharer/spending'
 import {
-  sourceOf as models, at, credential, facts, fakeProvider, freshState, mint, must, shared, sharedModel, textDelta, usageDelta, NOW, type FakeProvider,
+  sourceOf as models, at, credential, facts, fakeProvider, freshState, mint, must, shared, sharedModel, midnightAfter, setPaused, textDelta, usageDelta, NOW, type FakeProvider,
 } from './fixtures'
 import type { ModelSource, SharableModel } from '../../../browser/modelShare/sharer/sharedModels'
 import type { ModelShareChunk, ModelShareReplyPart, ModelShareStreamStartReply } from '../../../browser/modelShare/wire'
@@ -138,7 +138,6 @@ describe('what is refused', () => {
     ['a revoked person', { status: 'revoked', endedAt: NOW }, 'revoked'],
     ['someone whose sharing ended', { sharingEnds: NOW - 1 }, 'expired'],
     ['a paused person', { paused: true }, 'paused'],
-    ['someone not let in yet', { status: 'awaiting' }, 'awaiting_approval'],
   ])('is %s', async (_who, patch, code) => {
     world = await setUp({ ada: patch as Partial<ShareCredential> })
     expect(refusal(await start())).toBe(code)
@@ -367,6 +366,61 @@ describe('running side by side', () => {
     await started()
     expect(refusal(await start())).toBe('busy')
     expect(world.provider.calls).toHaveLength(1)
+  })
+})
+
+describe('what one person may use', () => {
+  const edit = (change: Parameters<typeof changePerson>[3], now = NOW) => {
+    world.state = must(changePerson(world.state, at(now), world.ada.credentialId, change)).state
+  }
+  const use = (micros: number) => {
+    world.state = addCost(world.state, NOW * 1000 + passedMs, `invite:${world.ada.credentialId}`, micros)
+  }
+
+  it('is their own allowance from the next request on, also after the share was changed', async () => {
+    world = await setUp({ ada: { dailyAllowance: 200 } })
+    use(20_000)
+    expect(refusal(await start())).toBe('allowance_used')
+    edit({ allowance: 1_000 })
+    await started()
+    world.state = must(changeShare(world.state, at(NOW), world.share, { dailyAllowance: 1 })).state
+    await started()
+    expect(refusal(await start(world.bob))).toBe('allowance_used')
+    edit({ allowance: null })
+    expect(refusal(await start())).toBe('allowance_used')
+  })
+
+  it('is more once something was added for today, for several requests at a time no more than that', async () => {
+    world = await setUp({ ada: { dailyAllowance: 200 } })
+    use(20_000)
+    // Room for one reply of 8000 tokens at $2 a million, and not for two.
+    edit({ addForToday: 200 })
+    const answers = await Promise.all([start(), start()])
+    expect(answers.map(refusal).sort()).toEqual(['busy', null].sort())
+    expect(world.provider.calls).toHaveLength(1)
+  })
+
+  it('has lost what was added when midnight has passed, with a request still running', async () => {
+    world = await setUp({ ada: { dailyAllowance: 0 } })
+    edit({ addForToday: 10_000 })
+    const late = await started()
+    passedMs = (midnightAfter(NOW) - NOW) * 1000
+    expect(refusal(await start())).toBe('allowance_used')
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(1000, 500)], true)
+    await wholeOf(late)
+    await until(() => expect(world.rows).toHaveLength(1))
+    expect(world.state.credentials[0]!.total).toBe(2_000)
+    expect(refusal(await start())).toBe('allowance_used')
+  })
+
+  it('is nothing while they are stopped, and goes on where it was once they are let back in', async () => {
+    use(500)
+    world.state = must(setPaused(world.state, world.ada.credentialId, true)).state
+    expect(refusal(await start())).toBe('paused')
+    expect(refusal(await start(world.bob))).toBeNull()
+    world.state = must(setPaused(world.state, world.ada.credentialId, false)).state
+    expect(refusal(await start())).toBeNull()
+    expect(spent()).toBe(500)
   })
 })
 

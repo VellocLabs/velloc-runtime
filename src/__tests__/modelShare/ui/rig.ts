@@ -15,12 +15,12 @@ export const DOLLAR = 10_000
 
 export const person = (patch: Partial<PersonView> = {}): PersonView => ({
   id: 'p1', name: 'Dana', nameTyped: false, ownName: null, info: { system: null, country: null, ip: null }, infoTakenBack: false, billLost: false, sameComputer: [], isNew: false, share: 's1', standing: 'active', paused: false, using: false, way: null,
-  dailyAllowance: 3 * DOLLAR, usedToday: 0, lastUsedAt: 0, joinedAt: NOW - 2 * DAY, redeemedAt: NOW - 2 * DAY,
+  dailyAllowance: 3 * DOLLAR, ownAllowance: null, extraToday: 0, total: 0, usedToday: 0, lastUsedAt: 0, joinedAt: NOW - 2 * DAY, redeemedAt: NOW - 2 * DAY,
   endedAt: 0, invite: null, ...patch,
 })
 
 export const share = (patch: Partial<ShareView> = {}): ShareView => ({
-  id: 's1', label: 'Friends', places: 3, used: 1, needsApproval: true, tier: 'regular', dailyAllowance: 3 * DOLLAR,
+  id: 's1', label: 'Friends', places: 3, used: 1, total: 0, tier: 'regular', dailyAllowance: 3 * DOLLAR,
   sharingEnds: NOW + 30 * DAY, useBy: NOW + 5 * DAY, asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 50 * DOLLAR, spotCount: 8, paused: false,
   link: 'open', people: 3, ended: false, limitReached: false, spent: { used: 0, since: 0 }, usable: 1,
   models: [{ providerId: 'acme', modelId: 'acme-large-2031', highestTier: null }], ...patch,

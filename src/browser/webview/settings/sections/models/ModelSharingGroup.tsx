@@ -8,8 +8,8 @@ import { ModelSharingContext, useModelSharing, useSharingLinkUp, type ModelShari
 import { SettingsRow, SettingsSection } from "../../SettingsSubpageLayout";
 
 /**
- * Model sharing on the Models page (F-47): one switch, nothing else. Turning it
- * on leaves Settings for the sharing screen. Renders nothing off the beta
+ * Model sharing on the Models page (F-47): the switch, and the way to the
+ * sharing screen, on or off. Turning it on leaves Settings for the screen. Renders nothing off the beta
  * channel, for a remote client, or without the grant.
  */
 export function ModelSharingGroup() {
@@ -26,24 +26,10 @@ function Group({ source }: { source: ModelSharingSource }) {
   return (
     <SettingsSection title={t("settings.models.sharing.title")} testId="models-sharing">
       <SettingsRow
-        stacked
         label={t("settings.models.sharing.toggle")}
+        description={<span id={helpId}>{t(state.on ? "settings.models.sharing.helpOn" : "settings.models.sharing.helpOff")}</span>}
         control={
-          <SharingSwitch
-            state={state}
-            conn={source.conn}
-            label={t("settings.models.sharing.toggle")}
-            describedBy={helpId}
-            testId="models-sharing-switch"
-            onTurnedOn={source.open}
-          />
-        }
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p id={helpId} className="min-w-0 flex-1 basis-64 text-muted-foreground text-sm">
-            {t(state.on ? "settings.models.sharing.helpOn" : "settings.models.sharing.helpOff")}
-          </p>
-          {state.on ? (
+          <div className="flex items-center gap-3">
             <Button
               variant="outline"
               size="sm"
@@ -54,9 +40,17 @@ function Group({ source }: { source: ModelSharingSource }) {
             >
               {t("settings.models.sharing.open")}
             </Button>
-          ) : null}
-        </div>
-      </SettingsRow>
+            <SharingSwitch
+              state={state}
+              conn={source.conn}
+              label={t("settings.models.sharing.toggle")}
+              describedBy={helpId}
+              testId="models-sharing-switch"
+              onTurnedOn={source.open}
+            />
+          </div>
+        }
+      />
     </SettingsSection>
   );
 }

@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
-  changeShare, decline, deleteShare, forgetInfo, hide, markUsed, pauseShare, redeemPlace, replaceDevice, revoke, setPaused,
+  changePerson, changeShare, deleteShare, forgetInfo, leave, markUsed, pauseShare, redeemPlace, removePerson, replaceDevice, revoke,
 } from '../../../browser/modelShare/sharer/people'
 import { IN_USE_MS } from '../../../browser/modelShare/sharer/limits'
 import { nextQuiet, sharerView, type SharerView, type SharerViewInput } from '../../../browser/modelShare/sharer/sharerView'
 import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { addCost } from '../../../browser/modelShare/sharer/spending'
-import { DAY, NOW, at, deviceKeyText, freshState, must, shared, sharedModel } from './fixtures'
+import { DAY, NOW, at, deviceKeyText, freshState, must, setPaused, shared, sharedModel } from './fixtures'
 
 let state: ShareState
 beforeEach(async () => { state = await freshState() })
@@ -33,15 +33,15 @@ const standing = (id: string, nowMs = NOW * 1000) => look({ nowMs }).roster.find
 
 describe('the people list', () => {
   it('says where each person stands, and in which share', () => {
-    const team = share({ places: 3, needsApproval: true })
-    const [awaiting, declined] = [joinTo(team), joinTo(team)]
+    const team = share({ places: 3 })
+    const [here, left] = [joinTo(team), joinTo(team)]
     const pair = share({ places: 2 })
     const [active, stopped, ends] = [joinTo(pair), joinTo(pair), join({ sharingEnds: NOW + DAY })]
     state = must(revoke(state, at(NOW), stopped)).state
-    state = must(decline(state, at(NOW), declined)).state
-    expect([active, awaiting, stopped, declined].map(id => standing(id))).toEqual(['active', 'awaiting', 'revoked', 'declined'])
+    state = leave(state, NOW, left)
+    expect([active, here, stopped, left].map(id => standing(id))).toEqual(['active', 'active', 'revoked', 'left'])
     expect(standing(ends, (NOW + 2 * DAY) * 1000)).toBe('expired')
-    expect(look().roster.filter(person => person.share === team).map(({ id }) => id)).toEqual([awaiting, declined])
+    expect(look().roster.filter(person => person.share === team).map(({ id }) => id)).toEqual([here, left])
   })
 
   it('names the others who gave the same device code, and never the code', () => {
@@ -65,7 +65,7 @@ describe('the people list', () => {
     expect(JSON.stringify(look())).not.toContain(code)
     state = must(revoke(state, at(NOW), lee)).state
     expect(same()[0]).toEqual(['Mia', ['Lee']])
-    state = must(hide(state, NOW, lee)).state
+    state = must(removePerson(state, at(NOW), lee)).state
     expect(same()[0]).toEqual(['Mia', []])
   })
 
@@ -83,7 +83,7 @@ describe('the people list', () => {
 
   it('leaves out those taken off it', () => {
     const id = join()
-    state = must(hide(must(revoke(state, at(NOW), id)).state, NOW, id)).state
+    state = must(removePerson(state, at(NOW), id)).state
     expect(look().roster).toEqual([])
   })
 
@@ -92,6 +92,27 @@ describe('the people list', () => {
     state = addCost(state, NOW * 1000, `invite:${id}`, 21_050)
     expect(look()).toMatchObject({ roster: [{ usedToday: 210 }], shares: [{ spent: { used: 210, since: NOW } }] })
     expect(look({ nowMs: (NOW + DAY) * 1000 })).toMatchObject({ roster: [{ usedToday: 0 }], shares: [{ spent: { used: 210, since: NOW } }] })
+  })
+
+  it('shows an own allowance and what was added for today, which is gone the next day', () => {
+    const id = join()
+    expect(look().roster[0]).toMatchObject({ dailyAllowance: 30_000, ownAllowance: null, extraToday: 0 })
+    state = must(changePerson(state, at(NOW), id, { allowance: 100_000, addForToday: 5 })).state
+    expect(look().roster[0]).toMatchObject({ dailyAllowance: 100_005, ownAllowance: 100_000, extraToday: 5 })
+    expect(look({ nowMs: (NOW + DAY) * 1000 }).roster[0]).toMatchObject({ dailyAllowance: 100_000, extraToday: 0 })
+  })
+
+  it('sums what each person used on all days, and for a share also those taken off the list', () => {
+    const team = share({ places: 3 })
+    const [mia, lee] = [joinTo(team), joinTo(team, 'Lee')]
+    state = addCost(state, (NOW - DAY) * 1000, `invite:${mia}`, 1_000)
+    state = addCost(state, NOW * 1000, `invite:${mia}`, 2_000)
+    state = addCost(state, NOW * 1000, `invite:${lee}`, 500)
+    expect(look().roster.map(({ total }) => total)).toEqual([30, 5])
+    state = must(removePerson(state, at(NOW), lee)).state
+    expect(look()).toMatchObject({ roster: [{ total: 30 }], shares: [{ total: 35 }] })
+    state = { ...state, credentials: state.credentials.map(one => ({ ...one, total: null })) }
+    expect(look().roster[0]!.total).toBeNull()
   })
 
   it('counts everyone and every free place of each share, and nobody who was stopped', () => {
@@ -192,13 +213,12 @@ describe('what needs attention', () => {
   })
 
   it('comes most pressing first', () => {
-    const team = share({ places: 2, needsApproval: true, label: 'Team' })
-    const id = joinTo(team)
+    const team = share({ places: 2, label: 'Team' })
+    joinTo(team)
     state = must(changeShare(state, at(NOW), team, { totalLimit: 0 })).state
     const refusing = [{ id: 'acme', label: 'Acme' }]
     expect(look({ relay: 'unreachable', refusing }).attention).toEqual([
       { kind: 'relay' },
-      { kind: 'awaiting', id, name: 'Mia' },
       { kind: 'limit', id: team, label: 'Team' },
       { kind: 'provider', id: 'acme', label: 'Acme' },
     ])

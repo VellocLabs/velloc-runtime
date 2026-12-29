@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { forgetHostFactsForTesting, rememberHostFacts } from '../../browser/bridge/hostFacts'
-import { systemText, thisComputer } from '../../browser/modelShare/thisComputer'
+import { getProductName } from '../../branding/productName'
+import { osText, systemText, thisComputer } from '../../browser/modelShare/thisComputer'
 import { readRedeemRequest, readShareSystem } from '../../browser/modelShare/wire'
 import { deviceKeyText } from './sharer/fixtures'
 
@@ -18,6 +19,15 @@ it('is what the host says of its system, with the processor type', () => {
   expect(system).toMatchObject({ os: 'Ubuntu 26.04 LTS', arch: expect.any(String) })
   expect(systemText(system!)).toBe(`Ubuntu 26.04 LTS · ${system!.arch === 'x86_64' ? 'x64' : system!.arch}`)
   expect(systemText({ os: 'Ubuntu' })).toBe('Ubuntu')
+})
+
+it('has the version of the app when the host names it, and never one that is no version', () => {
+  rememberHostFacts({ osVersion: 'Ubuntu 26.04 LTS', appVersion: '1.155.3.80' })
+  const system = thisComputer()!
+  expect(system.version).toBe('1.155.3.80')
+  expect(systemText({ os: 'Ubuntu', version: system.version! })).toBe(`Ubuntu · ${getProductName()} 1.155.3.80`)
+  expect(osText(system)).not.toContain('1.155')
+  for (const version of ['1 <b>', '', 'x'.repeat(41), 7]) expect(readShareSystem({ os: 'Ubuntu', version })).toEqual({ os: 'Ubuntu' })
 })
 
 it.each<[unknown, object | null]>([
@@ -38,8 +48,8 @@ it('refuses no request for its system', () => {
   const device = { code: 'A'.repeat(43), source: 'tpm' }
   expect(readRedeemRequest(JSON.stringify({ deviceKey, device: { ...device, more: 1 } }))).toEqual({ deviceKey, device })
   const where = { country: 'NZ', ip: '2001:db8::7' }
-  expect(readRedeemRequest(JSON.stringify({ deviceKey, ...where }))).toEqual({ deviceKey, ...where })
-  for (const bad of [{ country: 'XX' }, { country: 'nz' }, { country: 'T1' }, { ip: 'example' }, { ip: 'abcd' }, { ip: `1.${'1'.repeat(45)}` }]) {
+  for (const told of [where, { country: 'XX' }]) expect(readRedeemRequest(JSON.stringify({ deviceKey, ...told }))).toEqual({ deviceKey, ...told })
+  for (const bad of [{ country: 'nz' }, { country: 'T1' }, { ip: 'example' }, { ip: 'abcd' }, { ip: `1.${'1'.repeat(45)}` }]) {
     expect(readRedeemRequest(JSON.stringify({ deviceKey, ...bad }))).toEqual({ deviceKey })
   }
   for (const bad of [{ ...device, source: 'serial' }, { ...device, code: 'AAAA' }, 'tpm']) {

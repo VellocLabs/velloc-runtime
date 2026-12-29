@@ -4,7 +4,7 @@ import { inviteLinks } from '../../../browser/modelShare/sharer/sharingActions'
 import {
   allowedTiers, choiceProblem, createSharedModelView, liveModel, modelsFrom, offerRow, priceOf, tierFor, withPrices, withoutRemovedProviders,
 } from '../../../browser/modelShare/sharer/sharedModels'
-import { rebuildSpending } from '../../../browser/modelShare/sharer/sharerHalf'
+import { rebuildSpending, rebuildTotals } from '../../../browser/modelShare/sharer/sharerHalf'
 import type { ShareRules, ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { DEFAULT_PRICE, addCost, costMicros, dayOf, limitReached, reserve, spentToday, usedPercentOf } from '../../../browser/modelShare/sharer/spending'
 import { readInvite } from '../../../browser/modelShare/invite/inviteCode'
@@ -247,6 +247,26 @@ describe('the two limits', () => {
     expect(new Date(asked[0]!).getHours()).toBe(0)
     expect(asked[1]).toBeGreaterThan(NOW_MS)
   })
+})
+
+it('sums what people used since they joined from a log that answers for 90 days at once', async () => {
+  const day = 24 * 3600
+  const made = shared(await freshState())
+  const [ada, bob] = [
+    credential(made.value.id, { total: null, joinedAt: NOW - 200 * day }), credential(made.value.id, { total: 5, joinedAt: NOW - 900 * day }),
+  ]
+  const asked: number[][] = []
+  const totals = await rebuildTotals({ ...made.state, credentials: [ada, bob] }, NOW_MS, async (from, to) => {
+    asked.push([from, to])
+    return [{ person: `invite:${ada.id}`, costMicros: 10.5 }, { person: `invite:${bob.id}`, costMicros: 1 }]
+  })
+  expect([...totals]).toEqual([[`invite:${ada.id}`, 33]])
+  expect(asked).toHaveLength(3)
+  expect(asked.at(-1)![0]).toBe((NOW - 200 * day) * 1000)
+  for (const [index, [from, to]] of asked.entries()) {
+    expect(to! - from!).toBeLessThanOrEqual(90 * day * 1000)
+    if (index > 0) expect(to).toBe(asked[index - 1]![0])
+  }
 })
 
 it('a link reads back as the invite it was made for', async () => {

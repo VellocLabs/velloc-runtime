@@ -142,6 +142,12 @@
       background-position: -100% 0;
     }
   }
+  /* The ground of the model sharing badge. */
+  --animate-sharing-breathe: sharing-breathe 2.4s ease-in-out infinite;
+  @keyframes sharing-breathe {
+    0%, 100% { transform: scale(1); opacity: 0.9; }
+    50% { transform: scale(1.7); opacity: 0; }
+  }
   /* The Radix Accordion's open / close slide (accordion.tsx names these). */
   --animate-accordion-down: accordion-down 0.2s ease-out;
   --animate-accordion-up: accordion-up 0.2s ease-out;

@@ -17,8 +17,8 @@ import { SHARE_NAME_MAX, type ModelShareOfferRow, type ShareTier } from '../wire
 import type { InsightPersonDay } from '../../../models/usage/requestLogInsights'
 import { readRateText } from '../bill/price'
 import {
-  approve, changeShare, createShare, decline, deleteShare, hide, invitedBy, markSeen, pauseShare, rename, replaceDevice, restartShare, revoke,
-  setPaused, shareOf, type Change, type ShareContext, type ShareDraft,
+  changePerson, changeShare, createShare, deleteShare, invitedBy, markSeen, pauseShare, removePerson, replaceDevice, restartShare,
+  shareOf, type Change, type PersonEdit, type ShareContext, type ShareDraft,
 } from './people'
 import { choiceProblem, modelsFrom, priceOf, withPrices, type ModelChoice, type ModelSource } from './sharedModels'
 import { identityOf, type SharedModel, type ShareInvite, type ShareState } from './shareState'
@@ -55,7 +55,7 @@ function fields(payload: unknown, keys: readonly string[]): Dict {
 
 type Kind = 'string' | 'number' | 'boolean'
 const DRAFT_KINDS = {
-  label: 'string', places: 'number', needsApproval: 'boolean', tier: 'string', dailyAllowance: 'number', sharingEnds: 'number',
+  label: 'string', places: 'number', tier: 'string', dailyAllowance: 'number', sharingEnds: 'number',
   effortCapped: 'boolean', windowLimit: 'number', totalLimit: 'number', spotCount: 'number',
 } as const satisfies Record<Exclude<keyof ShareDraft, 'asks'>, Kind>
 const TIERS: readonly unknown[] = ['light', 'regular', 'generous', 'custom'] satisfies ShareTier[]
@@ -111,7 +111,6 @@ export async function inviteLinks(
       useBy: invite.useBy,
       sharingEnds: invite.sharingEnds,
       places: invite.places,
-      needsApproval: invite.needsApproval,
       asks,
     },
   })
@@ -124,6 +123,16 @@ function readId(payload: unknown, more: Record<string, Kind> = {}): Dict & { id:
   return read as Dict & { id: string }
 }
 
+const EDIT_KINDS = { name: 'string', allowance: 'number', addForToday: 'number', paused: 'boolean' } as const satisfies Record<keyof PersonEdit, Kind>
+
+function readPersonEdit(payload: unknown): { id: string; edit: PersonEdit } {
+  const { id, ...edit } = fields(payload, ['id', ...Object.keys(EDIT_KINDS)])
+  const wellFormed = typeof id === 'string' && Object.entries(EDIT_KINDS).every(([key, kind]) =>
+    edit[key] === undefined || typeof edit[key] === kind || (key === 'allowance' && edit[key] === null))
+  if (!wellFormed) throw wireError('bad_payload', 'wants an id and what is to change about that person')
+  return { id, edit }
+}
+
 export function createSharingActions(ports: SharingActionPorts): (action: string, payload: unknown) => Promise<unknown> {
   const outcome = <T extends object | null>(changed: Change<T>): ({ ok: true } & object) | Refused =>
     changed.ok ? { ok: true, ...(changed.value ?? {}) } : { ok: false, reason: changed.reason }
@@ -132,12 +141,14 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
     if (!made.ok) return outcome(made)
     const invite = made.value
     const state = ports.state()
-    const share = state.credentials.find(({ id }) => id === invite.forCredential)?.share ?? invite.id
+    const person = state.credentials.find(({ id }) => id === invite.forCredential)
+    const share = person?.share ?? invite.id
+    const own = person?.ownAllowance ?? null
     return {
       ok: true,
       inviteId: invite.id,
       useBy: invite.useBy,
-      ...(await inviteLinks(state, invite, ports.offered(share), shareOf(state, share)?.asks ?? [], ports.longTermPublic)),
+      ...(await inviteLinks(state, own === null ? invite : { ...invite, dailyAllowance: own }, ports.offered(share), shareOf(state, share)?.asks ?? [], ports.longTermPublic)),
     }
   }
   const seconds = (): number => Math.floor(ports.now() / 1000)
@@ -153,20 +164,33 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
       if (!names.has(key)) names.set(key, (await ports.models.find(provider, model))?.displayName ?? model)
     }
     const people = new Map(ports.state().credentials.map(credential => [identityOf(credential), credential]))
-    return rows.map(row => {
+    const merged = new Map<string, SharedUsageRow & { micros: number }>()
+    for (const row of rows) {
       const person = people.get(row.person)
-      return {
+      const rate = readRateText(row.rate)
+      const modelName = names.get(JSON.stringify([row.provider, row.model]))!
+      const key = JSON.stringify([person?.id ?? null, row.start, modelName, rate])
+      const same = merged.get(key)
+      const micros = (same?.micros ?? 0) + row.costMicros
+      const { input = 0, output = 0, cacheRead = 0, cacheWrite = 0 } = same?.tokens ?? {}
+      merged.set(key, {
         person: person?.id ?? null,
         name: person?.name ?? null,
+        removed: person?.hidden !== false,
         day: row.start,
-        lastMs: row.lastMs,
-        modelName: names.get(JSON.stringify([row.provider, row.model]))!,
-        requests: row.requests - row.aborted - row.unanswered,
-        tokens: { input: row.inputTokens, output: row.outputTokens, cacheRead: row.cacheReadTokens, cacheWrite: row.cacheWriteTokens },
-        cost: Math.round(row.costMicros / MICROS_PER_UNIT),
-        rate: readRateText(row.rate),
-      }
-    })
+        lastMs: Math.max(same?.lastMs ?? 0, row.lastMs),
+        modelName,
+        requests: (same?.requests ?? 0) + row.requests - row.aborted - row.unanswered,
+        tokens: {
+          input: input + row.inputTokens, output: output + row.outputTokens,
+          cacheRead: cacheRead + row.cacheReadTokens, cacheWrite: cacheWrite + row.cacheWriteTokens,
+        },
+        cost: Math.round(micros / MICROS_PER_UNIT),
+        rate,
+        micros,
+      })
+    }
+    return Array.from(merged.values(), ({ micros: _micros, ...row }) => row)
   }
 
   return async (action, payload) => {
@@ -227,25 +251,13 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
         const { id } = readId(payload)
         return linksFor(await ports.change((state, ctx) => replaceDevice(state, ctx, id)))
       }
-      case 'pausePerson': {
-        const { id, paused } = readId(payload, { paused: 'boolean' })
-        return outcome(await ports.change(state => setPaused(state, id, paused as boolean)))
+      case 'changePerson': {
+        const { id, edit } = readPersonEdit(payload)
+        return outcome(await ports.change((state, ctx) => changePerson(state, ctx, id, edit)))
       }
-      case 'renamePerson': {
-        const { id, name } = readId(payload, { name: 'string' })
-        return outcome(await ports.change(state => rename(state, id, name as string)))
-      }
-      case 'answerPerson': {
-        const { id, allow } = readId(payload, { allow: 'boolean' })
-        return outcome(await ports.change((state, ctx) => (allow ? approve(state, id) : decline(state, ctx, id))))
-      }
-      case 'stopPerson': {
+      case 'removePerson': {
         const { id } = readId(payload)
-        return outcome(await ports.change((state, ctx) => revoke(state, ctx, id)))
-      }
-      case 'hidePerson': {
-        const { id } = readId(payload)
-        return outcome(await ports.change(state => hide(state, seconds(), id)))
+        return outcome(await ports.change((state, ctx) => removePerson(state, ctx, id)))
       }
       case 'markSeen': {
         fields(payload ?? {}, [])

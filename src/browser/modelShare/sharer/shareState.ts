@@ -26,8 +26,8 @@ const COST_MAX = Number.MAX_SAFE_INTEGER / 1024
 
 export type ShareKeyJwk = { kty: 'EC'; crv: 'P-256'; x: string; y: string; d: string }
 
-/** `awaiting`: redeemed, not yet approved. The last three have ended and never come back by themselves. */
-export type CredentialStatus = 'awaiting' | 'active' | 'revoked' | 'declined' | 'left'
+/** The last two have ended and never come back by themselves. */
+export type CredentialStatus = 'active' | 'revoked' | 'left'
 
 export type ShareCredential = {
   id: string
@@ -44,13 +44,19 @@ export type ShareCredential = {
   info: ShareInfo
   /** They had it deleted. */
   infoTakenBack: boolean
-  /** Joined without being let in one by one, and the sharer has not seen it yet. */
+  /** Joined, and the sharer has not seen it yet. */
   isNew: boolean
   /** The share this person belongs to; a later invite of their own keeps it. */
   share: string
   tier: ShareTier
-  /** Per day, in hundredths of a US cent. */
+  /** Per day, in hundredths of a US cent: what the share gives each of its people. */
   dailyAllowance: number
+  /** This person's own in its place, which a change of the share leaves alone; null: they have the share's. */
+  ownAllowance: number | null
+  /** On top of either on that one local day, `YYYY-MM-DD`. */
+  extra: { day: string; amount: number } | null
+  /** Millionths of a US dollar since they joined; null: not known, until it is read from the usage log. */
+  total: number | null
   status: CredentialStatus
   paused: boolean
   /** 0 means no end date. */
@@ -115,7 +121,6 @@ export type ShareInvite = {
   places: number
   /** Places redeemed. A place is never given back. */
   used: number
-  needsApproval: boolean
   tier: ShareTier
   dailyAllowance: number
   createdAt: number
@@ -170,7 +175,8 @@ const isTime = (value: unknown): value is number => isInt(value, 0, TIME_MAX)
 const isId = (value: unknown): value is string => isFixedBytes(value, 16)
 const isTier = (value: unknown): value is ShareTier =>
   value === 'light' || value === 'regular' || value === 'generous' || value === 'custom'
-const STATUSES: readonly unknown[] = ['awaiting', 'active', 'revoked', 'declined', 'left']
+const DAY = /^\d{4}-\d\d-\d\d$/
+const STATUSES: readonly unknown[] = ['active', 'revoked', 'left']
 
 function readKey(raw: unknown): ShareKeyJwk | null {
   if (!isDict(raw) || raw.kty !== 'EC' || raw.crv !== 'P-256') return null
@@ -187,14 +193,17 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
   if (!isId(id) || !isId(inviteId) || !isId(share) || !isDisplayText(name, SHARE_NAME_MAX) || !isTier(tier)) return null
   if (!isInt(dailyAllowance, 0, DAILY_ALLOWANCE_MAX) || !STATUSES.includes(status) || typeof paused !== 'boolean') return null
   if (!isTime(sharingEnds) || !isTime(joinedAt) || !isTime(endedAt)) return null
+  // Without it they would have the share's, which can be more than the sharer left them.
+  const ownAllowance = raw.ownAllowance ?? null
+  if (ownAllowance !== null && !isInt(ownAllowance, 0, DAILY_ALLOWANCE_MAX)) return null
   if ((deviceKey === null) !== (knock === null)) return null
   if (deviceKey !== null && !isDeviceKeyText(deviceKey)) return null
   if (knock !== null && !isId(knock)) return null
   const known = status as CredentialStatus
-  const ended = known !== 'active' && known !== 'awaiting'
+  const ended = known !== 'active'
   if (ended !== endedAt > 0) return null
   return {
-    id, kind: 'invite', inviteId, share, name, tier, dailyAllowance, status: known, paused, sharingEnds, joinedAt, endedAt,
+    id, kind: 'invite', inviteId, share, name, tier, dailyAllowance, ownAllowance, status: known, paused, sharingEnds, joinedAt, endedAt,
     // What the list shows and no access depends on; absent in a file written before there was a list.
     nameTyped: raw.nameTyped === true,
     ownName: isDisplayText(raw.ownName, SHARE_NAME_MAX) ? raw.ownName : null,
@@ -203,6 +212,8 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
     isNew: raw.isNew === true,
     redeemedAt: isTime(raw.redeemedAt) ? raw.redeemedAt : joinedAt,
     lastUsedAt: isTime(raw.lastUsedAt) ? raw.lastUsedAt : 0,
+    extra: readExtra(raw.extra),
+    total: isInt(raw.total, 0, COST_MAX) ? raw.total : null,
     hidden: raw.hidden === true && ended,
     deviceKey: deviceKey as string | null,
     knock,
@@ -214,10 +225,10 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
 
 export function readInviteRow(raw: unknown): ShareInvite | null {
   if (!isDict(raw)) return null
-  const { id, knock, redeemCode, label, places, used, needsApproval, tier, dailyAllowance, createdAt, useBy, sharingEnds, cancelled, forCredential } = raw
+  const { id, knock, redeemCode, label, places, used, tier, dailyAllowance, createdAt, useBy, sharingEnds, cancelled, forCredential } = raw
   if (!isId(id) || !isId(knock) || !isId(redeemCode) || !isDisplayText(label, SHARE_NAME_MAX)) return null
   if (!isInt(places, 1, PLACES_MAX) || !isInt(used, 0, places)) return null
-  if (typeof needsApproval !== 'boolean' || typeof cancelled !== 'boolean') return null
+  if (typeof cancelled !== 'boolean') return null
   if (!isTier(tier) || !isInt(dailyAllowance, 0, DAILY_ALLOWANCE_MAX)) return null
   if (!isTime(createdAt) || !isInt(useBy, 1, TIME_MAX) || !isTime(sharingEnds)) return null
   if (sharingEnds !== 0 && sharingEnds < useBy) return null
@@ -225,9 +236,15 @@ export function readInviteRow(raw: unknown): ShareInvite | null {
   const rules = forCredential === null ? readRules(raw.rules) : null
   if (forCredential === null && !rules) return null
   return {
-    id, knock, redeemCode, label, places, used, needsApproval, tier, dailyAllowance, createdAt, useBy, sharingEnds, cancelled,
+    id, knock, redeemCode, label, places, used, tier, dailyAllowance, createdAt, useBy, sharingEnds, cancelled,
     forCredential, rules,
   }
+}
+
+/** One that cannot be read is none, which gives nobody more. */
+function readExtra(raw: unknown): ShareCredential['extra'] {
+  if (!isDict(raw) || typeof raw.day !== 'string' || !DAY.test(raw.day) || !isInt(raw.amount, 1, DAILY_ALLOWANCE_MAX)) return null
+  return { day: raw.day, amount: raw.amount }
 }
 
 const isName = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 300
@@ -258,7 +275,7 @@ function readRules(raw: unknown): ShareRules | null {
 
 function readSpending(raw: unknown): Spending | null {
   if (!isDict(raw) || !isDict(raw.people)) return null
-  if (typeof raw.day !== 'string' || !/^(\d{4}-\d\d-\d\d)?$/.test(raw.day)) return null
+  if (typeof raw.day !== 'string' || (raw.day !== '' && !DAY.test(raw.day))) return null
   const people = Object.entries(raw.people)
   if (!people.every(([, cost]) => isInt(cost, 0, COST_MAX))) return null
   return { day: raw.day, people: Object.fromEntries(people) as Record<string, number> }

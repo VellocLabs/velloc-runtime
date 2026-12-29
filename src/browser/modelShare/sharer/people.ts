@@ -10,9 +10,10 @@
 import { isDisplayText, readAsks } from '../invite/inviteBody'
 import { isComplete, NO_SHARE_INFO, readShareInfo, SHARE_NAME_MAX, type RedeemRequest, type ShareRefusal, type ShareTier } from '../wire'
 import { DAILY_ALLOWANCE_MAX, INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, SHARES_MAX, WINDOW_LIMITS } from './limits'
+import { dayEndOf, dayOf, extraOn } from './spending'
 import { CLOSED_BILLS_MAX, PLACES_MAX, type SharedModel, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
 
-/** How long someone who was revoked or declined is still told so. */
+/** How long someone who was revoked is still told so. */
 export const ENDED_ANSWER_SECONDS = 24 * 3600
 /** The relay takes at most this many knock values for one sharer. */
 export const KNOCKS_MAX = 64
@@ -27,8 +28,7 @@ export type Change<T = null> =
 const refused = (reason: ChangeRefusal): { ok: false; reason: ChangeRefusal } => ({ ok: false, reason })
 const done = (state: ShareState): Change => ({ ok: true, state, value: null })
 
-export const hasEnded = (credential: ShareCredential): boolean =>
-  credential.status !== 'active' && credential.status !== 'awaiting'
+export const hasEnded = (credential: ShareCredential): boolean => credential.status !== 'active'
 
 export const isExpired = (credential: ShareCredential, now: number): boolean =>
   credential.sharingEnds !== 0 && now > credential.sharingEnds
@@ -41,16 +41,15 @@ export const shareOf = (state: ShareState, id: string): ShareRules | null =>
   state.invites.find(invite => invite.id === id)?.rules ?? null
 
 /** What a credential may do now. Ended comes before expired, and both before the two that keep a connection. */
-export type Standing = 'usable' | Extract<ShareRefusal, 'paused' | 'awaiting_approval' | 'revoked' | 'expired'>
+export type Standing = 'usable' | Extract<ShareRefusal, 'paused' | 'revoked' | 'expired'>
 
-/** Paused in person or with the whole share, let in already or not. */
+/** Paused in person or with the whole share. */
 const isHeld = (state: ShareState, credential: ShareCredential): boolean =>
   credential.paused || credential.billLost || shareOf(state, credential.share)?.paused !== false
 
 export function standingOf(state: ShareState, credential: ShareCredential, now: number): Standing {
   if (hasEnded(credential)) return 'revoked'
   if (isExpired(credential, now)) return 'expired'
-  if (credential.status === 'awaiting') return 'awaiting_approval'
   return isHeld(state, credential) ? 'paused' : 'usable'
 }
 
@@ -107,7 +106,6 @@ export type ShareDraft = {
   /** Its title. */
   label: string
   places: number
-  needsApproval: boolean
   tier: ShareTier
   dailyAllowance: number
   /** 0 means no end date. */
@@ -148,14 +146,13 @@ export function createShare(
 ): Change<ShareInvite> {
   if (!isDraft(draft, ctx.now) || draft.places > PEOPLE_LIMIT_MAX) return refused('bad_value')
   if (state.invites.filter(isLive).length >= SHARES_MAX) return refused('share_limit')
-  const { asks, effortCapped, windowLimit, totalLimit, spotCount, places, needsApproval, ...invite } = draft
+  const { asks, effortCapped, windowLimit, totalLimit, spotCount, places, ...invite } = draft
   const share: ShareInvite = {
     ...invite,
     ...freshLink(ctx, draft.sharingEnds),
     id: ctx.random(16),
     places,
     used: 0,
-    needsApproval: places > 1 && needsApproval,
     cancelled: false,
     forCredential: null,
     rules: { models, asks, effortCapped, windowLimit, totalLimit, spotCount, paused: false, spent: 0, since: 0 },
@@ -182,14 +179,14 @@ export function changeShare(state: ShareState, ctx: ShareContext, id: string, ed
   const share = liveShare(state, id)
   if (!share) return refused('not_found')
   const { models = share.rules.models, ...changed } = edit
-  const { label, places, needsApproval, tier, dailyAllowance, asks, effortCapped, windowLimit, totalLimit, spotCount } =
+  const { label, places, tier, dailyAllowance, asks, effortCapped, windowLimit, totalLimit, spotCount } =
     { ...share, ...share.rules, ...changed }
   const { sharingEnds } = edit
   const ends = sharingEnds ?? share.sharingEnds
   // The date in force may have passed; only a new one has to be ahead.
   if (!isDraft({ ...share, ...share.rules, ...changed, sharingEnds: sharingEnds ?? 0 }, ctx.now) || places < share.used) return refused('bad_value')
   const mine = state.credentials.filter(credential => credential.share === id)
-  const relink = places > share.places && mine.some(credential => credential.status === 'revoked' || credential.status === 'declined')
+  const relink = places > share.places && mine.some(credential => credential.status === 'revoked' || credential.paused)
   const next: ShareState = {
     ...state,
     invites: state.invites.map(invite => {
@@ -198,7 +195,6 @@ export function changeShare(state: ShareState, ctx: ShareContext, id: string, ed
           ...share,
           ...(relink ? freshLink(ctx, ends) : { useBy: sharingEnds === undefined ? share.useBy : useByOf(share.createdAt, ends) }),
           label, places, tier, dailyAllowance, sharingEnds: ends,
-          needsApproval: places > 1 && needsApproval,
           rules: { ...share.rules, models, asks, effortCapped, windowLimit, totalLimit, spotCount },
         }
       }
@@ -253,7 +249,7 @@ export function invitedBy(state: ShareState, ctx: ShareContext, id: string): Cha
 
 /**
  * A new one-place invite that redeems onto an existing person, ended or not.
- * Name, allowance and usage stay. The old computer's key and knock value are
+ * Name, allowance and usage stay; someone who was stopped can use the models again with it. The old computer's key and knock value are
  * gone from this moment, whether or not the invite is ever redeemed.
  */
 export function replaceDevice(state: ShareState, ctx: ShareContext, credentialId: string): Change<ShareInvite> {
@@ -268,7 +264,6 @@ export function replaceDevice(state: ShareState, ctx: ShareContext, credentialId
     label: credential.name,
     places: 1,
     used: 0,
-    needsApproval: false,
     tier,
     dailyAllowance,
     sharingEnds,
@@ -276,7 +271,7 @@ export function replaceDevice(state: ShareState, ctx: ShareContext, credentialId
     forCredential: credentialId,
     rules: null,
   }
-  const cleared = withCredential(withoutReplacements(state, credentialId), credentialId, { deviceKey: null, knock: null, ...withoutBill(credential) })
+  const cleared = withCredential(withoutReplacements(state, credentialId), credentialId, { deviceKey: null, knock: null, paused: false, ...withoutBill(credential) })
   const next = { ...cleared, invites: [...cleared.invites, invite] }
   if (!withinLimit(state, next, share.id, ctx.now)) return refused('people_limit')
   return { ok: true, state: next, value: invite }
@@ -349,7 +344,7 @@ export function redeemPlace(
       ...device,
       ...withoutBill(person),
       ownName: request.name ?? person.ownName,
-      status: hasEnded(person) ? 'active' : person.status,
+      status: 'active',
       endedAt: 0,
       hidden: false,
       sharingEnds: invite.sharingEnds,
@@ -366,11 +361,14 @@ export function redeemPlace(
     name: freeName(state, asked),
     nameTyped: request.name !== undefined,
     ownName: request.name ?? null,
-    isNew: !invite.needsApproval,
+    isNew: true,
     share: inviteId,
     tier: invite.tier,
     dailyAllowance: invite.dailyAllowance,
-    status: invite.needsApproval ? 'awaiting' : 'active',
+    ownAllowance: null,
+    extra: null,
+    total: 0,
+    status: 'active',
     paused: false,
     sharingEnds: invite.sharingEnds,
     joinedAt: ctx.now,
@@ -390,14 +388,7 @@ export function redeemPlace(
 
 // ---- people ------------------------------------------------------------------
 
-export function approve(state: ShareState, credentialId: string): Change {
-  const credential = credentialOf(state, credentialId)
-  if (!credential) return refused('not_found')
-  if (credential.status !== 'awaiting') return refused('wrong_state')
-  return done(withCredential(state, credentialId, { status: 'active' }))
-}
-
-function end(state: ShareState, now: number, credentialId: string, status: 'revoked' | 'declined' | 'left'): ShareState {
+function end(state: ShareState, now: number, credentialId: string, status: 'revoked' | 'left'): ShareState {
   return withCredential(withoutReplacements(state, credentialId), credentialId, { status, endedAt: now })
 }
 
@@ -407,17 +398,9 @@ function end(state: ShareState, now: number, credentialId: string, status: 'revo
  * place can be used for as long as that one. Also past its use-by time, which
  * a later end date can move.
  */
-function endFor(state: ShareState, ctx: ShareContext, { id, share }: ShareCredential, status: 'revoked' | 'declined'): ShareState {
-  const ended = end(state, ctx.now, id, status)
-  const invite = liveShare(ended, share)
-  return invite && invite.used < invite.places ? withInvite(ended, share, freshSecrets(ctx)) : ended
-}
-
-export function decline(state: ShareState, ctx: ShareContext, credentialId: string): Change {
-  const credential = credentialOf(state, credentialId)
-  if (!credential) return refused('not_found')
-  if (credential.status !== 'awaiting') return refused('wrong_state')
-  return done(endFor(state, ctx, credential, 'declined'))
+function withoutKnownLink(state: ShareState, ctx: ShareContext, { share }: ShareCredential): ShareState {
+  const invite = liveShare(state, share)
+  return invite && invite.used < invite.places ? withInvite(state, share, freshSecrets(ctx)) : state
 }
 
 /** Revoking someone who has ended only withdraws an invite made to bring them back. */
@@ -425,7 +408,7 @@ export function revoke(state: ShareState, ctx: ShareContext, credentialId: strin
   const credential = credentialOf(state, credentialId)
   if (!credential) return refused('not_found')
   if (hasEnded(credential)) return done(withoutReplacements(state, credentialId))
-  return done(endFor(state, ctx, credential, 'revoked'))
+  return done(withoutKnownLink(end(state, ctx.now, credentialId, 'revoked'), ctx, credential))
 }
 
 /** The person removed the shared provider on their own side. */
@@ -439,17 +422,35 @@ export function leave(state: ShareState, now: number, credentialId: string): Sha
 export const forgetInfo = (state: ShareState, credentialId: string): ShareState =>
   withCredential(state, credentialId, { info: NO_SHARE_INFO, infoTakenBack: true })
 
-export function setPaused(state: ShareState, credentialId: string, paused: boolean): Change {
-  const credential = credentialOf(state, credentialId)
-  if (!credential) return refused('not_found')
-  if (hasEnded(credential)) return refused('wrong_state')
-  return done(credential.paused === paused ? state : withCredential(state, credentialId, { paused }))
+/** What the sharer can change about one person; what is absent stays. */
+export type PersonEdit = {
+  name?: string
+  /** Null: the share's again. */
+  allowance?: number | null
+  /** Added to what was added for today already. */
+  addForToday?: number
+  /** Stopped, they are refused until they are let back in; their place stays theirs, and the link they know changes. */
+  paused?: boolean
 }
 
-export function rename(state: ShareState, credentialId: string, name: string): Change {
-  if (!credentialOf(state, credentialId)) return refused('not_found')
-  if (!isDisplayText(name, SHARE_NAME_MAX)) return refused('bad_value')
-  return done(withCredential(state, credentialId, { name, nameTyped: false }))
+/** All of it or nothing. Holds from their next request. */
+export function changePerson(state: ShareState, ctx: ShareContext, credentialId: string, edit: PersonEdit): Change {
+  const credential = credentialOf(state, credentialId)
+  if (!credential || credential.hidden) return refused('not_found')
+  const { name, allowance, addForToday, paused } = edit
+  if (hasEnded(credential) && (allowance !== undefined || addForToday !== undefined || paused !== undefined)) return refused('wrong_state')
+  if (name !== undefined && !isDisplayText(name, SHARE_NAME_MAX)) return refused('bad_value')
+  if (allowance !== undefined && allowance !== null && !isAllowance(allowance)) return refused('bad_value')
+  const nowMs = ctx.now * 1000
+  const added = extraOn(credential, nowMs) + (addForToday ?? 0)
+  if (addForToday !== undefined && (!(addForToday > 0) || !isAllowance(added))) return refused('bad_value')
+  const known = paused === true && !credential.paused ? withoutKnownLink(state, ctx, credential) : state
+  return done(withCredential(known, credentialId, {
+    ...(name !== undefined && name !== credential.name ? { name, nameTyped: false } : {}),
+    ...(allowance !== undefined ? { ownAllowance: allowance } : {}),
+    ...(addForToday !== undefined ? { extra: { day: dayOf(nowMs), amount: added } } : {}),
+    ...(paused !== undefined ? { paused } : {}),
+  }))
 }
 
 const isAllowance = (value: number): boolean => Number.isInteger(value) && value >= 0 && value <= DAILY_ALLOWANCE_MAX
@@ -467,13 +468,10 @@ export const markSeen = (state: ShareState): ShareState =>
     ? { ...state, credentials: state.credentials.map(credential => (credential.isNew ? { ...credential, isNew: false } : credential)) }
     : state
 
-/** Takes someone whose access is over off the list. An expired person can then no longer be brought back by a new end date. */
-export function hide(state: ShareState, now: number, credentialId: string): Change {
-  const credential = credentialOf(state, credentialId)
-  if (!credential) return refused('not_found')
-  if (counts(credential, now) || openReplacement(state, credentialId, now)) return refused('wrong_state')
-  const ended = hasEnded(credential) ? withoutReplacements(state, credentialId) : end(state, now, credentialId, 'revoked')
-  return done(withCredential(ended, credentialId, { hidden: true, isNew: false, info: NO_SHARE_INFO }))
+/** Ends what they may use, for good, and takes them off the list. The row stays for what the usage log says of them. */
+export function removePerson(state: ShareState, ctx: ShareContext, credentialId: string): Change {
+  const ended = revoke(state, ctx, credentialId)
+  return ended.ok ? done(withCredential(ended.state, credentialId, { hidden: true, isNew: false, info: NO_SHARE_INFO })) : ended
 }
 
 // ---- what follows from a state -------------------------------------------------
@@ -511,6 +509,8 @@ export function nextDeadline(state: ShareState, now: number): number | null {
     ...state.invites.filter(invite => !invite.cancelled).map(invite => invite.useBy),
     ...state.credentials.map(credential =>
       hasEnded(credential) ? credential.endedAt + ENDED_ANSWER_SECONDS : credential.sharingEnds),
+    // Midnight takes what was added for the day.
+    ...(state.credentials.some(credential => extraOn(credential, now * 1000) > 0) ? [Math.floor(dayEndOf(now * 1000) / 1000) - 1] : []),
   ].filter(moment => moment >= now && moment > 0)
   // Each of these still holds during its last second.
   return moments.length === 0 ? null : Math.min(...moments) + 1

@@ -6,7 +6,8 @@
  * hundredths of a US cent. A day is one of this machine's local calendar.
  */
 import { DEFAULT_PRICE, MICROS_PER_UNIT, costMicros, rateOf, rateText, type EffectivePrice, type ModelPrice, type SharePrice, type TokenCounts } from '../bill/price'
-import { identityOf, type ShareRules, type ShareState } from './shareState'
+import { DAILY_ALLOWANCE_MAX } from './limits'
+import { identityOf, type ShareCredential, type ShareRules, type ShareState } from './shareState'
 
 export { DEFAULT_PRICE, MICROS_PER_UNIT, costMicros, rateOf, rateText, type EffectivePrice, type ModelPrice, type SharePrice, type TokenCounts }
 
@@ -34,6 +35,14 @@ export function dayStartOf(nowMs: number, daysBefore = 0): number {
 /** The local midnight that ends the day `nowMs` is in, in ms. */
 export const dayEndOf = (nowMs: number): number => dayStartOf(nowMs, -1)
 
+/** What was added for the day `nowMs` is in; nothing from the midnight that ends it. */
+export const extraOn = ({ extra }: Pick<ShareCredential, 'extra'>, nowMs: number): number =>
+  extra?.day === dayOf(nowMs) ? extra.amount : 0
+
+/** What a person may use on the day `nowMs` is in, and the one figure every limit of theirs is held against. */
+export const allowanceOn = (person: Pick<ShareCredential, 'dailyAllowance' | 'ownAllowance' | 'extra'>, nowMs: number): number =>
+  Math.min(DAILY_ALLOWANCE_MAX, (person.ownAllowance ?? person.dailyAllowance) + extraOn(person, nowMs))
+
 /** Null spending (its record was lost) reads as none. */
 export function spentToday(state: Pick<ShareState, 'spending'>, nowMs: number): (identity: string) => number {
   const { day, people } = state.spending ?? NO_SPENDING
@@ -41,7 +50,7 @@ export function spentToday(state: Pick<ShareState, 'spending'>, nowMs: number): 
   return identity => (Object.prototype.hasOwnProperty.call(current, identity) ? current[identity]! : 0)
 }
 
-/** Counted for the person's day and for their share. */
+/** Counted for the person's day, for all their days and for their share. */
 export function addCost(state: ShareState, nowMs: number, identity: string, micros: number): ShareState {
   if (!(micros > 0)) return state
   const spending = state.spending ?? NO_SPENDING
@@ -55,6 +64,8 @@ export function addCost(state: ShareState, nowMs: number, identity: string, micr
       invite.id === share && invite.rules
         ? { ...invite, rules: { ...invite.rules, spent: invite.rules.spent + micros, since: invite.rules.since || Math.floor(nowMs / 1000) } }
         : invite),
+    credentials: state.credentials.map(credential =>
+      credential.total !== null && identityOf(credential) === identity ? { ...credential, total: credential.total + micros } : credential),
   }
 }
 

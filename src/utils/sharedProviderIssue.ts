@@ -12,7 +12,6 @@ const ISSUE_KIND: Record<SharedFailureKind, ProviderConnectivityIssueKind> = {
   sharer_offline: 'network',
   relay_unreachable: 'network',
   version_mismatch: 'configuration',
-  awaiting_approval: 'configuration',
   stopped: 'configuration',
   ended: 'configuration',
   too_large: 'configuration',
@@ -69,8 +68,6 @@ export function sharedFailureCard({ kind, at, model }: SharedProviderFailure): S
       return card('allowanceUsedUp', 'choose_model', at === undefined ? 'summaryNoTime' : 'summary')
     case 'paused':
       return card('paused', 'choose_model')
-    case 'awaiting_approval':
-      return card('awaitingApproval', 'retry')
     case 'stopped':
       return card('stopped', 'open_settings')
     case 'bill_disputed':

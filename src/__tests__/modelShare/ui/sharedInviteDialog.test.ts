@@ -19,7 +19,7 @@ afterEach(() => {
 const catalog = { providers: [{ id: SHARED_ID, label: 'Sam', iconSvg: '', enabled: true, models: [] }] } as unknown as BrowserLlmCatalog
 const readable: Extract<InvitePreview, { ok: true }> = {
   ok: true, sharerName: 'Kim', modelNames: ['Acme Small'], modelCount: 1, perDay: DOLLAR, useBy: NOW + DAY, sharingEnds: NOW + 9 * DAY,
-  nameNeeded: false, needsApproval: false, asks: [], cannotTell: [], sameSharer: [],
+  nameNeeded: false, asks: [], cannotTell: [], sameSharer: [],
 }
 const link = (seq: number, code: string, preview: InvitePreview = readable): ArrivedInvite => ({ seq, text: `vshare1.${code}`, preview })
 const field = (id: string) => screen.getByTestId(id) as HTMLInputElement

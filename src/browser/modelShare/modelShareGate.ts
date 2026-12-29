@@ -44,7 +44,7 @@ export type ModelShareHalf = {
 /** The `modelSharing.*` actions only a running half can answer. */
 export const HALF_ACTIONS = [
   'listModels', 'createShare', 'changeShare', 'pauseShare', 'restartShare', 'deleteShare', 'inviteLink',
-  'pausePerson', 'renamePerson', 'answerPerson', 'stopPerson', 'hidePerson', 'inviteAgain', 'markSeen',
+  'changePerson', 'removePerson', 'inviteAgain', 'markSeen',
   'usage', 'setDirect', 'retryRelay', 'copyText',
 ] as const
 

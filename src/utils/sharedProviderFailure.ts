@@ -8,7 +8,6 @@ export const SHARED_FAILURE_KINDS = [
   'version_mismatch',
   'allowance_used_up',
   'paused',
-  'awaiting_approval',
   'stopped',
   'ended',
   'model_withdrawn',

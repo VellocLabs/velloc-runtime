@@ -12,16 +12,13 @@ import { Switch } from '@/components/ui/switch'
 import type { ModelSharingState } from '../../modelShare/modelSharingState'
 import { useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
+import { DIALOG_CLASS, Fold } from './parts'
 import { useSharingAct, useSharingLinkUp, type ModelSharingConnection } from './useModelSharing'
 
-/** What sharing means for the person who shares; the screen shows it too. */
-export const MEANING_KEYS: readonly MessageKey[] = [
-  'modelSharing.howAccount',
-  'modelSharing.howReach',
-  'modelSharing.howRateLimits',
-  'modelSharing.howRunning',
-  'modelSharing.howContent',
-  'modelSharing.howDirect',
+/** What sharing means for the person who shares; the screen shows all of it too. */
+export const MEANING_KEYS: readonly MessageKey[] = ['modelSharing.howAccount', 'modelSharing.howReach', 'modelSharing.howRunning']
+export const MORE_MEANING_KEYS: readonly MessageKey[] = [
+  'modelSharing.howRateLimits', 'modelSharing.howContent', 'modelSharing.howDirect', 'modelSharing.howRelay',
 ]
 
 export function SharingSwitch({
@@ -84,7 +81,7 @@ export function SharingSwitch({
       ) : null}
       <Dialog open={asking !== null} onOpenChange={open => (open ? undefined : setAsking(null))}>
         <DialogContent
-          className={asking === 'on' ? 'max-h-[90vh] max-w-lg overflow-y-auto' : undefined}
+          {...(asking === 'on' ? { 'aria-describedby': undefined, className: DIALOG_CLASS } : {})}
           data-testid={`model-sharing-confirm-${asking ?? 'none'}`}
           onCloseAutoFocus={event => {
             event.preventDefault()
@@ -95,14 +92,18 @@ export function SharingSwitch({
             <>
               <DialogHeader>
                 <DialogTitle>{t('modelSharing.confirmEnableTitle')}</DialogTitle>
-                <DialogDescription>{t('modelSharing.confirmEnableIntro')}</DialogDescription>
               </DialogHeader>
-              <ul className="flex list-disc flex-col gap-2 ps-5 text-sm">
+              <ul className="flex list-disc flex-col gap-1.5 ps-[18px] text-sm">
                 {MEANING_KEYS.map(key => (
                   <li key={key}>{t(key)}</li>
                 ))}
               </ul>
-              <p className="font-medium text-sm">{t('modelSharing.confirmEnableNote')}</p>
+              <Fold title={t('modelSharing.learnMore')} testId="model-sharing-learn-more">
+                <ul className="flex list-disc flex-col gap-1.5 ps-[18px] text-muted-foreground text-xs">
+                  {MORE_MEANING_KEYS.map(key => <li key={key}>{t(key)}</li>)}
+                </ul>
+              </Fold>
+              <p className="font-semibold text-sm">{t('modelSharing.confirmEnableNote')}</p>
               <DialogFooter>
                 {cancel}
                 <Button size="sm" onClick={() => void turn(true)} data-testid="model-sharing-confirm">

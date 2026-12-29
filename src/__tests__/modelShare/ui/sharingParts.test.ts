@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type { SharedUsageRow } from '../../../browser/modelShare/sharer/usageRows'
 import { createTranslate } from '../../../browser/webview/i18n/translate'
 import { nameProblem } from '../../../browser/webview/modelSharing/ShareDialog'
-import { ago, dayOrClock, listed, money, unitsOf } from '../../../browser/webview/modelSharing/sharingFormat'
-import { usageByPerson } from '../../../browser/webview/modelSharing/UsageGroup'
+import { ago, columnMoney, day, dayAndClock, listed, money, unitsOf } from '../../../browser/webview/modelSharing/sharingFormat'
+import { usageByPerson } from '../../../browser/webview/modelSharing/UsageDetails'
 import { DAY, NOW } from './rig'
 
 const t = createTranslate('en')
@@ -19,6 +19,7 @@ describe('amounts', () => {
     expect([unitsOf('2.5'), unitsOf(' 2,50 '), unitsOf('0.01')]).toEqual([25_000, 25_000, 100])
     for (const typed of ['', '0', '-1', 'ten', '1e3', '1,000', '1.000', '0.001', '100000']) expect(unitsOf(typed)).toBeNull()
     expect(money(25_000, 'en')).toBe('$2.50')
+    expect(columnMoney(90, 'en')).toBe('$0.0090')
   })
 })
 
@@ -26,7 +27,13 @@ describe('dates', () => {
   it('says how long ago, and the date once that is more than a week', () => {
     expect(ago(NOW - 7_300, NOW, 'en')).toBe('2 hours ago')
     expect(ago(NOW + 5, NOW, 'en')).toBe('now')
-    expect(ago(NOW - 20 * DAY, NOW, 'en')).toBe(dayOrClock(NOW - 20 * DAY, NOW, 'en'))
+    expect(ago(NOW - 20 * DAY, NOW, 'en')).toBe(day(NOW - 20 * DAY, NOW, 'en'))
+  })
+
+  it('says a day with its time, and the year only when it is another one', () => {
+    const at = (...parts: [number, number, number, number, number]) => new Date(...parts).getTime() / 1000
+    expect(dayAndClock(at(2031, 11, 20, 14, 32), at(2031, 11, 28, 0, 0), 'en')).toBe('Dec 20 14:32')
+    expect(dayAndClock(at(2030, 11, 20, 0, 5), at(2031, 11, 28, 0, 0), 'en')).toBe('Dec 20, 2030 00:05')
   })
 })
 
@@ -42,7 +49,7 @@ describe('names', () => {
 
 describe('the usage table', () => {
   const row = (patch: Partial<SharedUsageRow>): SharedUsageRow => ({
-    person: 'p1', name: 'Dana', day: NOW * 1000, lastMs: NOW * 1000, modelName: 'Acme Large', requests: 1,
+    person: 'p1', name: 'Dana', removed: false, day: NOW * 1000, lastMs: NOW * 1000, modelName: 'Acme Large', requests: 1,
     tokens: { input: 10, output: 1, cacheRead: 5, cacheWrite: 0 }, cost: 100, rate: null, ...patch,
   })
 

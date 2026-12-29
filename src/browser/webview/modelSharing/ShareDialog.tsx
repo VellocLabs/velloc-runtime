@@ -1,10 +1,16 @@
-/** Contract: the dialog that makes a share or changes one (F-47). The link of a new one is copied at once. */
-import { useId, useState } from 'react'
+/**
+ * Contract: the dialog that makes an invite link or changes one (F-47). Models,
+ * people and the daily allowance are in view; the rest has a value already and
+ * is under More options.
+ */
+import { ChevronDownIcon, InfoIcon } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { cn } from '@/lib/utils'
 
 import { isDisplayText, SHARE_ASKS, type ShareAsk } from '../../modelShare/invite/inviteBody'
 import { INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, PLACES_DEFAULT, SPOT_HOLD_MS, WINDOW_LIMIT_DEFAULT, WINDOW_LIMITS } from '../../modelShare/sharer/limits'
@@ -15,90 +21,20 @@ import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
 import type { TranslateFn } from '../i18n/translate'
 import { TIER_AMOUNTS } from './allowance'
+import { AmountSegments, NAMED_TIERS, TypedAmount, draftOf, unitsIn, useDailyPresets, type Preset } from './amounts'
 import { ASK_TEXTS, askNames } from './askTexts'
-import { Hint, NameField } from './fields'
+import { Hint } from './fields'
+import { IconMark } from './IconMark'
 import { InviteLinkView, type InviteLinkAnswer } from './InviteLink'
 import { ModelPicker } from './ModelPicker'
-import { ActFailure, ChoicePills, Fold } from './parts'
+import { ActFailure, ChoiceSelect, DIALOG_CLASS, Fold, Segments, type Choice } from './parts'
 import { useNameDraft } from './proposedName'
-import { compact, day, roundMoney, typedAmount, UNITS_PER_DOLLAR, unitsOf } from './sharingFormat'
+import { compact, day, roundMoney, UNITS_PER_DOLLAR } from './sharingFormat'
 import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
-import { FieldPair, Panes, WideDialogContent } from './WideDialog'
 
 const DAY_SECONDS = 86_400
-
-// ---- amounts -------------------------------------------------------------------
-
-type AmountDraft = { pick: string; custom: string }
-type Preset = { value: string; units: number; label: string }
-
-const draftOf = (presets: readonly Preset[], units: number): AmountDraft => ({
-  pick: presets.find(preset => preset.units === units)?.value ?? 'custom',
-  custom: typedAmount(units),
-})
-const unitsIn = (presets: readonly Preset[], { pick, custom }: AmountDraft): number | null =>
-  presets.find(preset => preset.value === pick)?.units ?? unitsOf(custom)
-
-/** An amount picked from round ones, or typed in the field that then follows. */
-function AmountChoice({
-  label,
-  customLabel,
-  hint,
-  presets,
-  draft,
-  onChange,
-  testId,
-}: {
-  label: string
-  customLabel: string
-  hint: string
-  presets: readonly Preset[]
-  draft: AmountDraft
-  onChange: (draft: AmountDraft) => void
-  testId: string
-}) {
-  const t = useT()
-  const errorId = useId()
-  const wrong = draft.pick === 'custom' && unitsOf(draft.custom) === null
-  return (
-    <ChoicePills
-      label={label}
-      hint={hint}
-      value={draft.pick}
-      testId={testId}
-      choices={[
-        ...presets.map(({ value, label: text }) => ({ value, label: text })),
-        { value: 'custom', label: t('modelSharing.limits.custom') },
-      ]}
-      onChange={pick => onChange({ ...draft, pick })}
-    >
-      {draft.pick === 'custom' ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <label className="flex items-center gap-2 text-sm">
-            {customLabel}
-            <Input
-              inputMode="decimal"
-              autoComplete="off"
-              className="h-8 w-28"
-              value={draft.custom}
-              onChange={event => onChange({ ...draft, custom: event.target.value })}
-              aria-invalid={wrong}
-              aria-describedby={wrong ? errorId : undefined}
-              data-testid={`${testId}-amount`}
-            />
-          </label>
-          {wrong ? <p id={errorId} role="alert" className="text-destructive text-xs">{t('modelSharing.limits.customInvalid')}</p> : null}
-        </div>
-      ) : null}
-    </ChoicePills>
-  )
-}
-
-const NAMED_TIERS = ['light', 'regular', 'generous'] as const
 const TOTAL_PRESETS = [25, 50, 100, 250]
 
-const dailyPresets = (locale: string): Preset[] =>
-  NAMED_TIERS.map(tier => ({ value: tier, units: TIER_AMOUNTS[tier], label: roundMoney(TIER_AMOUNTS[tier], locale) }))
 const totalPresets = (locale: string): Preset[] =>
   TOTAL_PRESETS.map(dollars => {
     const units = dollars * UNITS_PER_DOLLAR
@@ -114,10 +50,10 @@ export function nameProblem(name: string, taken: readonly string[], t: Translate
   return taken.includes(name) ? t(takenKey, { name }) : null
 }
 
-/** The first numbered title that no share has yet. */
+/** The first title that no share has: the plain one, then those with a number from 2. */
 function freeTitle(shares: readonly ShareView[], t: TranslateFn): string {
   for (let number = 1; ; number++) {
-    const title = t('modelSharing.invite.titleDefault', { number })
+    const title = number === 1 ? t('modelSharing.invite.titleFirst') : t('modelSharing.invite.titleDefault', { number })
     if (shares.every(share => share.label !== title)) return title
   }
 }
@@ -140,6 +76,7 @@ export function ShareDialog({
   sharing,
   conn,
   now,
+  currentModel,
   onOpenModels,
   onClose,
 }: {
@@ -150,6 +87,8 @@ export function ShareDialog({
   sharing: SharerView
   conn: ModelSharingConnection
   now: number
+  /** Ticked from the start in a new one. */
+  currentModel: { providerId: string; modelId: string } | null
   onOpenModels: () => void
   onClose: () => void
 }) {
@@ -158,7 +97,7 @@ export function ShareDialog({
   const { act, failed } = useSharingAct(conn)
   /** From the press until it was refused or its link is shown. */
   const [submitting, setSubmitting] = useState(false)
-  const daily = dailyPresets(locale)
+  const daily = useDailyPresets()
   const total = totalPresets(locale)
   const [title, setTitle] = useState(() => share?.label ?? freeTitle(sharing.shares, t))
   const [models, setModels] = useState<ModelChoice[]>(share?.models ?? [])
@@ -174,12 +113,15 @@ export function ShareDialog({
   const [ends, setEnds] = useState<string>(share && !extend ? 'keep' : '30')
   const [effortCapped, setEffortCapped] = useState(share?.effortCapped ?? true)
   const [windowLimit, setWindowLimit] = useState(share?.windowLimit ?? WINDOW_LIMIT_DEFAULT)
-  const [asks, setAsks] = useState<readonly ShareAsk[]>(share?.asks ?? ['system'])
+  const [asks, setAsks] = useState<readonly ShareAsk[]>(share?.asks ?? ['system', 'country'])
   const [atOnce, setAtOnce] = useState(share?.spotCount ?? PEOPLE_LIMIT_MAX)
   const [from, setFrom, leaveFrom] = useNameDraft(sharing.sharerName)
   const [made, setMade] = useState<InviteLinkAnswer | null>(null)
-  const effortId = useId()
-  const asksId = useId()
+  /** It was pressed with something missing, which is said from then on. */
+  const [tried, setTried] = useState(false)
+  // What the sharer comes to change in an existing one is mostly there.
+  const [moreOpen, setMoreOpen] = useState(share !== null)
+  const [asksOpen, setAsksOpen] = useState(false)
 
   const several = places > 1
   const spotCount = Math.min(atOnce, places, PEOPLE_LIMIT_MAX)
@@ -193,17 +135,18 @@ export function ShareDialog({
   const totalLimit = unitsIn(total, limit)
   const missing: MessageKey | null = label === '' ? 'modelSharing.invite.needsTitle'
     : share === null && sharer === '' ? 'modelSharing.invite.needsName'
-    : models.length === 0 ? 'modelSharing.invite.needsModel'
     : null
-  const ready = missing === null && !problem && dailyAllowance !== null && totalLimit !== null && !submitting &&
-    (share !== null || !sharerProblem)
+  const hiddenProblem = missing !== null || problem !== null || (share === null && sharerProblem !== null) || totalLimit === null
 
   const save = async (): Promise<void> => {
-    if (!ready) return
+    if (submitting) return
+    setTried(true)
+    if (hiddenProblem) setMoreOpen(true)
+    if (hiddenProblem || models.length === 0 || dailyAllowance === null || totalLimit === null) return
     setSubmitting(true)
-    await send().finally(() => setSubmitting(false))
+    await send(dailyAllowance, totalLimit).finally(() => setSubmitting(false))
   }
-  const send = async (): Promise<void> => {
+  const send = async (dailyAllowance: number, totalLimit: number): Promise<void> => {
     const sharingEnds = endOfDay(Number(ends))
     const tier: ShareTier = NAMED_TIERS.find(name => name === allowance.pick) ?? 'custom'
     const rules = {
@@ -216,81 +159,52 @@ export function ShareDialog({
       if (await act('changeShare', { id: share.id, ...rules })) onClose()
       return
     }
-    const answer = await act<InviteLinkAnswer>('createShare', { sharerName: sharer, needsApproval: false, ...rules })
+    const answer = await act<InviteLinkAnswer>('createShare', { sharerName: sharer, ...rules })
     if (answer) setMade(answer)
   }
   const testId = share ? 'model-sharing-edit-dialog' : 'model-sharing-invite-dialog'
   if (made) {
     return (
       <Dialog open onOpenChange={open => (open ? undefined : onClose())}>
-        <DialogContent className="max-w-xl" data-testid={testId}>
+        <DialogContent className={DIALOG_CLASS} data-testid={testId}>
           <InviteLinkView made={made} places={places} from={sharer} conn={conn} now={now} onDone={onClose} />
         </DialogContent>
       </Dialog>
     )
   }
-  const titleField = (
-    <NameField
-      label={t('modelSharing.invite.titleLabel')}
-      hint={t('modelSharing.invite.titleHint')}
-      placeholder={t('modelSharing.invite.titlePlaceholder')}
-      value={title}
-      onChange={setTitle}
-      problem={problem}
-      testId="model-sharing-invite-name"
-    />
-  )
   return (
     <Dialog open onOpenChange={open => (open ? undefined : onClose())}>
-      <WideDialogContent
-        {...(share ? {} : { 'aria-describedby': undefined })}
-        data-testid={testId}
-        panes
-        onSubmit={() => void save()}
-        header={
+      <DialogContent {...(share ? {} : { 'aria-describedby': undefined })} className={DIALOG_CLASS} data-testid={testId}>
+        <form
+          className="flex min-w-0 flex-col gap-3.5"
+          onSubmit={event => {
+            event.preventDefault()
+            void save()
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{t(share ? 'modelSharing.edit.title' : 'modelSharing.invite.title')}</DialogTitle>
             {share ? <DialogDescription>{t('modelSharing.edit.appliesNext')}</DialogDescription> : null}
           </DialogHeader>
-        }
-        footer={
-          <>
-            <div className="me-auto min-w-0 text-muted-foreground text-sm" data-testid="model-sharing-missing">
-              {failed !== null ? <ActFailure failed={failed} /> : missing ? t(missing) : null}
-            </div>
-            <Button type="button" variant="outline" size="sm" onClick={onClose}>
-              {t('modelSharing.cancel')}
-            </Button>
-            <Button type="submit" size="sm" disabled={!ready} data-testid={share ? 'model-sharing-edit-save' : 'model-sharing-invite-create'}>
-              {t(share ? 'modelSharing.save' : 'modelSharing.invite.create')}
-            </Button>
-          </>
-        }
-      >
-        <Panes side={<ModelPicker conn={conn} share={share?.id} chosen={models} onChange={setModels} effortCapped={effortCapped} onOpenModels={onOpenModels} />}>
-          {share ? titleField : (
-            <FieldPair>
-              {titleField}
-              <NameField
-                label={t('modelSharing.invite.fromLabel')}
-                hint={t('modelSharing.invite.fromHint')}
-                value={from}
-                onChange={setFrom}
-                onBlur={leaveFrom}
-                problem={sharerProblem}
-                testId="model-sharing-invite-from"
-              />
-            </FieldPair>
-          )}
-          <ChoicePills
+          <ModelPicker
+            conn={conn}
+            share={share?.id}
+            suggested={currentModel}
+            missing={tried && models.length === 0}
+            chosen={models}
+            onChange={setModels}
+            effortCapped={effortCapped}
+            onOpenModels={onOpenModels}
+          />
+          <Segments
             label={t('modelSharing.invite.placesLabel')}
-            hint={null}
+            hint={t('modelSharing.invite.placesHint')}
             value={String(places)}
             testId="model-sharing-places"
-            choices={numbered(range.least, range.most)}
+            choices={share ? numbered(range.least, range.most) : NEW_PLACES.map(count => ({ value: String(count), label: String(count) }))}
             onChange={picked => setPlaces(Number(picked))}
           />
-          <AmountChoice
+          <AmountSegments
             label={t('modelSharing.invite.allowanceLabel')}
             customLabel={t('modelSharing.limits.customLabel')}
             hint={t('modelSharing.invite.allowanceHint')}
@@ -299,117 +213,209 @@ export function ShareDialog({
             onChange={setAllowance}
             testId="model-sharing-allowance"
           />
-          <AmountChoice
-            label={t('modelSharing.limits.total')}
-            customLabel={t('modelSharing.limits.totalCustomLabel')}
-            hint={t('modelSharing.limits.totalDescription')}
-            presets={total}
-            draft={limit}
-            onChange={setLimit}
-            testId="model-sharing-total"
-          />
-          <ChoicePills
-            label={t('modelSharing.limits.window')}
-            hint={t('modelSharing.limits.windowDescription')}
-            value={String(windowLimit)}
-            testId="model-sharing-window"
-            choices={WINDOW_LIMITS.map(tokens => ({
-              value: String(tokens),
-              // Written 400K in every language, as model makers do.
-              label: tokens === 0 ? t('modelSharing.limits.windowOwn') : compact(tokens, 'en'),
-            }))}
-            onChange={picked => setWindowLimit(Number(picked))}
-          />
-          <ChoicePills
-            label={t('modelSharing.invite.endsLabel')}
-            hint={share ? null : t('modelSharing.invite.endsHint', { count: INVITE_USE_BY_SECONDS / DAY_SECONDS })}
-            value={ends}
-            testId="model-sharing-ends"
-            choices={[
-              ...(share
-                ? [{
-                    value: 'keep',
-                    label: t(share.ended ? 'modelSharing.people.statusEnded' : 'modelSharing.edit.endsKeep', { date: day(share.sharingEnds, now, locale) }),
-                  }]
-                : []),
-              ...END_DAYS.map(days => ({ value: days, label: t('modelSharing.invite.endsInDays', { count: Number(days) }) })),
-            ]}
-            onChange={setEnds}
-          />
-          <Fold
-            title={t('modelSharing.asks.title', { items: asks.length > 0 ? askNames(asks, t) : t('modelSharing.asks.none') })}
-            testId="model-sharing-asks"
-          >
-            <div className="flex flex-col gap-5">
-              <Hint>{t(share ? 'modelSharing.asks.editHint' : 'modelSharing.asks.hint')}</Hint>
-              {SHARE_ASKS.map(ask => (
-                <Toggle
-                  key={ask}
-                  id={`${asksId}-${ask}`}
-                  label={t(ASK_TEXTS[ask].name)}
-                  checked={asks.includes(ask)}
-                  onChange={on => setAsks(SHARE_ASKS.filter(one => (one === ask ? on : asks.includes(one))))}
-                  hint={t(ASK_TEXTS[ask].hint)}
-                  testId={`model-sharing-ask-${ask}`}
-                />
-              ))}
-            </div>
-          </Fold>
-          <Fold title={t('modelSharing.invite.more')} testId="model-sharing-more">
-            <div className="flex flex-col gap-5">
-              <Toggle
-                id={effortId}
-                label={t('modelSharing.limits.effortCap')}
-                checked={effortCapped}
-                onChange={setEffortCapped}
-                hint={t('modelSharing.limits.effortCapDescription')}
-                testId="model-sharing-effort-cap"
+          <Fold title={t('modelSharing.invite.more')} testId="model-sharing-more" open={moreOpen} onOpenChange={setMoreOpen}>
+            <div className="divide-y divide-border/60 rounded-[14px] border">
+              <NameOption
+                label={t('modelSharing.invite.titleLabel')}
+                value={title}
+                onChange={setTitle}
+                problem={problem ?? (tried && label === '' ? t('modelSharing.invite.needsTitle') : null)}
+                testId="model-sharing-invite-name"
               />
+              {share ? null : (
+                <NameOption
+                  label={t('modelSharing.invite.fromLabel')}
+                  value={from}
+                  onChange={setFrom}
+                  onBlur={leaveFrom}
+                  problem={sharerProblem ?? (tried && sharer === '' ? t('modelSharing.invite.needsName') : null)}
+                  testId="model-sharing-invite-from"
+                />
+              )}
+              <PickOption
+                label={t('modelSharing.limits.total')}
+                about={t('modelSharing.limits.totalDescription')}
+                value={limit.pick}
+                choices={[...total, { value: 'custom', label: t('modelSharing.limits.custom') }]}
+                onChange={pick => setLimit({ ...limit, pick })}
+                testId="model-sharing-total"
+              >
+                {limit.pick === 'custom'
+                  ? <TypedAmount label={t('modelSharing.limits.totalCustomLabel')} draft={limit} onChange={setLimit} testId="model-sharing-total" />
+                  : null}
+              </PickOption>
+              <PickOption
+                label={t('modelSharing.invite.endsLabel')}
+                about={share ? null : t('modelSharing.invite.endsHint', { count: INVITE_USE_BY_SECONDS / DAY_SECONDS })}
+                value={ends}
+                choices={[
+                  ...(share
+                    ? [{
+                        value: 'keep',
+                        label: t(share.ended ? 'modelSharing.people.statusEnded' : 'modelSharing.edit.endsKeep', { date: day(share.sharingEnds, now, locale) }),
+                      }]
+                    : []),
+                  ...END_DAYS.map(days => ({ value: days, label: t('modelSharing.invite.endsInDays', { count: Number(days) }) })),
+                ]}
+                onChange={setEnds}
+                testId="model-sharing-ends"
+              />
+              <PickOption
+                label={t('modelSharing.limits.window')}
+                about={t('modelSharing.limits.windowDescription')}
+                value={String(windowLimit)}
+                choices={WINDOW_LIMITS.map(tokens => ({
+                  value: String(tokens),
+                  // Written 400K in every language, as model makers do.
+                  label: tokens === 0 ? t('modelSharing.limits.windowOwn') : compact(tokens, 'en'),
+                }))}
+                onChange={picked => setWindowLimit(Number(picked))}
+                testId="model-sharing-window"
+              />
+              <Option
+                label={t('modelSharing.asks.title')}
+                control={
+                  <button
+                    type="button"
+                    aria-expanded={asksOpen}
+                    aria-label={t('modelSharing.asks.title')}
+                    aria-describedby="model-sharing-asked"
+                    onClick={() => setAsksOpen(!asksOpen)}
+                    className="flex items-center gap-1.5 rounded-sm text-end text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:focus-ring"
+                    data-testid="model-sharing-asks"
+                  >
+                    <span id="model-sharing-asked">{asks.length > 0 ? askNames(asks, t) : t('modelSharing.asks.none')}</span>
+                    <ChevronDownIcon aria-hidden className={cn('size-4 shrink-0 opacity-60 transition-transform', asksOpen && 'rotate-180')} />
+                  </button>
+                }
+              >
+                {asksOpen ? (
+                  <div className="flex flex-col gap-3 pt-1">
+                    <Hint>{t(share ? 'modelSharing.asks.editHint' : 'modelSharing.asks.hint')}</Hint>
+                    {SHARE_ASKS.map(ask => (
+                      <div key={ask} className="flex items-start justify-between gap-4">
+                        <div className="min-w-0">
+                          <div className="text-sm">{t(ASK_TEXTS[ask].name)}</div>
+                          <p id={`model-sharing-ask-${ask}`} className="text-muted-foreground text-xs">{t(ASK_TEXTS[ask].hint)}</p>
+                        </div>
+                        <Switch
+                          checked={asks.includes(ask)}
+                          onCheckedChange={on => setAsks(SHARE_ASKS.filter(one => (one === ask ? on : asks.includes(one))))}
+                          aria-label={t(ASK_TEXTS[ask].name)}
+                          aria-describedby={`model-sharing-ask-${ask}`}
+                          data-testid={`model-sharing-ask-${ask}`}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </Option>
               {several ? (
-                <ChoicePills
+                <PickOption
                   label={t('modelSharing.limits.using')}
-                  hint={t('modelSharing.limits.usingDescription', { minutes: SPOT_HOLD_MS / 60_000 })}
+                  about={t('modelSharing.limits.usingDescription', { minutes: SPOT_HOLD_MS / 60_000 })}
                   value={String(spotCount)}
-                  testId="model-sharing-spots"
                   choices={numbered(1, Math.min(places, PEOPLE_LIMIT_MAX))}
                   onChange={count => setAtOnce(Number(count))}
+                  testId="model-sharing-spots"
                 />
               ) : null}
+              <Option
+                label={t('modelSharing.limits.effortCap')}
+                about={t('modelSharing.limits.effortCapDescription')}
+                control={
+                  <Switch
+                    checked={effortCapped}
+                    onCheckedChange={setEffortCapped}
+                    aria-label={t('modelSharing.limits.effortCap')}
+                    data-testid="model-sharing-effort-cap"
+                  />
+                }
+              />
             </div>
           </Fold>
-        </Panes>
-      </WideDialogContent>
+          <ActFailure failed={failed} />
+          <DialogFooter>
+            <Button type="button" variant="outline" size="sm" onClick={onClose}>
+              {t('modelSharing.cancel')}
+            </Button>
+            <Button type="submit" size="sm" disabled={submitting} data-testid={share ? 'model-sharing-edit-save' : 'model-sharing-invite-create'}>
+              {t(share ? 'modelSharing.save' : 'modelSharing.invite.create')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
     </Dialog>
   )
 }
 
+/** For how many people a new link can be. */
+const NEW_PLACES = [1, 3, 5, PEOPLE_LIMIT_MAX]
+
 const numbered = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, index) => ({ value: String(from + index), label: String(from + index) }))
 
-function Toggle({
-  id,
-  label,
-  checked,
-  onChange,
-  hint,
-  testId,
-}: {
-  id: string
+/** One line of More options: what it is, and its value at the end. `about` is behind an icon. */
+function Option({ label, about = null, control, children }: { label: ReactNode; about?: string | null; control: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5 px-3.5 py-2">
+      <div className="flex min-h-[30px] flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-sm">
+        <span className="flex min-w-0 items-center gap-1.5">{label}{about ? <IconMark icon={InfoIcon} text={about} /> : null}</span>
+        {control}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+const QUIET_BOX = 'border-transparent bg-transparent text-muted-foreground shadow-none hover:border-border dark:bg-transparent'
+
+function PickOption({ label, about, value, choices, onChange, testId, children }: {
   label: string
-  checked: boolean
-  onChange: (checked: boolean) => void
-  hint: string
+  about: string | null
+  value: string
+  choices: readonly Choice[]
+  onChange: (value: string) => void
+  testId: string
+  children?: ReactNode
+}) {
+  return (
+    <Option
+      label={label}
+      about={about}
+      control={<ChoiceSelect value={value} label={label} choices={choices} onChange={onChange} testId={testId} className={cn(QUIET_BOX, 'pe-0')} />}
+    >
+      {children}
+    </Option>
+  )
+}
+
+function NameOption({ label, value, onChange, onBlur, problem, testId }: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  onBlur?: () => void
+  problem: string | null
   testId: string
 }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-4">
-        <span className="font-medium text-sm">{label}</span>
-        <Switch checked={checked} onCheckedChange={onChange} aria-label={label} aria-describedby={id} data-testid={testId} />
-      </div>
-      <p id={id} className="text-muted-foreground text-xs">
-        {hint}
-      </p>
-    </div>
+    <Option
+      label={<label htmlFor={testId}>{label}</label>}
+      control={
+        <Input
+          id={testId}
+          value={value}
+          autoComplete="off"
+          onChange={event => onChange(event.target.value)}
+          onBlur={onBlur}
+          aria-invalid={problem !== null}
+          aria-describedby={problem ? `${testId}-problem` : undefined}
+          className={cn('h-[30px] w-44 px-1.5 text-end text-sm focus:text-foreground', QUIET_BOX)}
+          data-testid={testId}
+        />
+      }
+    >
+      {problem ? <p id={`${testId}-problem`} role="alert" className="text-destructive text-xs">{problem}</p> : null}
+    </Option>
   )
 }

@@ -7,7 +7,7 @@ import type { SharerAttention } from '../../modelShare/sharer/sharerView'
 import type { TranslateFn } from '../i18n/translate'
 
 export type SharingStatusKind =
-  | 'unreadable' | 'off' | 'failed' | 'starting' | 'relay' | 'awaiting' | 'limit' | 'provider' | 'serving' | 'noShares' | 'allPaused' | 'idle'
+  | 'unreadable' | 'off' | 'failed' | 'starting' | 'relay' | 'limit' | 'provider' | 'serving' | 'noShares' | 'allPaused' | 'idle'
 
 export type SharingStatus = {
   kind: SharingStatusKind
@@ -20,7 +20,7 @@ export type SharingStatus = {
 }
 
 const TONES: Record<SharingStatusKind, SharingStatus['tone']> = {
-  unreadable: 'error', off: 'quiet', failed: 'error', starting: 'quiet', relay: 'error', awaiting: 'warning', limit: 'warning',
+  unreadable: 'error', off: 'quiet', failed: 'error', starting: 'quiet', relay: 'error', limit: 'warning',
   provider: 'on', serving: 'on', noShares: 'on', allPaused: 'quiet', idle: 'on',
 }
 
@@ -37,13 +37,6 @@ export function sharingStatus(state: ModelSharingState, t: TranslateFn): Sharing
   if (of('relay').length > 0) {
     const trying = sharing.relay === 'unreachable'
     return said('relay', t(trying ? 'modelSharing.statusRelayUnreachable' : 'modelSharing.statusRelayStopped'))
-  }
-  const awaiting = of('awaiting')
-  if (awaiting.length > 0) {
-    const text = awaiting.length === 1
-      ? t('modelSharing.waitingOne', { name: awaiting[0]!.name })
-      : t('modelSharing.waiting', { count: awaiting.length })
-    return said('awaiting', text, awaiting.map(({ id }) => id).join())
   }
   const [limit] = of('limit')
   if (limit) return { ...said('limit', t('modelSharing.shares.limitReached', { name: limit.label }), limit.id), share: limit.id }
@@ -62,7 +55,11 @@ export function sharingStatus(state: ModelSharingState, t: TranslateFn): Sharing
 }
 
 /** What the top bar's button shows; null while there is none. */
-export type SharingButtonLook = { text: string; badge: number; busy: boolean }
+export type SharingButtonLook = {
+  text: string
+  /** `attention`: how many things need the person. `using`: how many people use the models now. Null: nothing to count. */
+  badge: { kind: 'attention' | 'using'; count: number } | null
+}
 
 export function sharingButtonLook(
   state: ModelSharingState | null,
@@ -70,11 +67,11 @@ export function sharingButtonLook(
   t: TranslateFn,
 ): SharingButtonLook | null {
   if (!state || (!state.on && !screenShown)) return null
-  if (!state.on) return { text: t('topbar.modelSharing.off'), badge: 0, busy: false }
-  const badge = state.sharing?.attention.length ?? 0
+  if (!state.on) return { text: t('topbar.modelSharing.off'), badge: null }
+  const attention = state.sharing?.attention.length ?? 0
+  const people = state.sharing?.using.people ?? 0
   return {
-    text: badge > 1 ? t('topbar.modelSharing.attention', { count: badge }) : sharingStatus(state, t).text,
-    badge,
-    busy: (state.sharing?.using.replying ?? 0) > 0,
+    text: attention > 1 ? t('topbar.modelSharing.attention', { count: attention }) : sharingStatus(state, t).text,
+    badge: attention > 0 ? { kind: 'attention', count: attention } : people > 0 ? { kind: 'using', count: people } : null,
   }
 }

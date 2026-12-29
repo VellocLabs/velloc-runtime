@@ -1,10 +1,10 @@
 import type { BrowserBridgeTransport } from '../../../browser/bridge/browserBridgeProtocol'
 import type { BridgeModelRequestPayload } from '../../../browser/bridge/protocol/nexus_llm'
 import { base64UrlEncode } from '../../../browser/modelShare/base64url'
-import { createShare, type Change, type ShareContext, type ShareDraft } from '../../../browser/modelShare/sharer/people'
+import { changePerson, createShare, type Change, type ShareContext, type ShareDraft } from '../../../browser/modelShare/sharer/people'
 import type { ModelSource, SharableModel } from '../../../browser/modelShare/sharer/sharedModels'
 import { createShareIdentity, type ShareFiles } from '../../../browser/modelShare/sharer/shareStore'
-import { DEFAULT_PRICE } from '../../../browser/modelShare/sharer/spending'
+import { DEFAULT_PRICE, dayEndOf } from '../../../browser/modelShare/sharer/spending'
 import { NO_SHARE_INFO } from '../../../browser/modelShare/wire'
 import { emptyShareState, type ShareCredential, type SharedModel, type ShareInvite, type ShareState } from '../../../browser/modelShare/sharer/shareState'
 
@@ -21,6 +21,8 @@ export function mint(byteLength: number): string {
 }
 
 export const at = (now: number): ShareContext => ({ now, random: mint })
+/** Unix seconds of the local midnight that ends the day `now` is in. */
+export const midnightAfter = (now: number): number => dayEndOf(now * 1000) / 1000
 
 /** Shaped like a device key; not a point on the curve. */
 export const deviceKeyText = (seed: number): string => base64UrlEncode(new Uint8Array(65).fill(seed))
@@ -28,7 +30,6 @@ export const deviceKeyText = (seed: number): string => base64UrlEncode(new Uint8
 export const draft = (patch: Partial<ShareDraft> = {}): ShareDraft => ({
   label: 'Ada',
   places: 1,
-  needsApproval: false,
   tier: 'regular',
   dailyAllowance: 30_000,
   sharingEnds: 0,
@@ -57,10 +58,14 @@ export const shared = (
   now = NOW,
 ): { state: ShareState; value: ShareInvite } => must(createShare(state, at(now), draft(patch), models))
 
-/** Someone let in, who has no computer that a test connects with. */
+/** One change of one person, as the sharer makes it. */
+export const setPaused = (state: ShareState, id: string, paused: boolean): Change => changePerson(state, at(NOW), id, { paused })
+export const rename = (state: ShareState, id: string, name: string): Change => changePerson(state, at(NOW), id, { name })
+
+/** Someone who joined, and has no computer that a test connects with. */
 export const credential = (share: string, patch: Partial<ShareCredential> = {}): ShareCredential => ({
   id: mint(16), kind: 'invite', inviteId: share, share, name: 'Ada', deviceKey: null, knock: null, tier: 'regular',
-  dailyAllowance: 30_000, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0,
+  dailyAllowance: 30_000, ownAllowance: null, extra: null, total: 0, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0,
   nameTyped: false, ownName: null, info: NO_SHARE_INFO, infoTakenBack: false, isNew: false, redeemedAt: NOW, lastUsedAt: 0, hidden: false, ledger: null, billLost: false, closedBills: [], ...patch,
 })
 

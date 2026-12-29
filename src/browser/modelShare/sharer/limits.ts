@@ -4,7 +4,7 @@
 export const SHARES_MAX = 3
 export const PEOPLE_LIMIT_MAX = 8
 /** How many people a new share is for. */
-export const PLACES_DEFAULT = 5
+export const PLACES_DEFAULT = 3
 /** The highest amount any limit can be, in hundredths of a US cent. */
 export const DAILY_ALLOWANCE_MAX = 100_000_000
 /** The context windows a share can be limited to, in tokens; 0 leaves each model its own. */

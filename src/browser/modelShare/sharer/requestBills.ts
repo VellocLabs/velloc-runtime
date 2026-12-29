@@ -9,6 +9,7 @@
  */
 import { BILLS_ENFORCED, isSignedBy, type BillStatement, type SignedBill } from '../bill/bill'
 import { isSignatureDue, statementOf, takeBill as withBill } from './ledger'
+import { allowanceOn } from './spending'
 import type { ShareRequestPorts } from './shareRequests'
 import type { ShareState } from './shareState'
 
@@ -22,7 +23,7 @@ export type RequestBills = {
 }
 
 export function createRequestBills(
-  ports: Pick<ShareRequestPorts, 'credential' | 'apply' | 'keep' | 'fingerprint' | 'log' | 'enforceBills'>,
+  ports: Pick<ShareRequestPorts, 'credential' | 'apply' | 'keep' | 'fingerprint' | 'log' | 'enforceBills' | 'now'>,
 ): RequestBills {
   const enforced = ports.enforceBills ?? BILLS_ENFORCED
   const of = (credentialId: string): BillStatement | null => statementOf(ports.credential(credentialId)?.ledger ?? null)
@@ -50,7 +51,7 @@ export function createRequestBills(
     of,
     due(credentialId) {
       const credential = ports.credential(credentialId)
-      if (!credential || !isSignatureDue(credential.ledger, credential.dailyAllowance)) return null
+      if (!credential || !isSignatureDue(credential.ledger, allowanceOn(credential, ports.now()))) return null
       if (enforced) return of(credentialId)
       ports.log(`[modelShare] bill: ${credential.ledger!.lines.length} replies are not signed; a request would wait here`)
       return null

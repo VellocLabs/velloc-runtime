@@ -1,7 +1,7 @@
 /**
- * Contract: copying from the sharing screens (F-47). A link is copied alone, so
- * that it can be pasted as an address; the message for a mail or a chat is
- * asked for by its own button. Every press shows at the place that was pressed
+ * Contract: copying from the sharing screens (F-47). The message for a mail or a
+ * chat says who shares and ends with the link; the link alone, to be pasted as
+ * an address, has a button of its own. Every press shows at the place that was pressed
  * whether it worked.
  */
 import { CheckIcon, CircleAlertIcon, CopyIcon, type LucideIcon } from 'lucide-react'
@@ -73,8 +73,8 @@ export function CopyButton({
   const { Icon, tone } = FACES[face]
   return (
     <>
-      <Button type="button" variant="outline" size="sm" {...props} className={cn(tone, className)} data-copy={face}>
-        <Icon className="size-4" />
+      <Button type="button" variant="outline" size="sm" {...props} className={cn(props.variant !== 'default' && tone, className)} data-copy={face}>
+        {face === 'idle' ? null : <Icon className="size-4" />}
         <span className="grid justify-items-center">
           {(face === 'failed' ? ['failed' as const] : ['idle' as const, 'copied' as const]).map(one => (
             <span key={one} aria-hidden={one !== face} className={cn('col-start-1 row-start-1', one !== face && 'invisible')}>

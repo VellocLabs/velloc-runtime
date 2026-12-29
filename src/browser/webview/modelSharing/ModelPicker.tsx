@@ -3,7 +3,7 @@
  * effort (F-47). The list is their own picked models, read when it is shown,
  * and whatever the share holds beside them.
  */
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -65,11 +65,17 @@ export function ModelPicker({
   chosen,
   onChange,
   effortCapped,
+  suggested = null,
+  missing = false,
   onOpenModels,
 }: {
   conn: ModelSharingConnection
-  /** The share that is changed; absent for a new one. */
+  /** The share that is changed, which shows what each model is counted at; absent for a new one. */
   share?: string
+  /** Ticked from the start in a new share, when it can be shared. */
+  suggested?: ModelKey | null
+  /** None is ticked, and one has to be. */
+  missing?: boolean
   chosen: readonly ModelChoice[]
   onChange: (chosen: ModelChoice[]) => void
   effortCapped: boolean
@@ -83,6 +89,16 @@ export function ModelPicker({
     providers: byProvider(models ?? []),
     gone: models ? chosen.filter(choice => !models.some(model => isOf(model, choice))) : [],
   }), [models, chosen])
+  // The list comes once; what is ticked by then or later is the person's own choice.
+  const offered = useRef(false)
+  useEffect(() => {
+    if (!models || offered.current) return
+    offered.current = true
+    const start = suggested && share === undefined && chosen.length === 0
+      ? models.find(model => model.providerId === suggested.providerId && model.modelId === suggested.modelId)
+      : undefined
+    if (start) onChange([{ providerId: start.providerId, modelId: start.modelId, highestTier: null }])
+  }, [models, suggested, share, chosen, onChange])
   const [query, setQuery] = useState('')
   const wanted = query.trim().toLowerCase()
   const searchable = providers.reduce((count, provider) => count + provider.models.length, 0) >= SEARCH_FROM
@@ -109,12 +125,12 @@ export function ModelPicker({
   const holds = (provider: Provider, what: 'local' | 'oneAtATime'): boolean =>
     provider.models.some(model => model[what] && chosen.some(choice => isOf(model, choice)))
   return (
-    <div role="group" aria-labelledby={titleId} className="flex min-w-0 flex-col gap-2 md:min-h-0 md:flex-1" data-testid="model-sharing-models">
-      <div className="mb-0.5 flex items-baseline justify-between gap-3">
-        <span id={titleId} className="font-medium text-sm">{t('modelSharing.models.title')}</span>
-        {chosen.length > 0 ? (
+    <div role="group" aria-labelledby={titleId} className="flex min-w-0 flex-col gap-1.5" data-testid="model-sharing-models">
+      <div className="flex items-baseline justify-between gap-3">
+        <span id={titleId} className="font-semibold text-sm">{t('modelSharing.models.title')}</span>
+        {chosen.length > 1 ? (
           <span className="text-muted-foreground text-xs" data-testid="model-sharing-chosen">
-            {chosen.length === 1 ? t('modelSharing.models.chosenOne') : t('modelSharing.models.chosen', { count: chosen.length })}
+            {t('modelSharing.models.chosen', { count: chosen.length })}
           </span>
         ) : null}
       </div>
@@ -143,28 +159,28 @@ export function ModelPicker({
       ) : null}
       {providers.length + gone.length > 0 ? (
         <div
-          className="-mx-6 max-h-72 divide-y divide-border/60 overflow-y-auto border-y md:max-h-none md:min-h-0 md:flex-1"
+          className="max-h-72 overflow-y-auto rounded-[14px] border px-3 py-1"
           data-testid="model-sharing-list"
         >
           {found.length === 0 && wanted !== '' ? (
-            <p className="px-6 py-3 text-muted-foreground text-sm">{t('modelSharing.models.noMatch')}</p>
+            <p className="py-2 text-muted-foreground text-sm">{t('modelSharing.models.noMatch')}</p>
           ) : null}
           {found.map(provider => (
-            <div key={provider.id} className="flex flex-col gap-2 px-6 py-3" data-testid={`model-sharing-provider-${provider.id}`}>
+            <div key={provider.id} className="flex flex-col" data-testid={`model-sharing-provider-${provider.id}`}>
               <ProviderHead provider={provider} chosen={chosen} onChange={on => chooseAll(provider, on)} />
-              {/* As wide as a tick box and its gap: a model's box is under the provider's name. */}
-              <div className="flex flex-col gap-2 pl-6.5" data-testid={`model-sharing-under-${provider.id}`}>
+              <div className="flex flex-col" data-testid={`model-sharing-under-${provider.id}`}>
                 {provider.models.map(model => (
                   <ModelRow
                     key={model.modelId}
                     model={model}
                     choice={chosen.find(one => isOf(model, one)) ?? null}
                     effortCapped={effortCapped}
-                    priceNoteId={model.router ? `${routerNoteId}-${provider.id}` : undefined}
+                    priced={share !== undefined}
+                    priceNoteId={share !== undefined && model.router ? `${routerNoteId}-${provider.id}` : undefined}
                     onChange={choice => choose(model, choice)}
                   />
                 ))}
-                {provider.models.some(model => model.router) ? (
+                {share !== undefined && provider.models.some(model => model.router) ? (
                   <p id={`${routerNoteId}-${provider.id}`} className="text-muted-foreground text-xs">{t('modelSharing.models.routerPrice')}</p>
                 ) : null}
                 {holds(provider, 'local') ? <p className="text-muted-foreground text-xs">{t('modelSharing.models.localNotice')}</p> : null}
@@ -177,30 +193,34 @@ export function ModelPicker({
           ))}
         </div>
       ) : null}
-      {providers.length > 0 ? <p className="text-muted-foreground text-xs">{t('modelSharing.models.description')}</p> : null}
+      {providers.length > 0 && share !== undefined ? <p className="text-muted-foreground text-xs">{t('modelSharing.models.description')}</p> : null}
+      {missing ? <p role="alert" className="text-destructive text-xs" data-testid="model-sharing-needs-model">{t('modelSharing.invite.needsModel')}</p> : null}
     </div>
   )
 }
 
-/** The provider's name; with several models it ticks them all, or none. */
+/** From how many models of one provider a box ticks them all. */
+const TICK_ALL_FROM = 4
+
+/** The provider's name; with many models it ticks them all, or none. */
 function ProviderHead({ provider, chosen, onChange }: { provider: Provider; chosen: readonly ModelChoice[]; onChange: (on: boolean) => void }) {
   const id = useId()
   const { models } = provider
   const ticked = models.filter(model => chosen.some(choice => isOf(model, choice))).length
   const all = ticked === models.length
-  if (models.length < 2) return <h3 className="break-words font-semibold text-sm">{provider.label}</h3>
+  if (models.length < TICK_ALL_FROM) return <h3 className="break-words pt-1.5 text-muted-foreground text-xs">{provider.label}</h3>
   return (
-    <div className="flex items-center gap-2.5">
+    <div className="flex items-center justify-between gap-2 pt-1.5">
       <input
         id={id}
         type="checkbox"
         checked={all}
         ref={box => { if (box) box.indeterminate = ticked > 0 && !all }}
         onChange={() => onChange(!all)}
-        className="size-4 shrink-0 cursor-pointer accent-primary"
+        className="order-last size-3.5 shrink-0 cursor-pointer accent-primary"
         data-testid={`model-sharing-all-${provider.id}`}
       />
-      <h3 className="min-w-0 flex-1 font-semibold text-sm">
+      <h3 className="min-w-0 flex-1 text-muted-foreground text-xs">
         <label htmlFor={id} className="block cursor-pointer truncate">{provider.label}</label>
       </h3>
     </div>
@@ -212,7 +232,7 @@ function GoneRow({ choice: { providerId, modelId }, onRemove }: { choice: ModelC
   const t = useT()
   const id = useId()
   return (
-    <div className="flex items-start gap-2.5 px-6 py-3">
+    <div className="flex items-start gap-2 py-[5px]">
       <input
         id={id}
         type="checkbox"
@@ -234,12 +254,15 @@ function ModelRow({
   model,
   choice,
   effortCapped,
+  priced,
   priceNoteId,
   onChange,
 }: {
   model: SharingModel
   choice: ModelChoice | null
   effortCapped: boolean
+  /** Shows what its use is counted at. */
+  priced: boolean
   /** What says how its use is counted, where the row shows no price. */
   priceNoteId?: string
   onChange: (choice: ModelChoice | null) => void
@@ -250,24 +273,26 @@ function ModelRow({
   const { providerId, modelId } = model
   const key = `${providerId}-${modelId}`
   return (
-    <div className="flex items-start gap-2.5" data-testid={`model-sharing-model-${key}`}>
+    <div className="flex items-start gap-2 py-[5px]" data-testid={`model-sharing-model-${key}`}>
       <input
         id={id}
         type="checkbox"
         checked={choice !== null}
         onChange={event => onChange(event.target.checked ? { providerId, modelId, highestTier: null } : null)}
-        aria-describedby={priceNoteId ?? `${id}-about ${id}-notes`}
+        aria-describedby={priced ? priceNoteId ?? `${id}-about ${id}-notes` : undefined}
         className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary"
         data-testid={`model-sharing-tick-${key}`}
       />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-x-3">
           <label htmlFor={id} className="min-w-0 cursor-pointer break-words text-sm">{model.displayName}</label>
-          <span id={`${id}-about`} className="max-w-3/5 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
-            {model.router ? null : priceLine(model.price, locale, t)}
-          </span>
+          {priced ? (
+            <span id={`${id}-about`} className="max-w-3/5 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
+              {model.router ? null : priceLine(model.price, locale, t)}
+            </span>
+          ) : null}
         </div>
-        {model.router ? null : (
+        {model.router || !priced ? null : (
           <div id={`${id}-notes`} className="text-muted-foreground text-xs tabular-nums">
             {priceNotes(model.price, locale, t).map(note => <div key={note}>{note}</div>)}
           </div>

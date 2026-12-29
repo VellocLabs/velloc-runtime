@@ -26,6 +26,7 @@ import {
   readShareInfo,
   SHARE_NAME_MAX,
   toldOf,
+  whereFrom,
   type ModelShareOffer,
   type ShareDevice,
   type ShareRefusal,
@@ -298,7 +299,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
 
   /**
    * Takes the place and puts it into the record. The device key is saved before anything is asked.
-   * `asks`: what the person agreed to tell. Nothing of it leaves unless all of it is there.
+   * `asks`: what the person agreed to tell. Nothing of it leaves unless all of it is there; a country the relay cannot tell goes as unknown.
    */
   const redeem = async (id: string, place: Place, name: string | undefined, asks: readonly ShareAsk[]): Promise<Redeemed> => {
     const record = store.get(id)
@@ -314,7 +315,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     }
     const fromRelay = asks.some(ask => ask === 'country' || ask === 'ip')
     try {
-      const socket = await dial(place, fromRelay ? ({ country, ip }) => Object.assign(said, { country, ip }) : undefined)
+      const socket = await dial(place, fromRelay ? where => Object.assign(said, whereFrom(where)) : undefined)
       const info = readShareInfo(said, asks)
       if (!isComplete(info, asks)) {
         socket.close(1000)
@@ -331,7 +332,6 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       })
       // Busy is no answer to the invite: it is asked again later, as if the sharer were not there.
       if (!reply.ok) return { ok: false, failure: reply.refusal === 'busy' ? 'sharer_offline' : reply.refusal }
-      const status = reply.awaitingApproval ? 'awaiting_approval' : 'online'
       const { redeemCode: _spent, ...reached } = place
       drop(id)
       await store.update(id, {
@@ -344,11 +344,11 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         // The bill was with the last place, and so were its prices.
         bills: NEW_BOOK,
         prices: {},
-        status,
+        status: 'online',
         checkedAt: nowMs(),
         onlineAt: nowMs(),
       })
-      return { ok: true, status }
+      return { ok: true, status: 'online' }
     } catch (error) {
       if (error instanceof LinkError) return { ok: false, failure: error.failure }
       throw error
@@ -659,7 +659,6 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         useBy: snapshot.useBy,
         sharingEnds: snapshot.sharingEnds,
         nameNeeded: snapshot.places > 1,
-        needsApproval: snapshot.needsApproval,
         asks: [...snapshot.asks],
         cannotTell: snapshot.asks.filter(ask =>
           (ask === 'device' && ports.device?.available() !== true) || (ask === 'system' && !ports.system?.())),

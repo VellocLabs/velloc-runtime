@@ -27,7 +27,7 @@ export type FakeRelay = {
   knocks: string[]
   links: Link[]
   /** What it says of where a consumer that asks connects from. */
-  where: { ip: string; country: string }
+  where: { ip: string; country?: string }
   /** Links whose consumer asked for that. */
   asked: number
   /** Runs on each new link before the sharer gets it. */
