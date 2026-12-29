@@ -68,7 +68,7 @@ export function peopleIn(state: ShareState, shareId: string, now: number): numbe
   if (!share || !isLive(share)) return 0
   const mine = state.credentials.filter(credential => credential.share === shareId)
   // Someone who ended counts again from the moment they are invited back.
-  const counted = mine.filter(credential => !hasEnded(credential) || openReplacement(state, credential.id, now) !== null)
+  const counted = mine.filter(credential => !hasEnded(credential) || openReplacement(state, credential.id, now) !== undefined)
   return counted.length + share.places - share.used
 }
 

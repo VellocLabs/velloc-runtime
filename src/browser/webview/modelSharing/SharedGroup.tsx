@@ -120,7 +120,7 @@ export function SharedGroup({
       run: () => setAsking({ kind: 'again', person }),
       // Someone who counts already takes no second place.
       blocked: share.ended ? t('modelSharing.shares.endedFirst')
-        : share.people >= PEOPLE_LIMIT_MAX && (isOver(person) || (standing === 'lapsed' && person.endedAt !== 0))
+        : share.people >= PEOPLE_LIMIT_MAX && isOver(person)
           ? t('modelSharing.people.inviteAtMax', { max: PEOPLE_LIMIT_MAX })
           : null,
     }
