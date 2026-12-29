@@ -2,13 +2,13 @@
  * Contract: the consumer's side of the running bill with one sharer (F-47), as
  * pure functions over what the record keeps. A sharer's statement is checked
  * line by line against the requests that were sent; every line that holds is
- * added to the totals, which are then ready to be signed. The first that does
+ * added to the total, which is then ready to be signed. The first that does
  * not hold ends that: it becomes the dispute, and nothing more is added or sent
  * until the person accepts it or takes a new invite.
  *
  * What this side signed always holds, whether or not it still has the requests
- * behind it: when its record is lost, it goes on from the last totals it signed.
- * A sharer whose record is lost begins a new ledger, and so do the totals here.
+ * behind it: when its record is lost, it goes on from the last total it signed.
+ * There is one bill with a sharer: another is not looked at.
  *
  * Security: a line has to name a request that was sent and not billed yet, so
  * none is paid twice, and its price has to be one the sharer had on offer. A
@@ -17,17 +17,18 @@
  * know: once, and together no more than may be used without a signature.
  */
 import {
-  NO_TOTALS,
+  NO_TOTAL,
   addLine,
   isBillId,
+  isCreated,
   partsMicros,
   partsTokens,
   readAll,
   readLine,
-  readTotals,
+  readTotal,
   type BillLine,
   type BillStatement,
-  type BillTotals,
+  type BillTotal,
 } from '../bill/bill'
 import { atMost } from '../bill/expected'
 import { samePrice, type EffectivePrice } from '../bill/price'
@@ -48,8 +49,9 @@ export type DisputeReason = 'unknown_request' | 'sum' | 'price' | 'input' | 'out
 export type BillDispute = { reason: DisputeReason; line: BillLine; most: { input: number; output: number } | null }
 
 export type BillBook = {
-  ledger: string | null
-  totals: BillTotals
+  /** Which bill it is; null before the sharer stated one. */
+  created: number | null
+  total: BillTotal
   /** The number of the signature the sharer is known to have. */
   given: number
   asked: readonly AskedReply[]
@@ -58,13 +60,13 @@ export type BillBook = {
   counted: { estimated: number; stated: number }
 }
 
-export const NEW_BOOK: BillBook = { ledger: null, totals: NO_TOTALS, given: 0, asked: [], dispute: null, counted: { estimated: 0, stated: 0 } }
+export const NEW_BOOK: BillBook = { created: null, total: NO_TOTAL, given: 0, asked: [], dispute: null, counted: { estimated: 0, stated: 0 } }
 
 /** Requests whose fate was never told are forgotten beyond this many. */
 const ASKED_MAX = 200
 
-/** Totals that hold and that the sharer has no signature for. */
-export const isUnsigned = (book: BillBook): boolean => book.ledger !== null && book.totals.seq > book.given
+/** The total holds and the sharer has no signature for it. */
+export const isUnsigned = (book: BillBook): boolean => book.created !== null && book.total.seq > book.given
 
 export const withAsked = (book: BillBook, asked: AskedReply): BillBook => ({ ...book, asked: [...book.asked, asked].slice(-ASKED_MAX) })
 /** The sharer did not take it. */
@@ -90,7 +92,7 @@ function counted(book: BillBook, line: BillLine): BillBook {
   const { input, cacheRead, cacheWrite } = partsTokens(line.parts)
   return {
     ...withoutAsked(book, line.id),
-    totals: addLine(book.totals, line),
+    total: addLine(book.total, line),
     counted: asked
       ? { estimated: book.counted.estimated + asked.estimated, stated: book.counted.stated + input + cacheRead + cacheWrite }
       : book.counted,
@@ -109,23 +111,16 @@ export function takeStatement(
   pricesOf: (row: string) => readonly EffectivePrice[] | null,
   uncheckedMax: number,
 ): BillBook {
-  const { ledger, signed, lines } = statement
-  let book = before
-  const isLost = before.ledger === null || (before.ledger === ledger && signed !== null && signed.seq > before.totals.seq)
-  let unchecked = isLost ? uncheckedMax : 0
-  if (signed) {
-    if (!isOwn) return before
-    // This side's record is older than what it signed last.
-    if (book.ledger !== ledger || signed.seq > book.totals.seq) {
-      book = { ...book, ledger, totals: { seq: signed.seq, micros: signed.micros, models: signed.models }, dispute: null }
-    }
-  } else if (book.ledger !== ledger) {
-    book = { ...book, ledger, totals: NO_TOTALS, dispute: null }
-  }
+  const { created, signed, lines } = statement
+  if ((signed && !isOwn) || (before.created !== null && before.created !== created)) return before
+  // This side's record is lost, or older than what it signed last.
+  const isBehind = signed !== null && signed.seq > before.total.seq
+  let unchecked = before.created === null || isBehind ? uncheckedMax : 0
+  let book: BillBook = { ...before, created, ...(isBehind ? { total: { seq: signed.seq, micros: signed.micros }, dispute: null } : {}) }
   book = { ...book, given: signed?.seq ?? 0 }
   for (const line of lines) {
     if (book.dispute) break
-    if (line.seq !== book.totals.seq + 1) continue
+    if (line.seq !== book.total.seq + 1) continue
     const asked = book.asked.find(({ id }) => id === line.id)
     const reason = problemOf(line, asked, pricesOf(line.row))
     if (reason === 'unknown_request' && !asked && line.micros === partsMicros(line.parts) && line.micros <= unchecked) {
@@ -142,7 +137,7 @@ export function acceptDisputed(book: BillBook): BillBook {
   const { dispute } = book
   if (!dispute) return book
   const settled = { ...book, dispute: null }
-  return dispute.line.seq === book.totals.seq + 1 ? counted(settled, dispute.line) : settled
+  return dispute.line.seq === book.total.seq + 1 ? counted(settled, dispute.line) : settled
 }
 
 // ---- reading back ----------------------------------------------------------------
@@ -170,13 +165,13 @@ function readDispute(raw: unknown): BillDispute | null {
 /** One that cannot be read starts anew: the sharer's next statement has what was signed. */
 export function readBook(raw: unknown): BillBook {
   if (!isDict(raw)) return NEW_BOOK
-  const { ledger, given } = raw
-  const totals = readTotals(raw.totals)
+  const { created, given } = raw
+  const total = readTotal(raw.total)
   const asked = readAll(raw.asked, ASKED_MAX, readAsked)
-  if (!(ledger === null || isBillId(ledger)) || !totals || !isCount(given) || !asked) return NEW_BOOK
+  if (!(created === null || isCreated(created)) || !total || !isCount(given) || !asked) return NEW_BOOK
   const { estimated, stated } = isDict(raw.counted) ? raw.counted : {}
   return {
-    ledger, totals, given, asked,
+    created, total, given, asked,
     dispute: readDispute(raw.dispute),
     counted: isCount(estimated) && isCount(stated) ? { estimated, stated } : NEW_BOOK.counted,
   }

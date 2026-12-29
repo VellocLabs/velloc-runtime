@@ -21,9 +21,9 @@ let sharer: SharerRig
 let consumer: ConsumerRig
 let id: string
 
-const meet = async (bill = LATER): Promise<void> => {
-  sharer = await sharerRig()
-  consumer = await consumerRig(sharer, { timeouts: { ...TIMES, bill } })
+const meet = async (bill = LATER, enforceBills = true): Promise<void> => {
+  sharer = await sharerRig({}, undefined, enforceBills)
+  consumer = await consumerRig(sharer, { timeouts: { ...TIMES, bill }, enforceBills })
   id = await addShared(sharer, consumer)
 }
 beforeEach(() => meet())
@@ -62,6 +62,14 @@ const exchange = async (input = 10, content = 'Hello', stop = 'end_turn'): Promi
   await until(() => expect(book().asked).toEqual([]))
   return run
 }
+/** One reply that comes whole, whatever becomes of its bill. */
+const askOnce = async (input: number): Promise<Run> => {
+  const index = sharer.provider.calls.length
+  const run = ask()
+  ;(await call(index)).push([textDelta('Hi'), usageDelta(input, 2)], true)
+  await run.ended
+  return run
+}
 /** Changes what the sharer's side says of the open lines, as a modified one would. */
 const forge = (change: (ledger: ShareLedger) => ShareLedger): Promise<void> =>
   sharer.store.keep(state => changeLedger(state, state.credentials[0]!.id, own => own && change(own)))
@@ -79,10 +87,10 @@ describe('the signature', () => {
   it('goes with the next request, for everything up to then', async () => {
     await exchange()
     expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1, micros: 14 }] })
-    expect(book()).toMatchObject({ given: 0, totals: { seq: 1, micros: 14 } })
+    expect(book()).toMatchObject({ given: 0, total: { seq: 1, micros: 14 } })
     await exchange()
     expect(ledger()).toMatchObject({ signed: { seq: 1, micros: 14 }, lines: [{ seq: 2 }] })
-    expect(book()).toMatchObject({ totals: { seq: 2, micros: 28 } })
+    expect(book()).toMatchObject({ total: { seq: 2, micros: 28 } })
   })
 
   it('takes no message of its own while the conversation goes on', async () => {
@@ -144,8 +152,8 @@ describe('a reply that did not end well', () => {
     await until(() => expect(run.events.length).toBeGreaterThan(0))
     run.abort.abort()
     await run.ended
-    await until(() => expect(book()).toMatchObject({ asked: [], dispute: null, totals: { seq: 1 } }))
-    expect(book().totals.micros).toBe(ledger()!.lines[0]!.micros)
+    await until(() => expect(book()).toMatchObject({ asked: [], dispute: null, total: { seq: 1 } }))
+    expect(book().total.micros).toBe(ledger()!.lines[0]!.micros)
   })
 
   it('is billed with the next reply when the connection broke', async () => {
@@ -156,9 +164,9 @@ describe('a reply that did not end well', () => {
     sharer.relay.links.at(-1)!.cut()
     await run.ended
     await until(() => expect(ledger()?.lines).toHaveLength(1))
-    expect(book().totals.seq).toBe(0)
+    expect(book().total.seq).toBe(0)
     await exchange()
-    expect(book()).toMatchObject({ asked: [], dispute: null, totals: { seq: 2 } })
+    expect(book()).toMatchObject({ asked: [], dispute: null, total: { seq: 2 } })
   })
 })
 
@@ -167,7 +175,7 @@ describe('someone who does not sign', () => {
     await exchange(RANGE + 1, long(RANGE))
     const calls = sharer.provider.calls.length
     const save = consumer.store.update.bind(consumer.store)
-    consumer.store.update = (row, patch) => save(row, patch.bills ? { ...patch, bills: { ...patch.bills, ledger: null, totals: NEW_BOOK.totals, dispute: null } } : patch)
+    consumer.store.update = (row, patch) => save(row, patch.bills ? { ...patch, bills: { ...patch.bills, created: null, total: NEW_BOOK.total, dispute: null } } : patch)
     await save(id, { bills: NEW_BOOK })
     const run = ask()
     await run.ended
@@ -203,7 +211,7 @@ describe('a sharer who states too much', () => {
   it('is not signed for, gets no more requests, and both sides are told', async () => {
     await unsettled(doubled)
     await until(() => expect(book().dispute).toMatchObject({ reason: 'input', line: { seq: 1 } }))
-    expect(book().totals.seq).toBe(0)
+    expect(book().total.seq).toBe(0)
     await until(() => expect(ledger()).toMatchObject({ signed: null, refused: true }))
     const people = sharerView({
       state: sharer.store.state, nowMs: NOW * 1000, serving: true, relay: 'online', running: [], lastModel: () => null, refusing: [], offered: () => 1,
@@ -227,7 +235,7 @@ describe('a sharer who states too much', () => {
     await until(() => expect(ledger()).toMatchObject({ refused: false, signed: { seq: 1 } }))
     const run = await exchange()
     expect(run.events.at(-1)?.type).toBe('finish')
-    expect(book()).toMatchObject({ dispute: null, totals: { seq: 3 } })
+    expect(book()).toMatchObject({ dispute: null, total: { seq: 3 } })
   })
 
   it.each<[string, (own: ShareLedger) => ShareLedger]>([
@@ -249,17 +257,26 @@ describe('a sharer who states too much', () => {
 })
 
 describe('a record that is lost', () => {
-  it('on the sharer\u2019s side begins a new bill, which no number of the old one can be mixed up with', async () => {
+  it('on the sharer\u2019s side pauses the sharing with that person, and begins no other bill', async () => {
     await exchange()
-    await exchange()
-    const old = ledger()!.id
+    const calls = sharer.provider.calls.length
     await sharer.store.keep(state => changeLedger(state, state.credentials[0]!.id, () => null))
+    const run = ask()
+    await run.ended
+    expect(failureOf(run)).toBe('paused')
+    expect(sharer.provider.calls).toHaveLength(calls)
+    expect(sharer.store.state.credentials[0]).toMatchObject({ ledger: null, billLost: true })
+  })
+
+  it('on the sharer\u2019s side, put back from an older copy, goes on from the total that was signed', async () => {
     await exchange()
-    expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1 }] })
-    expect(ledger()!.id).not.toBe(old)
-    expect(book()).toMatchObject({ ledger: ledger()!.id, dispute: null, totals: { seq: 1, micros: 14 } })
+    const old = ledger()!
     await exchange()
-    expect(ledger()).toMatchObject({ signed: { seq: 1, micros: 14 }, lines: [{ seq: 2 }] })
+    await exchange()
+    await sharer.store.keep(state => changeLedger(state, state.credentials[0]!.id, () => old))
+    await exchange()
+    expect(ledger()).toMatchObject({ created: old.created, signed: { seq: 3, micros: 42 }, lines: [{ seq: 4 }] })
+    expect(book()).toMatchObject({ dispute: null, total: { seq: 4, micros: 56 } })
   })
 
   it('on the person\u2019s side goes on from what they signed, and takes the replies since', async () => {
@@ -268,7 +285,7 @@ describe('a record that is lost', () => {
     expect(ledger()).toMatchObject({ signed: { seq: 1 }, lines: [{ seq: 2 }] })
     await consumer.store.update(id, { bills: NEW_BOOK })
     await exchange()
-    expect(book()).toMatchObject({ dispute: null, totals: { seq: 3, micros: 42 } })
+    expect(book()).toMatchObject({ dispute: null, total: { seq: 3, micros: 42 } })
     await exchange()
     expect(ledger()).toMatchObject({ signed: { seq: 3, micros: 42 }, lines: [{ seq: 4 }] })
   })
@@ -284,29 +301,51 @@ describe('a record that is lost', () => {
     const run = ask()
     await run.ended
     expect(failureOf(run)).toBe('bill_disputed')
-    expect(book()).toMatchObject({ totals: { seq: 1, micros: 14 }, dispute: { reason: 'unknown_request', line: { seq: 2 } } })
-  })
-
-  it('on both sides begins a new bill', async () => {
-    await exchange()
-    const first = ledger()!.id
-    await sharer.store.keep(state => changeLedger(state, state.credentials[0]!.id, () => null))
-    await consumer.store.update(id, { bills: NEW_BOOK })
-    await exchange()
-    expect(ledger()!.id).not.toBe(first)
-    expect(book()).toMatchObject({ dispute: null, totals: { seq: 1, micros: 14 } })
+    expect(book()).toMatchObject({ total: { seq: 1, micros: 14 }, dispute: { reason: 'unknown_request', line: { seq: 2 } } })
   })
 
   it('stays the same however often a statement comes', async () => {
     await exchange()
-    const statement = (): BillStatement => ({ ledger: ledger()!.id, signed: ledger()!.signed, lines: ledger()!.lines })
+    const statement = (): BillStatement => ({ created: ledger()!.created, signed: ledger()!.signed, lines: ledger()!.lines })
     const before = statement()
     await exchange()
-    const { totals } = book()
+    const { total } = book()
     // An answer that was held up on the way.
     await forge(own => ({ ...own, signed: before.signed, lines: [...before.lines, ...own.lines] }))
     await exchange()
-    expect(book().totals.seq).toBe(totals.seq + 1)
+    expect(book().total.seq).toBe(total.seq + 1)
     expect(book().dispute).toBeNull()
+  })
+})
+
+describe('while bills stop nothing', () => {
+  beforeEach(async () => {
+    consumer.service.dispose()
+    await sharer.dispose()
+    await meet(LATER, false)
+  })
+
+  it('they are stated and signed all the same', async () => {
+    await exchange()
+    await exchange()
+    expect(ledger()).toMatchObject({ signed: { seq: 1, micros: 14 }, lines: [{ seq: 2 }] })
+    expect(book().total).toEqual({ seq: 2, micros: 28 })
+  })
+
+  it('figures that do not match are counted, signed, and told nobody', async () => {
+    await exchange(5_000_000)
+    expect(book()).toMatchObject({ dispute: null, total: { seq: 1 } })
+    const run = await exchange()
+    expect(run.events.at(-1)?.type).toBe('finish')
+    expect(ledger()).toMatchObject({ refused: false, signed: { seq: 1 } })
+    expect(viewOf(consumer.store.get(id)!, false, null).billDispute).toBeNull()
+  })
+
+  it('a bill that is lost, and one that nobody signs, keep nobody waiting', async () => {
+    await exchange()
+    await sharer.store.keep(state => changeLedger(state, state.credentials[0]!.id, () => null))
+    for (let n = 0; n < 3; n++) expect((await askOnce(RANGE + 1)).events.at(-1)?.type).toBe('finish')
+    expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1 }, { seq: 2 }, { seq: 3 }] })
+    expect(sharer.store.state.credentials[0]!.billLost).toBe(false)
   })
 })

@@ -4470,6 +4470,7 @@ export const en = {
   'modelSharing.people.nameTypedHint': 'They typed this name themselves.',
   'modelSharing.people.callsThemselves': 'Calls themselves {name}',
   'modelSharing.people.sameComputer': 'Probably the same computer as {names}',
+  'modelSharing.people.billLost': 'The bill with them can\'t be found, so they can\'t send requests. To go on, take them off the list and invite them again.',
   'modelSharing.people.billRefused': 'Their computer didn\'t accept the figures for a reply',
   'modelSharing.people.infoDeleted': 'Had their information deleted',
   'modelSharing.people.nameTooLong': 'Use 40 characters or fewer.',

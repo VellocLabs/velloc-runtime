@@ -74,6 +74,7 @@ const CLOSE_NORMAL = 1000
 const SOCKET_OPEN = 1
 
 export type SharingHubDeps = {
+  enforceBills?: boolean
   store: ShareStore
   runtimeVersion: string
   /** Milliseconds. */
@@ -197,7 +198,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       resetsAt: Math.floor(dayEndOf(nowMs()) / 1000),
       sharingEnds: credential.sharingEnds,
       // The person, their share, or its total limit reached: which of them it is stays here.
-      paused: credential.paused || !share || share.paused || limitReached(share),
+      paused: credential.paused || credential.billLost || !share || share.paused || limitReached(share),
       awaitingApproval: standing === 'awaiting_approval',
       direct: store.state.direct && standing === 'usable',
       models: standing === 'awaiting_approval' || !share ? [] : view.offer(share),
@@ -328,6 +329,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     endAccess,
     now: nowMs,
     log,
+    ...(deps.enforceBills !== undefined ? { enforceBills: deps.enforceBills } : {}),
   }, deps.requestLimits)
 
   const settleLegs = (): void => {

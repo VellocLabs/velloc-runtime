@@ -61,6 +61,7 @@ export type SharedProvidersPorts = {
   /** This computer's device code. `codeFor` is asked only for a sharer who wants it and whom the person agreed to give it to. */
   device?: { available(): boolean; codeFor(sharerFingerprint: string): Promise<ShareDevice | null> }
   now?(): number
+  enforceBills?: boolean
   timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number; directAnswerMs?: number; directRetryMs?: number; directIdleMs?: number; keep?: { soon: number; steps: readonly number[] }; bill?: BillDelays }
   /** Calls back when a direct connection may be possible again: a network, or a page to hold it. Returns how to stop that. */
   onWayBack?(back: () => void): () => void
@@ -341,8 +342,8 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         waiting: null,
         told: asks,
         tellToForget: false,
-        // A new place begins without what the last one was disputed for.
-        bills: { ...(store.get(id)?.bills ?? NEW_BOOK), given: 0, asked: [], dispute: null },
+        // The bill was with the last place.
+        bills: NEW_BOOK,
         status,
         checkedAt: nowMs(),
         onlineAt: nowMs(),
@@ -408,6 +409,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     now: nowSeconds,
     ...(ports.timeouts?.bill !== undefined ? { delays: ports.timeouts.bill } : {}),
     log,
+    ...(ports.enforceBills !== undefined ? { enforce: ports.enforceBills } : {}),
   })
 
   const sendForget = async (id: string): Promise<void> => {

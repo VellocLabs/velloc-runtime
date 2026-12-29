@@ -4324,6 +4324,7 @@ export const ja: Messages = {
   'modelSharing.people.nameTypedHint': 'この名前は相手が自分で入力したものです。',
   'modelSharing.people.callsThemselves': '本人が入力した名前: {name}',
   'modelSharing.people.sameComputer': '{names} さんと同じコンピューターの可能性が高い',
+  'modelSharing.people.billLost': '相手との利用明細が見つからないため、共有を一時停止しました。続けるには、相手をリストから外して、もう一度招待してください。',
   'modelSharing.people.billRefused': '相手のコンピューターが返信の使用量を承認しませんでした',
   'modelSharing.people.infoDeleted': '自分の情報を削除済み',
   'modelSharing.people.nameTooLong': '40 文字以内で入力してください。',

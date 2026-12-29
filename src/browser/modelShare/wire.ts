@@ -10,7 +10,7 @@
  * `ShareRefusal` as the reason.
  */
 import { base64UrlDecode } from './base64url'
-import { isBillId, readSignedBill, type BillStatement, type SignedBill } from './bill/bill'
+import { isBillId, isCreated, readSignedBill, type BillStatement, type SignedBill } from './bill/bill'
 import type { EffectivePrice } from './bill/price'
 import { isDisplayText, SHARE_ASKS, type ShareAsk } from './invite/inviteBody'
 
@@ -257,9 +257,9 @@ export function readStreamStart(value: unknown): ModelShareStreamStartRequest | 
   if (typeof value !== 'object' || value === null || !hasOnly(value, ['id', 'request', 'signed'])) return null
   const { id, request, signed } = value as Record<string, unknown>
   if (!isBillId(id) || request === undefined) return null
-  if (signed === undefined) return { id, request }
+  // One that cannot be read counts as not signed.
   const bill = readSignedBill(signed)
-  return bill && { id, request, signed: bill }
+  return { id, request, ...(bill ? { signed: bill } : {}) }
 }
 
 /**
@@ -267,7 +267,7 @@ export function readStreamStart(value: unknown): ModelShareStreamStartRequest | 
  * that line `seq` was not accepted. Answered with what the sharer states now.
  */
 export const MODEL_SHARE_BILL_ACTION = 'bill'
-export type ModelShareBillRequest = { signed?: SignedBill; refused?: { ledger: string; seq: number } }
+export type ModelShareBillRequest = { signed?: SignedBill; refused?: { created: number; seq: number } }
 export type ModelShareBillReply = { bill: BillStatement | null }
 
 export function readBillRequest(value: unknown): ModelShareBillRequest | null {
@@ -276,9 +276,9 @@ export function readBillRequest(value: unknown): ModelShareBillRequest | null {
   const bill = signed === undefined ? undefined : readSignedBill(signed)
   if (bill === null) return null
   if (refused === undefined) return bill ? { signed: bill } : {}
-  const { ledger, seq } = (refused ?? {}) as Record<string, unknown>
-  if (!isBillId(ledger) || !Number.isSafeInteger(seq)) return null
-  return { ...(bill ? { signed: bill } : {}), refused: { ledger, seq: seq as number } }
+  const { created, seq } = (refused ?? {}) as Record<string, unknown>
+  if (!isCreated(created) || !Number.isSafeInteger(seq)) return null
+  return { ...(bill ? { signed: bill } : {}), refused: { created, seq: seq as number } }
 }
 
 /**

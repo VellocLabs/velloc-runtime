@@ -30,7 +30,7 @@ import type { RequestLogRow } from '../../../models/usage/requestLogStore'
 import { createBridgeRoute, type BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
 import type { BridgeModelRequestContext, BridgeModelRequestPayload, BridgeModelStreamChunk } from '../../bridge/protocol/nexus_llm'
 import { wireError } from '../../runtimeProtocol'
-import { isSignedBy, type BillPart, type BillStatement, type SignedBill } from '../bill/bill'
+import { BILLS_ENFORCED, isSignedBy, type BillPart, type BillStatement, type SignedBill } from '../bill/bill'
 import { utf8 } from '../bytes'
 import {
   isStreamStartPiece,
@@ -45,7 +45,7 @@ import {
   type ShareRefusal,
 } from '../wire'
 import { createPace, type Rate } from './pace'
-import { billed, changeLedger, isSignatureDue, statementOf, takeSigned } from './ledger'
+import { billed, changeLedger, UNSIGNED_LINES, isSignatureDue, statementOf, takeBill as withBill } from './ledger'
 import { readFailure, replyBytes, restoreSignatures, shareChunk, type SignatureOrigin, type StreamFailure } from './replyFilter'
 import { createRequestGate, type RequestGateLimits } from './requestGate'
 import { createRequestIntake, type RequestIntakeLimits } from './requestIntake'
@@ -101,7 +101,7 @@ const STOP_WAIT_MS = 2_000
 const BYTES_PER_TOKEN = 3
 const BUSY_RETRY_SECONDS = 5
 /** Longest the end of a reply is held back for its bill. */
-const BILL_WAIT_MS = 1_000
+const BILL_WAIT_MS = 200
 
 export type ShareRequestPorts = {
   state(): ShareState
@@ -124,6 +124,8 @@ export type ShareRequestPorts = {
   endAccess(credentialId: string, refusal: Extract<Standing, 'revoked' | 'expired'>): void
   now(): number
   log(message: string): void
+  /** `BILLS_ENFORCED` unless said otherwise. */
+  enforceBills?: boolean
 }
 
 export type Caller = { connectionId: string; credentialId: string; signal: AbortSignal }
@@ -213,6 +215,7 @@ const isStreamRef = (value: unknown, keys: readonly string[]): value is { stream
 }
 
 export function createShareRequests(ports: ShareRequestPorts, limits: ShareRequestLimits = SHARE_REQUEST_LIMITS): ShareRequests {
+  const enforceBills = ports.enforceBills ?? BILLS_ENFORCED
   const gate = createRequestGate(limits, () => ports.now())
   const streams = new Map<string, Stream>()
   /** Reserved by requests still running, by identity. */
@@ -425,20 +428,33 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   /** The bill the person has to sign before anything is served; null when nothing is due. */
   const billDue = (credentialId: string): BillStatement | null => {
     const credential = ports.credential(credentialId)
-    return credential && isSignatureDue(credential.ledger, credential.dailyAllowance) ? billOf(credentialId) : null
+    if (!credential || !isSignatureDue(credential.ledger, credential.dailyAllowance)) return null
+    if (enforceBills) return billOf(credentialId)
+    ports.log(`[modelShare] bill: ${credential.ledger!.lines.length} replies are not signed; a request would wait here`)
+    return null
   }
   const saved = (work: Promise<void>): void =>
     void work.catch(error => ports.log(`[modelShare] saving a bill failed: ${String(error)}`))
 
   /** Security: a signature that does not check out is dropped, and what it was for stays unsigned. */
-  const takeBill = async (credentialId: string, bill: SignedBill): Promise<void> => {
+  const checkBill = async (credentialId: string, bill: SignedBill): Promise<void> => {
     const consumer = ports.credential(credentialId)?.deviceKey
     if (!consumer || !(await isSignedBy({ consumer, sharer: await ports.fingerprint() }, bill))) return
     // Another computer may have taken the place while that was checked.
     if (ports.credential(credentialId)?.deviceKey !== consumer) return
-    const step = (state: ShareState): ShareState => changeLedger(state, credentialId, ledger => takeSigned(ledger, bill))
-    saved(ports.credential(credentialId)?.ledger?.refused ? ports.apply(step) : ports.keep(step))
+    const { ledger } = ports.credential(credentialId)!
+    if (!ledger) ports.log('[modelShare] bill: signed, and not known here')
+    if (!ledger && !enforceBills) return
+    const step = (state: ShareState): ShareState => withBill(state, credentialId, bill)
+    // Shown in the list: that it is lost, and that it is accepted after all.
+    saved(!ledger || ledger.refused ? ports.apply(step) : ports.keep(step))
+    const { signed = null } = ports.credential(credentialId)?.ledger ?? {}
+    if (ledger && signed !== ledger.signed) ports.log(`[modelShare] bill: signed up to reply ${bill.seq}, ${bill.micros} millionths of a dollar`)
+    else if (ledger && bill.seq > (ledger.signed?.seq ?? 0)) ports.log(`[modelShare] bill: the total signed for reply ${bill.seq} is not the one here`)
   }
+  /** One whose check fails counts as not signed. */
+  const takeBill = (credentialId: string, bill: SignedBill): Promise<void> =>
+    checkBill(credentialId, bill).catch(error => ports.log(`[modelShare] bill: could not be checked: ${String(error)}`))
 
   /** One start of a person at a time; of the next, one waits and the others are turned away unread. */
   const start = async (caller: Caller, payload: unknown): Promise<ModelShareStreamStartAnswer> => {
@@ -473,7 +489,11 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       }
       if ('refusal' in taken) return refuse(taken.refusal)
       const kept = taken.kept ? { kept: true as const } : {}
-      if (asked.signed) await takeBill(caller.credentialId, asked.signed)
+      if (asked.signed) {
+        await takeBill(caller.credentialId, asked.signed)
+        const known = checkCaller(caller.credentialId)
+        if ('refusal' in known) return refuse(known.refusal)
+      }
       const unsigned = billDue(caller.credentialId)
       if (unsigned) return { ok: false, signFirst: true, bill: unsigned, ...kept }
       return { ...(await serve(caller, identity, asked.id, taken.request)), ...kept }
@@ -575,7 +595,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
           changeLedger(
             markUsed(addCost(state, ports.now(), identity, micros), Math.floor(ports.now() / 1000), caller.credentialId),
             caller.credentialId,
-            ledger => billed(ledger, randomBase64Url(16), { id: billId, row: request.row, parts }),
+            // Nobody signs: the statement is not to grow for ever.
+            ledger => !enforceBills && (ledger?.lines.length ?? 0) >= UNSIGNED_LINES ? ledger : billed(ledger, ports.now(), { id: billId, row: request.row, parts }),
           ))
         stream.ended = true
         wake(stream)
@@ -662,7 +683,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       const { refused } = said
       if (refused) {
         saved(ports.apply(state => changeLedger(state, credentialId, ledger =>
-          ledger && !ledger.refused && ledger.id === refused.ledger && ledger.lines[0]?.seq === refused.seq ? { ...ledger, refused: true } : ledger)))
+          ledger && !ledger.refused && ledger.created === refused.created && ledger.lines[0]?.seq === refused.seq ? { ...ledger, refused: true } : ledger)))
       }
       return { bill: billOf(credentialId) }
     },

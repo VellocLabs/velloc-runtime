@@ -1,5 +1,5 @@
 /**
- * Contract: keeps the running bills with the sharers (F-47) and gets the
+ * Contract: keeps the bill with each sharer (F-47) and gets the
  * signatures to them. A signature goes with the next request, whichever
  * conversation it is from. It is sent alone only once nothing of that sharer's
  * is in use: soon after a turn that ended, and before the unused connection
@@ -7,7 +7,7 @@
  * one that was lost on its way is made up for.
  */
 import { base64UrlEncode } from '../base64url'
-import { isSignedBy, readStatement, signBill, type BillParties, type SignedBill } from '../bill/bill'
+import { BILLS_ENFORCED, isSignedBy, readStatement, signBill, type BillParties, type SignedBill } from '../bill/bill'
 import { estimateTokens, expectedInput } from '../bill/expected'
 import { unsignedMax, type EffectivePrice } from '../bill/price'
 import type { ModelShareBillRequest, ModelShareChunk } from '../wire'
@@ -34,6 +34,8 @@ export type BillKeeperPorts = {
   now(): number
   delays?: BillDelays
   log(message: string): void
+  /** `BILLS_ENFORCED` unless said otherwise: whether what is not accepted stops the requests. */
+  enforce?: boolean
 }
 
 /** One request under way. */
@@ -70,6 +72,7 @@ type Reply = { tokens: number; thinks: boolean; whole: boolean }
 
 export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
   const delays = ports.delays ?? DELAYS
+  const enforce = ports.enforce ?? BILLS_ENFORCED
   const running = new Map<string, number>()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   /** Those whose last turn ended. */
@@ -92,10 +95,10 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
 
   const sign = async (id: string): Promise<SignedBill | undefined> => {
     const record = ports.record(id)
-    if (!record || record.bills.totals.seq === 0) return undefined
+    if (!record || record.bills.total.seq === 0) return undefined
     const key = await ports.key(record)
-    const { ledger, totals } = record.bills
-    return key && ledger !== null ? signBill(key.privateKey, partiesOf(record, key), ledger, totals, ports.now()) : undefined
+    const { created, total } = record.bills
+    return key && created !== null ? signBill(key.privateKey, partiesOf(record, key), created, total, ports.now()) : undefined
   }
 
   /** Two replies of one model can be priced differently when its price changed between them. */
@@ -116,7 +119,14 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
     const now = ports.record(id)
     // Another place meanwhile: this is about the last one.
     if (!now || now.credentialId !== record.credentialId) return
-    change(id, book => takeStatement(book, statement, isOwn, pricesOf(now), unsignedMax(now.offer?.dailyAllowance ?? 0)))
+    const step = (book: BillBook): BillBook => takeStatement(book, statement, isOwn, pricesOf(now), unsignedMax(now.offer?.dailyAllowance ?? 0))
+    change(id, book => {
+      if (book.created !== null && book.created !== statement.created) ports.log('[sharedProviders] bill: the sharer states another one')
+      let next = step(book)
+      if (next.dispute) ports.log(`[sharedProviders] bill: not accepted: ${JSON.stringify(next.dispute)}`)
+      while (!enforce && next.dispute) next = step(acceptDisputed(next))
+      return next
+    })
     if (!wasDisputed && bookOf(id)?.dispute) void settle(id)
     // Not after what a signature was answered with: a sharer that takes none would be sent it for ever.
     else if (!isAnswer) arm(id)
@@ -137,12 +147,12 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
     clearTimeout(timers.get(id))
     const book = bookOf(id)
     if (disposed || !book || !(isUnsigned(book) || book.dispute)) return
-    const { ledger, dispute } = book
+    const { created, dispute } = book
     try {
       const signed = await sign(id)
       const answer = await ports.send(id, {
         ...(signed ? { signed } : {}),
-        ...(dispute && ledger !== null ? { refused: { ledger, seq: dispute.line.seq } } : {}),
+        ...(dispute && created !== null ? { refused: { created, seq: dispute.line.seq } } : {}),
       })
       if (signed) delivered(id, signed)
       const { bill } = (answer ?? {}) as { bill?: unknown }
@@ -162,7 +172,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
   }
 
   const delivered = (id: string, bill: SignedBill): void =>
-    change(id, book => (book.ledger === bill.ledger && bill.seq > book.given ? { ...book, given: bill.seq } : book))
+    change(id, book => (book.created === bill.created && bill.seq > book.given ? { ...book, given: bill.seq } : book))
 
   return {
     begin(providerId, row, request) {
@@ -212,7 +222,12 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
     },
     toSend: async id => {
       await taking.get(id)
-      return sign(id)
+      try {
+        return await sign(id)
+      } catch (error) {
+        ports.log(`[sharedProviders] bill: could not be signed: ${String(error)}`)
+        return undefined
+      }
     },
     delivered,
     take: (id, statement) => take(id, statement),

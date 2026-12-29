@@ -4264,6 +4264,7 @@ export const zh: Messages = {
   'modelSharing.people.nameTypedHint': '这个名称是对方自己填写的。',
   'modelSharing.people.callsThemselves': '自称 {name}',
   'modelSharing.people.sameComputer': '很可能和 {names} 是同一台电脑',
+  'modelSharing.people.billLost': '找不到与对方的账单，已暂停共享。如需继续，请将对方移出列表，然后重新邀请。',
   'modelSharing.people.billRefused': '对方的电脑没有认可一条回复的用量',
   'modelSharing.people.infoDeleted': '已删除自己的信息',
   'modelSharing.people.nameTooLong': '请勿超过 40 个字符。',

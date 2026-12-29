@@ -32,6 +32,8 @@ export type PersonView = {
   infoTakenBack: boolean
   /** Their computer did not accept what a reply was billed at, and sends no more requests until they do. */
   billRefused: boolean
+  /** The bill with them is not here any more: they are served nothing. */
+  billLost: boolean
   /** Names of others on the list whose computer gave the same device code. */
   sameComputer: string[]
   isNew: boolean
@@ -149,6 +151,7 @@ export function sharerView(input: SharerViewInput): SharerView {
     return {
       id, name, nameTyped, info, infoTakenBack, isNew, share, paused, dailyAllowance, lastUsedAt, joinedAt, redeemedAt, endedAt,
       ownName: credential.ownName === name ? null : credential.ownName,
+      billLost: credential.billLost && !hasEnded(credential),
       billRefused: credential.ledger?.refused === true && !hasEnded(credential),
       sameComputer: device === null
         ? []

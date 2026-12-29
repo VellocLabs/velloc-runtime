@@ -4312,6 +4312,7 @@ export const ko: Messages = {
   'modelSharing.people.nameTypedHint': '상대방이 직접 입력한 이름입니다.',
   'modelSharing.people.callsThemselves': '본인이 입력한 이름: {name}',
   'modelSharing.people.sameComputer': '{names} 님과 같은 컴퓨터일 가능성이 높음',
+  'modelSharing.people.billLost': '상대방과의 청구 내역을 찾을 수 없어 공유를 일시 중지했습니다. 계속하려면 목록에서 제외한 다음 다시 초대하세요.',
   'modelSharing.people.billRefused': '상대방 컴퓨터가 응답의 사용량을 승인하지 않음',
   'modelSharing.people.infoDeleted': '자신의 정보를 삭제함',
   'modelSharing.people.nameTooLong': '40자 이하로 입력하세요.',
