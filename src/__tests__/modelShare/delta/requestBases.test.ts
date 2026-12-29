@@ -30,9 +30,16 @@ describe('the requests kept', () => {
     bases.keep('ada', base('b', 60))
     expect(hashes(bases, 'ada')).toEqual(['b'])
     bases.keep('bob', base('c', 95))
-    expect([hashes(bases, 'ada'), hashes(bases, 'bob')]).toEqual([[], ['c']])
+    expect([hashes(bases, 'ada'), hashes(bases, 'bob')]).toEqual([['b'], []])
     bases.keep('bob', base('d', 101))
     expect(hashes(bases, 'bob')).toEqual([])
+  })
+
+  it('are given up by whoever keeps the most when all together are too many', () => {
+    bases.keep('ada', base('a', 20))
+    for (const hash of ['b', 'c']) bases.keep('bob', base(hash, 45))
+    bases.keep('cat', base('d', 45))
+    expect(['ada', 'bob', 'cat'].map(person => hashes(bases, person))).toEqual([['a'], ['c'], ['d']])
   })
 
   it('go after a while, unless kept again', () => {

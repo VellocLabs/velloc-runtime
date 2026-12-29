@@ -11,8 +11,9 @@
  * There is one bill with a sharer: another is not looked at.
  *
  * Security: a line has to name a request that was sent and not billed yet, so
- * none is paid twice, and its price has to be one the sharer had on offer. A
- * router's price depends on where the request went, and is taken as stated.
+ * none is paid twice, and its price has to be one the sharer had on offer, for
+ * the one model that was asked. A router's price depends on where the request
+ * went, and is taken as stated. No reply costs more than a day's allowance.
  * Only a side whose own record is gone takes lines for requests it does not
  * know: once, and together no more than may be used without a signature.
  */
@@ -74,10 +75,11 @@ export const withReply = (book: BillBook, id: string, estimated: number): BillBo
   asked: book.asked.map(one => (one.id === id ? { ...one, output: Math.min(one.output, atMost(estimated)) } : one)),
 })
 
-function problemOf(line: BillLine, asked: AskedReply | undefined, prices: readonly EffectivePrice[] | null): DisputeReason | null {
+function problemOf(line: BillLine, asked: AskedReply | undefined, prices: readonly EffectivePrice[] | null, lineMax: number): DisputeReason | null {
   if (!asked || asked.row !== line.row) return 'unknown_request'
   if (line.micros !== partsMicros(line.parts)) return 'sum'
-  if (prices && line.parts.some(({ price }) => !prices.some(known => samePrice(known, price)))) return 'price'
+  if (prices && (line.parts.length !== 1 || !prices.some(known => samePrice(known, line.parts[0]!.price)))) return 'price'
+  if (line.micros > lineMax) return 'price'
   // A router's request may have been read by several models; each reads it once.
   if (line.parts.some(({ tokens }) => tokens.input + tokens.cacheRead + tokens.cacheWrite > asked.input)) return 'input'
   return line.parts.some(({ tokens }) => tokens.output > asked.output) ? 'output' : null
@@ -99,6 +101,7 @@ function counted(book: BillBook, line: BillLine): BillBook {
  * `isOwn`: this side signed `statement.signed`. `pricesOf`: what a model was on
  * offer at; null: its price is not known beforehand.
  * `uncheckedMax`: millionths of a dollar taken for requests lost with the record.
+ * `lineMax`: the most one reply can cost.
  */
 export function takeStatement(
   before: BillBook,
@@ -106,6 +109,7 @@ export function takeStatement(
   isOwn: boolean,
   pricesOf: (row: string) => readonly EffectivePrice[] | null,
   uncheckedMax: number,
+  lineMax = Infinity,
 ): BillBook {
   const { created, signed, lines } = statement
   if ((signed && !isOwn) || (before.created !== null && before.created !== created)) return before
@@ -117,7 +121,7 @@ export function takeStatement(
     if (book.dispute) break
     if (line.seq !== book.total.seq + 1) continue
     const asked = book.asked.find(({ id }) => id === line.id)
-    const reason = problemOf(line, asked, pricesOf(line.row))
+    const reason = problemOf(line, asked, pricesOf(line.row), lineMax)
     if (reason === 'unknown_request' && !asked && line.micros === partsMicros(line.parts) && line.micros <= unchecked) {
       unchecked -= line.micros
       book = counted(book, line)
@@ -126,6 +130,9 @@ export function takeStatement(
   }
   return book
 }
+
+/** The book for a bill the sharer began after losing the one before. */
+export const begunAgain = (book: BillBook): BillBook => ({ ...NEW_BOOK, asked: book.asked })
 
 /** The person takes the sharer's figures for the disputed reply. */
 export function acceptDisputed(book: BillBook): BillBook {

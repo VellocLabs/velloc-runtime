@@ -47,7 +47,7 @@ import { viewOf } from './sharedProvidersState'
 
 /** The file of the sharer's half, read only to tell this person's own invites. */
 const SHARER_FILE = 'model-sharing.json'
-const SHARER_UNREADABLE_FILE = 'model-sharing.unreadable.json'
+const SHARER_UNREADABLE_FILE = 'model-sharing.unreadable'
 
 export type ConsumerHalfOptions = {
   relay: { base: string; createSocket(url: string): SocketSurface }

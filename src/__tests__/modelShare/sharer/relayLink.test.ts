@@ -167,6 +167,21 @@ describe('a leg', () => {
     expect([dialled[1]!.closedWith, accepted]).toEqual([1000, []])
   })
 
+  it('is not dialled beyond as many as one sharer can have, and again once some ended', () => {
+    online()
+    const ask = (index: number): void => dialled[0]!.say({ t: 'open', leg: index.toString(16).padStart(32, '0'), knock: 'k1' })
+    for (let index = 0; index < 60; index += 1) ask(index)
+    expect(dialled).toHaveLength(1 + 50)
+    // One that is paired counts too.
+    dialled[1]!.open()
+    dialled[1]!.say({ t: 'paired' })
+    ask(60)
+    expect(dialled).toHaveLength(51)
+    dialled[2]!.end(1006)
+    ask(61)
+    expect(dialled).toHaveLength(52)
+  })
+
   it('is not dialled for a name the relay could not have given', () => {
     online()
     for (const leg of ['../control', 'AB'.repeat(16), 5, undefined]) dialled[0]!.say({ t: 'open', leg, knock: 'k1' })

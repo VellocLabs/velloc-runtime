@@ -76,7 +76,7 @@ export function regionName(code: string, locale: string): string {
 }
 
 /** Names one after the other; no word for "and", so a count can follow. */
-export const listed = (names: readonly string[], locale: string): string => names.join(/^(zh|ja)/.test(locale) ? '、' : ', ')
+export const listed = (names: readonly string[], t: TranslateFn): string => names.join(t('modelSharing.listSeparator'))
 
 export const compact = (value: number, locale: string): string =>
   new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(value)

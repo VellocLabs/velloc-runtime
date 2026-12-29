@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { dropDirectPage, hasDirectPage, onPageThere, setDirectPage } from '../../../browser/modelShare/direct/directPage'
 import { openDirect, reachDirectly, stunFor, whenOpen, type DirectConnection } from '../../../browser/modelShare/direct/directSocket'
 import { PART_BYTES, createPartJoiner, partsOf } from '../../../browser/modelShare/direct/parts'
-import { isDescription } from '../../../browser/modelShare/direct/peerWire'
+import { isDescription, withTriedCandidates } from '../../../browser/modelShare/direct/peerWire'
 import type { SocketSurface } from '../../../browser/runtimeTransport'
 import { until } from '../channel/harness'
 import { PeerNet } from './fakePeers'
@@ -38,6 +38,26 @@ describe('a description from the other computer', () => {
     expect(isDescription('v=0\r\n')).toBe(false)
     expect(isDescription(data.padEnd(20_000, 'x'))).toBe(false)
     expect(isDescription({ sdp: data })).toBe(false)
+  })
+
+  const line = (address: string, transport = 'udp'): string => `a=candidate:1 1 ${transport} 2122260223 ${address} 50000 typ host generation 0\r\n`
+  it('keeps the addresses another computer can have', () => {
+    const kept = [
+      '192.168.1.5', '10.0.0.2', '203.0.113.7', '100.64.0.9', '2001:db8::5', 'fd12:3456::1', '0a1b2c3d-1234-4abc-8def-0123456789ab.local',
+    ].map(address => line(address)).join('')
+    expect(withTriedCandidates(`${data}${kept}a=end-of-candidates\r\n`)).toBe(`${data}${kept}a=end-of-candidates\r\n`)
+  })
+
+  it.each([
+    '127.0.0.1', '0.0.0.0', '169.254.169.254', '224.0.0.1', '255.255.255.255', '::1', '::', '::ffff:127.0.0.1', 'fe80::1', 'ff02::1', 'localhost', 'router.local', 'intranet.example',
+  ])('leaves out %s', address => {
+    expect(withTriedCandidates(data + line(address))).toBe(data)
+  })
+
+  it('leaves out TCP, and more addresses than a computer has', () => {
+    expect(withTriedCandidates(data + line('192.168.1.5', 'tcp'))).toBe(data)
+    const many = Array.from({ length: 60 }, (_, index) => line(`192.168.1.${index + 1}`)).join('')
+    expect(withTriedCandidates(data + many).match(/a=candidate/g)).toHaveLength(24)
   })
 })
 

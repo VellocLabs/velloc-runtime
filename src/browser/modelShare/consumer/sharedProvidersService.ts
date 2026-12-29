@@ -382,9 +382,9 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         await connection(id).use(async (live, made) => {
           sure = made && live.way === 'relay'
           try {
-            if (!made) await live.ping()
+            const isReached = !made && (await live.ping())
             const offer = await live.offer
-            if (!made) noteReached(id, statusOfOffer(store.get(id)?.offer ?? offer))
+            if (isReached) noteReached(id, statusOfOffer(store.get(id)?.offer ?? offer))
           } catch (error) {
             throw new LinkError(live.failureOf(error))
           }

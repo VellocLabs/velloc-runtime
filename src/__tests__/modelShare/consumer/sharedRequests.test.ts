@@ -8,6 +8,7 @@ import { SHARE_REFUSALS, SHARE_STREAM_FAILURES } from '../../../browser/modelSha
 import { TopicBroker } from '../../../browser/runtimeHub/TopicBroker'
 import { revoke, setPaused } from '../../../browser/modelShare/sharer/people'
 import { classifyProviderConnectivityIssue, ProviderApiError } from '../../../utils/providerConnectivity'
+import { isSharedFailureTitle } from '../../../utils/sharedProviderIssue'
 import { sharedFailureOf } from '../../../utils/sharedProviderFailure'
 import { quiet, until } from '../channel/harness'
 import { textDelta, usageDelta } from '../sharer/fixtures'
@@ -195,6 +196,29 @@ describe('a request to a shared model', () => {
     await until(() => expect(upstream.cancelled).toBe(true))
   })
 
+  it('is given up as soon when all that comes is empty', async () => {
+    consumer.service.dispose()
+    consumer = await consumerRig(sharer, { timeouts: { silentMs: 400 } })
+    id = await addShared(sharer, consumer)
+    const publish = vi.spyOn(TopicBroker.prototype, 'publish')
+    const run = ask()
+    ;(await call()).push([textDelta('One')])
+    await until(() => expect(run.events).toHaveLength(1))
+    const at = publish.mock.calls.findIndex(([topic]) => topic.startsWith('modelShare/reply/'))
+    const [topic, part] = publish.mock.calls[at]! as [string, { seq: number }]
+    const broker = publish.mock.contexts[at] as TopicBroker
+    let { seq } = part
+    const empties = setInterval(() => broker.publish(topic, { ...part, seq: (seq += 1), chunks: [] }), 100)
+    try {
+      await run.ended
+      expect(seq).toBeGreaterThan(part.seq)
+      expect(failureOf(run)?.kind).toBe('sharer_offline')
+    } finally {
+      clearInterval(empties)
+      publish.mockRestore()
+    }
+  })
+
   it('fails when a part of it was lost, and is never shown as whole', async () => {
     const run = ask()
     const upstream = await call()
@@ -267,7 +291,7 @@ describe('a second request', () => {
     const first = [{ role: 'user', content: crypto.getRandomValues(new Uint8Array(20_000)).join() }]
     await answered(first, 0)
     const before = sharer.store.state
-    await sharer.hub.change((state, ctx) => revoke(state, ctx.now, consumer.store.get(id)!.credentialId!))
+    await sharer.hub.change((state, ctx) => revoke(state, ctx, consumer.store.get(id)!.credentialId!))
     await until(() => expect(sharer.relay.links.at(-1)!.consumer.readyState).toBe(3))
     await sharer.store.change(() => ({ state: before, value: null }))
 
@@ -394,6 +418,19 @@ describe('a connection used again', () => {
     expect(asked).toBe(0)
     expect(sharer.relay.links.at(-1)).toBe(link)
   })
+
+  it('is not said to be there by a check that could ask nobody', async () => {
+    const run = ask()
+    await until(() => expect(run.answered).toBe(true))
+    const before = consumer.store.get(id)!
+    sharer.clock.ms += 60_000
+    await consumer.service.check(id)
+    expect(consumer.store.get(id)).toMatchObject({ checkedAt: before.checkedAt, onlineAt: before.onlineAt })
+    run.abort.abort()
+    await run.ended
+    await consumer.service.check(id)
+    expect(consumer.store.get(id)!.checkedAt).toBe(sharer.clock.ms)
+  })
 })
 
 describe('a refusal', () => {
@@ -407,7 +444,7 @@ describe('a refusal', () => {
   })
 
   it('is told when the access was taken away', async () => {
-    await sharer.hub.change((state, ctx) => revoke(state, ctx.now, consumer.store.get(id)!.credentialId!))
+    await sharer.hub.change((state, ctx) => revoke(state, ctx, consumer.store.get(id)!.credentialId!))
     const run = ask()
     await run.ended
     expect(failureOf(run)?.kind).toBe('stopped')
@@ -448,13 +485,49 @@ describe('a refusal', () => {
   })
 })
 
+/** The sharer's side answers `action` with `handle` instead. */
+const answering = (action: string, handle: () => Promise<unknown>): void => {
+  const { registry } = sharer.hub
+  const resolve = registry.resolve.bind(registry)
+  vi.spyOn(registry, 'resolve').mockImplementation((cap, act) => {
+    const entry = resolve(cap, act)
+    return entry && act === action ? { ...entry, handle } : entry
+  })
+}
+
+it('takes a sharer whose side came to grief over one request for busy, and still there', async () => {
+  answering('streamStart', async () => { throw new Error('the disk is full') })
+  const run = ask()
+  await run.ended
+  expect(failureOf(run)?.kind).toBe('busy')
+  expect(status()).toBe('online')
+})
+
+it('keeps the connection of other conversations when a cancel is not answered in time', async () => {
+  const other = ask(MODEL_ROW, 'Other')
+  const upstream = await call()
+  upstream.push([textDelta('One ')])
+  await until(() => expect(other.events.length).toBeGreaterThan(0))
+  answering('streamCancel', () => new Promise(() => undefined))
+  const run = ask()
+  ;(await call(1)).push([textDelta('Hi')])
+  await until(() => expect(run.events.length).toBeGreaterThan(0))
+  run.abort.abort()
+  await run.ended
+  await quiet(5_300)
+  upstream.push([textDelta('two'), usageDelta(1, 1)], true)
+  await other.ended
+  expect(other.events.at(-1)?.type).toBe('finish')
+  expect(sharer.relay.links.at(-1)!.consumer.readyState).toBe(1)
+}, 15_000)
+
 describe('every way a request can fail', () => {
   const failures = [
     ...SHARE_REFUSALS, ...SHARE_STREAM_FAILURES, 'relay_unreachable', 'sharer_offline', 'version_mismatch', 'direct_lost',
   ] as SharedFailure[]
   const issueOf = (failure: SharedFailure) => {
-    const { message, httpStatus } = failureEvent(failure, { sharer: 'Sam_429 quota exceeded', offer: null })
-    return { message, issue: classifyProviderConnectivityIssue(new ProviderApiError(message, { httpStatus })) }
+    const { message, httpStatus, verdict } = failureEvent(failure, { sharer: 'Sam_429 quota exceeded', offer: null })
+    return { message, issue: classifyProviderConnectivityIssue(new ProviderApiError(message, { httpStatus, declared: verdict })) }
   }
 
   it.each(failures.filter(failure => failure !== 'context_too_long'))('%s reads back as a kind of its own words', failure => {
@@ -462,6 +535,14 @@ describe('every way a request can fail', () => {
     const kind = sharedFailureOf(message)?.kind
     expect(kind).toBeDefined()
     expect(issue?.retryable).toBe(kind === 'busy' || kind === 'sharer_provider_failed')
+    expect([issue?.code, isSharedFailureTitle(issue?.titleKey)]).toEqual(['shared_model_failed', true])
+  })
+
+  it('is not read from the text of another provider', () => {
+    const { message } = failureEvent('revoked', { sharer: 'Sam', offer: null })
+    const issue = classifyProviderConnectivityIssue(new ProviderApiError(message, { httpStatus: 503 }))
+    expect(issue).toMatchObject({ kind: 'service', retryable: true })
+    expect([issue?.code, isSharedFailureTitle(issue?.titleKey)]).toEqual([undefined, false])
   })
 
   it('has the engine compact a conversation that is too long', () => {

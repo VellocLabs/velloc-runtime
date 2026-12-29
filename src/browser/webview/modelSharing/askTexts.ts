@@ -11,5 +11,5 @@ export const ASK_TEXTS: Record<ShareAsk, { name: MessageKey; hint: MessageKey }>
   ip: { name: 'modelSharing.asks.ip', hint: 'modelSharing.asks.ipHint' },
 }
 
-export const askNames = (asks: readonly ShareAsk[], t: TranslateFn, locale: string): string =>
-  listed(asks.map(ask => t(ASK_TEXTS[ask].name)), locale)
+export const askNames = (asks: readonly ShareAsk[], t: TranslateFn): string =>
+  listed(asks.map(ask => t(ASK_TEXTS[ask].name)), t)

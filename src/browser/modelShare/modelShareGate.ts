@@ -11,6 +11,10 @@
  * With sharing off, `show` loads a half nobody can connect to, so a window can
  * still show and change what is stored. `modelSharing/state` tells every local
  * window of each change.
+ *
+ * What is stored may turn out to be unreadable. Nothing is put in its place
+ * until the person asks for it with `startOver`: everyone they share with
+ * loses access by it.
  */
 import { currentUiChannel } from '../../branding/updateChannels'
 import { scopeAllows, type CapabilityRegistry } from '../runtimeHub/CapabilityRegistry'
@@ -22,6 +26,7 @@ import {
   MODEL_SHARING_CAPABILITY,
   MODEL_SHARING_EVENT,
   MODEL_SHARING_TOPIC,
+  UNREADABLE_STATE,
   type ModelSharePhase,
   type ModelShareStatus,
   type ModelSharingState,
@@ -63,6 +68,8 @@ export type ModelShareGateDeps = {
   writeNotice?(): Promise<void>
   /** Loads and starts the half; without `serving` nobody can connect to it. `changed`: its view did. */
   start(serving: boolean, changed: () => void): Promise<ModelShareHalf>
+  /** Puts a new state in the place of one that cannot be read. */
+  startOver?(): Promise<void>
   /** `state` is not what it was. */
   onState?(): void
   log?(message: string): void
@@ -75,6 +82,8 @@ export type ModelShareGate = {
   /** Loads the half when sharing is off. */
   show(): Promise<ModelSharingState>
   state(): ModelSharingState
+  /** Begins anew when what is stored cannot be read; rejects when it can. */
+  startOver(): Promise<ModelSharingState>
   /** Hands one action to the running half; rejects while none runs. */
   act(action: string, payload: unknown): Promise<unknown>
   status(): ModelShareStatus
@@ -96,6 +105,7 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
   /** The half stopped last has written its state; the next one reads it only then. */
   let written: Promise<void> = Promise.resolve()
   let phase: ModelSharePhase = 'off'
+  let unreadable = false
   let work: Promise<void> = Promise.resolve()
   let writes: Promise<unknown> = Promise.resolve()
   let disposed = false
@@ -140,8 +150,10 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
         if (wanted() !== mode) return end(started)
         half = started
         serves = mode === 'serving'
+        unreadable = false
         settle()
       } catch (error) {
+        unreadable = (error as { code?: unknown } | null)?.code === UNREADABLE_STATE
         phase = wanted() === 'serving' ? 'failed' : 'off'
         log(`[modelShare] sharing did not start: ${String(error)}`)
       }
@@ -149,7 +161,7 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
     })
     return work
   }
-  const state = (): ModelSharingState => ({ ...status(), noticeRead, sharing: half?.view?.() ?? null })
+  const state = (): ModelSharingState => ({ ...status(), noticeRead, unreadable, sharing: half?.view?.() ?? null })
 
   return {
     status,
@@ -198,6 +210,17 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
       writes = saved.catch(() => undefined)
       return saved
     },
+    async startOver() {
+      const started = work.then(async () => {
+        if (!unreadable) throw wireError('conflict', 'what is stored of model sharing can be read')
+        await deps.startOver?.()
+        unreadable = false
+      })
+      work = started.catch(() => undefined)
+      await started
+      await reconcile()
+      return state()
+    },
     async act(action, payload) {
       if (!half?.act) throw wireError('conflict', 'model sharing is not running')
       return half.act(action, payload)
@@ -213,7 +236,7 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
 export function registerModelShareGate(
   registry: CapabilityRegistry,
   broker: TopicBroker,
-  deps: Omit<ModelShareGateDeps, 'start' | 'onState'> & {
+  deps: Omit<ModelShareGateDeps, 'start' | 'startOver' | 'onState'> & {
     context(): RuntimeContext
     runtimeVersion: string
     /** The saved development relay address, if any. */
@@ -236,6 +259,7 @@ export function registerModelShareGate(
         ...(deps.log ? { log: deps.log } : {}),
       })
     },
+    startOver: async () => (await import('./sharer/sharerHalf')).startSharingOver(() => deps.context()),
   })
   broker.registerProvider({
     matches: id => id === MODEL_SHARING_TOPIC,
@@ -258,10 +282,12 @@ export function registerModelShareGate(
         },
       },
       show: { scope: 'full' },
+      startOver: { scope: 'full' },
       ...Object.fromEntries(HALF_ACTIONS.map(action => [action, { scope: 'full' as const }])),
     },
     handle: async request => {
       if (request.route.act === 'show') return gate.show()
+      if (request.route.act === 'startOver') return gate.startOver()
       if (request.route.act !== 'setOn') return gate.act(request.route.act, request.payload)
       const { on, noticeRead } = request.payload as { on: boolean; noticeRead?: boolean }
       return gate.setOn(on, noticeRead)

@@ -118,7 +118,7 @@ export function UsageGroup({ conn, now, about }: { conn: ModelSharingConnection;
             <tbody>
               {people.map(person => {
                 const shown = open.has(person.key)
-                const name = person.name ?? '—'
+                const name = person.name ?? t('modelSharing.usage.unknownPerson')
                 return (
                   <Fragment key={person.key}>
                     <tr className="border-border/60 border-b" data-testid={`model-sharing-usage-${person.key}`}>

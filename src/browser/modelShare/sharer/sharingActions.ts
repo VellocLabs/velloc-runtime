@@ -231,11 +231,11 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
       }
       case 'answerPerson': {
         const { id, allow } = readId(payload, { allow: 'boolean' })
-        return outcome(await ports.change(state => (allow ? approve(state, id) : decline(state, seconds(), id))))
+        return outcome(await ports.change((state, ctx) => (allow ? approve(state, id) : decline(state, ctx, id))))
       }
       case 'stopPerson': {
         const { id } = readId(payload)
-        return outcome(await ports.change(state => revoke(state, seconds(), id)))
+        return outcome(await ports.change((state, ctx) => revoke(state, ctx, id)))
       }
       case 'hidePerson': {
         const { id } = readId(payload)

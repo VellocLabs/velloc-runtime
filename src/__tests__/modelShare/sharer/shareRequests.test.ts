@@ -7,6 +7,7 @@ import {
   type ShareRequestLimits,
   type ShareRequests,
 } from '../../../browser/modelShare/sharer/shareRequests'
+import { inPieces } from '../../../browser/modelShare/delta/requestPieces'
 import { signBill } from '../../../browser/modelShare/bill/bill'
 import { changeLedger } from '../../../browser/modelShare/sharer/ledger'
 import { changeShare, pauseShare } from '../../../browser/modelShare/sharer/people'
@@ -188,6 +189,29 @@ describe('what is refused', () => {
     expect(refusal(await start())).toBe('busy')
     world.spots.clear()
     expect(refusal(await start())).toBeNull()
+  })
+
+  it('is a request that is none, which counts like one', async () => {
+    world = await setUp({ limits: { perMinute: 1 } })
+    const odd = { id: 'x', request: 5 }
+    await expect(world.requests.start(world.ada, odd)).rejects.toMatchObject({ code: 'bad_payload' })
+    expect(await world.requests.start(world.ada, odd)).toMatchObject({ ok: false, refusal: 'busy' })
+    expect(refusal(await start())).toBe('busy')
+    expect(refusal(await start(world.bob))).toBeNull()
+  })
+
+  it('is a piece too many in a minute, counted apart from the requests', async () => {
+    world = await setUp({ limits: { perMinute: 1, piecesPerMinute: 2 } })
+    const cut = (await inPieces(new TextEncoder().encode('x'.repeat(40)), 10))!
+    const answers = []
+    for (const request of cut) answers.push(await world.requests.start(world.ada, { id: mint(16), request }))
+    expect(answers).toMatchObject([{ more: true }, { more: true }, { more: true }, { ok: false, refusal: 'busy' }])
+  })
+
+  it('is asked to come again when the host went away while it was sent', async () => {
+    world.provider.failing = 'no_host'
+    expect(refusal(await start())).toBe('busy')
+    expect(world.spots.size).toBe(0)
   })
 
   it('tells nothing of a send that failed', async () => {
@@ -372,6 +396,44 @@ describe('what a stream costs', () => {
     expect(spent()).toBeLessThan(1300)
   })
 
+  it('is for the time a model that thinks ran, when it was cancelled before it told', async () => {
+    const stream = await started()
+    passedMs += 10_000
+    await world.requests.cancel(world.ada, { id: stream })
+    await until(() => expect(world.rows).toHaveLength(1))
+    expect(world.rows[0]!.usage!.outputTokens).toBe(1_000)
+    // Never for more than it could have written.
+    const long = await started()
+    passedMs += 10 * 60_000
+    await world.requests.cancel(world.ada, { id: long })
+    await until(() => expect(world.rows).toHaveLength(2))
+    expect(world.rows[1]!.usage!.outputTokens).toBe(8_000)
+  })
+
+  it('is for what was seen alone with a model that does not think, or once the provider told', async () => {
+    const told = await started()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 5)])
+    await until(() => expect(chunksOf(told).length).toBeGreaterThan(0))
+    passedMs += 10_000
+    await world.requests.cancel(world.ada, { id: told })
+    await until(() => expect(world.rows).toHaveLength(1))
+    expect(world.rows[0]!.usage!.outputTokens).toBe(5)
+    world = await setUp({ model: { thinkingTiers: [], defaultThinkingTier: null } })
+    const plain = await started()
+    passedMs += 10_000
+    await world.requests.cancel(world.ada, { id: plain })
+    await until(() => expect(world.rows).toHaveLength(1))
+    expect(world.rows[0]!.usage!.outputTokens).toBe(0)
+  })
+
+  it('is for no more input than the model has room for when nobody counted it', async () => {
+    world = await setUp({ model: { contextLength: 20_000 } })
+    const stream = await started(world.ada, { messages: [{ role: 'user', content: 'x'.repeat(300_000) }] })
+    await world.requests.cancel(world.ada, { id: stream })
+    await until(() => expect(world.rows).toHaveLength(1))
+    expect(world.rows[0]!.usage!.inputTokens).toBe(20_000)
+  })
+
   it('keeps neither the end of a reply nor a cancel waiting when it cannot be saved', async () => {
     world.saved = new Promise(() => undefined)
     const first = await started()
@@ -462,6 +524,17 @@ describe('a model of a router', () => {
     expect(spent()).toBe(320)
     const said = JSON.stringify(await wholeOf(id))
     expect(said).not.toMatch(/free|dear|f-1/)
+  })
+
+  it('ends, gives its place back and is counted when a price cannot be read', async () => {
+    world = await setUp({ model: ROUTE, source: { membersOf: async () => new Set(['free']), priceAt: async () => { throw new Error('gone') } } })
+    const id = await started()
+    terms().sent(send({}))
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 5)], true)
+    await wholeOf(id)
+    await until(() => expect(world.rows).toHaveLength(1))
+    expect(world.rows[0]!.costMicros).toBeGreaterThan(0)
+    expect(world.spots.size).toBe(0)
   })
 
   it('costs nothing and leaves no row when the router sent it nowhere', async () => {

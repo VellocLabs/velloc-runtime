@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { documentTokens } from '../../../browser/modelShare/sharer/documentTokens'
 import { readShareRequest } from '../../../browser/modelShare/sharer/requestReader'
 import { readFailure, replyBytes, restoreSignatures, shareChunk } from '../../../browser/modelShare/sharer/replyFilter'
 import { buildHostPrompt, buildHostRequest, encodeReasoningReplaySignature } from '../../../models/drivers/hostCallOptions'
@@ -69,6 +70,43 @@ describe('reading a request', () => {
     const image = read([{ type: 'image', image: 'A'.repeat(400_000) }])!.estimatedInputTokens
     expect(image).toBeGreaterThan(2000)
     expect(image).toBeLessThan(2100)
+  })
+})
+
+describe('what a document is taken for', () => {
+  const pdf = (text: string): number => documentTokens(btoa(`%PDF-1.7\n${text}`), 'application/pdf')
+  const page = '<< /Type /Page /Parent 1 0 R >>\n'
+
+  it('is by its pages when a PDF has many small ones', () => {
+    expect(pdf(page.repeat(40))).toBe(120_000)
+    expect(pdf(`<< /Type /Pages /Kids [2 0 R] /Count 90 >>\n${page}`)).toBe(270_000)
+    expect(pdf(`<< /Count 7 /Type /Pages >>\n${page}`)).toBe(21_000)
+  })
+
+  it('is by its pages also when it is large, for no less than a small part of its size', () => {
+    expect(pdf(page.repeat(20) + 'x'.repeat(600_000))).toBe(60_000)
+    expect(pdf(page + 'x'.repeat(600_000))).toBeGreaterThan(50_000)
+  })
+
+  it('is by more of its size when it shows no page', () => {
+    expect(pdf('x'.repeat(600_000))).toBeGreaterThan(100_000)
+  })
+
+  it('takes a count from the page tree alone', () => {
+    expect(pdf(`<< /Type /Outlines /Count 900 >> << /Type /Pages /Count 5 >> << /Count 800 >>\n${page}`)).toBe(15_000)
+  })
+
+  it.each(['/Count 111111 ', '/Type/Pages ', '/Type /Pages /Count 1 '])('takes no longer for one that is full of %s', text => {
+    const data = btoa(text.repeat(Math.floor(3_000_000 / text.length)))
+    const before = performance.now()
+    documentTokens(data, 'application/pdf')
+    expect(performance.now() - before).toBeLessThan(2_000)
+  })
+
+  it('is never less than text of its size when it is text', () => {
+    expect(documentTokens('A'.repeat(400_000), 'text/plain')).toBe(100_000)
+    expect(documentTokens('AAAA', 'text/plain')).toBe(2_000)
+    expect(documentTokens('*'.repeat(400), 'application/pdf')).toBe(2_000)
   })
 })
 

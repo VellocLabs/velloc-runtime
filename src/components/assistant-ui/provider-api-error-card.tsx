@@ -6,7 +6,7 @@ import { useLocale, useT } from "@/browser/webview/i18n";
 import { useMessageActionsContext } from "@/components/assistant-ui/message-actions-context";
 import { storedKeyProblemOf } from "@/utils/storedKeyProblem";
 import { maskingRefusalOf } from "@/utils/maskingRefusal";
-import { sharedFailureOf } from "@/utils/sharedProviderFailure";
+import { SHARED_FAILURE_CODE, sharedFailureOf } from "@/utils/sharedProviderFailure";
 import { SharedFailureCard } from "@/components/assistant-ui/shared-failure-card";
 import { rawStreamProblemOf, rawStreamProblemSummaryKey } from "@/utils/rawStreamProblem";
 import { providerDeclaredMessage, providerErrorSummaryKey, showsProviderRetrySummary, streamAnomalyHintKey } from './composer-logic';
@@ -90,7 +90,7 @@ export const ProviderApiErrorCard: FC = () => {
     composer.setText(retryPrompt);
   }, [composer, onRetryProviderApiError, retryPrompt, retrying]);
 
-  const sharedFailure = sharedFailureOf(details);
+  const sharedFailure = declaredCode === SHARED_FAILURE_CODE ? sharedFailureOf(details) : undefined;
   if (sharedFailure) {
     return (
       <SharedFailureCard

@@ -40,7 +40,7 @@ const RECONNECTS_MAX = 3
 /** Times a request is asked again after signing: replies of other conversations may be billed meanwhile. */
 const SIGNINGS_MAX = 3
 const CANCEL_TIMEOUT_MS = 5_000
-/** A reply is given up after this long without a part: the other computer can be gone without the relay knowing. */
+/** A reply is given up after this long without anything of it: the other computer can be gone without the relay knowing. */
 const SILENT_MS = 10 * 60_000
 
 export type SharedSourcePorts = {
@@ -109,7 +109,8 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       // The reply has a hole.
       if (part.seq !== expected) return end({ failure: 'sharer_offline' })
       expected += 1
-      expect()
+      // One that carries nothing is no sign that the reply goes on.
+      if (part.done || part.chunks.length > 0) expect()
       isWhole = part.done
       exchange.answered()
       let failed: Ending = null
@@ -211,7 +212,8 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       sent.reply?.stop()
       // Not received to its end: the sharer need not go on.
       if (isTaken && sent.reply && !sent.reply.isWhole()) {
-        live.request(MODEL_SHARE_STREAM_CANCEL_ACTION, { id: outgoing.id }, { timeoutMs: CANCEL_TIMEOUT_MS })
+        // Other conversations go on over the same connection, however long this takes.
+        live.request(MODEL_SHARE_STREAM_CANCEL_ACTION, { id: outgoing.id }, { timeoutMs: CANCEL_TIMEOUT_MS, mayWait: true })
           .then(answer => settleBill(live, outgoing.providerId, answer), () => undefined)
       }
     }

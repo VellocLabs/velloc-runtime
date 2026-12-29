@@ -116,6 +116,16 @@ describe('the notice before a shared model runs tools unasked', () => {
     expect(resumed).toHaveBeenCalledTimes(1)
   })
 
+  it('waits for nothing more once the person agreed, though the list is gone', async () => {
+    const conn = connected()
+    const { become } = open(conn)
+    await send()
+    await act(async () => { fireEvent.click(screen.getByTestId('shared-auto-approve-send')) })
+    conn.publishShared()
+    become({})
+    expect(await send()).toHaveBeenCalledWith(true)
+  })
+
   it('waits for the answer kept with the provider, and asks when it does not come', async () => {
     vi.useFakeTimers()
     try {

@@ -127,6 +127,14 @@ function freeTitle(shares: readonly ShareView[], t: TranslateFn): string {
 
 const END_DAYS = ['7', '30', '90'] as const
 
+/** The last second here of the day that is `days` from now: the whole day shown as the end still counts. */
+function endOfDay(days: number): number {
+  const end = new Date()
+  end.setDate(end.getDate() + days)
+  end.setHours(23, 59, 59, 0)
+  return Math.floor(end.getTime() / 1000)
+}
+
 export function ShareDialog({
   share,
   extend = false,
@@ -148,7 +156,9 @@ export function ShareDialog({
 }) {
   const t = useT()
   const locale = useLocale()
-  const { act, busy, failed } = useSharingAct(conn)
+  const { act, failed } = useSharingAct(conn)
+  /** From the press until it was refused or its link is shown. */
+  const [submitting, setSubmitting] = useState(false)
   const daily = dailyPresets(locale)
   const total = totalPresets(locale)
   const [title, setTitle] = useState(() => share?.label ?? freeTitle(sharing.shares, t))
@@ -180,8 +190,8 @@ export function ShareDialog({
   const label = title.trim()
   const sharer = from.trim()
   const others = sharing.shares.flatMap(other => (other.id === share?.id ? [] : [other.label]))
-  // The new share is on the list already while its link is shown.
-  const problem = made ? null : nameProblem(label, others, t, 'modelSharing.invite.titleTaken')
+  // The new share is on the list already before its link is shown.
+  const problem = made || submitting ? null : nameProblem(label, others, t, 'modelSharing.invite.titleTaken')
   const sharerProblem = nameProblem(sharer, [], t, 'modelSharing.invite.titleTaken')
   const dailyAllowance = unitsIn(daily, allowance)
   const totalLimit = unitsIn(total, limit)
@@ -189,12 +199,16 @@ export function ShareDialog({
     : share === null && sharer === '' ? 'modelSharing.invite.needsName'
     : models.length === 0 ? 'modelSharing.invite.needsModel'
     : null
-  const ready = missing === null && !problem && dailyAllowance !== null && totalLimit !== null && !busy &&
+  const ready = missing === null && !problem && dailyAllowance !== null && totalLimit !== null && !submitting &&
     (share !== null || !sharerProblem)
 
   const save = async (): Promise<void> => {
     if (!ready) return
-    const sharingEnds = Math.floor(Date.now() / 1000) + Number(ends) * DAY_SECONDS
+    setSubmitting(true)
+    await send().finally(() => setSubmitting(false))
+  }
+  const send = async (): Promise<void> => {
+    const sharingEnds = endOfDay(Number(ends))
     const tier: ShareTier = NAMED_TIERS.find(name => name === allowance.pick) ?? 'custom'
     const rules = {
       label, models, places, needsApproval: several && needsApproval, tier, dailyAllowance, totalLimit, effortCapped, windowLimit, asks,
@@ -338,7 +352,7 @@ export function ShareDialog({
               onChange={setEnds}
             />
             <Fold
-              title={t('modelSharing.asks.title', { items: asks.length > 0 ? askNames(asks, t, locale) : t('modelSharing.asks.none') })}
+              title={t('modelSharing.asks.title', { items: asks.length > 0 ? askNames(asks, t) : t('modelSharing.asks.none') })}
               testId="model-sharing-asks"
             >
               <div className="flex flex-col gap-5">

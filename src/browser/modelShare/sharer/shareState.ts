@@ -10,7 +10,7 @@
 import { isDisplayText, readAsks, SHARE_ASKS, type ShareAsk } from '../invite/inviteBody'
 import { DAILY_ALLOWANCE_MAX, PEOPLE_LIMIT_MAX, WINDOW_LIMITS } from './limits'
 import { NO_SHARE_INFO, SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, readShareInfo, type ShareInfo, type ShareTier } from '../wire'
-import { BILLS_ENFORCED } from '../bill/bill'
+import { BILLS_ENFORCED, readAll, readSignedBill, type SignedBill } from '../bill/bill'
 import { readLedger, type ShareLedger } from './ledger'
 import { NO_SPENDING, type Spending } from './spending'
 
@@ -18,6 +18,8 @@ import { NO_SPENDING, type Spending } from './spending'
 export const SHARED_MODELS_MAX = 200
 /** Places one share can have over its whole life: a place somebody took is never given back. */
 export const PLACES_MAX = 64
+/** Bills kept of the computers a person used before. */
+export const CLOSED_BILLS_MAX = 20
 const TIME_MAX = 2 ** 40
 const COST_MAX = Number.MAX_SAFE_INTEGER / 1024
 
@@ -68,6 +70,8 @@ export type ShareCredential = {
   ledger: ShareLedger | null
   /** The bill that was running with this person is not here any more: they are served nothing. */
   billLost: boolean
+  /** The last bill they signed on each computer before this one, the oldest first. */
+  closedBills: readonly SignedBill[]
 }
 
 /** One model of a share. */
@@ -172,9 +176,10 @@ function readKey(raw: unknown): ShareKeyJwk | null {
   return { kty: 'EC', crv: 'P-256', x, y, d }
 }
 
-export function readCredential(raw: unknown): ShareCredential | null {
+/** `isBillKept`: false for a file written while bills counted for something else; the running bill then begins anew. */
+export function readCredential(raw: unknown, isBillKept = true): ShareCredential | null {
   if (!isDict(raw) || raw.kind !== 'invite') return null
-  const ledger = readLedger(raw.ledger)
+  const ledger = isBillKept ? readLedger(raw.ledger) : null
   const { id, inviteId, share, name, tier, dailyAllowance, status, paused, sharingEnds, joinedAt, endedAt, deviceKey, knock } = raw
   if (!isId(id) || !isId(inviteId) || !isId(share) || !isDisplayText(name, SHARE_NAME_MAX) || !isTier(tier)) return null
   if (!isInt(dailyAllowance, 0, DAILY_ALLOWANCE_MAX) || !STATUSES.includes(status) || typeof paused !== 'boolean') return null
@@ -199,7 +204,8 @@ export function readCredential(raw: unknown): ShareCredential | null {
     deviceKey: deviceKey as string | null,
     knock,
     ledger,
-    billLost: BILLS_ENFORCED && (raw.billLost === true || (!!raw.ledger && !ledger)),
+    billLost: BILLS_ENFORCED && isBillKept && (raw.billLost === true || (!!raw.ledger && !ledger)),
+    closedBills: readAll(raw.closedBills, CLOSED_BILLS_MAX, readSignedBill) ?? [],
   }
 }
 
@@ -276,6 +282,7 @@ export function readShareState(raw: unknown): ShareState | null {
   if (!longTermKey || !isFixedBytes(hostToken, 32)) return null
   const invites = readRows(raw.invites, invite => invite.id, readInviteRow)
   const shares = new Set(invites.flatMap(invite => (invite.rules ? [invite.id] : [])))
+  const isBillKept = (raw.billsEnforced === true) === BILLS_ENFORCED
   return {
     hostToken,
     longTermKey,
@@ -283,6 +290,6 @@ export function readShareState(raw: unknown): ShareState | null {
     direct: raw.direct !== false,
     spending: readSpending(raw.spending),
     invites,
-    credentials: readRows(raw.credentials, credential => credential.id, readCredential).filter(({ share }) => shares.has(share)),
+    credentials: readRows<ShareCredential>(raw.credentials, ({ id }) => id, row => readCredential(row, isBillKept)).filter(({ share }) => shares.has(share)),
   }
 }

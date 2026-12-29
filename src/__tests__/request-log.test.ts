@@ -211,10 +211,34 @@ describe('request log schema', () => {
     expect(await again.schemaVersion()).toBe(REQUEST_LOG_SCHEMA_VERSION)
   })
 
+  it('gives a file of this version the columns it lacks, and takes one that calls itself version 4', async () => {
+    for (const version of [3, 4]) {
+      const older = makeStore()
+      await older.store.ensureSchema()
+      const kept = version === 3 ? 'person' : null
+      for (const column of ['person', 'cost_micros']) if (version === 3 && column !== kept) older.db.exec(`ALTER TABLE sends DROP COLUMN ${column}`)
+      older.db.exec(`UPDATE log_meta SET value = ${version} WHERE key = 'schema_version'`)
+      const store = new RequestLogStore({ transport: () => older.transport, dbPath: older.store.dbPath })
+      await store.record(row({ person: 'invite:a', costMicros: 5 }))
+      expect(await store.schemaVersion()).toBe(3)
+      expect(older.all('SELECT cost_micros FROM sends')).toEqual([[5]])
+      expect(older.all('PRAGMA table_info(sends)').map(r => r[1]).sort()).toEqual([...SEND_COLUMNS].sort())
+    }
+  })
+
+  it('goes on when another process adds the columns first', async () => {
+    const older = makeStore()
+    await older.store.ensureSchema()
+    for (const column of ['person', 'cost_micros']) older.db.exec(`ALTER TABLE sends DROP COLUMN ${column}`)
+    const open = () => new RequestLogStore({ transport: () => older.transport, dbPath: older.store.dbPath })
+    await Promise.all([open(), open()].map(store => store.record(row())))
+    expect(older.all('SELECT COUNT(*) FROM sends')[0]![0]).toBe(2)
+  })
+
   it('refuses a file a newer build wrote and writes nothing into it', async () => {
     const older = makeStore()
     await older.store.ensureSchema()
-    older.db.exec(`UPDATE log_meta SET value = ${REQUEST_LOG_SCHEMA_VERSION + 1} WHERE key = 'schema_version'`)
+    older.db.exec(`UPDATE log_meta SET value = ${REQUEST_LOG_SCHEMA_VERSION + 2} WHERE key = 'schema_version'`)
     older.db.exec('DROP TABLE file_ops')
     const newer = new RequestLogStore({ transport: () => older.transport, dbPath: older.store.dbPath })
     await expect(newer.record(row())).rejects.toThrow(/newer build/)

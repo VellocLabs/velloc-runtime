@@ -69,8 +69,11 @@ export type LiveConnection = {
   request(action: string, payload: unknown, options: { timeoutMs: number; signal?: AbortSignal; mayWait?: boolean }): Promise<unknown>
   /** Hands over every part, unread, of the reply to the request `id`, or that the connection ended; returns how to stop that. */
   onReply(id: string, taker: ReplyTaker): () => void
-  /** Resolves when the other end answers: the sharer, or the relay for the way to it. */
-  ping(): Promise<void>
+  /**
+   * Resolves with true when the other end answers: the sharer, or the relay for the way to it.
+   * With false, asking nobody, while a request or a reply is under way, which finds a dead connection itself.
+   */
+  ping(): Promise<boolean>
   /**
    * Resolves when the sharer was heard a moment ago, or `ping` is answered now.
    * Also while another request or reply is under way: that one finds a dead connection.
@@ -158,8 +161,9 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       if (error instanceof ChannelFailure) return failureOfClose({ code: error.code })
       if (ending) return ending
       if (error instanceof RuntimeConnectionClosedError && String(error.code).startsWith('protocol_')) return 'version_mismatch'
-      if (isRuntimeRequestError(error) && (error.code === 'bad_payload' || error.code === 'unknown_route')) return 'version_mismatch'
-      return 'sharer_offline'
+      if (!isRuntimeRequestError(error) || error.code === 'timeout' || error.code === 'cancelled') return 'sharer_offline'
+      // The sharer answered: it is there, and only this request came to nothing.
+      return error.code === 'bad_payload' || error.code === 'unknown_route' ? 'version_mismatch' : 'busy'
     }
     let connection: RuntimeConnection
     try {
@@ -180,12 +184,13 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
     const offer = new Promise<ModelShareOffer>((resolve, reject) => (settle = { resolve, reject }))
     offer.catch(() => undefined)
     let heardAt = Date.now()
+    /** Requests under way that end the connection when they are not answered in time. */
     let asking = 0
     const late = setTimeout(() => settle.reject(new LinkError('sharer_offline')), options.offerTimeoutMs ?? OFFER_TIMEOUT_MS)
     const ask = async (
       route: RouteKey, payload: unknown, limits: { timeoutMs: number; signal?: AbortSignal }, mayWait = false,
     ): Promise<unknown> => {
-      asking += 1
+      if (!mayWait) asking += 1
       try {
         const answer = await connection.request(route, payload, limits)
         heardAt = Date.now()
@@ -198,7 +203,7 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
         }
         throw error
       } finally {
-        asking -= 1
+        if (!mayWait) asking -= 1
       }
     }
     const ping = async (timeoutMs = PING_TIMEOUT_MS): Promise<void> => void (await ask(SYS_PING_ROUTE, { t: Date.now() }, { timeoutMs }))
@@ -214,6 +219,8 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
     }
     let trying: Promise<void> | null = null
     const takers = new Map<string, ReplyTaker>()
+    /** A ping would wait behind a long upload, and its timeout would end what is under way. */
+    const isBusy = (): boolean => !open.ended && (asking > 0 || takers.size > 0)
     const open: Open = {
       connection,
       askDirect: offered =>
@@ -233,13 +240,16 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
           takers.set(id, taker)
           return () => void takers.delete(id)
         },
-        ping: () => (way === 'direct' ? ping() : reachRelay()),
+        ping: async () => {
+          if (isBusy()) return false
+          await (way === 'direct' ? ping() : reachRelay())
+          return true
+        },
         ensureAlive: async () => {
           // Requests that start together share one answer.
           if (trying) return trying
           const quiet = Date.now() - heardAt >= (options.aliveMs ?? ALIVE_MS[way])
-          // A ping would wait behind a long upload, and its timeout would end what is under way.
-          if (!open.ended && (!quiet || asking > 0 || takers.size > 0)) return
+          if (isBusy() || (!open.ended && !quiet)) return
           trying = (way === 'direct' ? ping(DIRECT_PING_TIMEOUT_MS) : reachRelay()).finally(() => (trying = null))
           return trying
         },

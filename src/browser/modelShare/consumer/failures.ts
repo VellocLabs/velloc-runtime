@@ -4,7 +4,8 @@
  * sharer. Only "busy", a lost direct connection and a failing provider of the
  * sharer's are worth another try by the engine; every other error reads as final.
  */
-import { sharedFailureMessage, type SharedFailureKind } from '../../../utils/sharedProviderFailure'
+import { SHARED_FAILURE_CODE, sharedFailureMessage, type SharedFailureKind, type SharedProviderFailure } from '../../../utils/sharedProviderFailure'
+import { sharedFailureIssue } from '../../../utils/sharedProviderIssue'
 import type { DriverStreamEvent } from '../../../models/drivers/driverTypes'
 import type { ModelShareOffer, ShareRefusal, ShareStreamFailure } from '../wire'
 import type { LinkFailure } from './relayDial'
@@ -58,14 +59,16 @@ export function failureEvent(failure: SharedFailure, facts: FailureFacts): Error
   }
   const kind = KIND_OF[failure]
   const seconds = kind === 'allowance_used_up' ? facts.offer?.resetsAt : kind === 'ended' ? facts.offer?.sharingEnds : undefined
+  const shared: SharedProviderFailure = {
+    kind,
+    sharer: facts.sharer,
+    ...(facts.model !== undefined ? { model: facts.model } : {}),
+    ...(seconds ? { at: seconds * 1000 } : {}),
+  }
   return {
     type: 'error',
-    message: sharedFailureMessage({
-      kind,
-      sharer: facts.sharer,
-      ...(facts.model !== undefined ? { model: facts.model } : {}),
-      ...(seconds ? { at: seconds * 1000 } : {}),
-    }),
+    message: sharedFailureMessage(shared),
+    verdict: { kind: sharedFailureIssue(shared).kind, code: SHARED_FAILURE_CODE },
     httpStatus: RETRIED.includes(kind) ? (kind === 'busy' ? 429 : 502) : 400,
     ...(facts.retryAfterSeconds !== undefined && RETRIED.includes(kind) ? { retryAfterSeconds: facts.retryAfterSeconds } : {}),
   }

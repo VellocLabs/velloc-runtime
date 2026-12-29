@@ -19,6 +19,8 @@ type Dict = Record<string, unknown>
 const MODEL_NAME_MAX = 200
 const MODELS_MAX = 1000
 const TOKENS_MAX = 1_000_000_000
+/** With less, a conversation would be summarized before every request. */
+const CONTEXT_MIN = 16_000
 const TIME_MAX = 2 ** 40
 const ALLOWANCE_MAX = 100_000_000
 const TIERS: readonly ShareTier[] = ['light', 'regular', 'generous', 'custom']
@@ -41,7 +43,7 @@ function readRow(value: unknown): ModelShareOfferRow | null {
   const { row, displayName, contextLength, maxOutputTokens, defaultOutputTokens } = value
   const { tools, images, pdfs, providerTools, effortCapped } = value
   if (!isFixedBytes(row, 16) || !isDisplayText(displayName, MODEL_NAME_MAX)) return null
-  if (!isWithin(contextLength, 1, TOKENS_MAX) || !isWithin(maxOutputTokens, 1, TOKENS_MAX)) return null
+  if (!isWithin(contextLength, CONTEXT_MIN, TOKENS_MAX) || !isWithin(maxOutputTokens, 1, TOKENS_MAX)) return null
   if (!isWithin(defaultOutputTokens, 1, TOKENS_MAX)) return null
   const billed = value.billed === null ? null : readBilled(value.billed)
   if (!billed && value.billed !== null) return null

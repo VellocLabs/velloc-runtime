@@ -43,6 +43,8 @@ describe('the stored providers', () => {
     const files = memoryFiles('{ not json')
     expect((await SharedProviderStore.open(files)).all()).toEqual([])
     expect(files.aside).not.toBeNull()
+    // The next start finds a file it can read.
+    expect(storedJson(files)).toMatchObject({ providers: [] })
   })
 
   it('hold either a place or a waiting invite', () => {

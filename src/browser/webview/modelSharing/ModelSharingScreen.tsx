@@ -16,6 +16,7 @@ import { getSystemPrefs } from '../nexusBridgeActions'
 import type { SettingsSectionId } from '../settings/settingsNav'
 import { DirectSwitch } from './DirectSwitch'
 import { Fold, useNow } from './parts'
+import { StartOverDialog } from './PersonDialogs'
 import { SharedGroup, type OpenShare } from './SharedGroup'
 import { sharingStatus, type SharingStatus } from './sharingStatus'
 import { MEANING_KEYS, SharingSwitch } from './SharingSwitch'
@@ -198,6 +199,7 @@ function StatusLines({
 }) {
   const t = useT()
   const retry = useSharingAct(conn)
+  const [startingOver, setStartingOver] = useState(false)
   const inBackground = useRunsInBackground(transport)
   const status = sharingStatus(state, t)
   // Read out when how it stands changes, not at every request of the same person.
@@ -210,7 +212,9 @@ function StatusLines({
     </Button>
   )
   const action =
-    status.kind === 'awaiting' ? next('modelSharing.review', onReview, 'model-sharing-review')
+    status.kind === 'unreadable' ? next('modelSharing.startOver.open', () => setStartingOver(true), 'model-sharing-start-over')
+    : status.kind === 'failed' ? next('modelSharing.retryNow', () => void retry.act('setOn', { on: true }), 'model-sharing-start-again')
+    : status.kind === 'awaiting' ? next('modelSharing.review', onReview, 'model-sharing-review')
     : status.share !== undefined ? next('modelSharing.changeLimit', () => onChangeLimit(status.share!), 'model-sharing-change-limit')
     : status.kind === 'provider' ? next('modelSharing.openModels', () => onOpenSettings('models'), 'model-sharing-open-models')
     : null
@@ -222,7 +226,8 @@ function StatusLines({
         {next('modelSharing.retryNow', () => void retry.act('retryRelay'), 'model-sharing-retry')}
         {next('modelSharing.openNetwork', () => onOpenSettings('network'), 'model-sharing-open-network')}
       </>
-    ) : !state.on ? (
+    ) : status.kind === 'unreadable' || status.kind === 'failed' ? null
+    : !state.on ? (
       t('modelSharing.offReturnHint')
     ) : inBackground === false ? (
       <>
@@ -247,6 +252,7 @@ function StatusLines({
         {spoken}
       </span>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">{third}</div>
+      {startingOver ? <StartOverDialog conn={conn} onClose={() => setStartingOver(false)} /> : null}
     </>
   )
 }

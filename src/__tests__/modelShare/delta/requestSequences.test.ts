@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { REQUEST_BASES_LIMITS } from '../../../browser/modelShare/delta/requestBases'
 import { revoke } from '../../../browser/modelShare/sharer/people'
-import { NOW, must } from '../sharer/fixtures'
+import { NOW, at, must } from '../sharer/fixtures'
 import { bytesOf, enveloped, hashOf, pairOf, type Conversation, type Pair, type Sent } from './pair'
 
 /** Text that differs from seed to seed and does not repeat. */
@@ -316,7 +316,7 @@ describe('who can refer to a request', () => {
     expect(await pair.requests().start(caller(pair.credentialId), enveloped(payloads[0]))).toMatchObject({ ok: true, kept: true })
 
     const before = pair.state
-    pair.state = must(revoke(pair.state, NOW, pair.credentialId)).state
+    pair.state = must(revoke(pair.state, at(NOW), pair.credentialId)).state
     pair.requests().peopleChanged()
     pair.state = before
     expect(await pair.requests().start(caller(pair.credentialId), enveloped(payloads[0]))).toEqual({ ok: false, needFull: true })
@@ -332,7 +332,7 @@ describe('who can refer to a request', () => {
     const before = pair.state
     const digest = crypto.subtle.digest.bind(crypto.subtle)
     const spy = vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce((...args) => {
-      pair.state = must(revoke(pair.state, NOW, pair.credentialId)).state
+      pair.state = must(revoke(pair.state, at(NOW), pair.credentialId)).state
       return digest(...args)
     })
     const answer = await pair.requests().start(caller, enveloped(whole))

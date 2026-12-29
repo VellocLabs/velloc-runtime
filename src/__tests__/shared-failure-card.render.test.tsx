@@ -65,6 +65,8 @@ describe('the card', () => {
 
 it('says who is waited for while a busy sharer is asked again', () => {
   const errorDetail = sharedFailureMessage({ kind: 'busy', sharer: 'Sam' })
-  const text = retryReasonText(createTranslate('en'), { errorDetail, errorKind: 'rate_limit' } as never)
-  expect(text).toContain("Waiting for Sam's")
+  const reason = (errorTitleKey: string) => retryReasonText(createTranslate('en'), { errorDetail, errorKind: 'rate_limit', errorTitleKey } as never)
+  expect(reason('providerIssue.shared.busy.title')).toContain("Waiting for Sam's")
+  // Another provider can write the same text.
+  expect(reason('providerIssue.rateLimit.title')).not.toContain("Waiting for Sam's")
 })

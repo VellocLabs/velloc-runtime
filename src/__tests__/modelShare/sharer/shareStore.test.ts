@@ -115,18 +115,33 @@ describe('the store', () => {
     expect(second.longTermKey.privateKey.extractable).toBe(false)
   })
 
-  it('keeps a copy of a file it cannot read before writing a new one', async () => {
-    const files = memoryFiles('{"half": ')
-    await ShareStore.open(files)
-    expect(new TextDecoder().decode(files.aside!)).toBe('{"half": ')
-    expect(readShareState(storedJson(files))).not.toBeNull()
+  it.each([
+    ['a file it cannot read', () => '{"half": '],
+    ['a key that is not one', () => ({ ...full, longTermKey: { ...full.longTermKey, x: full.longTermKey.y } })],
+  ])('does not open with %s, and leaves it as it is until told to start over', async (_what, stored) => {
+    const files = memoryFiles(stored())
+    const before = files.stored
+    await expect(ShareStore.open(files)).rejects.toMatchObject({ code: 'state_unreadable' })
+    expect([files.stored, files.writes, files.aside]).toEqual([before, 0, null])
+    await ShareStore.startOver(files)
+    expect(files.aside).toEqual(before)
+    expect((await ShareStore.open(files)).state.credentials).toEqual([])
   })
 
-  it('sets the file aside when the stored key is not a key', async () => {
-    const files = memoryFiles({ ...full, longTermKey: { ...full.longTermKey, x: full.longTermKey.y } })
+  it('does not start over from a file that can be read', async () => {
+    const files = memoryFiles(full)
+    await ShareStore.startOver(files)
+    expect([files.writes, files.aside]).toEqual([0, null])
+  })
+
+  it('drops the bills of the other way of billing', async () => {
+    const files = memoryFiles(full)
     const store = await ShareStore.open(files)
-    expect(files.aside).not.toBeNull()
-    expect(store.state.credentials).toEqual([])
+    const ledger = { created: NOW * 1000, signed: null, lines: [] }
+    await store.change(state => ({ state: { ...state, credentials: state.credentials.map(row => ({ ...row, ledger })) }, value: null }))
+    const stored = storedJson(files)
+    expect(readShareState(stored)!.credentials[0]!.ledger).toEqual(ledger)
+    expect(readShareState({ ...stored, billsEnforced: !stored.billsEnforced })!.credentials[0]).toMatchObject({ ledger: null, billLost: false })
   })
 
   it('does not start over when the disk cannot be read', async () => {
@@ -141,7 +156,7 @@ describe('the store', () => {
     const store = await ShareStore.open(files)
     const { id } = store.state.credentials[0]
     files.failing = true
-    await expect(store.change(state => must(revoke(state, NOW, id)))).rejects.toThrow('disk full')
+    await expect(store.change(state => must(revoke(state, at(NOW), id)))).rejects.toThrow('disk full')
     expect(store.state.credentials[0].status).toBe('revoked')
     files.failing = false
     await store.change(state => ({ state, value: null }))

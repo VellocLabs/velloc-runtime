@@ -10,7 +10,7 @@
 import { isDisplayText, readAsks } from '../invite/inviteBody'
 import { isComplete, NO_SHARE_INFO, readShareInfo, SHARE_NAME_MAX, type RedeemRequest, type ShareRefusal, type ShareTier } from '../wire'
 import { DAILY_ALLOWANCE_MAX, INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, WINDOW_LIMITS } from './limits'
-import { PLACES_MAX, type SharedModel, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
+import { CLOSED_BILLS_MAX, PLACES_MAX, type SharedModel, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
 
 /** How long someone who was revoked or declined is still told so. */
 export const ENDED_ANSWER_SECONDS = 24 * 3600
@@ -121,9 +121,10 @@ const useByOf = (createdAt: number, sharingEnds: number): number => {
 }
 
 /** What makes a link work. With new ones, every link given out before stops working. */
+const freshSecrets = (ctx: ShareContext): Pick<ShareInvite, 'knock' | 'redeemCode'> => ({ knock: ctx.random(16), redeemCode: ctx.random(16) })
+
 const freshLink = (ctx: ShareContext, sharingEnds: number): Pick<ShareInvite, 'knock' | 'redeemCode' | 'createdAt' | 'useBy'> => ({
-  knock: ctx.random(16),
-  redeemCode: ctx.random(16),
+  ...freshSecrets(ctx),
   createdAt: ctx.now,
   useBy: useByOf(ctx.now, sharingEnds),
 })
@@ -274,11 +275,18 @@ export function replaceDevice(state: ShareState, ctx: ShareContext, credentialId
     forCredential: credentialId,
     rules: null,
   }
-  const cleared = withCredential(withoutReplacements(state, credentialId), credentialId, { deviceKey: null, knock: null, ledger: null, billLost: false })
+  const cleared = withCredential(withoutReplacements(state, credentialId), credentialId, { deviceKey: null, knock: null, ...withoutBill(credential) })
   const next = { ...cleared, invites: [...cleared.invites, invite] }
   if (!withinLimit(state, next, ctx.now)) return refused('people_limit')
   return { ok: true, state: next, value: invite }
 }
+
+/** The next computer begins a bill of its own; what was signed on this one is kept. */
+const withoutBill = ({ ledger, closedBills }: ShareCredential): Pick<ShareCredential, 'ledger' | 'billLost' | 'closedBills'> => ({
+  ledger: null,
+  billLost: false,
+  closedBills: ledger?.signed ? [...closedBills, ledger.signed].slice(-CLOSED_BILLS_MAX) : closedBills,
+})
 
 /** The share an invite lets someone into; the person's own for one that replaces their computer. */
 const rulesOf = (state: ShareState, invite: ShareInvite): ShareRules | null => {
@@ -329,8 +337,6 @@ export function redeemPlace(
 
   const device = {
     deviceKey: request.deviceKey, knock: ctx.random(16), inviteId, redeemedAt: ctx.now, info, infoTakenBack: false,
-    ledger: null,
-    billLost: false,
   }
   const taken = withInvite(state, inviteId, { used: invite.used + 1 })
 
@@ -340,6 +346,7 @@ export function redeemPlace(
     const credential: ShareCredential = {
       ...person,
       ...device,
+      ...withoutBill(person),
       ownName: request.name ?? person.ownName,
       status: hasEnded(person) ? 'active' : person.status,
       endedAt: 0,
@@ -369,6 +376,9 @@ export function redeemPlace(
     lastUsedAt: 0,
     hidden: false,
     endedAt: 0,
+    ledger: null,
+    billLost: false,
+    closedBills: [],
     ...device,
   }
   return {
@@ -390,19 +400,31 @@ function end(state: ShareState, now: number, credentialId: string, status: 'revo
   return withCredential(withoutReplacements(state, credentialId), credentialId, { status, endedAt: now })
 }
 
-export function decline(state: ShareState, now: number, credentialId: string): Change {
+/**
+ * Security: with a place left, the link this person came by would let them in
+ * again under another device key. It stops working, and the link made in its
+ * place can be used for as long as that one. Also past its use-by time, which
+ * a later end date can move.
+ */
+function endFor(state: ShareState, ctx: ShareContext, { id, share }: ShareCredential, status: 'revoked' | 'declined'): ShareState {
+  const ended = end(state, ctx.now, id, status)
+  const invite = liveShare(ended, share)
+  return invite && invite.used < invite.places ? withInvite(ended, share, freshSecrets(ctx)) : ended
+}
+
+export function decline(state: ShareState, ctx: ShareContext, credentialId: string): Change {
   const credential = credentialOf(state, credentialId)
   if (!credential) return refused('not_found')
   if (credential.status !== 'awaiting') return refused('wrong_state')
-  return done(end(state, now, credentialId, 'declined'))
+  return done(endFor(state, ctx, credential, 'declined'))
 }
 
 /** Revoking someone who has ended only withdraws an invite made to bring them back. */
-export function revoke(state: ShareState, now: number, credentialId: string): Change {
+export function revoke(state: ShareState, ctx: ShareContext, credentialId: string): Change {
   const credential = credentialOf(state, credentialId)
   if (!credential) return refused('not_found')
   if (hasEnded(credential)) return done(withoutReplacements(state, credentialId))
-  return done(end(state, now, credentialId, 'revoked'))
+  return done(endFor(state, ctx, credential, 'revoked'))
 }
 
 /** The person removed the shared provider on their own side. */

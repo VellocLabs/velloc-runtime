@@ -36,8 +36,8 @@ describe('the people list', () => {
     const team = share({ places: 3, needsApproval: true })
     const [awaiting, declined] = [joinTo(team), joinTo(team)]
     const [active, ends, stopped] = [join(), join({ sharingEnds: NOW + DAY }), join()]
-    state = must(revoke(state, NOW, stopped)).state
-    state = must(decline(state, NOW, declined)).state
+    state = must(revoke(state, at(NOW), stopped)).state
+    state = must(decline(state, at(NOW), declined)).state
     expect([active, awaiting, stopped, declined].map(id => standing(id))).toEqual(['active', 'awaiting', 'revoked', 'declined'])
     expect(standing(ends, (NOW + 2 * DAY) * 1000)).toBe('expired')
     expect(look().roster.filter(person => person.share === team).map(({ id }) => id)).toEqual([awaiting, declined])
@@ -62,7 +62,7 @@ describe('the people list', () => {
     const same = () => look().roster.map(person => [person.name, person.sameComputer])
     expect(same()).toEqual([['Mia', ['Lee']], ['Lee', ['Mia']], ['Kim', []], ['Dana', []]])
     expect(JSON.stringify(look())).not.toContain(code)
-    state = must(revoke(state, NOW, lee)).state
+    state = must(revoke(state, at(NOW), lee)).state
     expect(same()[0]).toEqual(['Mia', ['Lee']])
     state = must(hide(state, NOW, lee)).state
     expect(same()[0]).toEqual(['Mia', []])
@@ -70,7 +70,7 @@ describe('the people list', () => {
 
   it('shows a person with a new invite as invited, whatever they were, and tells when it lapsed', () => {
     const [one, two] = [join(), join()]
-    state = must(revoke(state, NOW, two)).state
+    state = must(revoke(state, at(NOW), two)).state
     for (const id of [one, two]) state = must(replaceDevice(state, at(NOW), id)).state
     expect([standing(one), standing(two)]).toEqual(['invited', 'invited'])
     expect(look().roster[0]!.invite).toEqual({ id: state.invites.find(row => row.forCredential === one)!.id, useBy: NOW + 7 * DAY })
@@ -82,7 +82,7 @@ describe('the people list', () => {
 
   it('leaves out those taken off it', () => {
     const id = join()
-    state = must(hide(must(revoke(state, NOW, id)).state, NOW, id)).state
+    state = must(hide(must(revoke(state, at(NOW), id)).state, NOW, id)).state
     expect(look().roster).toEqual([])
   })
 
@@ -163,7 +163,7 @@ describe('who is using it now', () => {
     expect(using({ running: [{ credentialId: ada, modelName: 'Acme Large' }] })).toBe(1)
     state = must(pauseShare(before, team, true)).state
     expect(using()).toBe(0)
-    state = must(revoke(before, NOW, ada)).state
+    state = must(revoke(before, at(NOW), ada)).state
     expect(using()).toBe(0)
     state = must(changeShare(before, at(NOW), team, { totalLimit: 0 })).state
     expect(using()).toBe(0)

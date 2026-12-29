@@ -46,6 +46,10 @@ const BACKOFF_MIN_MS = 1_000
 const BACKOFF_MAX_MS = 30_000
 /** The relay gives up a leg nobody claimed after about ten seconds. */
 const LEG_WAIT_MS = 15_000
+/** Connections of consumers at a time, those still being made too: as many as the relay lets into one room. */
+const LEGS_MAX = 50
+/** `readyState` of a socket that is on its way out. */
+const CLOSING = 2
 const CLOSE_REFUSED = 4401
 const CLOSE_REPLACED = 4409
 const CLOSE_PROTOCOL = 1002
@@ -74,6 +78,8 @@ export function createRelayLink(options: RelayLinkOptions): RelayLink {
   let refusals = 0
   let redial: ReturnType<typeof setTimeout> | undefined
   const pendingLegs = new Set<SocketSurface>()
+  /** Every one dialled, paired or not. */
+  const legs = new Set<SocketSurface>()
 
   const setState = (next: RelayLinkState): void => {
     if (state === next) return
@@ -87,8 +93,12 @@ export function createRelayLink(options: RelayLinkOptions): RelayLink {
   }
 
   const dialLeg = (leg: string): void => {
+    for (const one of Array.from(legs)) if (one.readyState >= CLOSING) legs.delete(one)
+    // Security: each one costs keys and a signature, and the relay decides how many it asks for.
+    if (legs.size >= LEGS_MAX) return
     const socket = options.createSocket(`${options.base}/r/${room}/host/leg/${leg}`)
     pendingLegs.add(socket)
+    legs.add(socket)
     const giveUp = setTimeout(() => socket.close(1000), LEG_WAIT_MS)
     const settle = (): void => {
       clearTimeout(giveUp)

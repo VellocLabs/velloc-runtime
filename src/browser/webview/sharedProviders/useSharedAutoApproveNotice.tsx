@@ -80,17 +80,18 @@ export function useSharedAutoApproveNotice({ providerId, catalog, permissionMode
     const concerned = (): boolean =>
       latest.current.conn != null && currentUiChannel() === 'beta'
       && isSharedProviderId(latest.current.providerId) && UNASKED_MODES.has(latest.current.permissionMode ?? '')
-    if (!concerned()) return true
+    const agreed = (): boolean => accepted.current.has(latest.current.providerId ?? '')
+    if (!concerned() || agreed()) return true
     if (!latest.current.view) {
       // One wait for every message sent meanwhile, so that they go on in their order.
       wait.current ??= startWait(() => { wait.current = null })
       await wait.current.over
       if (!mounted.current) return false
-      if (!concerned()) return true
+      if (!concerned() || agreed()) return true
     }
     const { conn, view, catalog, isForeground } = latest.current
     const id = latest.current.providerId!
-    if (view?.autoRunAccepted || accepted.current.has(id)) return true
+    if (view?.autoRunAccepted) return true
     const name = view?.sharerName ?? catalog?.providers.find(provider => provider.id === id)?.shared?.sharerName
     // In neither list: there is no such provider to send to.
     if (name === undefined) return true

@@ -10,8 +10,8 @@ import { DAY, NOW } from './rig'
 const t = createTranslate('en')
 
 it('names stand apart in every language', () => {
-  expect(listed(['Acme Large', 'Acme Small'], 'de')).toBe('Acme Large, Acme Small')
-  expect(listed(['Acme Large', 'Acme Small'], 'zh-CN')).toBe('Acme Large、Acme Small')
+  expect(listed(['Acme Large', 'Acme Small'], createTranslate('de'))).toBe('Acme Large, Acme Small')
+  expect(listed(['Acme Large', 'Acme Small'], createTranslate('zh'))).toBe('Acme Large、Acme Small')
 })
 
 describe('amounts', () => {

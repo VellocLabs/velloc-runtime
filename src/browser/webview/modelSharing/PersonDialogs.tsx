@@ -60,13 +60,17 @@ export function RenameDialog({ person, sharing, conn, onClose }: DialogProps & {
   )
 }
 
-export function StopDialog({ person, conn, onClose }: DialogProps & { person: PersonView }) {
+export function StopDialog({ person, share, conn, onClose }: DialogProps & { person: PersonView; share: ShareView | undefined }) {
   const t = useT()
-  const [name] = useState(person.name)
+  // As it was when the dialog opened: stopping changes both.
+  const [{ name, relinked }] = useState({ name: person.name, relinked: share?.link === 'open' ? share.label : null })
   return (
     <ConfirmDialog
       title={t('modelSharing.stop.title', { name })}
-      body={t('modelSharing.stop.body', { name })}
+      body={[
+        t('modelSharing.stop.body', { name }),
+        ...(relinked !== null ? [t('modelSharing.stop.newLink', { share: relinked })] : []),
+      ]}
       confirm={t('modelSharing.stop.confirm')}
       action="stopPerson"
       id={person.id}
@@ -82,13 +86,29 @@ export function DeleteShareDialog({ share, conn, onClose }: DialogProps & { shar
   return (
     <ConfirmDialog
       title={t('modelSharing.shares.deleteTitle', { name: share.label })}
-      body={t('modelSharing.shares.deleteBody')}
+      body={[t('modelSharing.shares.deleteBody')]}
       confirm={t('modelSharing.shares.deleteConfirm')}
       action="deleteShare"
       id={share.id}
       conn={conn}
       onClose={onClose}
       testId="model-sharing-delete-dialog"
+    />
+  )
+}
+
+/** For when what is stored of sharing cannot be read. */
+export function StartOverDialog({ conn, onClose }: DialogProps) {
+  const t = useT()
+  return (
+    <ConfirmDialog
+      title={t('modelSharing.startOver.title')}
+      body={[t('modelSharing.startOver.body')]}
+      confirm={t('modelSharing.startOver.confirm')}
+      action="startOver"
+      conn={conn}
+      onClose={onClose}
+      testId="model-sharing-start-over-dialog"
     />
   )
 }
@@ -102,18 +122,27 @@ function ConfirmDialog({
   conn,
   onClose,
   testId,
-}: DialogProps & { title: string; body: string; confirm: string; action: 'stopPerson' | 'deleteShare'; id: string; testId: string }) {
+}: DialogProps & {
+  title: string
+  body: readonly string[]
+  confirm: string
+  action: 'stopPerson' | 'deleteShare' | 'startOver'
+  id?: string
+  testId: string
+}) {
   const t = useT()
   const { act, busy, failed } = useSharingAct(conn)
   const run = async (): Promise<void> => {
-    if (await act(action, { id })) onClose()
+    if (await act(action, id === undefined ? {} : { id })) onClose()
   }
   return (
     <Dialog open onOpenChange={open => (open ? undefined : onClose())}>
       <DialogContent data-testid={testId}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{body}</DialogDescription>
+          <DialogDescription className="flex flex-col gap-2">
+            {body.map(text => <span key={text}>{text}</span>)}
+          </DialogDescription>
         </DialogHeader>
         <ActFailure failed={failed} />
         <DialogFooter>

@@ -41,11 +41,15 @@ import {
   OUTCOME_ABORTED,
   OUTCOME_FAILED,
   OUTCOME_OK,
+  ADDED_COLUMNS,
   READ_VERSION_SQL,
   REQUEST_LOG_SCHEMA_VERSION,
+  SAME_AS_CURRENT_VERSION,
   SCHEMA_STEPS,
+  SEND_COLUMNS_INFO_SQL,
   TRIM_STATEMENTS,
   WRITE_VERSION_SQL,
+  addSendColumnSql,
 } from './requestLogSchema'
 import { sessionProjectOf } from './sessionProjects'
 
@@ -488,23 +492,46 @@ export class RequestLogStore {
     // `rwc` creates the file, not its directory.
     await this.request(createBridgeRoute('fs', 'mkdir'), { path: dirnameRuntimePath(this.dbPath) })
     await this.write([{ sql: CREATE_META_SQL }], 'rwc')
-    const found = readNumber((await this.read(READ_VERSION_SQL)).rows[0]?.[0])
-    if (found > REQUEST_LOG_SCHEMA_VERSION) {
+    const found = await this.storedVersion()
+    if (found > REQUEST_LOG_SCHEMA_VERSION && found !== SAME_AS_CURRENT_VERSION) {
       throw new Error(`the request log was written by a newer build (version ${found})`)
     }
     await this.write(CREATE_STATEMENTS.map(sql => ({ sql })))
-    const stored = readNumber((await this.read(READ_VERSION_SQL)).rows[0]?.[0])
-    for (let version = stored; version < REQUEST_LOG_SCHEMA_VERSION; version += 1) {
-      await this.write([
+    for (let version = await this.storedVersion(); version < REQUEST_LOG_SCHEMA_VERSION; version += 1) {
+      await this.writeUnlessDone([
         ...(SCHEMA_STEPS[version] ?? []).map(sql => ({ sql })),
         { sql: WRITE_VERSION_SQL, params: [version + 1] },
-      ])
+      ], async () => (await this.storedVersion()) > version)
+    }
+    const missing = await this.missingColumns()
+    if (missing.length > 0) {
+      await this.writeUnlessDone(missing.map(column => ({ sql: addSendColumnSql(column) })), async () => (await this.missingColumns()).length === 0)
+    }
+    if (found === SAME_AS_CURRENT_VERSION) await this.write([{ sql: WRITE_VERSION_SQL, params: [REQUEST_LOG_SCHEMA_VERSION] }])
+  }
+
+  private async storedVersion(): Promise<number> {
+    return readNumber((await this.read(READ_VERSION_SQL)).rows[0]?.[0])
+  }
+
+  private async missingColumns(): Promise<(typeof ADDED_COLUMNS)[number][]> {
+    // The second value of each row is the column's name.
+    const present = new Set((await this.read(SEND_COLUMNS_INFO_SQL)).rows.map(row => row[1]))
+    return ADDED_COLUMNS.filter(column => !present.has(column))
+  }
+
+  /** Another process may bring the same file up at the same time, and only one of the two can. */
+  private async writeUnlessDone(statements: Statement[], isDone: () => Promise<boolean>): Promise<void> {
+    try {
+      await this.write(statements)
+    } catch (error) {
+      if (!(await isDone())) throw error
     }
   }
 
   async schemaVersion(): Promise<number> {
     await this.ensureSchema()
-    return readNumber((await this.read(READ_VERSION_SQL)).rows[0]?.[0])
+    return this.storedVersion()
   }
 
   async record(row: RequestLogRow): Promise<void> {

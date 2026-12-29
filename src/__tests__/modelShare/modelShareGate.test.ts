@@ -7,7 +7,7 @@ import { __setUiChannelForTest } from '../../branding/updateChannels'
 import {
   HALF_ACTIONS, MODEL_SHARE_RELAY, createModelShareGate, registerModelShareGate, relayBaseFrom, type ModelShareGateDeps,
 } from '../../browser/modelShare/modelShareGate'
-import { MODEL_SHARING_FILE, shareFilesOver, startSharerHalf } from '../../browser/modelShare/sharer/sharerHalf'
+import { MODEL_SHARING_FILE, shareFilesOver, startSharerHalf, startSharingOver } from '../../browser/modelShare/sharer/sharerHalf'
 import { addCost } from '../../browser/modelShare/sharer/spending'
 import { CapabilityRegistry, TopicBroker } from '../../browser/runtimeHub'
 import type { RuntimeContext } from '../../browser/runtimeHub/types'
@@ -109,6 +109,33 @@ describe('the switch', () => {
     const { gate } = rig(true, { start: async () => { throw new Error('chunk') } })
     await gate.boot()
     expect(gate.status()).toEqual({ on: true, phase: 'failed' })
+  })
+
+  it('starts a half that failed when it is turned on once more', async () => {
+    const start = vi.fn(async () => half).mockRejectedValueOnce(new Error('chunk'))
+    const { gate, half } = rig(true, { start })
+    await gate.boot()
+    await gate.setOn(true)
+    await gate.settled()
+    expect(gate.status().phase).toBe('running')
+  })
+
+  it('says when what is stored cannot be read, and starts over only when told to', async () => {
+    let broken = true
+    const start = vi.fn(async () => {
+      if (broken) throw Object.assign(new Error('odd'), { code: 'state_unreadable' })
+      return half
+    })
+    const startOver = vi.fn(async () => { broken = false })
+    const { gate, half } = rig(true, { start, startOver })
+    await gate.boot()
+    expect(gate.state()).toMatchObject({ on: true, phase: 'failed', unreadable: true, sharing: null })
+    await gate.setOn(true)
+    await gate.settled()
+    expect(startOver).not.toHaveBeenCalled()
+    expect(await gate.startOver()).toMatchObject({ phase: 'running', unreadable: false })
+    await expect(gate.startOver()).rejects.toMatchObject({ code: 'conflict' })
+    expect(startOver).toHaveBeenCalledTimes(1)
   })
 
   it('starts again only after the last half has written its state', async () => {
@@ -256,7 +283,7 @@ describe('what a window sees', () => {
     await hub.client.hello()
     await hub.client.request('topics.subscribe', { topics: [{ topic: MODEL_SHARING_TOPIC }] })
     const [first] = await hub.client.eventsFor(MODEL_SHARING_TOPIC, 1)
-    expect(first!.payload).toEqual({ on: false, phase: 'off', noticeRead: false, sharing: null })
+    expect(first!.payload).toEqual({ on: false, phase: 'off', noticeRead: false, unreadable: false, sharing: null })
     await hub.client.request('modelSharing.setOn', { on: false, noticeRead: true })
     const events = await hub.client.eventsFor(MODEL_SHARING_TOPIC, 2)
     expect(events.at(-1)!.payload).toMatchObject({ on: false, noticeRead: true })
@@ -297,18 +324,20 @@ describe('the stored file', () => {
   const hostFiles = () => {
     const disk = new Map<string, Uint8Array>()
     const dirs = new Set<string>()
+    const inPlace: string[] = []
     const request = async (route: { action: string }, payload: unknown) => {
-      const { path, content } = payload as { path: string; content?: Uint8Array }
+      const { path, content, atomic } = payload as { path: string; content?: Uint8Array; atomic?: boolean }
+      if (route.action === 'writeFile' && !atomic) inPlace.push(path)
       if (route.action === 'mkdir') dirs.add(path)
       if (route.action === 'writeFile') disk.set(path, content!)
       const result = route.action === 'exists' ? dirs.has(path) || disk.has(path) : route.action === 'readFile' ? disk.get(path) : null
       return { ok: true as const, result }
     }
-    return { disk, dirs, context: () => ({ homeDir: 'C:\\Users\\ada', host: { request } }) as unknown as RuntimeContext }
+    return { disk, dirs, inPlace, context: () => ({ homeDir: 'C:\\Users\\ada', host: { request } }) as unknown as RuntimeContext }
   }
 
   it('lives in the runtime\u2019s folder under the home, which is made when missing', async () => {
-    const { disk, dirs, context } = hostFiles()
+    const { disk, dirs, inPlace, context } = hostFiles()
     expect(await shareFilesOver(context).read()).toBeNull()
     const first = await startSharerHalf(context, { runtimeVersion: 't' })
     await first.dispose()
@@ -317,6 +346,22 @@ describe('the stored file', () => {
     const second = await startSharerHalf(context, { runtimeVersion: 't' })
     await second.dispose()
     expect(second.state()).toEqual(first.state())
+    // Written over in place, half a file could be left.
+    expect(inPlace).toEqual([])
+  })
+
+  it('is kept beside a new one when it cannot be read', async () => {
+    const { disk, context } = hostFiles()
+    await (await startSharerHalf(context, { runtimeVersion: 't' })).dispose()
+    const [name] = [...disk.keys()]
+    const odd = new TextEncoder().encode('{ odd')
+    disk.set(name!, odd)
+    await expect(startSharerHalf(context, { runtimeVersion: 't' })).rejects.toMatchObject({ code: 'state_unreadable' })
+    expect(disk.get(name!)).toBe(odd)
+    await startSharingOver(context)
+    const kept = [...disk].filter(([path]) => /model-sharing\.unreadable-\d+\.json$/.test(path))
+    expect(kept.map(([, bytes]) => bytes)).toEqual([odd])
+    await (await startSharerHalf(context, { runtimeVersion: 't' })).dispose()
   })
 
   it('keeps a lost record of the day\u2019s costs missing while the usage log cannot be read', async () => {

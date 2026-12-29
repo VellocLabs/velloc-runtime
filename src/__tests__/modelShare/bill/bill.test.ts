@@ -39,6 +39,21 @@ describe('a signature', () => {
     expect(await isSignedBy({ ...parties, consumer: stranger.publicText }, bill)).toBe(false)
   })
 
+  it('made while bills stop nothing does not hold once they do', async () => {
+    const total = totalOf(ledgerOf(10).lines)
+    for (const enforced of [true, false]) {
+      const bill = await signBill(key.privateKey, parties, CREATED, total, NOW, enforced)
+      expect(await isSignedBy(parties, bill, enforced)).toBe(true)
+      expect(await isSignedBy(parties, bill, !enforced)).toBe(false)
+    }
+  })
+
+  it('is over no figure that later lines could not be added to', async () => {
+    const bill = await signed(ledgerOf(10))
+    expect(readSignedBill({ ...bill, seq: 2 ** 40, micros: 2 ** 50 })).not.toBeNull()
+    for (const patch of [{ seq: 2 ** 40 + 1 }, { micros: 2 ** 50 + 1 }]) expect(readSignedBill({ ...bill, ...patch })).toBeNull()
+  })
+
   it('survives the wire, and what breaks the format is none', async () => {
     const bill = await signed(ledgerOf(10))
     const sent = JSON.parse(JSON.stringify(bill)) as SignedBill
@@ -104,7 +119,10 @@ describe('what the sharer keeps', () => {
     const ledger = takeSigned(ledgerOf(1, 2), await signed(ledgerOf(1, 2), 1))
     const stored = JSON.parse(JSON.stringify(ledger)) as ShareLedger
     expect(readLedger(stored)).toEqual(ledger)
-    expect(readLedger({ ...stored, lines: [{ ...stored.lines[0], seq: 5 }] })).toBeNull()
+    // What was signed is worth keeping without the lines after it.
+    const broken = [{ ...stored.lines[0], seq: 5 }]
+    expect(readLedger({ ...stored, lines: broken })).toEqual({ ...ledger, lines: [] })
+    expect(readLedger({ ...stored, signed: null, lines: broken })).toBeNull()
     expect(readLedger(undefined)).toBeNull()
   })
 

@@ -33,15 +33,22 @@ const SCOPES: Partial<Record<SharedFailureKind, ProviderConnectivityIssue['scope
   model_withdrawn: 'model',
 }
 
-export function sharedFailureIssue({ kind, at }: SharedProviderFailure): Omit<ProviderConnectivityIssue, 'detail'> {
+export function sharedFailureIssue(failure: SharedProviderFailure): Omit<ProviderConnectivityIssue, 'detail'> {
+  const { kind, at } = failure
+  const { title, summary } = sharedFailureCard(failure)
   return {
     ...kindDefaultFields(ISSUE_KIND[kind]),
+    titleKey: title,
+    summaryKey: summary,
     retryable: RETRIED.includes(kind),
     settingsRecommended: kind === 'stopped' || kind === 'bill_disputed',
     scope: SCOPES[kind] ?? 'provider',
     ...(kind === 'allowance_used_up' && at !== undefined ? { resetsAt: at } : {}),
   }
 }
+
+/** Whether `titleKey` is that of a failure of a shared model. */
+export const isSharedFailureTitle = (titleKey: string | undefined): boolean => titleKey?.startsWith('providerIssue.shared.') === true
 
 export type SharedCardAction = 'retry' | 'choose_model' | 'open_settings'
 export type SharedCardText = { title: MessageKey; summary: MessageKey; action: SharedCardAction }

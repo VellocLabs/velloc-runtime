@@ -7,9 +7,9 @@
 import { base64UrlEncode } from '../base64url'
 import { BILLS_ENFORCED, isSignedBy, readStatement, signBill, type BillParties, type SignedBill } from '../bill/bill'
 import { estimateTokens, expectedInput } from '../bill/expected'
-import { unsignedMax, type EffectivePrice } from '../bill/price'
+import { MICROS_PER_UNIT, unsignedMax, type EffectivePrice } from '../bill/price'
 import type { ModelShareChunk } from '../wire'
-import { acceptDisputed, takeStatement, withAsked, withReply, withoutAsked, type BillBook } from './billBook'
+import { acceptDisputed, begunAgain, takeStatement, withAsked, withReply, withoutAsked, type BillBook } from './billBook'
 import type { DeviceKey } from './deviceKeys'
 import type { SharedProviderRecord } from './sharedProviders'
 
@@ -77,7 +77,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
     if (!record || record.bills.total.seq === 0) return undefined
     const key = await ports.key(record)
     const { created, total } = record.bills
-    return key && created !== null ? signBill(key.privateKey, partiesOf(record, key), created, total, ports.now()) : undefined
+    return key && created !== null ? signBill(key.privateKey, partiesOf(record, key), created, total, ports.now(), enforce) : undefined
   }
 
   /** Two replies of one model can be priced differently when its price changed between them. */
@@ -93,14 +93,22 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
     const record = ports.record(id)
     if (!statement || !record) return
     const key = statement.signed ? await ports.key(record) : null
-    const isOwn = statement.signed !== null && key !== null && (await isSignedBy(partiesOf(record, key), statement.signed))
+    const isOwn = statement.signed !== null && key !== null && (await isSignedBy(partiesOf(record, key), statement.signed, enforce))
     const now = ports.record(id)
     // Another place meanwhile: this is about the last one.
     if (!now || now.credentialId !== record.credentialId) return
-    const step = (book: BillBook): BillBook => takeStatement(book, statement, isOwn, pricesOf(now), unsignedMax(now.offer?.dailyAllowance ?? 0))
+    const dailyAllowance = now.offer?.dailyAllowance
+    const lineMax = dailyAllowance === undefined ? Infinity : dailyAllowance * MICROS_PER_UNIT
+    const step = (book: BillBook): BillBook => takeStatement(book, statement, isOwn, pricesOf(now), unsignedMax(dailyAllowance ?? 0), lineMax)
     change(id, book => {
       if (book.created !== null && book.created !== statement.created) ports.log('[sharedProviders] bill: the sharer states another one')
       let next = step(book)
+      // While nothing hangs on it, a sharer who lost the bill and began a new one is followed.
+      if (!enforce && book.created !== null && statement.created > book.created) {
+        const anew = begunAgain(book)
+        const taken = step(anew)
+        if (taken !== anew) next = taken
+      }
       if (next.dispute) ports.log(`[sharedProviders] bill: not accepted: ${JSON.stringify(next.dispute)}`)
       while (!enforce && next.dispute) next = step(acceptDisputed(next))
       return next

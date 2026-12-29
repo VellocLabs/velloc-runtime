@@ -7,7 +7,7 @@ import type { SharerAttention } from '../../modelShare/sharer/sharerView'
 import type { TranslateFn } from '../i18n/translate'
 
 export type SharingStatusKind =
-  | 'off' | 'failed' | 'starting' | 'relay' | 'awaiting' | 'limit' | 'provider' | 'serving' | 'noShares' | 'allPaused' | 'idle'
+  | 'unreadable' | 'off' | 'failed' | 'starting' | 'relay' | 'awaiting' | 'limit' | 'provider' | 'serving' | 'noShares' | 'allPaused' | 'idle'
 
 export type SharingStatus = {
   kind: SharingStatusKind
@@ -20,13 +20,14 @@ export type SharingStatus = {
 }
 
 const TONES: Record<SharingStatusKind, SharingStatus['tone']> = {
-  off: 'quiet', failed: 'error', starting: 'quiet', relay: 'error', awaiting: 'warning', limit: 'warning',
+  unreadable: 'error', off: 'quiet', failed: 'error', starting: 'quiet', relay: 'error', awaiting: 'warning', limit: 'warning',
   provider: 'on', serving: 'on', noShares: 'on', allPaused: 'quiet', idle: 'on',
 }
 
 export function sharingStatus(state: ModelSharingState, t: TranslateFn): SharingStatus {
   const said = (kind: SharingStatusKind, text: string, about = ''): SharingStatus => ({ kind, tone: TONES[kind], text, spoken: `${kind}:${about}` })
   const { sharing } = state
+  if (state.unreadable) return said('unreadable', t('modelSharing.statusUnreadable'))
   if (!state.on) return said('off', t('modelSharing.statusOffKept'))
   if (state.phase === 'failed') return said('failed', t('modelSharing.statusFailed'))
   if (state.phase !== 'running' || !sharing) return said('starting', t('modelSharing.statusStarting'))

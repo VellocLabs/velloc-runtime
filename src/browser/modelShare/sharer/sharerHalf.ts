@@ -21,12 +21,15 @@ import { ShareStore, type ShareFiles } from './shareStore'
 import { createSharingHub, type SharingHub } from './sharingHub'
 
 export const MODEL_SHARING_FILE = 'model-sharing.json'
-/** Where a file that could not be read is kept. */
-export const MODEL_SHARING_UNREADABLE_FILE = 'model-sharing.unreadable.json'
+/** What the name of a kept file that could not be read begins with. */
+export const MODEL_SHARING_UNREADABLE_FILE = 'model-sharing.unreadable'
 
 /** The stored state under the user's own folder. */
 export const shareFilesOver = (context: () => RuntimeContext): ShareFiles =>
   stateFilesOver(context, MODEL_SHARING_FILE, MODEL_SHARING_UNREADABLE_FILE)
+
+/** A new sharer in the place of a stored one that cannot be read; no half may be running. */
+export const startSharingOver = (context: () => RuntimeContext): Promise<void> => ShareStore.startOver(shareFilesOver(context))
 
 /** The runtime's own model path over the host's current bridge; null while there is none. */
 function modelPath(context: () => RuntimeContext): () => BrowserBridgeTransport | null {

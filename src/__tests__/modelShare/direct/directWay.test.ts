@@ -395,7 +395,7 @@ describe('the sharer', () => {
   it('ends a direct connection with the access', async () => {
     id = await addShared(sharer, consumer)
     await until(() => expect(sharer.hub.connected('direct')).toEqual([person()]))
-    await sharer.hub.change((state, ctx) => revoke(state, ctx.now, person()))
+    await sharer.hub.change((state, ctx) => revoke(state, ctx, person()))
     await until(() => expect(sharer.hub.connected()).toEqual([]))
     await until(() => expect(consumer.service.wayOf(id)).toBeNull())
     await consumer.service.check(id)

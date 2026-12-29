@@ -17,6 +17,7 @@ import {
 import { createSharingHub, type SharingHub } from '../../../browser/modelShare/sharer/sharingHub'
 import type { SharedModel, ShareInvite } from '../../../browser/modelShare/sharer/shareState'
 import type { KnockHashes } from '../../../browser/modelShare/sharer/relayLink'
+import type { ModelSource } from '../../../browser/modelShare/sharer/sharedModels'
 import { ShareStore } from '../../../browser/modelShare/sharer/shareStore'
 import { CLOSE_SHARE_REFUSED, readRedeemReply, type RedeemReply } from '../../../browser/modelShare/wire'
 import { HOST_PROXY_TABLE, LEGACY_WEBUI_CAPABILITIES } from '../../../browser/runtimeHub'
@@ -49,6 +50,7 @@ let clock: number
 let knocks: KnockHashes[]
 let provider: FakeProvider
 let directs: Link[]
+let models: ModelSource
 const DESCRIPTION = 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n'
 
 const start = (): SharingHub => {
@@ -58,7 +60,7 @@ const start = (): SharingHub => {
     now: () => clock,
     onKnocks: hashes => knocks.push(hashes),
     redeemTimeoutMs: 200,
-    models: sourceOf(facts()),
+    models,
     send: () => provider.via,
     record: () => undefined,
     answerDirect: () => {
@@ -76,6 +78,7 @@ beforeEach(async () => {
   clock = NOW * 1000
   knocks = []
   directs = []
+  models = sourceOf(facts())
   provider = fakeProvider()
   files = memoryFiles()
   store = await ShareStore.open(files)
@@ -226,6 +229,18 @@ describe('redeeming over a connection', () => {
     await until(() => expect(dialled.seen.closes).toHaveLength(1))
   })
 
+  it('does not let someone in with a link that was replaced after they had proven it', async () => {
+    const row = await invite({ places: 2 })
+    const first = await joinTo(row)
+    const dialled = dial(redeemIdentity(row))
+    await dialled.handshake
+    await hub.change((state, ctx) => revoke(state, ctx, first.id))
+    dialled.socket.send(JSON.stringify({ deviceKey: (await newDevice()).publicText, name: 'Eve' }))
+    await until(() => expect(dialled.seen.closes).toHaveLength(1))
+    expect(readRedeemReply(dialled.seen.messages[0])).toEqual({ ok: false, refusal: 'invite_invalid' })
+    expect(hub.state().credentials).toHaveLength(1)
+  })
+
   it('does not answer the link of a deleted share', async () => {
     const row = await invite()
     await hub.change((state, ctx) => deleteShare(state, ctx.now, row.id))
@@ -289,19 +304,47 @@ describe('what a consumer can reach', () => {
     expect(hub.connected()).toEqual([])
   })
 
-  it('may begin only so many handshakes a minute for one credential, failed ones counted', async () => {
+  it('may connect only so many times a minute, and strangers who know the id use up none of them', async () => {
     const person = await join()
     const stranger = await newDevice()
-    for (let index = 0; index < 10; index += 1) {
-      await turnedAway(connect({ ...person, device: stranger }))
-    }
-    await turnedAway(connect(person))
+    for (let index = 0; index < 11; index += 1) await turnedAway(connect({ ...person, device: stranger }))
+    for (let index = 0; index < 10; index += 1) expect((await ready(person)).welcome.kind).toBe('welcome')
+    const late = connect(person)
+    await until(() => expect(late.seen.closes).toHaveLength(1))
+    expect(late.frames.some(frame => frame.kind === 'welcome')).toBe(false)
     clock += 61_000
     expect((await ready(person)).welcome.kind).toBe('welcome')
   }, 20_000)
+
+  it('may use one link many times a minute, as many people can have it', async () => {
+    const row = await invite({ places: 2 })
+    const device = await newDevice()
+    for (let index = 0; index < 60; index += 1) expect((await redeem(row, device, 'Ada')).ok).toBe(true)
+    const late = dial(redeemIdentity(row))
+    await until(() => expect(late.seen.closes).toHaveLength(1))
+    expect(late.seen.messages).toEqual([])
+  }, 30_000)
 })
 
 describe('the offer', () => {
+  it('reads the models once for all who connect at about the same time', async () => {
+    const people = [await join(), await join(), await join()]
+    const find = vi.spyOn(models, 'find')
+    const connected = async (person: Person): Promise<void> => {
+      const client = await ready(person)
+      await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
+      await until(() => expect(client.offers().length).toBeGreaterThan(0))
+    }
+    await connected(people[0]!)
+    const once = find.mock.calls.length
+    expect(once).toBeGreaterThan(0)
+    await connected(people[1]!)
+    expect(find.mock.calls.length).toBe(once)
+    clock += 1_000
+    await connected(people[2]!)
+    expect(find.mock.calls.length).toBe(2 * once)
+  })
+
   it('shows each person their own view and follows changes', async () => {
     const [ada, bob] = [await join(), await join({ dailyAllowance: 10_000, tier: 'light' })]
     const [adaClient, bobClient] = [await ready(ada), await ready(bob)]
@@ -407,7 +450,7 @@ describe('taking access away', () => {
   it('cuts a revoked person at once and still says why the next day', async () => {
     const person = await join()
     const client = await ready(person)
-    await hub.change((state, ctx) => revoke(state, ctx.now, person.id))
+    await hub.change((state, ctx) => revoke(state, ctx, person.id))
     await closedWith(client, 'revoked')
     const again = connect(person)
     await closedWith(again, 'revoked')
@@ -419,7 +462,7 @@ describe('taking access away', () => {
     const person = await join()
     const client = await ready(person)
     files.failing = true
-    await expect(hub.change((state, ctx) => revoke(state, ctx.now, person.id))).rejects.toThrow('disk full')
+    await expect(hub.change((state, ctx) => revoke(state, ctx, person.id))).rejects.toThrow('disk full')
     await closedWith(client, 'revoked')
     files.failing = false
     await hub.dispose()
@@ -626,7 +669,7 @@ describe('a model request over a connection', () => {
     const two = await ready(await join())
     await one.request('modelShare.streamStart', ask(row))
     await two.request('modelShare.streamStart', ask(row))
-    await hub.change((state, ctx) => revoke(state, ctx.now, gone.id))
+    await hub.change((state, ctx) => revoke(state, ctx, gone.id))
     await until(() => expect(provider.calls[0]!.cancelled).toBe(true))
     expect(provider.calls[1]!.cancelled).toBe(false)
     await hub.dispose()

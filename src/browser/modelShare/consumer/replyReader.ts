@@ -29,6 +29,9 @@ const isCount = (value: unknown): value is number => Number.isSafeInteger(value)
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= NAME_MAX
 
+/** Far above what any model reads or writes; a higher figure would upset what the conversation's size is worked out from. */
+const TOKENS_MAX = 1_000_000_000
+
 /** Undefined when absent or out of range. */
 const secondsOf = (value: unknown): number | undefined =>
   isCount(value) ? Math.min(value, RETRY_AFTER_MAX_SECONDS) : undefined
@@ -38,7 +41,12 @@ function readUsage(value: unknown): ModelShareUsage | null {
   const { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens } = value
   if (!isCount(input_tokens) || !isCount(output_tokens)) return null
   if (!isCount(cache_read_input_tokens) || !isCount(cache_creation_input_tokens)) return null
-  return { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens }
+  return {
+    input_tokens: Math.min(input_tokens, TOKENS_MAX),
+    output_tokens: Math.min(output_tokens, TOKENS_MAX),
+    cache_read_input_tokens: Math.min(cache_read_input_tokens, TOKENS_MAX),
+    cache_creation_input_tokens: Math.min(cache_creation_input_tokens, TOKENS_MAX),
+  }
 }
 
 type BlockStart = Extract<ModelShareChunk, { type: 'content_block_start' }>['content_block']

@@ -7,9 +7,19 @@
  * path or a project root, which can carry an account name.
  */
 
-/** Raised when a later build changes a table; `SCHEMA_STEPS` then carries the
- *  statements that take a file from each older version to the next. */
-export const REQUEST_LOG_SCHEMA_VERSION = 4
+/** Raised when a later build changes a table so that this one could not write
+ *  to it any more; `SCHEMA_STEPS` then carries the statements that take a file
+ *  from each older version to the next. Builds of different age write to one
+ *  file, and each refuses a file of a higher version, so columns that an older
+ *  build may leave out are `ADDED_COLUMNS` and raise nothing. */
+export const REQUEST_LOG_SCHEMA_VERSION = 3
+/** The version some builds gave a file whose only difference is `ADDED_COLUMNS`. */
+export const SAME_AS_CURRENT_VERSION = 4
+
+/** Nullable columns of `sends` that a file may still lack, whatever its version. */
+export const ADDED_COLUMNS = ['person', 'cost_micros'] as const
+export const SEND_COLUMNS_INFO_SQL = 'PRAGMA table_info(sends)'
+export const addSendColumnSql = (column: (typeof ADDED_COLUMNS)[number]): string => `ALTER TABLE sends ADD COLUMN ${column} INTEGER`
 
 /** `SCHEMA_STEPS[n]`: the statements that take a version `n` file to `n + 1`. */
 export const SCHEMA_STEPS: Readonly<Record<number, readonly string[]>> = {
@@ -24,10 +34,6 @@ export const SCHEMA_STEPS: Readonly<Record<number, readonly string[]>> = {
     'ALTER TABLE sends ADD COLUMN first_content_ms INTEGER',
     'ALTER TABLE sends ADD COLUMN max_gap_ms INTEGER',
     'ALTER TABLE sends ADD COLUMN queued_ms INTEGER',
-  ],
-  3: [
-    'ALTER TABLE sends ADD COLUMN person INTEGER',
-    'ALTER TABLE sends ADD COLUMN cost_micros INTEGER',
   ],
 }
 

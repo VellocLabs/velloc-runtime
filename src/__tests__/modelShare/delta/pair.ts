@@ -112,7 +112,7 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
       takers.set(id, taker)
       return () => void takers.delete(id)
     },
-    ping: async () => undefined,
+    ping: async () => true,
     ensureAlive: async () => undefined,
     offer: new Promise(() => undefined),
     failureOf: error => (error instanceof RuntimeRequestError && error.code === 'bad_payload' ? 'version_mismatch' : 'sharer_offline'),

@@ -413,7 +413,7 @@ describe('what the sharer changes', () => {
 
   it('shows a revoked place as stopped and keeps the provider', async () => {
     const id = await addShared(sharer, consumer)
-    await sharer.hub.change((state, ctx) => revoke(state, ctx.now, only().credentialId!))
+    await sharer.hub.change((state, ctx) => revoke(state, ctx, only().credentialId!))
     await until(() => expect(consumer.service.wayOf(id)).toBeNull())
     expect(await consumer.service.check(id)).toEqual({ status: 'stopped' })
     expect(consumer.service.present().map(record => record.id)).toEqual([id])

@@ -90,6 +90,26 @@ describe('collecting', () => {
   })
 })
 
+it('gives the memory of a request that stands still to one that goes on', async () => {
+  vi.useFakeTimers()
+  try {
+    const collector = createPieceCollector({ requestBytes: 40, totalBytes: 50, idleMs: 60_000, stalledMs: 1_000 })
+    const pieces = (await inPieces(utf8('x'.repeat(40)), 10))!
+    for (const person of ['ada', 'bob']) for (const piece of pieces.slice(0, 2)) await collector.collect(person, piece)
+    vi.advanceTimersByTime(600)
+    await collector.collect('bob', pieces[2]!)
+    // Nobody has stood still for long enough yet.
+    expect(await collector.collect('cat', pieces[0]!)).toBe('full')
+    vi.advanceTimersByTime(600)
+    expect(await collector.collect('cat', pieces[0]!)).toBe('more')
+    expect(await collector.collect('ada', pieces[2]!)).toBe('missing')
+    expect(await collector.collect('bob', pieces[2]!)).toBe('more')
+    collector.clear()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 describe('a large request', () => {
   const large = (mark: string, bytes = 5 * 1024 * 1024): Conversation['messages'] =>
     [{ role: 'user', content: mark + '"\\\u4e2d'.repeat(bytes / 7) }] as Conversation['messages']

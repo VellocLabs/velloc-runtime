@@ -16,6 +16,7 @@ import type {
 } from '../../bridge/protocol/nexus_llm'
 import { utf8 } from '../bytes'
 import { MODEL_SHARE_STREAM_START_KEYS } from '../wire'
+import { documentTokens } from './documentTokens'
 
 export type ShareRequest = {
   row: string
@@ -29,10 +30,8 @@ export type ShareRequest = {
   estimatedInputTokens: number
 }
 
-/** Stand-ins for what a provider counts for media, whose bytes say little. */
+/** Stands in for what a provider counts for a picture, whose bytes say little. */
 const IMAGE_TOKENS = 2_000
-const DOCUMENT_TOKENS_MIN = 2_000
-const DOCUMENT_BYTES_PER_TOKEN = 16
 /** Low enough for text in any language: more is charged for sure once the provider has counted. */
 const TEXT_BYTES_PER_TOKEN = 3
 const NAME_MAX = 256
@@ -88,7 +87,7 @@ function readPart(raw: unknown, media: Media, inResult: boolean): Dict {
     const part = dict(raw, ['type', 'data', 'mimeType'])
     const { data, mimeType } = inlineData(part.data, part.mimeType, 'application/pdf', DOCUMENT_TYPE)
     media.characters += data.length
-    media.tokens += Math.max(DOCUMENT_TOKENS_MIN, Math.ceil(data.length / DOCUMENT_BYTES_PER_TOKEN))
+    media.tokens += documentTokens(data, mimeType)
     return { type, data, mimeType }
   }
   if (inResult) return refuse()

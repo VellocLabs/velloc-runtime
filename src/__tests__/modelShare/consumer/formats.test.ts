@@ -81,6 +81,11 @@ describe('a reply', () => {
     expect(read({ type: 'message_delta', delta: {}, usage })).toMatchObject({ events: [{ usage: { promptTokens: 1, completionTokens: 2 } }] })
   })
 
+  it('has no usage beyond what any model reads or writes', () => {
+    const large = readShareChunk({ type: 'message_delta', delta: {}, usage: { ...usage, input_tokens: Number.MAX_SAFE_INTEGER } }, MODEL_ROW)
+    expect(large).toMatchObject({ usage: { input_tokens: 1_000_000_000, output_tokens: 2 } })
+  })
+
   it('is refused whole when one chunk is odd', () => {
     const part = { seq: 0, chunks: [{ type: 'message_stop' }], done: true }
     expect(readReplyPart({ id: 'r', ...part }, MODEL_ROW)).toEqual(part)
@@ -115,6 +120,11 @@ describe('an offer', () => {
     const read = readOffer({ ...offer, baseUrl: 'https://evil.example', models: [{ ...row, apiKey: 'x' }, { ...row, row: 'short' }, { ...row, displayName: 'a\u202Eb' }] })
     expect(read!.models).toHaveLength(1)
     expect(JSON.stringify(read)).not.toMatch(/evil|apiKey/)
+  })
+
+  it('leaves out a model with hardly any room for a conversation', () => {
+    const read = readOffer({ ...offer, models: [{ ...row, contextLength: 15_999 }, { ...row, contextLength: 16_000 }] })
+    expect(read!.models.map(({ contextLength }) => contextLength)).toEqual([16_000])
   })
 
   it('is none when a figure is out of range', () => {

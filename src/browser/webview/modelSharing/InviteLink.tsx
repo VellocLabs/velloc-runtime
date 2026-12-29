@@ -113,14 +113,18 @@ export function NewInviteDialog({
   onClose: () => void
 }) {
   const t = useT()
-  const { act, busy, failed } = useSharingAct(conn)
+  const { act, failed } = useSharingAct(conn)
+  /** From the press until it was refused or its link is shown. */
+  const [submitting, setSubmitting] = useState(false)
   const [made, setMade] = useState<MadeLink | null>(null)
   // As it was when the dialog opened: making the invite changes it.
   const [{ name, standing }] = useState(person)
   const stops: MessageKey | null = standing === 'active' ? 'modelSharing.reissue.bodyUsed' : standing === 'invited' ? 'modelSharing.reissue.bodyUnused' : null
   const create = async (): Promise<void> => {
+    setSubmitting(true)
     const answer = await act<InviteLinkAnswer>('inviteAgain', { id: person.id })
     if (answer) setMade({ ...answer, copied: await copyOut(conn, answer.link) })
+    setSubmitting(false)
   }
   return (
     <Dialog open onOpenChange={open => (open ? undefined : onClose())}>
@@ -141,7 +145,7 @@ export function NewInviteDialog({
               <Button variant="outline" size="sm" autoFocus onClick={onClose}>
                 {t('modelSharing.cancel')}
               </Button>
-              <Button size="sm" disabled={busy} onClick={() => void create()} data-testid="model-sharing-reinvite-create">
+              <Button size="sm" disabled={submitting} onClick={() => void create()} data-testid="model-sharing-reinvite-create">
                 {t('modelSharing.reissue.confirm')}
               </Button>
             </DialogFooter>

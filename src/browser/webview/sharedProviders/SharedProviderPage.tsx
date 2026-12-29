@@ -195,12 +195,11 @@ function BillDispute({ conn, view, words }: { conn: ModelSharingConnection; view
 /** What the person told this sharer, and the way to have it deleted. */
 function GivenInfo({ conn, view }: { conn: ModelSharingConnection; view: SharedProviderView }) {
   const t = useT()
-  const locale = useLocale()
   const [failed, setFailed] = useState(false)
   const { id, sharerName: name, told } = view
   // Until the invite is redeemed nothing was sent.
   if (told.length === 0 || view.redeemBy !== null) return null
-  const items = askNames(told, t, locale)
+  const items = askNames(told, t)
   // The sharer's computer answers nobody whose access is over.
   if (view.status === 'stopped' || view.status === 'ended') {
     return (

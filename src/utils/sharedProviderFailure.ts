@@ -34,7 +34,14 @@ export type SharedProviderFailure = {
   at?: number
 }
 
-const MARKER = 'shared_model_failed'
+/**
+ * The verdict's code of such a failure, beside its message.
+ *
+ * Security: any provider can write the marker into its error text. Who reads
+ * a failure takes the marker only with this code, or a title of its own.
+ */
+export const SHARED_FAILURE_CODE = 'shared_model_failed'
+const MARKER = SHARED_FAILURE_CODE
 
 /** `_` is escaped too: no name may read as another error's code. */
 const escapeAll = (text: string): string => encodeURIComponent(text).replace(/_/g, '%5F')

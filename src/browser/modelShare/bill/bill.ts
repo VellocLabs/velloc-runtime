@@ -20,12 +20,16 @@ import { costMicros, readPrice, type EffectivePrice, type TokenCounts } from './
  */
 export const BILLS_ENFORCED = false
 
-const BILL_LABEL = utf8('velloc-share-bill-v1')
+/** Security: what is signed while bills stop nothing is signed unchecked, and never holds once they do. */
+const BILL_LABEL = { enforced: utf8('velloc-share-bill-v1'), trial: utf8('velloc-share-bill-trial-v1') }
 const ECDSA = { name: 'ECDSA', hash: 'SHA-256' } as const
 /** Lines one statement can hold; a sharer stops serving long before. */
 export const BILL_LINES_MAX = 400
 const PARTS_MAX = 64
 const TIME_MAX = 2 ** 40
+/** Of a signed total, so that the lines after it can always be numbered and added up. */
+const SEQ_MAX = 2 ** 40
+const MICROS_MAX = 2 ** 50
 /** Milliseconds. */
 const CREATED_MAX = TIME_MAX * 1000
 
@@ -71,26 +75,28 @@ function numbers(...values: number[]): Uint8Array {
   return bytes
 }
 
-/** Security: every field has a fixed length. */
-const signedBytes = ({ consumer, sharer, created, seq, micros, at }: Omit<SignedBill, 'signature'>): Uint8Array =>
-  concatBytes(BILL_LABEL, base64UrlDecode(consumer)!, base64UrlDecode(sharer)!, numbers(created, seq, micros, at))
+/** Security: every field after the label has a fixed length. */
+const signedBytes = ({ consumer, sharer, created, seq, micros, at }: Omit<SignedBill, 'signature'>, isEnforced: boolean): Uint8Array =>
+  concatBytes(
+    BILL_LABEL[isEnforced ? 'enforced' : 'trial'], base64UrlDecode(consumer)!, base64UrlDecode(sharer)!, numbers(created, seq, micros, at),
+  )
 
 export async function signBill(
-  key: CryptoKey, { consumer, sharer }: BillParties, created: number, { seq, micros }: BillTotal, at: number,
+  key: CryptoKey, { consumer, sharer }: BillParties, created: number, { seq, micros }: BillTotal, at: number, isEnforced = BILLS_ENFORCED,
 ): Promise<SignedBill> {
   const bill = { consumer, sharer, created, seq, micros, at }
-  const signature = await crypto.subtle.sign(ECDSA, key, source(signedBytes(bill)))
+  const signature = await crypto.subtle.sign(ECDSA, key, source(signedBytes(bill, isEnforced)))
   return { ...bill, signature: base64UrlEncode(new Uint8Array(signature)) }
 }
 
-/** Whether `bill` is between these two and the consumer signed exactly this. */
-export async function isSignedBy(parties: BillParties, bill: SignedBill): Promise<boolean> {
+/** Whether `bill` is between these two and the consumer signed exactly this, for what bills count for now. */
+export async function isSignedBy(parties: BillParties, bill: SignedBill, isEnforced = BILLS_ENFORCED): Promise<boolean> {
   if (bill.consumer !== parties.consumer || bill.sharer !== parties.sharer) return false
   try {
     const key = await crypto.subtle.importKey(
       'raw', source(base64UrlDecode(parties.consumer)!), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'],
     )
-    return await crypto.subtle.verify(ECDSA, key, source(base64UrlDecode(bill.signature)!), source(signedBytes(bill)))
+    return await crypto.subtle.verify(ECDSA, key, source(base64UrlDecode(bill.signature)!), source(signedBytes(bill, isEnforced)))
   } catch {
     return false
   }
@@ -101,8 +107,9 @@ export async function isSignedBy(parties: BillParties, bill: SignedBill): Promis
 type Dict = Record<string, unknown>
 const isDict = (value: unknown): value is Dict => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
-const isSeq = (value: unknown): value is number => isCount(value) && value > 0
-export const isCreated = (value: unknown): value is number => isSeq(value) && value <= CREATED_MAX
+/** That of a line, which can follow any total. */
+const isSeq = (value: unknown): value is number => isCount(value) && value > 0 && value <= SEQ_MAX * 2
+export const isCreated = (value: unknown): value is number => isCount(value) && value > 0 && value <= CREATED_MAX
 const isBytes = (value: unknown, length: number): value is string => typeof value === 'string' && base64UrlDecode(value)?.byteLength === length
 export const isBillId = (value: unknown): value is string => isBytes(value, 16)
 
@@ -133,7 +140,9 @@ export function readLine(raw: unknown): BillLine | null {
 }
 
 export const readTotal = (raw: unknown): BillTotal | null =>
-  isDict(raw) && isCount(raw.seq) && isCount(raw.micros) ? { seq: raw.seq, micros: raw.micros } : null
+  isDict(raw) && isCount(raw.seq) && raw.seq <= SEQ_MAX && isCount(raw.micros) && raw.micros <= MICROS_MAX
+    ? { seq: raw.seq, micros: raw.micros }
+    : null
 
 export function readSignedBill(raw: unknown): SignedBill | null {
   const total = readTotal(raw)

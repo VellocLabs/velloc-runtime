@@ -73,15 +73,15 @@ export function takeSigned(ledger: ShareLedger | null, bill: SignedBill): ShareL
   return isTaken ? { created: ledger.created, signed: bill, lines: ledger.lines.slice(covered.length) } : ledger
 }
 
-/** The ledger in `raw`; null when it cannot be read. */
+/** The ledger in `raw`; null when it cannot be read. What was signed is kept without lines that cannot. */
 export function readLedger(raw: unknown): ShareLedger | null {
   if (typeof raw !== 'object' || raw === null) return null
   const { created, signed: rawSigned, lines: rawLines } = raw as Record<string, unknown>
   const signed = rawSigned === null ? null : readSignedBill(rawSigned)
+  if (!isCreated(created) || (rawSigned !== null && signed?.created !== created)) return null
   const lines = readAll(rawLines, BILL_LINES_MAX, readLine)
-  if (!isCreated(created) || !lines || (rawSigned !== null && signed?.created !== created)) return null
-  if (lines.some((line, at) => line.seq !== (signed?.seq ?? 0) + at + 1)) return null
-  return { created, signed, lines }
+  if (lines?.every((line, at) => line.seq === (signed?.seq ?? 0) + at + 1)) return { created, signed, lines }
+  return signed && { created, signed, lines: [] }
 }
 
 export function changeLedger(state: ShareState, credentialId: string, step: (ledger: ShareLedger | null) => ShareLedger | null): ShareState {

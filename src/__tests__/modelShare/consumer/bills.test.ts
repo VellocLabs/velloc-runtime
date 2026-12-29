@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DriverStreamEvent } from '../../../models/drivers/driverTypes'
 import type { BillStatement } from '../../../browser/modelShare/bill/bill'
-import { NEW_BOOK } from '../../../browser/modelShare/consumer/billBook'
+import { NEW_BOOK, takeStatement, withAsked } from '../../../browser/modelShare/consumer/billBook'
 import { changeLedger, type ShareLedger } from '../../../browser/modelShare/sharer/ledger'
 import { viewOf } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import { sharedFailureOf } from '../../../utils/sharedProviderFailure'
 import type { Link } from '../channel/harness'
 import { quiet, until } from '../channel/harness'
-import { textDelta, usageDelta } from '../sharer/fixtures'
+import { mint, textDelta, usageDelta } from '../sharer/fixtures'
 import { MODEL_ROW, addShared, consumerRig, sharerRig, type ConsumerRig, type SharerRig } from './rig'
 
 const TIMES = { openMs: 1000, pairMs: 1000, replyMs: 1000 }
@@ -230,6 +230,11 @@ describe('a sharer who states too much', () => {
     await until(() => expect(book().dispute?.reason).toBe(reason))
   })
 
+  it('is found out by one reply that is billed as two models, each at a known price', async () => {
+    await unsettled(own => ({ ...own, lines: own.lines.map(line => ({ ...line, micros: line.micros * 2, parts: [line.parts[0]!, line.parts[0]!] })) }))
+    await until(() => expect(book().dispute?.reason).toBe('price'))
+  })
+
   it('cannot bill the same request twice', async () => {
     await exchange()
     await forge(own => ({ ...own, lines: [...own.lines, { ...own.lines[0]!, seq: 2 }] }))
@@ -335,6 +340,18 @@ describe('while bills stop nothing', () => {
     expect(viewOf(consumer.store.get(id)!, false, null).billDispute).toBeNull()
   })
 
+  it('a bill the sharer lost and began again is followed and signed', async () => {
+    await exchange()
+    const lost = ledger()!.created
+    sharer.clock.ms += 1_000
+    await sharer.store.keep(state => changeLedger(state, state.credentials[0]!.id, () => null))
+    await exchange()
+    expect(ledger()!.created).toBeGreaterThan(lost)
+    expect(book()).toMatchObject({ created: ledger()!.created, total: { seq: 1, micros: 14 } })
+    await exchange()
+    expect(ledger()).toMatchObject({ signed: { seq: 1, micros: 14 }, lines: [{ seq: 2 }] })
+  })
+
   it('a bill that is lost, and one that nobody signs, keep nobody waiting', async () => {
     await exchange()
     await sharer.store.keep(state => changeLedger(state, state.credentials[0]!.id, () => null))
@@ -342,4 +359,14 @@ describe('while bills stop nothing', () => {
     expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1 }, { seq: 2 }, { seq: 3 }] })
     expect(sharer.store.state.credentials[0]!.billLost).toBe(false)
   })
+})
+
+it('takes no reply of a router that costs more than a whole day may', () => {
+  const [reply, row] = [mint(16), mint(16)]
+  const asked = withAsked(NEW_BOOK, { id: reply, row, estimated: 10, input: 1_000, output: 1_000 })
+  const price = { input: 1_000, output: 1_000, cacheRead: 1_000 }
+  const line = { seq: 1, id: reply, row, parts: [{ price, tokens: { input: 1_000, output: 0, cacheRead: 0, cacheWrite: 0 } }], micros: 1_000_000 }
+  const take = (lineMax: number) => takeStatement(asked, { created: 1, signed: null, lines: [line] }, false, () => null, 0, lineMax)
+  expect(take(1_000_000)).toMatchObject({ dispute: null, total: { seq: 1, micros: 1_000_000 } })
+  expect(take(999_999)).toMatchObject({ dispute: { reason: 'price' }, total: { seq: 0 } })
 })

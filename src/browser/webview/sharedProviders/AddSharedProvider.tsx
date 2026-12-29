@@ -296,7 +296,7 @@ function Preview({ preview, now }: { preview: Readable; now: number }) {
   const t = useT()
   const locale = useLocale()
   const name = preview.sharerName
-  const names = listed(preview.modelNames, locale)
+  const names = listed(preview.modelNames, t)
   const more = preview.modelCount - preview.modelNames.length
   const date = day(preview.useBy, now, locale)
   return (

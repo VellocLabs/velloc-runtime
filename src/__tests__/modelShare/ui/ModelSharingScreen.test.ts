@@ -64,6 +64,12 @@ const fromMenu = async (id: string, action: string) => {
   await act(async () => { fireEvent.click(found) })
 }
 
+/** The last second of the day that many days from now, on this computer's clock. */
+const endOfDayIn = (days: number): number => {
+  const now = new Date()
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 23, 59, 59).getTime() / 1000
+}
+
 describe('opening and leaving the screen', () => {
   it('asks the runtime to load its side, takes the focus, and marks people seen on the way out', async () => {
     const { conn, unmount } = await open()
@@ -140,6 +146,22 @@ describe('the status line', () => {
     const { conn } = await open({ relay: 'unreachable', attention: [{ kind: 'relay' }] })
     await press('model-sharing-retry')
     expect(changes(conn)).toEqual([['retryRelay', {}]])
+  })
+
+  it('starts sharing again after it failed', async () => {
+    const { conn } = await open({}, {}, { phase: 'failed', sharing: null })
+    await press('model-sharing-start-again')
+    expect(changes(conn)).toEqual([['setOn', { on: true }]])
+  })
+
+  it('starts over only after a yes when what is stored cannot be read', async () => {
+    const { conn } = await open({}, {}, { phase: 'failed', unreadable: true, sharing: null })
+    await press('model-sharing-start-over')
+    expect(changes(conn)).toEqual([])
+    expect(screen.getByTestId('model-sharing-start-over-dialog').textContent).toContain('Everyone needs a new invite')
+    await press('model-sharing-start-over-dialog-confirm')
+    expect(changes(conn)).toEqual([['startOver', {}]])
+    await waitFor(() => expect(screen.queryByTestId('model-sharing-start-over-dialog')).toBeNull())
   })
 
   it('takes the focus to who waits', async () => {
@@ -219,6 +241,12 @@ describe('the people on the list', () => {
     await waitFor(() => expect(screen.queryByTestId('model-sharing-stop-dialog')).toBeNull())
   })
 
+  it.each([['open', true], ['full', false], ['lapsed', false]] as const)('says that the link changes too when it is %s: %s', async (link, isSaid) => {
+    await open({ shares: [share({ link })] })
+    await fromMenu('p1', 'stop')
+    expect(screen.getByTestId('model-sharing-stop-dialog').textContent!.includes('Friends also gets a new link')).toBe(isSaid)
+  })
+
   it('renames someone, to a name nobody else has', async () => {
     const { conn } = await open({ roster: [person(), person({ id: 'p2', name: 'Kim' })] })
     await fromMenu('p1', 'rename')
@@ -235,6 +263,19 @@ describe('the people on the list', () => {
     await press('model-sharing-reinvite-create')
     expect(changes(conn)).toEqual([['inviteAgain', { id: 'p1' }]])
     expect(screen.getByTestId('model-sharing-invite-created').dataset.copied).toBe('true')
+  })
+
+  it('makes one link for the next computer for several presses', async () => {
+    let copied!: (ok: boolean) => void
+    clipboard.writeClipboard.mockReturnValueOnce(new Promise(resolve => { copied = resolve }))
+    const { conn } = await open({}, { inviteAgain: MADE })
+    await fromMenu('p1', 'again')
+    await press('model-sharing-reinvite-create')
+    expect(isDisabled('model-sharing-reinvite-create')).toBe(true)
+    await press('model-sharing-reinvite-create')
+    await act(async () => copied(true))
+    expect(screen.getByTestId('model-sharing-invite-created')).toBeTruthy()
+    expect(changes(conn).map(([action]) => action)).toEqual(['inviteAgain'])
   })
 
   it('puts those whose sharing is over in a fold, with a way back and a way off the list', async () => {
@@ -297,7 +338,7 @@ describe('creating an invite', () => {
       sharerName: 'Sam', label: 'Climbing', models: [LARGE], places: 1, needsApproval: false, tier: 'regular',
       dailyAllowance: 3 * DOLLAR, totalLimit: 50 * DOLLAR, effortCapped: true, windowLimit: 500_000, spotCount: 8, asks: ['system'],
     })
-    expect(Math.abs(draft.sharingEnds - (NOW + 30 * DAY))).toBeLessThan(120)
+    expect(draft.sharingEnds).toBe(endOfDayIn(30))
     // The address alone, so that it can be pasted as one.
     expect(clipboard.writeClipboard.mock.calls).toEqual([[LINK]])
     expect(screen.getByTestId('model-sharing-invite-link').textContent).toContain('https://share.example/s#vshare1.')
@@ -396,6 +437,22 @@ describe('creating an invite', () => {
     expect(isDisabled('model-sharing-invite-create')).toBe(false)
     type('model-sharing-invite-name', 'Friends')
     expect(isDisabled('model-sharing-invite-create')).toBe(true)
+  })
+
+  it('makes one share for several presses, and finds nothing wrong with the title while its link is copied', async () => {
+    let copied!: (ok: boolean) => void
+    clipboard.writeClipboard.mockReturnValueOnce(new Promise(resolve => { copied = resolve }))
+    const { conn } = await dialog()
+    await press(`model-sharing-tick-${KEY}`)
+    await press('model-sharing-invite-create')
+    // The new share arrives before the dialog has shown its link.
+    conn.publish(sharing({ sharing: view({ roster: [], shares: [share({ label: 'Share 1' })], people: 1 }) }))
+    expect(screen.getByTestId('model-sharing-invite-dialog').textContent).not.toContain('already')
+    expect(isDisabled('model-sharing-invite-create')).toBe(true)
+    await press('model-sharing-invite-create')
+    await act(async () => copied(true))
+    expect(screen.getByTestId('model-sharing-invite-created')).toBeTruthy()
+    expect(changes(conn).map(([action]) => action)).toEqual(['createShare'])
   })
 
   it('stays open and says why when it was refused', async () => {
@@ -497,7 +554,7 @@ describe('the shares', () => {
     await press('model-sharing-extend-s1')
     await press('model-sharing-edit-save')
     const [[, sent]] = changes(conn) as [[string, { sharingEnds: number }]]
-    expect(Math.abs(sent.sharingEnds - (NOW + 30 * DAY))).toBeLessThan(120)
+    expect(sent.sharingEnds).toBe(endOfDayIn(30))
   })
 
   it('copy a message for a mail or a chat from their menu', async () => {
@@ -651,6 +708,15 @@ describe('usage', () => {
     expect(table.textContent).not.toContain('Acme Large')
     await press('model-sharing-usage-open-p1')
     expect(table.textContent).toContain('Acme Large')
+  })
+
+  it('says of someone who is no longer known that they are unknown', async () => {
+    const row = {
+      person: 'gone', name: null, day: NOW * 1000, lastMs: NOW * 1000, modelName: 'Acme Large', requests: 1,
+      tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, cost: 1,
+    }
+    await open({}, { usage: { rows: [row] } })
+    expect(screen.getByTestId('model-sharing-usage-open-gone').textContent).toBe('Unknown person')
   })
 
   const row = (modelName: string, tokens: object, cost: number) => ({

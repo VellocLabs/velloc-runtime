@@ -10,7 +10,7 @@
  */
 import type { SocketSurface } from '../../runtimeTransport'
 import { hasDirectPage, onPageLost, openPeerPort } from './directPage'
-import { isDescription, type FromPeerPage, type ToPeerPage } from './peerWire'
+import { isDescription, withTriedCandidates, type FromPeerPage, type ToPeerPage } from './peerWire'
 
 /** Run by the company that runs the relay, so nobody new learns an address from it. */
 const STUN = ['stun:stun.cloudflare.com:3478']
@@ -33,7 +33,7 @@ export function openDirect(
   offer?: string,
   open: typeof openPeerPort = openPeerPort,
 ): DirectConnection | null {
-  const port = open({ type: 'peer.open', stun, ...(offer !== undefined ? { offer } : {}) })
+  const port = open({ type: 'peer.open', stun, ...(offer !== undefined ? { offer: withTriedCandidates(offer) } : {}) })
   if (!port) return null
   const listeners = new Map<string, Set<Listener>>()
   let readyState = CONNECTING
@@ -111,7 +111,7 @@ export function openDirect(
   return {
     socket: socket as unknown as SocketSurface,
     description,
-    accept: answer => say({ t: 'answer', sdp: answer }),
+    accept: answer => say({ t: 'answer', sdp: withTriedCandidates(answer) }),
   }
 }
 

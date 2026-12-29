@@ -14,12 +14,13 @@ import { isSharedProviderId } from '../../../config/sharedProviderId'
 import { isDisplayText, readAsks, type ShareAsk } from '../invite/inviteBody'
 import type { StateFiles } from '../stateFiles'
 import { SHARE_NAME_MAX, isFixedBytes, type ModelShareOffer } from '../wire'
-import { readBook, type BillBook } from './billBook'
+import { BILLS_ENFORCED } from '../bill/bill'
+import { NEW_BOOK, readBook, type BillBook } from './billBook'
 import { readOffer } from './offerReader'
 
 export const SHARED_PROVIDERS_FILE = 'shared-providers.json'
-/** Where a file that could not be read is kept. */
-export const SHARED_PROVIDERS_UNREADABLE_FILE = 'shared-providers.unreadable.json'
+/** What the name of a kept file that could not be read begins with. */
+export const SHARED_PROVIDERS_UNREADABLE_FILE = 'shared-providers.unreadable'
 const FILE_VERSION = 1
 
 /** What the last check found. `waiting`: the invite is not redeemed, because the sharer was not reached yet. */
@@ -105,7 +106,8 @@ function readWaiting(raw: unknown): WaitingInvite | null {
   return { redeemCode, useBy, several, ...(name !== undefined ? { name } : {}) }
 }
 
-export function readSharedProvider(raw: unknown): SharedProviderRecord | null {
+/** `isBillKept`: false for a file written while bills counted for something else; the bill then begins anew. */
+export function readSharedProvider(raw: unknown, isBillKept = true): SharedProviderRecord | null {
   if (!isDict(raw)) return null
   const { id, room, sharerFingerprint, knock, inviteId, clientId, deviceKeyId, credentialId, sharerName } = raw
   if (typeof id !== 'string' || !isSharedProviderId(id) || id.length > 100) return null
@@ -137,7 +139,7 @@ export function readSharedProvider(raw: unknown): SharedProviderRecord | null {
     direct: raw.direct !== false,
     told: readAsks(raw.told) ?? [],
     tellToForget: raw.tellToForget === true,
-    bills: readBook(raw.bills),
+    bills: isBillKept ? readBook(raw.bills) : NEW_BOOK,
   }
 }
 
@@ -166,10 +168,13 @@ export class SharedProviderStore {
     const providers = isDict(stored) ? stored.providers : null
     if (!Array.isArray(providers)) {
       await files.setAside(bytes)
+      // One copy of it is enough: the next start finds an empty list.
+      await store.changed()
       return store
     }
+    const isBillKept = ((stored as Dict).billsEnforced === true) === BILLS_ENFORCED
     for (const raw of providers as unknown[]) {
-      const row = readSharedProvider(raw)
+      const row = readSharedProvider(raw, isBillKept)
       if (row) store.rows.set(row.id, row)
     }
     return store
@@ -205,7 +210,7 @@ export class SharedProviderStore {
       if (!this.unsaved) return
       this.unsaved = false
       try {
-        const text = JSON.stringify({ version: FILE_VERSION, providers: this.all() }, null, 2)
+        const text = JSON.stringify({ version: FILE_VERSION, billsEnforced: BILLS_ENFORCED, providers: this.all() }, null, 2)
         await this.files.write(new TextEncoder().encode(`${text}\n`))
       } catch (error) {
         this.unsaved = true

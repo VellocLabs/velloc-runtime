@@ -6,7 +6,7 @@
 import type { MessageKey } from '../browser/webview/i18n/messages/en'
 import { storedKeyProblemOf } from './storedKeyProblem'
 import { maskingRefusalOf } from './maskingRefusal'
-import { sharedFailureOf } from './sharedProviderFailure'
+import { SHARED_FAILURE_CODE, sharedFailureOf } from './sharedProviderFailure'
 import { sharedFailureIssue } from './sharedProviderIssue'
 import type { LocalizedText } from '../config/localizedText'
 import {
@@ -370,8 +370,9 @@ function classifyPlatformIssue(value: unknown): PlatformIssue | null {
     }
   }
 
-  // A model someone shares with this person: the marker says what is the matter.
-  const shared = sharedFailureOf(detail)
+  // A model someone shares with this person: the marker says what is the
+  // matter. Without the code it is another provider's text.
+  const shared = typed.declared?.code === SHARED_FAILURE_CODE ? sharedFailureOf(detail) : undefined
   if (shared) return { ...sharedFailureIssue(shared), detail, status, retryAfterMs }
 
   // A router with no listed route: nothing was sent. Its listing failed, or

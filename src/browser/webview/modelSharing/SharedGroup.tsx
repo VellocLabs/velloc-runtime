@@ -264,7 +264,9 @@ export function SharedGroup({
         <NewInviteDialog person={asking.person} sharing={sharing} conn={conn} now={now} onClose={close} />
       ) : null}
       {asking?.kind === 'rename' ? <RenameDialog person={asking.person} sharing={sharing} conn={conn} onClose={close} /> : null}
-      {asking?.kind === 'stop' ? <StopDialog person={asking.person} conn={conn} onClose={close} /> : null}
+      {asking?.kind === 'stop' ? (
+        <StopDialog person={asking.person} share={shares.find(share => share.id === asking.person.share)} conn={conn} onClose={close} />
+      ) : null}
       {asking?.kind === 'delete' ? <DeleteShareDialog share={asking.share} conn={conn} onClose={close} /> : null}
     </SettingsSection>
   )
@@ -391,7 +393,7 @@ function PersonRow({
     ...(person.billLost ? [t('modelSharing.people.billLost')] : []),
     ...(person.infoTakenBack ? [t('modelSharing.people.infoDeleted')] : []),
     ...(person.sameComputer.length > 0
-      ? [t('modelSharing.people.sameComputer', { names: listed(person.sameComputer, locale) })]
+      ? [t('modelSharing.people.sameComputer', { names: listed(person.sameComputer, t) })]
       : []),
   ].join(' · ')
   const joined = (key: MessageKey, at: number): string => t(key, { when: dayOrClock(at, now, locale) })

@@ -52,11 +52,10 @@ export function AskedInfo({ name, asks, cannotTell, agreed, disabled, onAgree }:
   onAgree: (yes: boolean) => void
 }) {
   const t = useT()
-  const locale = useLocale()
   if (cannotTell.length > 0) {
     return (
       <p role="alert" className="text-destructive text-sm" data-testid="shared-asks-cannot">
-        {t('settings.models.shared.asksCannot', { items: askNames(cannotTell, t, locale) })}
+        {t('settings.models.shared.asksCannot', { items: askNames(cannotTell, t) })}
       </p>
     )
   }
@@ -74,7 +73,7 @@ export function AskedInfo({ name, asks, cannotTell, agreed, disabled, onAgree }:
       <ul className="flex flex-col gap-1.5">
         {asks.map(ask => (
           <li key={ask} data-testid={`shared-asks-${ask}`}>
-            <div>{askNames([ask], t, locale)}</div>
+            <div>{askNames([ask], t)}</div>
             <p className="text-muted-foreground text-xs">{hints[ask]}</p>
           </li>
         ))}

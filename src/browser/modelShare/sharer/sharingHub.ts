@@ -63,8 +63,14 @@ import { SPOT_HOLD_MS } from './limits'
 import { endReply, fitSpots, releaseSpots, takeSpot, type SpotRules, type SpotTable } from './spots'
 import { dayEndOf, limitReached, usedPercentOf } from './spending'
 
-/** Channel handshakes begun for one credential or invite in a minute, failed ones included. */
-const HANDSHAKES_PER_MINUTE = 10
+/**
+ * Connections a minute that proved to be one person's, or to hold one invite,
+ * which several people can. Only proven ones count, so that nobody can use up
+ * what another person has left.
+ */
+const CONNECTIONS_PER_MINUTE = { credential: 10, invite: 60 }
+/** Somebody who connects is given the models as they were read this long ago. */
+const MODELS_FRESH_MS = 1_000
 /** How long a consumer that proved an invite has to say what it redeems. */
 const REDEEM_TIMEOUT_MS = 10_000
 /** Changes to the models this close together are read once. */
@@ -161,7 +167,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   const legsOf = (id: string): Leg[] => Array.from(legs).filter(leg => leg.id === id)
   /** Direct connections that did not come about yet, one for each person. */
   const reaching = new Map<string, SocketSurface>()
-  const handshakes = new Map<string, number[]>()
+  const connections = new Map<string, number[]>()
   /** By share: people of one never take a spot of another. */
   const spots = new Map<string, SpotTable>()
   let deadline: ReturnType<typeof setTimeout> | undefined
@@ -177,8 +183,22 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   const view = createSharedModelView(() => store.state, deps.models)
   /** A read found something else than before, and those connected have not been told. */
   let untold = false
-  const readModels = async (): Promise<void> => {
-    if (await view.refresh()) untold = true
+  /** `at`: when it was over. */
+  let lastRead: { at: number; done: Promise<void> } | null = null
+  const readModels = (): Promise<void> => {
+    const read = { at: Infinity, done: view.refresh().then(isNew => void (untold ||= isNew)) }
+    lastRead = read
+    const over = (): void => void (read.at = nowMs())
+    read.done.then(over, () => {
+      if (lastRead === read) lastRead = null
+    })
+    return read.done
+  }
+  /** The same for somebody who connects: one read serves all who do at about the same time. */
+  const readModelsFor = (peer: string | undefined): Promise<void> => {
+    const credential = peer === undefined ? undefined : credentialOf(peer)
+    if (!credential || standingOf(store.state, credential, nowSeconds()) !== 'usable') return Promise.resolve()
+    return lastRead && nowMs() - lastRead.at < MODELS_FRESH_MS ? lastRead.done : readModels()
   }
 
   const credentialOf = (id: string): ShareCredential | undefined =>
@@ -212,7 +232,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     matches: id => id === MODEL_SHARE_OFFER_TOPIC,
     authorize: (_id, conn) => conn.peer !== undefined,
     async *snapshot(_id, conn) {
-      await readModels().catch(error => log(`[modelShare] reading the shared models failed: ${String(error)}`))
+      await readModelsFor(conn.peer).catch(error => log(`[modelShare] reading the shared models failed: ${String(error)}`))
       yield { type: 'offer', payload: offerFor(conn.peer) ?? null }
     },
     // The published event only says that something changed; each subscriber gets its own view.
@@ -416,23 +436,29 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
 
   // ---- one connection ------------------------------------------------------------
 
-  const tooManyHandshakes = (key: string): boolean => {
+  const tooMany = (key: string, perMinute: number): boolean => {
     const since = nowMs() - 60_000
-    const recent = (handshakes.get(key) ?? []).filter(at => at > since)
-    if (recent.length < HANDSHAKES_PER_MINUTE) recent.push(nowMs())
-    else return true
-    handshakes.set(key, recent)
+    const recent = (connections.get(key) ?? []).filter(at => at > since)
+    if (recent.length >= perMinute) return true
+    connections.set(key, [...recent, nowMs()])
     return false
   }
 
-  const redeemOn = (socket: SocketSurface, inviteId: string): void => {
+  /** `code`: the redeem code that was proven. */
+  const redeemOn = (socket: SocketSurface, inviteId: string, code: string | null): void => {
     const timer = setTimeout(() => socket.close(CLOSE_NORMAL), deps.redeemTimeoutMs ?? REDEEM_TIMEOUT_MS)
     const redeem = async (data: unknown): Promise<RedeemReply> => {
       const request = readRedeemRequest(data)
       if (!request) return { ok: false, refusal: 'invite_invalid' }
       const isKey = await importVerifyKey(base64UrlDecode(request.deviceKey)!).then(() => true, () => false)
       if (!isKey || disposed) return { ok: false, refusal: 'invite_invalid' }
-      const redeemed = await store.change(state => redeemPlace(state, context(), inviteId, request))
+      const redeemed = await store.change(state => {
+        // The link may have been replaced since.
+        const isCurrent = state.invites.some(invite => invite.id === inviteId && invite.redeemCode === code)
+        return isCurrent
+          ? redeemPlace(state, context(), inviteId, request)
+          : { state, value: { ok: false as const, refusal: 'invite_invalid' as const } }
+      })
       if (!redeemed.ok) return redeemed
       const { id, knock, status } = redeemed.credential
       return { ok: true, credentialId: id, knock: knock!, awaitingApproval: status === 'awaiting' }
@@ -493,17 +519,20 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     }
     /** The device key the proof was checked against. */
     let checkedKey: string | null = null
+    /** The same of an invite's code. */
+    let checkedCode: string | null = null
     const lookup = async (mode: ChannelMode, rawId: Uint8Array): Promise<PeerSecret | null> => {
       const id = base64UrlEncode(rawId)
       const now = nowSeconds()
       if (only !== undefined && (mode === MODE_REDEEM || id !== only)) return null
       if (mode === MODE_REDEEM) {
         const invite = store.state.invites.find(row => row.id === id)
-        if (!invite || !isOpen(invite, now) || tooManyHandshakes(id)) return null
-        return { kind: 'redeemCode', code: base64UrlDecode(invite.redeemCode)! }
+        if (!invite || !isOpen(invite, now)) return null
+        checkedCode = invite.redeemCode
+        return { kind: 'redeemCode', code: base64UrlDecode(checkedCode)! }
       }
       const credential = credentialOf(id)
-      if (!credential || !isAnswered(credential, now) || tooManyHandshakes(id)) return null
+      if (!credential || !isAnswered(credential, now)) return null
       checkedKey = credential.deviceKey
       return { kind: 'deviceKey', publicKey: await importVerifyKey(base64UrlDecode(checkedKey!)!) }
     }
@@ -521,7 +550,9 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         // A closed socket fires no more `close`, so nothing would take its leg away.
         if (socket.readyState !== SOCKET_OPEN) return
         const id = base64UrlEncode(peer.id)
-        if (peer.mode === MODE_REDEEM) redeemOn(socket, id)
+        const isInvite = peer.mode === MODE_REDEEM
+        if (tooMany(id, CONNECTIONS_PER_MINUTE[isInvite ? 'invite' : 'credential'])) return socket.close(CLOSE_NORMAL)
+        if (isInvite) redeemOn(socket, id, checkedCode)
         else serve(socket, id, checkedKey, only === undefined ? 'relay' : 'direct')
       },
       () => undefined,
@@ -531,7 +562,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   const answerDirect = async (id: string, offer: string): Promise<{ answer: string } | { off: true }> => {
     const credential = credentialOf(id)
     const wanted = store.state.direct && credential && standingOf(store.state, credential, nowSeconds()) === 'usable'
-    if (!wanted || disposed || tooManyHandshakes(`direct ${id}`)) return { off: true }
+    if (!wanted || disposed || tooMany(`direct ${id}`, CONNECTIONS_PER_MINUTE.credential)) return { off: true }
     const made = deps.answerDirect?.(offer)
     if (!made) return { off: true }
     const { socket } = made
