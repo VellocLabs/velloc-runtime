@@ -196,7 +196,7 @@ describe('the limits on shares and people', () => {
   it('lets someone in a full share get another computer, and someone stopped back only while there is room', () => {
     const { state, value } = shared(empty, { places: PEOPLE_LIMIT_MAX })
     const all = crowd(state, value.id, PEOPLE_LIMIT_MAX)
-    const [first, second] = all.credentials as [{ id: string }, { id: string }]
+    const [first, second] = [all.credentials[0]!, all.credentials[1]!]
     expect(replaceDevice(all, at(NOW), first.id).ok).toBe(true)
     const stopped = must(revoke(all, NOW, first.id)).state
     expect(peopleIn(stopped, value.id, NOW)).toBe(PEOPLE_LIMIT_MAX - 1)
