@@ -33,6 +33,7 @@ import {
   type TierModelSessionType,
 } from '../engine/contextWindow'
 import { serializeNexusModelConfig } from '../config/nexusModelConfigWire'
+import { foldTriggerTokens } from '../context/compaction/triggerThreshold'
 import { resetEntryResolutions } from '../config/nexusModelConfig/modelEntryResolution'
 import {
   resetSessionModelSettingsSnapshot,
@@ -1883,7 +1884,26 @@ describe('mod provider figures in a realm without the mod registry', () => {
     expect(contextWindowOf(MODEL, MOD)).toBe(1_048_576)
   })
 
-  it('makes no entry for a provider that is not a mod', () => {
+  it('does the same for a provider another person shares, through a changed offer and a rebuild (F-47)', () => {
+    const SHARED = 'shared.a1b2c3'
+    const row = (contextWindow: number): BrowserLlmCatalog => ({
+      providers: [{
+        id: SHARED, label: 'FreeRouter', iconSvg: '<svg />', enabled: true,
+        models: [{ id: 'm1', label: 'FreeRouter', enabled: true, contextWindow, maxOutputTokens: 32_768 }],
+        entryFamilies: [],
+      }],
+    })
+    createConfiguredModelCatalog(row(1_000_000))
+    createConfiguredModelCatalog(row(400_000))
+    setCustomProviderRecords({})
+    expect(contextWindowOf('m1', SHARED)).toBe(400_000)
+    expect(foldTriggerTokens('m1', SHARED)).toBe(367_000)
+
+    createConfiguredModelCatalog({ ...row(400_000), providers: [] })
+    expect(NEXUS_MODEL_CONFIG.providers.some(entry => entry.providerId === SHARED)).toBe(false)
+  })
+
+  it('makes no entry for a provider that is neither a mod nor shared', () => {
     const config: NexusModelConfig = { providers: [] }
     createConfiguredModelCatalog(modCatalog('unknown-gateway', 1_048_576), config)
     expect(config.providers).toEqual([])

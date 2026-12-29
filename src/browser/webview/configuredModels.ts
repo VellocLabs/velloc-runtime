@@ -25,6 +25,7 @@ import { findConfiguredModelIn } from '../../config/nexusModelConfig/findConfigu
 import { versionParser } from '../../config/nexusModelConfig/modelEntries'
 import { deriveCanonicalModelId, escapeRegExp } from '../../config/nexusModelConfig/patterns'
 import { markRealmMirrorEntry } from '../../config/customProviderRegistry'
+import { isSharedProviderId } from '../../config/sharedProviderId'
 import { isModProviderId } from '../../mods/provider/providerManifest'
 
 type CatalogModelContext = {
@@ -274,14 +275,14 @@ const mirroredRows = new WeakSet<NexusConfiguredModel>()
 
 /**
  * Mirrors the catalog's figures for a runtime-only provider's models this realm has no rule for (the
- * webview never fetches listings). Adds nothing in the worker, where a rule always matches. A mod
- * provider has no entry in a realm without the mod registry; one is made for it here.
+ * webview never fetches listings). Adds nothing in the worker, where a rule always matches. A mod or
+ * a shared provider is defined in the worker alone; an entry is made for it here.
  */
 function mirrorEntryFigures(
   provider: BrowserLlmProvider,
   config: NexusModelConfig,
 ): void {
-  const providerConfig = findProviderConfig(provider.id, config) ?? mirrorEntryForMod(provider.id, config)
+  const providerConfig = findProviderConfig(provider.id, config) ?? mirrorEntryForUndefined(provider.id, config)
   if (!providerConfig) return
   const kept = providerConfig.models.filter(rule => !mirroredRows.has(rule))
   const added: NexusConfiguredModel[] = []
@@ -316,9 +317,9 @@ function mirrorEntryFigures(
   providerConfig.models = [...kept, ...added]
 }
 
-/** A new, empty entry for a mod provider this realm has none for, added to `config`; undefined for any other id. */
-function mirrorEntryForMod(providerId: string, config: NexusModelConfig): NexusProviderModelConfig | undefined {
-  if (!isModProviderId(providerId)) return undefined
+/** A new, empty entry for a mod or shared provider this realm has none for, added to `config`; undefined for any other id. */
+function mirrorEntryForUndefined(providerId: string, config: NexusModelConfig): NexusProviderModelConfig | undefined {
+  if (!isModProviderId(providerId) && !isSharedProviderId(providerId)) return undefined
   const entry: NexusProviderModelConfig = { providerId, filterMode: 'passthrough', models: [] }
   markRealmMirrorEntry(entry)
   config.providers.push(entry)
