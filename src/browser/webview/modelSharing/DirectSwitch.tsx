@@ -24,9 +24,11 @@ export function DirectSwitch({ on, hint, failed = false, disabled = false, onCha
   return (
     <div className="flex items-start justify-between gap-4 text-sm" data-testid="shared-direct">
       <div className="flex min-w-0 flex-col gap-0.5">
-        <span id={label} className="font-medium">{t('modelSharing.directLabel')}</span>
+        <div className="flex items-center gap-1.5">
+          <span id={label} className="font-medium">{t('modelSharing.directLabel')}</span>
+          {children}
+        </div>
         <p id={about} className="text-muted-foreground text-xs">{hint}</p>
-        {children}
         {failed ? <p role="alert" className="text-destructive text-xs">{t('modelSharing.actionFailed')}</p> : null}
       </div>
       <Switch

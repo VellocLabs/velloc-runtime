@@ -25,6 +25,7 @@ import { DeleteShareDialog, RenameDialog, StopDialog } from './PersonDialogs'
 import { ShareDialog } from './ShareDialog'
 import { ago, day, dayOrClock, listed, money, regionName } from './sharingFormat'
 import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
+import { WayMark } from './WayMark'
 
 type Over = Extract<PersonStanding, 'expired' | 'revoked' | 'declined' | 'left'>
 const OVER: Record<Over, MessageKey> = {
@@ -463,7 +464,7 @@ function PersonRow({
       detail={detail}
       about={about}
       note={note}
-      way={person.way && t(person.way === 'direct' ? 'settings.models.shared.wayDirect' : 'settings.models.shared.wayRelay')}
+      way={person.way}
       end={menu}
       use={
         <UseBar
@@ -500,7 +501,7 @@ function Row({
   detail?: string | null
   about?: string
   /** How their computer is connected now. */
-  way?: string | null
+  way?: PersonView['way']
   end: ReactNode
   /** What they used of today's allowance. */
   use?: ReactNode
@@ -522,6 +523,7 @@ function Row({
         <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm">
             <span className="min-w-0 break-words font-medium">{name}</span>
+            {way ? <WayMark way={way} testId={`${testId}-way`} /> : null}
             {paused ? <Badge variant="secondary">{t('modelSharing.people.statusPaused')}</Badge> : null}
             {isNew ? <Badge variant="secondary">{t('modelSharing.people.statusNew')}</Badge> : null}
             {status ? (
@@ -531,12 +533,11 @@ function Row({
               </span>
             ) : null}
           </div>
-          {detail || about || way ? (
+          {detail || about ? (
             <p className="text-muted-foreground text-xs">
               {detail}
               {detail && about ? ' · ' : null}
               {about ? <span data-testid={`${testId}-about`}>{about}</span> : null}
-              {way ? <> · <span data-testid={`${testId}-way`}>{way}</span></> : null}
             </p>
           ) : null}
         </div>
