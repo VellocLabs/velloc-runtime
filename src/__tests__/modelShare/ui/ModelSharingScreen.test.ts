@@ -666,6 +666,16 @@ describe('picking models', () => {
     expect(text()).toMatch(/\$1\.00 in · \$2\.00 out(?! · default).*\$0\.15 in · \$0\.60 out · default/)
   })
 
+  it('puts the models in from their provider, also from one with a single model', async () => {
+    await picker(model(), model({ modelId: 'b' }), model({ providerId: 'other', providerLabel: 'Other', modelId: 'd' }))
+    const under = (provider: string) => screen.getByTestId(`model-sharing-under-${provider}`)
+    expect(under('acme').className).toMatch(/\bpl-/)
+    expect(under('acme').contains(screen.getByTestId('model-sharing-tick-acme-b'))).toBe(true)
+    expect(under('acme').contains(screen.getByTestId('model-sharing-all-acme'))).toBe(false)
+    expect(under('other').contains(screen.getByTestId('model-sharing-tick-other-d'))).toBe(true)
+    expect(under('other').textContent).not.toContain('Other')
+  })
+
   it('ticks and unticks all models of a provider', async () => {
     const { conn } = await picker(model(), model({ modelId: 'b' }), model({ providerId: 'other', modelId: 'd' }))
     expect(screen.queryByTestId('model-sharing-all-other')).toBeNull()
