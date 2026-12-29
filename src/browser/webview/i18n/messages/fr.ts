@@ -581,6 +581,7 @@ export const fr: Messages = {
   'providerIssue.shared.relayUnreachable.summary':
     'La requête n\'est pas sortie du réseau de cet ordinateur. Vérifiez votre connexion ou votre proxy, puis réessayez.',
   'providerIssue.shared.chooseModel': 'Choisir un autre modèle',
+  'providerIssue.shared.resume': 'Reprendre',
   'providerIssue.shared.openSettings': 'Ouvrir les paramètres du fournisseur',
   'providerIssue.localStreamLimit.title': 'Trop de requêtes au modèle ouvertes',
   'providerIssue.localStreamLimit.summary':

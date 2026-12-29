@@ -212,6 +212,19 @@ describe('the people on the list', () => {
     expect(text('missed')).toContain('Invite was not used in time')
   })
 
+  it.each([
+    [2, false, ['pause', 'rename', 'again', 'stop']],
+    [1, false, ['rename', 'again', 'stop']],
+    // Paused while there were more places: there is still a way to go on.
+    [1, true, ['pause', 'rename', 'again', 'stop']],
+  ])('with %d places and paused %s offers what is not the same for the whole share', async (places, paused, offered) => {
+    await open({ shares: [share({ places })], roster: [person({ paused })] })
+    fireEvent.pointerDown(screen.getByTestId('model-sharing-menu-p1'), { button: 0, ctrlKey: false })
+    await screen.findByTestId('model-sharing-menu-p1-rename')
+    const ids = ['pause', 'rename', 'again', 'stop'].filter(id => screen.queryByTestId(`model-sharing-menu-p1-${id}`))
+    expect(ids).toEqual(offered)
+  })
+
   it('says how each one is connected now', async () => {
     await open({
       roster: [person({ id: 'near', way: 'direct' }), person({ id: 'far', way: 'relay', using: true }), person({ id: 'away' })],
@@ -319,12 +332,15 @@ it('shows what a person said about themselves and their computer', async () => {
     person({ id: 'p4', name: 'Mia', sameComputer: ['Lee', 'Kim'] }),
     person({ id: 'p5', name: 'Noa', infoTakenBack: true, way: 'direct' }),
   ] })
-  const about = (id: string) => screen.queryByTestId(`model-sharing-person-${id}-about`)?.textContent
-  expect(about('p1')).toBe('Calls themselves dana77 · Windows 11 Pro 10.0.26200 · x64 · New Zealand · 203.0.113.7')
-  expect(about('p2')).toBe('Ubuntu 26.04')
-  expect(about('p3')).toBeUndefined()
-  expect(about('p4')).toBe('Probably the same computer as Lee, Kim')
-  expect(about('p5')).toBe('Had their information deleted')
+  const part = (id: string, which: 'detail' | 'line') => screen.queryByTestId(`model-sharing-person-${id}-${which}`)?.textContent
+  expect(part('p1', 'detail')).toMatch(/^Joined .* · Calls themselves dana77 · Windows 11 Pro 10\.0\.26200 · x64 · New Zealand · 203\.0\.113\.7$/)
+  expect(part('p1', 'line')).toBeUndefined()
+  // Whoever is still to be let in is described in plain sight.
+  expect(part('p2', 'line')).toMatch(/^Asked .* · Ubuntu 26\.04$/)
+  expect(part('p2', 'detail')).toBeUndefined()
+  expect(part('p3', 'detail')).toMatch(/^Joined [^·]*$/)
+  expect(part('p4', 'line')).toBe('Probably the same computer as Lee, Kim')
+  expect(part('p5', 'detail')).toMatch(/ · Had their information deleted$/)
   expect(screen.getByTestId('model-sharing-person-p5-way').textContent).toBe('Connected directly now.')
   expect(screen.queryByTestId('model-sharing-person-p1-way')).toBeNull()
 })

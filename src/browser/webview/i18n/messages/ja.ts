@@ -578,6 +578,7 @@ export const ja: Messages = {
   'providerIssue.shared.relayUnreachable.summary':
     'リクエストはこのコンピューターのネットワークから出られませんでした。接続またはプロキシを確認してから、もう一度試してください。',
   'providerIssue.shared.chooseModel': '別のモデルを選ぶ',
+  'providerIssue.shared.resume': '再開',
   'providerIssue.shared.openSettings': 'プロバイダの設定を開く',
   'providerIssue.localStreamLimit.title': '開いているモデルリクエストが多すぎます',
   'providerIssue.localStreamLimit.summary':

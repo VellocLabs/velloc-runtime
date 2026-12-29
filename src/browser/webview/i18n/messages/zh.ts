@@ -575,6 +575,7 @@ export const zh: Messages = {
   'providerIssue.shared.relayUnreachable.summary':
     '请求没有离开这台电脑的网络。请检查网络连接或代理，然后重试。',
   'providerIssue.shared.chooseModel': '选择其他模型',
+  'providerIssue.shared.resume': '继续',
   'providerIssue.shared.openSettings': '打开服务商设置',
   'providerIssue.localStreamLimit.title': '打开的模型请求过多',
   'providerIssue.localStreamLimit.summary':

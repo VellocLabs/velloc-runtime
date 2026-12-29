@@ -582,6 +582,7 @@ export const de: Messages = {
   'providerIssue.shared.relayUnreachable.summary':
     'Die Anfrage kam nicht über das Netzwerk dieses Computers hinaus. Prüfe deine Verbindung oder deinen Proxy und versuche es dann erneut.',
   'providerIssue.shared.chooseModel': 'Anderes Modell wählen',
+  'providerIssue.shared.resume': 'Fortsetzen',
   'providerIssue.shared.openSettings': 'Anbietereinstellungen öffnen',
   'providerIssue.localStreamLimit.title': 'Zu viele offene Modellanfragen',
   'providerIssue.localStreamLimit.summary':
