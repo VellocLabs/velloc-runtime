@@ -51,6 +51,10 @@ export function fakeService() {
     stale: false,
     /** `challenge` to the code its page gave. */
     codes: new Map<string, string>(),
+    /** What the browser is told at the next sign-in instead of a success; its code then only says so. */
+    failNext: null as string | null,
+    /** The codes that only say why it failed. */
+    failed: new Map<string, string>(),
     pictures: new Map<string, Uint8Array>(),
     seen: [] as string[],
     nonces: new Set<string>(),
@@ -60,7 +64,10 @@ export function fakeService() {
     /** The person signs in on the page that was opened, and gets this code: in a link, or to type. */
     async signInOn(url: string, typed = true): Promise<string> {
       const code = typed ? 'WXYZ2345' : 'c'.repeat(43)
-      service.codes.set(new URL(url).searchParams.get('challenge')!, code)
+      const challenge = new URL(url).searchParams.get('challenge')!
+      service.codes.set(challenge, code)
+      if (service.failNext) service.failed.set(challenge, service.failNext)
+      service.failNext = null
       return code
     },
     async http(request: ServiceRequest): Promise<HttpAnswer> {
@@ -114,12 +121,15 @@ export function fakeService() {
         return tokens
       }
       const settled = async (): Promise<boolean> => service.codes.get(await sha256Text(utf8(sent.verifier))) === sent.code
+      const failure = async (): Promise<string | undefined> => service.failed.get(await sha256Text(utf8(sent.verifier)))
 
       if (path === '/v1/session/account') {
         return (await settled()) ? json(200, { account: person, isNew: service.outcome === 'created' }) : no('bad_code')
       }
       if (path === '/v1/session') {
         if (!(await settled())) return no('bad_code')
+        const why = await failure()
+        if (why) return no(why, 409)
         const fp = await sha256Text(base64UrlDecode(publicText)!)
         let mine = service.devices.find(one => one.fingerprint === fp)
         if (sent.account !== person) return no('other_account', 409)
@@ -164,8 +174,10 @@ export function fakeService() {
         case 'GET /v1/devices':
           return json(200, { devices: service.devices.filter(({ revoked, account }) => !revoked && account === mine.id).map(({ id, name, os, fingerprint: fp, signedIn }) => ({ id, name, os, fingerprint: fp, signedIn, lastUsedAt: at, current: id === deviceId })) })
         case 'POST /v1/links': return json(200, { url: `${ORIGIN}/link?challenge=${sent.challenge}` })
+        case 'POST /v1/confirmations': return json(200, { url: `${ORIGIN}/confirm?challenge=${sent.challenge}&provider=${sent.provider}` })
         case 'POST /v1/links/complete':
           if (!(await settled())) return no('bad_code')
+          if (await failure()) return no((await failure())!, 409)
           return changed({ identities: [...mine.identities, { provider: 'google', email: 'mira@example.com', login: null }] })
         case 'DELETE /v1/links/google':
           return changed({ identities: mine.identities.filter(({ provider }) => provider !== 'google') })

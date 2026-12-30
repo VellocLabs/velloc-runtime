@@ -126,8 +126,8 @@ export function readDevices(raw: unknown): AccountDevice[] | null {
   return devices
 }
 
-/** The page of the browser that connects a provider: only one of the service itself. */
-export function readLinkPage(raw: unknown, origin: string): string | null {
+/** The page to open in the browser: only one of the service itself. */
+export function readServicePage(raw: unknown, origin: string): string | null {
   if (!isFields(raw) || typeof raw.url !== 'string') return null
   try {
     const url = new URL(raw.url)

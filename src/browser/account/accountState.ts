@@ -57,10 +57,13 @@ export type AccountDevice = {
  * anything that has no text of its own. `busy`: another profile of this
  * computer may be signing in. `shares_pause`: the person has to agree
  * first that what they share, and what is shared with them, pauses.
+ * `wrong_confirmation`: the person proved to be somebody else than the one who
+ * is signed in. `denied`: they did not agree at the provider.
  */
 export const ACCOUNT_PROBLEMS = [
   'unreachable', 'browser_failed', 'confirming', 'bad_code', 'bad_name', 'bad_picture', 'too_many_devices', 'slow_down', 'busy',
   'other_account', 'identity_in_use', 'already_connected', 'last_identity', 'provider_unavailable',
+  'wrong_confirmation', 'denied', 'provider_failed',
   'client_outdated', 'key_locked', 'key_unreadable', 'signed_out', 'shares_pause', 'failed',
 ] as const
 export type AccountProblem = (typeof ACCOUNT_PROBLEMS)[number]
@@ -95,6 +98,9 @@ export type AccountNews =
   | { kind: 'refused'; problem: AccountProblem; provider: AccountProvider }
 export type AccountNotice = AccountNews & { id: number }
 
+/** Why the last try to connect `provider` did not work. `at`: the provider where it ended, another one for a confirmation. */
+export type LinkFailure = { id: number; provider: AccountProvider; at: AccountProvider; problem: AccountProblem }
+
 /** What `account/state` carries. */
 export type AccountState = {
   /** Null: not signed in. */
@@ -105,6 +111,8 @@ export type AccountState = {
   /** The Full name of the profile. */
   fullName: string
   notice: AccountNotice | null
+  /** Kept until the next try, or until a window says with `noticeSeen` that the person left it. */
+  linkFailure: LinkFailure | null
 }
 
 /** What every action answers. */

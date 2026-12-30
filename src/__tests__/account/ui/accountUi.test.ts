@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createElement, Fragment } from 'react'
@@ -404,6 +404,40 @@ describe('the account in Profile', () => {
     rig.publish({ ...signedIn, account: { ...account, identities: [...account.identities, { provider: 'google', email: 'm@example.com', login: null }] } })
     await click('account-method-github-disconnect')
     expect(rig.asked.at(-1)).toEqual(['unlink', { provider: 'github' }])
+  })
+
+  it('says at the provider what connecting it is for, and why it failed until the page is left', async () => {
+    const rig = accountRig(signedIn, { devices: both })
+    const shown = await rig.show(fold)
+    await click('account-fold-toggle')
+    const line = screen.getByTestId('account-method-google-line')
+    expect(line.textContent).toBe('Connect to also sign in to this account with Google')
+    expect(line.title).toBe(line.textContent)
+    expect(screen.getByTestId('account-method-github-line').textContent).toBe('Connected · @mira')
+    rig.publish({ ...signedIn, linkFailure: { id: 7, provider: 'google', at: 'google', problem: 'identity_in_use' } })
+    const google = () => within(screen.getByTestId('account-method-google')).queryByTestId('account-problem')?.textContent
+    expect(google()).toBe('Another Velloc Code account already uses this Google account.')
+    rig.publish({ ...signedIn, linkFailure: { id: 8, provider: 'google', at: 'github', problem: 'wrong_confirmation' } })
+    expect(google()).toBe('That was a different GitHub account. Nothing was changed.')
+    await click('account-fold-toggle')
+    await click('account-fold-toggle')
+    expect(google()).toContain('GitHub')
+    expect(rig.asked).not.toContainEqual(['noticeSeen', { id: 8 }])
+    shown.unmount()
+    expect(rig.asked.at(-1)).toEqual(['noticeSeen', { id: 8 }])
+  })
+
+  it('says at the provider that connecting could not begin, and below both that disconnecting failed', async () => {
+    const rig = accountRig(signedIn, { devices: both, link: { ok: false, reason: 'unreachable' }, unlink: { ok: false, reason: 'unreachable' } })
+    await rig.show(fold)
+    await click('account-fold-toggle')
+    await click('account-method-google-connect')
+    expect(within(screen.getByTestId('account-method-google')).getByTestId('account-problem').textContent).toBe('Can\'t reach the sign-in service.')
+    expect(screen.getAllByTestId('account-problem')).toHaveLength(1)
+    rig.publish({ ...signedIn, account: { ...account, identities: [...account.identities, { provider: 'google', email: 'm@example.com', login: null }] } })
+    await click('account-method-google-disconnect')
+    expect(within(screen.getByTestId('account-method-google')).queryByTestId('account-problem')).toBeNull()
+    expect(screen.getAllByTestId('account-problem')).toHaveLength(1)
   })
 
   it('lists the computers, and revokes another one only after a question', async () => {

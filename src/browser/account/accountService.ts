@@ -22,12 +22,12 @@ import { BLANK_SLOT, DeviceKeyError, type DeviceKey, type KeySlots } from '../de
 import { createAccountClient, AccountError, type AccountClientPorts, type AccountRequest, type TokenStore } from './accountClient'
 import { UNDER_WAY_MS, createAccountKeys, type AccountKeysPorts, type Tidied } from './accountKeys'
 import {
-  accountName, isTypedCode, newVerifier, pictureType, readAccount, readDevices, readLinkPage, readSession, readWho, type SessionAnswer,
+  accountName, isTypedCode, newVerifier, pictureType, readAccount, readDevices, readServicePage, readSession, readWho, type SessionAnswer,
 } from './accountProtocol'
 import {
   ACCOUNT_PROBLEMS, ATTEMPT_MS, PICTURE_MAX_BYTES, isAccountProvider,
   type Account, type AccountAnswer, type AccountAttempt, type AccountDevice, type AccountNews, type AccountNotice, type AccountProblem,
-  type AccountProvider, type AccountState, type PageToOpen,
+  type AccountProvider, type AccountState, type LinkFailure, type PageToOpen,
 } from './accountState'
 import type { ProfileNames, ProfileNamesPort } from './profileNames'
 import { NO_NOTE, checkedPicture, type SavedAccount } from './savedAccount'
@@ -66,10 +66,12 @@ type Attempt = AccountAttempt & {
   url: string
   /** Codes that arrived and could not be used yet. */
   codes: string[]
-  /** The account it is about, for a confirmation; for a sign-in, once the code told it. */
+  /** The account it is about; for a sign-in, once the code told it. */
   account: string | null
   /** The request that waits for this confirmation. */
   then: (() => Promise<AccountAnswer>) | null
+  /** The provider to connect, by this attempt or by what waits for it. */
+  connects: AccountProvider | null
   /** When the service forgets it, milliseconds. */
   endsAt: number
   timer?: ReturnType<typeof setTimeout>
@@ -77,6 +79,9 @@ type Attempt = AccountAttempt & {
 
 /** What acts on the attempt that waits. */
 const OF_ATTEMPT: ReadonlySet<string> = new Set(['cancel', 'openAgain', 'enterCode', 'retry', 'renewKey'])
+
+/** The browser's page says these too, and can be used again: a later code of an attempt to connect still counts. */
+const SEEN_IN_BROWSER: ReadonlySet<AccountProblem> = new Set<AccountProblem>(['denied', 'provider_failed', 'wrong_confirmation', 'identity_in_use', 'already_connected'])
 
 const failure = (reason: AccountProblem): { ok: false; reason: AccountProblem } => ({ ok: false, reason })
 const DONE: AccountAnswer = { ok: true }
@@ -119,7 +124,10 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
   let saved: SavedAccount | null = null
   let names: ProfileNames = await ports.profile.read().catch(() => ({ fullName: '', callName: '' }))
   let attempt: Attempt | null = null
+  /** The last attempt to connect when it was refused in the browser, where the person may try again. No window shows it. */
+  let refused: Attempt | null = null
   let notice: AccountNotice | null = null
+  let linkFailure: LinkFailure | null = null
   let count = 0
   let disposed = false
   let checking: ReturnType<typeof setTimeout> | undefined
@@ -164,7 +172,10 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
   const show = (next: SavedAccount | null): void => {
     const isOther = next?.session !== saved?.session
     saved = next
-    if (isOther) picture = null
+    if (isOther) {
+      picture = null
+      linkFailure = null
+    }
     // What waited was asked for in the sign-in before.
     if (isOther && !attempt?.finishing) drop()
     tell()
@@ -307,6 +318,7 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     if (!saved || account.id !== saved.account.id) return
     const via = account.identities.some(({ provider }) => provider === saved?.via) ? saved.via : account.identities[0].provider
     saved = { ...saved, account, via }
+    if (account.identities.some(({ provider }) => provider === linkFailure?.provider)) linkFailure = null
     tell()
     await save()
   }
@@ -390,6 +402,8 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
 
   /** Ends the attempt without a word. */
   function drop(): void {
+    clearTimeout(refused?.timer)
+    refused = null
     if (!attempt) return
     clearTimeout(attempt.timer)
     attempt = null
@@ -398,12 +412,12 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
 
   const arm = (waiting: Attempt): void => {
     clearTimeout(waiting.timer)
-    waiting.timer = setTimeout(() => { if (attempt === waiting) drop() }, Math.max(0, waiting.endsAt - ports.now()))
+    waiting.timer = setTimeout(() => { if (attempt === waiting || refused === waiting) drop() }, Math.max(0, waiting.endsAt - ports.now()))
   }
 
   const begin = async (
     purpose: AccountAttempt['purpose'], provider: AccountProvider, then: Attempt['then'],
-    pageOf: (challenge: string) => Promise<string>, opener: Opener = 'here',
+    connects: Attempt['connects'], pageOf: (challenge: string) => Promise<string>, opener: Opener = 'here',
   ): Promise<AccountAnswer> => {
     const about = saved?.account.id ?? null
     const { verifier, challenge } = await newVerifier()
@@ -416,8 +430,8 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     count += 1
     // It waits before the browser opens, which can bring the code back at once.
     const made: Attempt = attempt = {
-      id: count, purpose, provider, openedAt: ports.now(), finishing: false, problem: null, verifier, url, codes: [], then,
-      account: purpose === 'confirm' ? about : null, endsAt: ports.now() + ATTEMPT_MS,
+      id: count, purpose, provider, openedAt: ports.now(), finishing: false, problem: null, verifier, url, codes: [], then, connects,
+      account: purpose === 'signIn' ? null : about, endsAt: ports.now() + ATTEMPT_MS,
     }
     arm(made)
     tell()
@@ -435,36 +449,38 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
   }
 
   /** Asked before the browser opens, where the person would only see its own error page, or sign in for nothing. */
-  const signInPage = (provider: AccountProvider, slot: string) => async (challenge: string): Promise<string> => {
+  const signInPage = (provider: AccountProvider) => async (challenge: string): Promise<string> => {
     // A sign-in that was cut off may have given the blank key away.
-    const waits = slot === BLANK_SLOT ? await inTurn(tidy) : null
+    const waits = await inTurn(tidy)
     if (waits) throw new AccountError(waits)
-    const key = slot === BLANK_SLOT ? await ports.slots.obtain(slot) : await ports.slots.key(slot)
-    if (!key) throw new AccountError('no_key')
+    const key = await ports.slots.obtain(BLANK_SLOT)
     const { status } = await ports.fetchPublic(`/v1/keys/${key.fingerprint}`).catch(() => ({ status: 503 }))
     if (status >= 500) throw new AccountError('unreachable')
     return `${ports.origin}/signin?challenge=${challenge}&provider=${provider}`
   }
 
   const signIn = (provider: AccountProvider, opener: Opener): Promise<AccountAnswer> =>
-    begin('signIn', provider, null, signInPage(provider, BLANK_SLOT), opener)
+    begin('signIn', provider, null, null, signInPage(provider), opener)
 
-  const link = async (provider: AccountProvider): Promise<AccountAnswer> =>
-    begin('link', provider, null, async challenge => {
-      const page = readLinkPage(await ask({ method: 'POST', path: '/v1/links', json: { provider, challenge } }), ports.origin)
-      if (!page) throw new AccountError('unreachable')
-      return page
-    })
+  /** A page about the account that is signed in, which the service makes for it. */
+  const accountPage = (path: '/v1/links' | '/v1/confirmations', provider: AccountProvider) => async (challenge: string): Promise<string> => {
+    const page = readServicePage(await ask({ method: 'POST', path, json: { provider, challenge } }), ports.origin)
+    if (!page) throw new AccountError('unreachable')
+    return page
+  }
 
-  /** `step`, and once more after the person proved that it is them if the service asks for that. */
-  const confirmed = async (step: () => Promise<AccountAnswer>): Promise<AccountAnswer> => {
+  const link = (provider: AccountProvider): Promise<AccountAnswer> =>
+    begin('link', provider, null, provider, accountPage('/v1/links', provider))
+
+  /** `step`, and once more after the person proved that it is them if the service asks for that. `connects`: what `step` connects. */
+  const confirmed = async (step: () => Promise<AccountAnswer>, connects: Attempt['connects'] = null): Promise<AccountAnswer> => {
     const about = saved?.account.id
     try {
       return await step()
     } catch (error) {
       if (!(error instanceof AccountError && error.code === 'sign_in_first') || !saved) throw error
       if (saved.account.id !== about) return failure('other_account')
-      const begun = await begin('confirm', saved.via, step, signInPage(saved.via, saved.account.id))
+      const begun = await begin('confirm', saved.via, step, connects, accountPage('/v1/confirmations', saved.via))
       return begun.ok ? failure('confirming') : begun
     }
   }
@@ -576,10 +592,46 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     tell()
   }
 
-  /** Ends the attempt and says why, if a window has a text for it. */
+  /** Keeps why `provider` was not connected to `account`, unless another account or another try took its place. */
+  const keepLinkFailure = (account: string | null, provider: AccountProvider, problem: AccountProblem, at = provider): void => {
+    if (!saved || saved.account.id !== account || attempt) return
+    count += 1
+    linkFailure = { id: count, provider, at, problem }
+    tell()
+  }
+
+  /** Says why what the person wanted was not done; `at`: the provider where it ended. */
+  const sayRefused = ({ connects, account }: Attempt, problem: AccountProblem, at: AccountProvider): void => {
+    if (connects) keepLinkFailure(account, connects, problem, at)
+    say({ kind: 'refused', problem, provider: at })
+  }
+
+  const connect = async (provider: AccountProvider): Promise<AccountAnswer> => {
+    const about = saved?.account.id ?? null
+    linkFailure = null
+    tell()
+    try {
+      const answer = await confirmed(() => link(provider), provider)
+      if (!answer.ok && answer.reason !== 'confirming') keepLinkFailure(about, provider, answer.reason)
+      return answer
+    } catch (error) {
+      keepLinkFailure(about, provider, problemOf(error))
+      throw error
+    }
+  }
+
+  /** Ends the attempt and says why. */
   const refuse = (current: Attempt, problem: AccountProblem): AccountAnswer => {
-    if (attempt === current) drop()
-    say({ kind: 'refused', problem, provider: current.provider })
+    if (attempt === current) {
+      drop()
+      // Nothing else is done after a refusal: a deletion that nobody sees waiting would come as a surprise.
+      if (current.connects && SEEN_IN_BROWSER.has(problem)) {
+        current.finishing = false
+        refused = current
+        arm(current)
+      }
+    }
+    sayRefused(current, problem, current.provider)
     return failure(problem)
   }
 
@@ -587,7 +639,7 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
   let codes: Promise<unknown> = Promise.resolve()
   const finish = (current: Attempt, code: string): Promise<AccountAnswer> => {
     const done = codes.then(() => {
-      if (attempt === current) return use(current, code)
+      if (attempt === current || refused === current) return use(current, code)
       return saved ? DONE : failure('failed')
     })
     codes = done.catch(() => undefined)
@@ -607,6 +659,11 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
   /** Uses `code` for the attempt that waits. */
   const use = async (current: Attempt, code: string): Promise<AccountAnswer> => {
     const { problem: before } = current
+    const wasRefused = refused === current
+    if (wasRefused) {
+      refused = null
+      attempt = current
+    }
     current.finishing = true
     current.problem = null
     clearTimeout(current.timer)
@@ -628,22 +685,30 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
       checkLater()
       const goesOn = attempt === current
       if (goesOn) drop()
+      if (current.connects) linkFailure = null
       if (goesOn && current.then) {
+        const at = current.connects ?? current.provider
         try {
           const done = await current.then()
-          if (!done.ok) say({ kind: 'refused', problem: done.reason, provider: current.provider })
+          if (!done.ok) sayRefused(current, done.reason, at)
         } catch (error) {
-          if (!isOver(error)) say({ kind: 'refused', problem: problemOf(error), provider: current.provider })
+          if (!isOver(error)) sayRefused(current, problemOf(error), at)
         }
       }
       return DONE
     } catch (error) {
-      const problem = problemOf(error)
+      const known = problemOf(error)
+      const problem = current.purpose === 'confirm' && known === 'other_account' ? 'wrong_confirmation' : known
       if (problem === 'bad_code') {
         // Not ours, or used up: the right one may still come.
         current.codes = current.codes.filter(kept => kept !== code)
         arm(current)
         settleOn(current, current.codes.length > 0 ? before : null)
+        if (wasRefused && attempt === current) {
+          attempt = null
+          refused = current
+          tell()
+        }
         return failure(problem)
       }
       if (current.purpose === 'link' && isOver(error)) {
@@ -654,16 +719,17 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
       if (!canGoOn || attempt !== current) return refuse(current, problem)
       if (!current.codes.includes(code) && current.codes.length < CODES_KEPT) current.codes.push(code)
       arm(current)
+      if (current.connects) linkFailure = null
       settleOn(current, problem)
       return failure(problem)
     }
   }
 
   const linkArrived = async (): Promise<void> => {
-    if (!attempt) return
-    const waiting = attempt
+    const waiting = attempt ?? refused
+    if (!waiting) return
     const code = await ports.takeLink().catch(() => null)
-    if (code !== null && attempt === waiting) await finish(waiting, code)
+    if (code !== null && (attempt ?? refused) === waiting) await finish(waiting, code)
   }
   const unlisten = ports.onLink(() => { void linkArrived() })
 
@@ -729,7 +795,7 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     if (opener === 'asker' && attempt && attempt.purpose !== 'signIn' && OF_ATTEMPT.has(action)) return failure('failed')
     switch (action) {
       case 'signIn': return isAccountProvider(provider) && !saved ? signIn(provider, opener) : failure('failed')
-      case 'link': return isAccountProvider(provider) ? confirmed(() => link(provider)) : failure('failed')
+      case 'link': return isAccountProvider(provider) ? connect(provider) : failure('failed')
       case 'unlink':
         if (!isAccountProvider(provider)) return failure('failed')
         return confirmed(() => change({ method: 'DELETE', path: `/v1/links/${provider}` }))
@@ -756,6 +822,10 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
       case 'noticeSeen':
         if (notice && notice.id === id) {
           notice = null
+          tell()
+        }
+        if (linkFailure && linkFailure.id === id) {
+          linkFailure = null
           tell()
         }
         return DONE
@@ -801,6 +871,7 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
       },
       fullName: names.fullName,
       notice,
+      linkFailure,
     }),
     keyChanged() { void lookNow().catch(error => log(`[account] asking for this computer's key failed: ${problemOf(error)}`)) },
     async act(action, payload, opener = 'here') {
@@ -822,8 +893,10 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
       disposed = true
       unlisten()
       clearTimeout(checking)
+      clearTimeout(refused?.timer)
       if (attempt) clearTimeout(attempt.timer)
       attempt = null
+      refused = null
     },
   }
 }

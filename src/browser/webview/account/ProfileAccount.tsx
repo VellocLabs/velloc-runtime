@@ -10,7 +10,7 @@ import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
-import { ACCOUNT_CAPABILITY, ACCOUNT_PROVIDERS, type AccountDevice, type AccountState } from '../../account/accountState'
+import { ACCOUNT_CAPABILITY, ACCOUNT_PROVIDERS, type AccountDevice, type AccountProvider, type AccountState } from '../../account/accountState'
 import { useLocale, useT } from '../i18n'
 import { cn } from '@/lib/utils'
 import { Fold } from '../modelSharing/parts'
@@ -160,7 +160,15 @@ export function ProfileAccountFold() {
   const shown = useAccount()
   const [open, setOpen] = useState(false)
   const byKeys = useByKeys()
-  if (!shown?.state.account || !shown.source.conn.can(ACCOUNT_CAPABILITY, 'devices')) return null
+  const conn = shown?.source.conn
+  const isShown = conn?.can(ACCOUNT_CAPABILITY, 'devices') ?? false
+  const failed = isShown ? shown?.state.linkFailure?.id : undefined
+  // Why a connection failed is there until the person leaves the page.
+  useEffect(() => {
+    if (!conn || failed === undefined) return
+    return () => { void askAccount(conn, 'noticeSeen', { id: failed }) }
+  }, [conn, failed])
+  if (!shown?.state.account || !isShown) return null
   return (
     <div className={cn('border-t px-4 py-3', !byKeys && NO_FRAME)} data-testid="account-fold">
       <Fold title={t('account.fold')} open={open} onOpenChange={setOpen} testId="account-fold-toggle">
@@ -183,10 +191,10 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   )
 }
 
-function Methods({ source, state: { account, attempt } }: Shown) {
+function Methods({ source, state: { account, attempt, linkFailure } }: Shown) {
   const t = useT()
   const { act, busy, problem } = useAccountAct(source.conn)
-  const [pressed, setPressed] = useState(ACCOUNT_PROVIDERS[0] as (typeof ACCOUNT_PROVIDERS)[number])
+  const [pressed, setPressed] = useState<{ provider: AccountProvider; connects: boolean } | null>(null)
   const identities = account?.identities ?? []
   const only = identities.length === 1
   return (
@@ -195,33 +203,40 @@ function Methods({ source, state: { account, attempt } }: Shown) {
         {ACCOUNT_PROVIDERS.map(provider => {
           const identity = identities.find(one => one.provider === provider)
           const press = (): void => {
-            setPressed(provider)
+            setPressed({ provider, connects: !identity })
             void act(identity ? 'unlink' : 'link', { provider })
           }
+          const hint = t('account.methods.connectHint', { service: providerName(provider, t) })
+          const failed = identity ? null
+            : problem && pressed?.connects && pressed.provider === provider ? problemText(problem, t, provider)
+            : linkFailure?.provider === provider ? problemText(linkFailure.problem, t, linkFailure.at) : null
           return (
-            <li key={provider} className="flex items-center gap-3 py-2" data-testid={`account-method-${provider}`}>
-              <ProviderMark provider={provider} className="size-4 shrink-0" />
-              <span className="w-16 shrink-0 text-sm">{providerName(provider, t)}</span>
-              <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs" title={identity?.email ?? undefined}>
-                {identity ? [t('account.methods.connected'), identity.login ? `@${identity.login}` : identity.email].filter(Boolean).join(' · ') : null}
-              </span>
-              {/* A disabled button takes no pointer: its place says why. */}
-              <span title={identity && only ? t('account.methods.needOne') : undefined} data-testid={`account-method-${provider}-why`}>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy !== null || attempt !== null || (identity !== undefined && only)}
-                  onClick={press}
-                  data-testid={`account-method-${provider}-${identity ? 'disconnect' : 'connect'}`}
-                >
-                  {t(identity ? 'account.methods.disconnect' : 'account.methods.connect')}
-                </Button>
-              </span>
+            <li key={provider} className="flex flex-col gap-1 py-2" data-testid={`account-method-${provider}`}>
+              <div className="flex items-center gap-3">
+                <ProviderMark provider={provider} className="size-4 shrink-0" />
+                <span className="w-16 shrink-0 text-sm">{providerName(provider, t)}</span>
+                <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs" title={identity ? identity.email ?? undefined : hint} data-testid={`account-method-${provider}-line`}>
+                  {identity ? [t('account.methods.connected'), identity.login ? `@${identity.login}` : identity.email].filter(Boolean).join(' · ') : hint}
+                </span>
+                {/* A disabled button takes no pointer: its place says why. */}
+                <span title={identity && only ? t('account.methods.needOne') : undefined} data-testid={`account-method-${provider}-why`}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy !== null || attempt !== null || (identity !== undefined && only)}
+                    onClick={press}
+                    data-testid={`account-method-${provider}-${identity ? 'disconnect' : 'connect'}`}
+                  >
+                    {t(identity ? 'account.methods.disconnect' : 'account.methods.connect')}
+                  </Button>
+                </span>
+              </div>
+              {failed ? <div className="ps-7"><Problem>{failed}</Problem></div> : null}
             </li>
           )
         })}
       </ul>
-      {problem ? <Problem>{problemText(problem, t, pressed)}</Problem> : null}
+      {problem && pressed && !pressed.connects ? <Problem>{problemText(problem, t, pressed.provider)}</Problem> : null}
     </Group>
   )
 }

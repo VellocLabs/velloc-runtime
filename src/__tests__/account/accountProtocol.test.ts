@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { isLinkCode } from '../../browser/account/accountLinks'
 import { accountOriginFrom, ACCOUNT_SERVICE } from '../../browser/account/accountOrigin'
 import {
-  accountName, isTypedCode, newVerifier, pictureType, proofHeader, proofMessage, readAccount, readDevices, readLinkPage, readSession, readWho, sha256Text,
+  accountName, isTypedCode, newVerifier, pictureType, proofHeader, proofMessage, readAccount, readDevices, readServicePage, readSession, readWho, sha256Text,
 } from '../../browser/account/accountProtocol'
 import { base64UrlDecode } from '../../browser/modelShare/base64url'
 import { source, utf8 } from '../../browser/modelShare/bytes'
@@ -84,9 +84,9 @@ describe('the answers of the service', () => {
   })
 
   it('opens only a page of the service itself', () => {
-    expect(readLinkPage({ url: `${ACCOUNT_SERVICE}/link?challenge=a` }, ACCOUNT_SERVICE)).toBe(`${ACCOUNT_SERVICE}/link?challenge=a`)
+    expect(readServicePage({ url: `${ACCOUNT_SERVICE}/link?challenge=a` }, ACCOUNT_SERVICE)).toBe(`${ACCOUNT_SERVICE}/link?challenge=a`)
     for (const url of ['https://account.velloc.app.example/link', 'http://account.velloc.app/link', 'file:///c:/x', 7]) {
-      expect(readLinkPage({ url }, ACCOUNT_SERVICE)).toBeNull()
+      expect(readServicePage({ url }, ACCOUNT_SERVICE)).toBeNull()
     }
   })
 })

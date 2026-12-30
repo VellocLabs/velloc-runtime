@@ -10,8 +10,8 @@ import { inEnglish } from '../../modelShare/ui/rig'
 export const account: Account = {
   id: 'acc1', name: 'Mira', picture: null, identities: [{ provider: 'github', email: 'mira@example.com', login: 'mira' }],
 }
-export const signedOut: AccountState = { account: null, via: null, attempt: null, fullName: '', notice: null }
-export const signedIn: AccountState = { account, via: 'github', attempt: null, fullName: 'Mira', notice: null }
+export const signedOut: AccountState = { account: null, via: null, attempt: null, fullName: '', notice: null, linkFailure: null }
+export const signedIn: AccountState = { account, via: 'github', attempt: null, fullName: 'Mira', notice: null, linkFailure: null }
 export const waiting = (patch: Partial<NonNullable<AccountState['attempt']>> = {}): AccountState => ({
   ...signedOut, attempt: { id: 1, purpose: 'signIn', provider: 'google', openedAt: Date.now() - 60_000, finishing: false, problem: null, ...patch },
 })

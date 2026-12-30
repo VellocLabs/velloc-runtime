@@ -7,7 +7,7 @@ import { ACCOUNT_ACTIONS, ACCOUNT_TOPIC, type AccountState } from '../../browser
 import { makeRig } from '../_helpers/runtimeHubRig'
 import { SRC, staticClosure } from '../_helpers/staticImportGraph'
 
-const state: AccountState = { account: null, via: null, attempt: null, fullName: 'Mira', notice: null }
+const state: AccountState = { account: null, via: null, attempt: null, fullName: 'Mira', notice: null, linkFailure: null }
 
 function rig(patch: Partial<AccountGateDeps> = {}) {
   const service = { state: () => state, act: vi.fn(async () => ({ ok: true as const })), profileChanged: vi.fn(), keyChanged: vi.fn(), dispose: vi.fn() }

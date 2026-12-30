@@ -947,10 +947,10 @@ describe('what needs a fresh sign-in', () => {
     await pc.act('deleteAccount')
     const mine = service.account
     another()
-    expect(await confirm()).toEqual(refused('other_account'))
+    expect(await confirm()).toEqual(refused('wrong_confirmation'))
     service.account = mine
     expect(service.deleted).toBe(false)
-    expect(pc.state()).toMatchObject({ account: { id: 'acc1' }, attempt: null, notice: { kind: 'refused', problem: 'other_account' } })
+    expect(pc.state()).toMatchObject({ account: { id: 'acc1' }, attempt: null, notice: { kind: 'refused', problem: 'wrong_confirmation', provider: 'github' }, linkFailure: null })
     await pc.act('deleteAccount')
     await pc.act('cancel')
     expect(service.deleted).toBe(false)
@@ -993,6 +993,8 @@ describe('what needs a fresh sign-in', () => {
   it('connects and disconnects after the person signed in once more', async () => {
     service.stale = true
     expect(await pc.act('link', { provider: 'google' })).toEqual(refused('confirming'))
+    expect(pc.opened.at(-1)).toContain('/confirm?')
+    expect(pc.opened.at(-1)).toContain('provider=github')
     await confirm()
     expect(pc.state().attempt).toMatchObject({ purpose: 'link', provider: 'google' })
     await confirm()
@@ -1011,6 +1013,134 @@ describe('what needs a fresh sign-in', () => {
     expect(pc.state()).toMatchObject({ attempt: null, notice: { kind: 'linked', provider: 'google' }, account: { identities: [{}, { provider: 'google' }] } })
     await pc.act('unlink', { provider: 'google' })
     expect(pc.state().account?.identities).toHaveLength(1)
+  })
+})
+
+describe('why a provider was not connected', () => {
+  beforeEach(() => pc.signIn())
+  const use = async () => pc.act('enterCode', { code: await service.signInOn(pc.opened.at(-1)!) })
+  const failWith = async (reason: string) => {
+    await pc.act('link', { provider: 'google' })
+    service.failNext = reason
+    return use()
+  }
+
+  it('is learned from the browser, and kept until the next try', async () => {
+    expect(await failWith('identity_in_use')).toEqual(refused('identity_in_use'))
+    expect(pc.state()).toMatchObject({
+      attempt: null, account: { identities: [{ provider: 'github' }] },
+      linkFailure: { provider: 'google', at: 'google', problem: 'identity_in_use' }, notice: { kind: 'refused', problem: 'identity_in_use' },
+    })
+    await pc.act('noticeSeen', { id: pc.state().notice!.id })
+    expect(pc.state()).toMatchObject({ notice: null, linkFailure: { problem: 'identity_in_use' } })
+    await pc.act('link', { provider: 'google' })
+    expect(pc.state()).toMatchObject({ linkFailure: null, attempt: { purpose: 'link' } })
+    await use()
+    expect(pc.state()).toMatchObject({ linkFailure: null, notice: { kind: 'linked' } })
+  })
+
+  it.each(['denied', 'provider_failed', 'already_connected'])('can be %s', async reason => {
+    expect(await failWith(reason)).toEqual(refused(reason))
+    expect(pc.state().linkFailure).toMatchObject({ provider: 'google', problem: reason })
+  })
+
+  it('is over once the person left it, and with the sign-in', async () => {
+    await failWith('identity_in_use')
+    await pc.act('noticeSeen', { id: pc.state().linkFailure!.id })
+    expect(pc.state().linkFailure).toBeNull()
+    await failWith('identity_in_use')
+    await pc.act('signOut')
+    expect(pc.state().linkFailure).toBeNull()
+  })
+
+  it('is told at the provider to connect also when the confirmation before it failed', async () => {
+    for (const [reason, problem] of [['other_account', 'wrong_confirmation'], ['denied', 'denied']]) {
+      service.stale = true
+      expect(await pc.act('link', { provider: 'google' })).toEqual(refused('confirming'))
+      service.failNext = reason
+      expect(await use()).toEqual(refused(problem))
+      expect(pc.state()).toMatchObject({ attempt: null, linkFailure: { provider: 'google', at: 'github', problem } })
+    }
+    expect(service.seen).not.toContain('POST /v1/links/complete')
+  })
+
+  it('is told when the connection cannot begin after the confirmation', async () => {
+    service.stale = true
+    await pc.act('link', { provider: 'google' })
+    service.refuseNext['/v1/links'] = 'slow_down'
+    await use()
+    expect(pc.state()).toMatchObject({ attempt: null, linkFailure: { provider: 'google', at: 'google', problem: 'slow_down' } })
+  })
+
+  it('is kept also when the browser was not opened at all', async () => {
+    service.refuseNext['/v1/links'] = 'slow_down'
+    expect(await pc.act('link', { provider: 'google' })).toEqual(refused('slow_down'))
+    expect(pc.state()).toMatchObject({ attempt: null, linkFailure: { provider: 'google', at: 'google', problem: 'slow_down' } })
+  })
+
+  it('is over when the provider was connected from another computer', async () => {
+    await failWith('already_connected')
+    service.account = { ...service.account, identities: [...service.account.identities, { provider: 'google', email: 'mira@example.com', login: null }] }
+    await pc.act('refresh')
+    expect(pc.state()).toMatchObject({ linkFailure: null, account: { identities: [{}, { provider: 'google' }] } })
+  })
+
+  it('is not told to another account that the other profile signed in to meanwhile', async () => {
+    const other = await started(undefined, pc)
+    await pc.act('link', { provider: 'google' })
+    const code = await service.signInOn(pc.opened.at(-1)!)
+    await other.act('signOut')
+    another()
+    await other.signIn()
+    expect(await pc.act('enterCode', { code })).toEqual(refused('other_account'))
+    expect(pc.state()).toMatchObject({ account: { id: 'acc2' }, linkFailure: null })
+  })
+
+  it('does not stand in the way of a second try on the page in the browser', async () => {
+    service.stale = true
+    await pc.act('link', { provider: 'google' })
+    const page = pc.opened.at(-1)!
+    service.failNext = 'other_account'
+    await use()
+    expect(pc.state()).toMatchObject({ attempt: null, linkFailure: { problem: 'wrong_confirmation' } })
+    pc.openLink('x'.repeat(43))
+    await vi.waitFor(() => expect(service.seen.filter(one => one === 'POST /v1/session')).toHaveLength(3))
+    await vi.waitFor(() => expect(pc.state()).toMatchObject({ attempt: null, linkFailure: { problem: 'wrong_confirmation' } }))
+    service.failed.clear()
+    pc.openLink(await service.signInOn(page, false))
+    await vi.waitFor(() => expect(pc.state()).toMatchObject({ linkFailure: null, attempt: { purpose: 'link', provider: 'google', finishing: false } }))
+  })
+
+  it.each(['the sign-out', 'ten minutes'])('waits for no second try after %s', async what => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    await failWith('denied')
+    const page = pc.opened.at(-1)!
+    if (what === 'the sign-out') {
+      await pc.act('signOut')
+      await pc.signIn()
+    } else {
+      await vi.advanceTimersByTimeAsync(ATTEMPT_MS + 1000)
+    }
+    service.seen.length = 0
+    service.failed.clear()
+    pc.openLink(await service.signInOn(page, false))
+    await pc.act('refresh')
+    expect(service.seen).not.toContain('POST /v1/links/complete')
+  })
+
+  it('is not said of a confirmation for something else', async () => {
+    service.stale = true
+    await pc.act('deleteAccount')
+    service.failNext = 'other_account'
+    await use()
+    expect(pc.state()).toMatchObject({ linkFailure: null, notice: { kind: 'refused', problem: 'wrong_confirmation' } })
+    // The right person on the same page later does not delete it either.
+    service.failed.clear()
+    service.seen.length = 0
+    pc.openLink(await service.signInOn(pc.opened.at(-1)!, false))
+    await pc.act('refresh')
+    expect(service.seen).not.toContain('POST /v1/session')
+    expect(service.deleted).toBe(false)
   })
 })
 
