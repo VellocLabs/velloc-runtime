@@ -38,6 +38,7 @@ const HUB_HOST_EVENTS: readonly HostEventRoute[] = [
   ['browserView', 'onFrame'],
   ['browserView', 'onEnded'],
   ['appInfo', 'onShareInviteArrived'],
+  ['deviceKey', 'onChanged'],
 ]
 
 const NON_FORWARDED_HOST_EVENTS: readonly HostEventRoute[] = [

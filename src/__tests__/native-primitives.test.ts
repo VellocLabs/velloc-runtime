@@ -943,3 +943,35 @@ describe('oauth templates', () => {
     expect(old.requests).toHaveLength(0)
   })
 })
+
+describe('the keys of this computer', () => {
+  it('are named by slot, and the one in use when none is named', async () => {
+    const { primitives: { deviceKey }, requests } = make(() => ok({ signature: 's' }), { capabilities: ['deviceKey'] })
+    await deviceKey.get()
+    await deviceKey.get('a')
+    await deviceKey.list()
+    await deviceKey.create()
+    await deviceKey.create('a')
+    await deviceKey.use('a', null)
+    await deviceKey.use('a', 'k')
+    await deviceKey.rename('a', 'b', 'k')
+    await deviceKey.remove('a')
+    await deviceKey.remove('a', 'k')
+    await deviceKey.sign('k', 'notes-v1', 'm')
+    await deviceKey.sign('k', 'notes-v1', 'm', 'a')
+    expect(requests.map(request => [request.route.action, request.payload])).toEqual([
+      ['get', {}],
+      ['get', { slot: 'a' }],
+      ['list', {}],
+      ['create', {}],
+      ['create', { slot: 'a' }],
+      ['use', { slot: 'a', keyId: null }],
+      ['use', { slot: 'a', keyId: 'k' }],
+      ['rename', { slot: 'a', to: 'b', keyId: 'k' }],
+      ['remove', { slot: 'a' }],
+      ['remove', { slot: 'a', keyId: 'k' }],
+      ['sign', { keyId: 'k', purpose: 'notes-v1', message: 'm' }],
+      ['sign', { keyId: 'k', purpose: 'notes-v1', message: 'm', slot: 'a' }],
+    ])
+  })
+})

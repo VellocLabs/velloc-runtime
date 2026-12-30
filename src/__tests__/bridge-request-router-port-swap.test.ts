@@ -79,14 +79,14 @@ describe('what a session may ask of the host', () => {
     const { router, responses } = setup()
     const host = hostSide()
     router.setHostPort(host.port)
-    for (const action of ['get', 'create', 'sign', 'replace']) {
+    for (const action of ['get', 'list', 'create', 'use', 'rename', 'remove', 'sign']) {
       router.routeRequest('s1', { id: `key-${action}`, route: { namespace: 'nexus', capability: 'deviceKey', action }, payload: {} })
     }
     router.routeRequest('s1', spawn('spawn-1'))
 
     await expect.poll(() => host.requests.length).toBe(1)
     expect(host.requests[0].id).toBe('spawn-1')
-    await expect.poll(() => responses().length).toBe(4)
+    await expect.poll(() => responses().length).toBe(7)
     for (const response of responses()) {
       expect(response).toMatchObject({ ok: false, error: { code: 'bridge_transport_error' } })
     }

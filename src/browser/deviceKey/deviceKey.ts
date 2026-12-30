@@ -1,7 +1,8 @@
 /**
- * Contract: the one key pair that says which computer this is (F-47). The host
- * makes it, keeps it and signs with it; this module names it, asks for
- * signatures and checks those of other computers. `current` never makes a key,
+ * Contract: the key pair that says which computer this is (F-47), of those the
+ * host keeps the one in use. The host makes it, keeps it and signs with it; this
+ * module names it, asks for signatures and checks those of other computers. A
+ * key that is not in use any more signs nothing. `current` never makes a key,
  * `obtain` makes one only when there is none, and only `renew` puts another in
  * the place of one that cannot be opened here any more. Every call rejects with
  * a `DeviceKeyError` that says why there is no key to use.
@@ -142,7 +143,7 @@ export function hostDeviceKeys(host: () => DeviceKeyHost | null | Promise<Device
     obtain: async () => (await current()) ?? asked(async calls => named(await calls.create())),
     renew: () => asked(async calls => {
       const found = await calls.get()
-      if (found.state === 'unreadable') return named(await calls.replace(found.keyId))
+      if (found.state === 'unreadable') await calls.remove(found.slot, found.keyId)
       return named(await calls.create())
     }),
   }

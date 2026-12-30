@@ -35,6 +35,8 @@ on:
           - auto
           - '1'
           - '2'
+          - '3'
+          - '4'
         default: auto
       note:
         description: 'What this candidate contains (free text, recorded in manifest.json)'

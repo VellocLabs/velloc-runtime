@@ -8,25 +8,29 @@ import { newDeviceKey } from './memoryKeys'
 const nameOf = ({ fingerprint, publicText }: DeviceKey) => ({ keyId: fingerprint, algorithm: 'ES256', publicKey: publicText })
 
 type State = 'none' | 'ready' | 'locked' | 'unreadable'
-const ACTIONS = ['get', 'create', 'sign', 'replace'].map(action => `deviceKey.${action}`)
+const ACTIONS = ['get', 'list', 'create', 'use', 'rename', 'remove', 'sign'].map(action => `deviceKey.${action}`)
 
 /** A client that keeps one key, and signs as the real one does. */
 async function client(state: State, primitives: readonly string[] = ACTIONS) {
   const [first, second] = [await newDeviceKey(), await newDeviceKey()]
   const calls: Array<{ action: string; payload: unknown }> = []
   const at = { state, key: first, algorithm: 'ES256', fails: null as string | null }
+  const slot = { slot: 'default', inUse: true }
   const answer = async (action: string, payload: Record<string, unknown>): Promise<unknown> => {
     switch (action) {
       case 'get':
-        return at.state === 'none' ? { state: 'none' } : { state: at.state, ...nameOf(at.key), algorithm: at.algorithm, protection: 'system' }
+        return at.state === 'none' ? { ...slot, state: 'none' } : { ...slot, state: at.state, ...nameOf(at.key), algorithm: at.algorithm, protection: 'system' }
       case 'sign':
         return { signature: base64UrlEncode(await at.key.sign(payload.purpose as 'share-bill-v2', base64UrlDecode(payload.message as string)!)) }
-      case 'replace':
+      case 'remove':
         at.key = second
-      // falls through
-      default:
+        at.state = 'none'
+        return {}
+      case 'create':
         at.state = 'ready'
-        return { ...nameOf(at.key), protection: 'system' }
+        return { ...slot, state: 'ready', ...nameOf(at.key), protection: 'system' }
+      default:
+        throw new Error(`not asked for here: ${action}`)
     }
   }
   const transport = {
@@ -91,10 +95,12 @@ describe('this computer\u2019s key', () => {
   it('is another one only by renewing one that cannot be opened', async () => {
     const broken = await client('unreadable')
     expect((await broken.keys.renew()).publicText).toBe(broken.second.publicText)
-    expect(broken.calls.at(-1)).toMatchObject({ action: 'replace', payload: { keyId: broken.first.fingerprint } })
+    expect(broken.calls.map(({ action, payload }) => [action, payload])).toEqual([
+      ['get', {}], ['remove', { slot: 'default', keyId: broken.first.fingerprint }], ['create', {}],
+    ])
     const whole = await client('ready')
     expect((await whole.keys.renew()).publicText).toBe(whole.first.publicText)
-    expect(actions(whole.calls)).not.toContain('replace')
+    expect(actions(whole.calls)).not.toContain('remove')
   })
 
   it('needs a client that keeps one, and never becomes a key of the page', async () => {

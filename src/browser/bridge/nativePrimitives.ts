@@ -839,23 +839,40 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
     },
   }
 
-  /** This computer's key (F-47). The host refuses with `NO_KEY`, `OTHER_KEY`, `LOCKED_KEY`, `UNREADABLE_KEY` or `SECRET_STORE_UNAVAILABLE`. */
+  /**
+   * This computer's keys (P-3). A slot left out is the one in use. The host refuses with `NO_KEY`, `NO_SLOT`, `OTHER_KEY`,
+   * `SLOT_TAKEN`, `TOO_MANY_SLOTS`, `LOCKED_KEY`, `UNREADABLE_KEY` or `SECRET_STORE_UNAVAILABLE`.
+   */
   const deviceKey = {
-    async get(): Promise<BridgeDeviceKeyState> {
+    async get(slot?: string): Promise<BridgeDeviceKeyState> {
       requireCapability('deviceKey')
-      return send('deviceKey', 'deviceKey', 'get', {})
+      return send('deviceKey', 'deviceKey', 'get', slot === undefined ? {} : { slot })
     },
-    async create(): Promise<BridgeDeviceKey> {
+    async list(): Promise<BrowserBridgeResult<'deviceKey', 'list'>> {
       requireCapability('deviceKey')
-      return send('deviceKey', 'deviceKey', 'create', {})
+      return send('deviceKey', 'deviceKey', 'list', {})
     },
-    async sign(keyId: string, purpose: string, message: string): Promise<string> {
+    async create(slot?: string): Promise<BridgeDeviceKey> {
       requireCapability('deviceKey')
-      return (await send('deviceKey', 'deviceKey', 'sign', { keyId, purpose, message })).signature
+      return send('deviceKey', 'deviceKey', 'create', slot === undefined ? {} : { slot })
     },
-    async replace(keyId?: string): Promise<BridgeDeviceKey> {
+    /** `keyId`: the key in use before, null when there is none. */
+    async use(slot: string, keyId: string | null): Promise<BridgeDeviceKeyState> {
       requireCapability('deviceKey')
-      return send('deviceKey', 'deviceKey', 'replace', keyId === undefined ? {} : { keyId })
+      return send('deviceKey', 'deviceKey', 'use', { slot, keyId })
+    },
+    async rename(slot: string, to: string, keyId: string): Promise<BridgeDeviceKeyState> {
+      requireCapability('deviceKey')
+      return send('deviceKey', 'deviceKey', 'rename', { slot, to, keyId })
+    },
+    async remove(slot: string, keyId?: string): Promise<void> {
+      requireCapability('deviceKey')
+      await send('deviceKey', 'deviceKey', 'remove', keyId === undefined ? { slot } : { slot, keyId })
+    },
+    async sign(keyId: string, purpose: string, message: string, slot?: string): Promise<string> {
+      requireCapability('deviceKey')
+      const payload = { keyId, purpose, message }
+      return (await send('deviceKey', 'deviceKey', 'sign', slot === undefined ? payload : { ...payload, slot })).signature
     },
   }
 
