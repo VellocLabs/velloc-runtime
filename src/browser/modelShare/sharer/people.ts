@@ -486,6 +486,15 @@ export const openReplacement = (state: ShareState, credentialId: string, now: nu
 export const markUsed = (state: ShareState, now: number, credentialId: string): ShareState =>
   withCredential(state, credentialId, { lastUsedAt: now })
 
+/** How old the kept time of the last traffic may get while a reply is in progress, in seconds. */
+export const REPLY_KEPT_SECONDS = 5 * 60
+
+/** Keeps that somebody has a reply in progress, for when it is cut, as when the runtime ends. */
+export const markReplying = (state: ShareState, now: number, replying: ReadonlySet<string>): ShareState =>
+  state.credentials
+    .filter(({ id, lastUsedAt }) => replying.has(id) && (now - lastUsedAt >= REPLY_KEPT_SECONDS || lastUsedAt > now))
+    .reduce((next, { id }) => markUsed(next, now, id), state)
+
 /** The sharer has seen everyone who joined so far. */
 export const markSeen = (state: ShareState): ShareState =>
   state.credentials.some(credential => credential.isNew)

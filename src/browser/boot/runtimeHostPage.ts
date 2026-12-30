@@ -29,9 +29,32 @@ export function isRuntimeHostPage(hash: string | null | undefined): boolean {
   }
 }
 
+/** `sessionStorage`, which lasts as long as the shell keeps this page: a runtime used that the app started. */
+const APP_START_USED_KEY = 'nexus.appStartUsed'
+
+/**
+ * Whether the app started and no runtime of this page used that yet: a page that loads again, after its runtime ended or
+ * was replaced, says so only while it was not. False where that cannot be kept.
+ */
+export function isAppStart(storage?: Pick<Storage, 'getItem' | 'setItem'>): boolean {
+  try {
+    const kept = storage ?? globalThis.sessionStorage
+    if (kept.getItem(APP_START_USED_KEY) === '1') return false
+    kept.setItem(APP_START_USED_KEY, '0')
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function markAppStartUsed(storage: Pick<Storage, 'setItem'> = globalThis.sessionStorage): void {
+  storage.setItem(APP_START_USED_KEY, '1')
+}
+
 /** The page's end of the SharedWorker: where the runtime host hands things over. */
 export type RuntimeHostWorkerPort = {
   postMessage(message: SharedWorkerInboundMessage, transfer: Transferable[]): void
+  addEventListener?(type: 'message', listener: (event: MessageEvent) => void): void
 }
 
 export type RuntimeHostPageDeps = {
@@ -46,6 +69,8 @@ export type RuntimeHostPageDeps = {
   /** Where the shell's handshake messages arrive; the window by default. */
   target?: Pick<typeof globalThis, 'addEventListener' | 'removeEventListener'>
   holdLock?: () => boolean
+  /** Whether the app started, and that it was used; kept in the session storage by default. */
+  appStart?: { is(): boolean; use(): void }
   isTrustedOrigin?: (origin: string) => boolean
   /** A `nexus-init` that came before this page listened; the boot inbox by default. */
   takeEarlyInit?: () => HostInitMessage | null
@@ -62,7 +87,11 @@ export type RuntimeHostPageDeps = {
 export function runRuntimeHostPage(deps: RuntimeHostPageDeps): Promise<void> {
   const target = deps.target ?? globalThis
   const trusted = deps.isTrustedOrigin ?? isTrustedHostOrigin
+  const appStart = deps.appStart ?? { is: isAppStart, use: markAppStartUsed }
   ;(deps.holdLock ?? holdRuntimeKeepAliveLock)()
+  deps.workerPort.addEventListener?.('message', event => {
+    if ((event.data as { type?: unknown } | null)?.type === 'port.appStartUsed') appStart.use()
+  })
 
   const control = new MessageChannel()
   deps.workerPort.postMessage(
@@ -111,7 +140,12 @@ export function runRuntimeHostPage(deps: RuntimeHostPageDeps): Promise<void> {
           : undefined,
       )
       deps.workerPort.postMessage(
-        { type: 'bridge.setPort', owner: RUNTIME_HOST_ROLE, ...(hostFacts ? { hostFacts } : {}) },
+        {
+          type: 'bridge.setPort',
+          owner: RUNTIME_HOST_ROLE,
+          ...(appStart.is() ? { appStarted: true } : {}),
+          ...(hostFacts ? { hostFacts } : {}),
+        },
         [event.ports[1]],
       )
       if (deps.serveToasts) {

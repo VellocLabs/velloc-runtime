@@ -145,6 +145,8 @@ export type ShareState = {
   direct: boolean
   /** Null when the record was lost: the day is then rebuilt from the usage log. */
   spending: Spending | null
+  /** The shares whose models somebody uses, by `modelUsers`: what is left when the app ends decides what comes back with it. */
+  inUse: readonly string[]
   invites: readonly ShareInvite[]
   credentials: readonly ShareCredential[]
 }
@@ -157,6 +159,7 @@ export function emptyShareState(identity: ShareIdentity): ShareState {
     sharerName: '',
     direct: true,
     spending: NO_SPENDING,
+    inUse: [],
     invites: [],
     credentials: [],
   }
@@ -307,6 +310,7 @@ export function readShareState(raw: unknown): ShareState | null {
     sharerName: isDisplayText(raw.sharerName, SHARE_NAME_MAX) ? raw.sharerName : '',
     direct: raw.direct !== false,
     spending: readSpending(raw.spending),
+    inUse: Array.isArray(raw.inUse) ? raw.inUse.filter(isId) : [],
     invites,
     credentials: readRows<ShareCredential>(raw.credentials, ({ id }) => id, row => readCredential(row, isBillKept)).filter(({ share }) => shares.has(share)),
   }

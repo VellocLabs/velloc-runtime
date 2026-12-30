@@ -33,6 +33,8 @@ export interface PortMessageRouterHost {
   setHostBridgePort(port: MessagePort, fromRuntimeHost: boolean, holdPage?: (held: boolean) => void): void
   /** The window page behind a `setHostBridgePort` port is gone. */
   hostBridgePortGone(port: MessagePort): void
+  /** The runtime host page is there: with a start of the app, or in the place of one before. `use`: that was used, so the page need not say it to another runtime. */
+  runtimeHostSaid(isAppStart: boolean, use: () => void): void
   // `port.disconnect`: the page is unloading — release everything this port
   // holds (hub subscriptions, session attachments, diagnostics).
   handlePortDisconnect(port: MessagePort): void
@@ -172,6 +174,7 @@ export class PortMessageRouter {
           rememberHostFacts(normalizeHostFacts(message.hostFacts))
           if (message.owner === 'runtime-host') {
             this.host.setHostBridgePort(bridgePort, true)
+            this.host.runtimeHostSaid(message.appStarted === true, () => port.postMessage({ type: 'port.appStartUsed' }))
             return
           }
           this.host.setHostBridgePort(bridgePort, false, held => port.postMessage({ type: 'port.holdPage', held }))

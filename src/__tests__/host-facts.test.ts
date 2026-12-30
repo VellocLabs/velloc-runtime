@@ -121,7 +121,7 @@ describe('bridge.setPort hands the worker the facts', () => {
       seenAtInstall = { ...hostFacts() }
     })
     let seenAtInstall: unknown
-    const router = new PortMessageRouter({ setHostBridgePort } as never)
+    const router = new PortMessageRouter({ setHostBridgePort, runtimeHostSaid: vi.fn() } as never)
     const channel = new MessageChannel()
     router.handle({ postMessage: vi.fn() } as unknown as MessagePort, {
       data: message,

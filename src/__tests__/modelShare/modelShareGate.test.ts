@@ -409,7 +409,7 @@ describe('what a window sees', () => {
     await hub.client.hello()
     await hub.client.request('topics.subscribe', { topics: [{ topic: MODEL_SHARING_TOPIC }] })
     const [first] = await hub.client.eventsFor(MODEL_SHARING_TOPIC, 1)
-    expect(first!.payload).toEqual({ on: false, phase: 'off', noticeRead: false, problem: null, sharing: null })
+    expect(first!.payload).toEqual({ on: false, phase: 'off', noticeRead: false, problem: null, resumed: [], sharing: null })
     await hub.client.request('modelSharing.setOn', { on: false, noticeRead: true })
     const events = await hub.client.eventsFor(MODEL_SHARING_TOPIC, 2)
     expect(events.at(-1)!.payload).toMatchObject({ on: false, noticeRead: true })

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { isRuntimeHostPage, runRuntimeHostPage } from '../browser/boot/runtimeHostPage'
+import { isRuntimeHostPage, runRuntimeHostPage, isAppStart, markAppStartUsed } from '../browser/boot/runtimeHostPage'
 import {
   RUNTIME_LOSS_MAX_RELOADS,
   RUNTIME_LOSS_WINDOW_MS,
@@ -10,6 +10,7 @@ import {
 } from '../browser/boot/runtimeLossReload'
 import { openRuntimeProbePort } from '../browser/boot/runtimeProbePort'
 import { BridgeRequestRouter } from '../browser/worker/BridgeRequestRouter'
+import { PortMessageRouter } from '../browser/worker/PortMessageRouter'
 import {
   kernelControlPortsNewestFirst,
   openInstance,
@@ -41,7 +42,7 @@ describe('runtime host page mark', () => {
 
 type Posted = { message: { type: string; role?: string; owner?: string }; transfer: Transferable[] }
 
-function hostPageHarness() {
+function hostPageHarness(isStart = false) {
   const posted: Posted[] = []
   const listeners = new Set<(event: MessageEvent) => void>()
   const target = {
@@ -55,17 +56,23 @@ function hostPageHarness() {
   const shell = { postMessage: vi.fn() }
   const installKernelHost = vi.fn()
   const holdLock = vi.fn(() => true)
+  const use = vi.fn()
+  let fromWorker = (_event: MessageEvent): void => {}
   const done = runRuntimeHostPage({
-    workerPort: { postMessage: (message, transfer) => posted.push({ message, transfer }) },
+    workerPort: {
+      postMessage: (message, transfer) => posted.push({ message, transfer }),
+      addEventListener: (_type, listener) => { fromWorker = listener },
+    },
     installKernelHost,
     target,
     holdLock,
+    appStart: { is: () => isStart, use },
     isTrustedOrigin: origin => origin === 'chrome://shell',
   })
   const deliver = (event: Partial<MessageEvent>) => {
     for (const listener of [...listeners]) listener(event as MessageEvent)
   }
-  return { posted, shell, installKernelHost, holdLock, done, deliver, listeners }
+  return { posted, shell, installKernelHost, holdLock, done, deliver, listeners, use, hear: (type: string) => fromWorker({ data: { type } } as MessageEvent) }
 }
 
 describe('runRuntimeHostPage', () => {
@@ -128,6 +135,46 @@ describe('runRuntimeHostPage', () => {
     expect(h.posted[1].transfer).toEqual([worker.port1])
     expect(pageClose).toHaveBeenCalledTimes(1)
     expect(h.listeners.size).toBe(0)
+  })
+
+  it('says with the bridge that the app started until a runtime used it', async () => {
+    const h = hostPageHarness(true)
+    h.deliver({ data: { type: 'nexus-init', nexus: true }, source: h.shell as never, origin: 'chrome://shell' })
+    h.deliver({
+      data: { type: 'nexus-bridge-bootstrap', nexus: true },
+      source: h.shell as never,
+      origin: 'chrome://shell',
+      ports: [channel().port1, channel().port1],
+    })
+    await h.done
+    expect(h.posted[1].message).toEqual({ type: 'bridge.setPort', owner: 'runtime-host', appStarted: true })
+
+    const kept = new Map<string, string>()
+    const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) }
+    h.hear('runtime.alive')
+    expect(h.use).not.toHaveBeenCalled()
+    h.hear('port.appStartUsed')
+    expect(h.use).toHaveBeenCalledTimes(1)
+    expect([isAppStart(storage), isAppStart(storage)], 'a runtime that ended before it used it').toEqual([true, true])
+    markAppStartUsed(storage)
+    expect(isAppStart(storage)).toBe(false)
+    // Nothing is claimed where it cannot be kept.
+    expect(isAppStart({ getItem: () => null, setItem: () => { throw new Error('denied') } })).toBe(false)
+  })
+
+  it('is believed by the worker from the runtime host page only', () => {
+    const runtimeHostSaid = vi.fn()
+    const router = new PortMessageRouter({ setHostBridgePort: vi.fn(), runtimeHostSaid } as never)
+    const postMessage = vi.fn()
+    const say = (data: object) =>
+      router.handle({ postMessage } as unknown as MessagePort, { data, ports: [channel().port1] } as unknown as MessageEvent)
+    say({ type: 'bridge.setPort', appStarted: true })
+    expect(runtimeHostSaid).not.toHaveBeenCalled()
+    say({ type: 'bridge.setPort', owner: 'runtime-host' })
+    say({ type: 'bridge.setPort', owner: 'runtime-host', appStarted: true })
+    expect(runtimeHostSaid.mock.calls.map(([is]) => is)).toEqual([false, true])
+    runtimeHostSaid.mock.calls[1]![1]()
+    expect(postMessage.mock.calls).toEqual([[{ type: 'port.appStartUsed' }]])
   })
 
   it('passes the host environment of the manifest to the worker with the port', async () => {

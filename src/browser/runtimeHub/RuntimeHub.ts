@@ -108,6 +108,7 @@ import { registerBrowserViewCapability, type BrowserViewController } from './bro
 import { onKeyInUse } from '../deviceKey/keyInUse'
 import { registerAccountGate, type AccountGate } from '../account/accountGate'
 import { profileNamesOver } from '../account/profileNames'
+import { createAppStart } from './appStart'
 import { registerModelShareGate, type ModelShareGate } from '../modelShare/modelShareGate'
 import { registerSharedProvidersGate, type SharedProvidersGate } from '../modelShare/sharedProvidersGate'
 import { readLayerFresh, updateSectionInSource } from '../../settings/settingsStore'
@@ -262,6 +263,7 @@ export class RuntimeHub {
   readonly sharing: SharingPairing
   /** Tab pictures for a paired device (F-24): manifest-gated host browserView calls. */
   readonly browserView: BrowserViewController
+  readonly appStart = createAppStart()
   /** Whether this person shares models with others (F-47). */
   readonly modelShare: ModelShareGate
   readonly sharedProviders: SharedProvidersGate
@@ -579,6 +581,8 @@ export class RuntimeHub {
       runtimeVersion: host.runtimeVersion,
       readOn: () => this.readUserSwitch('modelSharing'),
       writeOn: on => this.writeUserSwitch('modelSharing', on),
+      isAppStart: () => this.appStart.answer(),
+      startDecided: () => this.appStart.used(),
       readNotice: () => this.readUserSwitch('modelSharingNoticeRead'),
       writeNotice: () => this.writeUserSwitch('modelSharingNoticeRead', true),
       relayOverride: () => this.modelShareRelay(),

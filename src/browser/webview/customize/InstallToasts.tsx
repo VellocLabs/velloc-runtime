@@ -1,14 +1,15 @@
 import * as React from 'react'
-import { CircleAlertIcon, CircleCheckIcon, Loader2Icon, PackageXIcon, XIcon } from 'lucide-react'
+import { CircleAlertIcon, CircleCheckIcon, Loader2Icon, PackageXIcon } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 
 import { useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
+import { TOAST_MS, ToastCard, ToastStack } from '../ToastCard'
 import type { InstallNotice } from './useMarketplaceCatalog'
 
 /** How long a finished install's toast stays before it leaves on its own. */
-export const INSTALL_TOAST_MS = 6000
+export const INSTALL_TOAST_MS = TOAST_MS
 
 const TEXT = {
   running: ['customize.install.toast.running', 'customize.install.toast.runningDetail'],
@@ -32,14 +33,11 @@ export function InstallToasts({
 }) {
   if (notices.length === 0) return null
   return (
-    <div
-      data-testid="customize-install-toasts"
-      className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2"
-    >
+    <ToastStack testId="customize-install-toasts">
       {notices.map(notice => (
         <InstallToast key={notice.key} notice={notice} onDismiss={onDismiss} />
       ))}
-    </div>
+    </ToastStack>
   )
 }
 
@@ -55,34 +53,15 @@ function InstallToast({ notice, onDismiss }: { notice: InstallNotice; onDismiss:
   const [title, detail] = TEXT[phase]
   const params = { name: notice.plugin, marketplace: notice.marketplace }
   return (
-    <div
-      role={phase === 'failed' || phase === 'notListed' ? 'alert' : 'status'}
-      data-testid="customize-install-toast"
-      data-phase={phase}
-      data-key={key}
-      className={cn(
-        'pointer-events-auto flex items-start gap-3 rounded-xl border bg-popover p-3.5 text-popover-foreground shadow-lg',
-        'animate-in fade-in-0 slide-in-from-bottom-2',
-      )}
-    >
-      <ToastIcon phase={phase} />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="truncate text-sm font-medium">{t(title, params)}</p>
-        <p className="text-xs leading-relaxed text-muted-foreground">{t(detail, params)}</p>
-      </div>
-      {phase === 'running' ? null : (
-        <button
-          type="button"
-          data-testid="customize-install-toast-dismiss"
-          aria-label={t('customize.install.toast.dismiss')}
-          title={t('customize.install.toast.dismiss')}
-          onClick={() => onDismiss(key)}
-          className="-m-1 shrink-0 rounded-md p-1 text-muted-foreground hover:bg-highlight hover:text-foreground focus-visible:outline-none focus-visible:focus-ring"
-        >
-          <XIcon aria-hidden className="size-3.5" />
-        </button>
-      )}
-    </div>
+    <ToastCard
+      testId="customize-install-toast"
+      data={{ 'data-phase': phase, 'data-key': key }}
+      urgent={phase === 'failed' || phase === 'notListed'}
+      icon={<ToastIcon phase={phase} />}
+      title={t(title, params)}
+      detail={t(detail, params)}
+      {...(phase === 'running' ? {} : { dismiss: { label: t('customize.install.toast.dismiss'), onDismiss: () => onDismiss(key) } })}
+    />
   )
 }
 

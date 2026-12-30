@@ -119,7 +119,7 @@ describe("the window page behind the runtime's host port", () => {
 describe('the hold on the wire', () => {
   it("goes to the page that sent the port, never to the runtime host page", () => {
     const setHostBridgePort = vi.fn()
-    const router = new PortMessageRouter({ setHostBridgePort } as never)
+    const router = new PortMessageRouter({ setHostBridgePort, runtimeHostSaid: vi.fn() } as never)
     const page = { postMessage: vi.fn() }
     const deliver = (data: Record<string, unknown>) =>
       router.handle(page as unknown as MessagePort, { data, ports: [hostPort()] } as unknown as MessageEvent)

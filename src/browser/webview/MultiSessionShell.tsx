@@ -229,6 +229,7 @@ import { useShellPaneLayout } from './layout/useShellPaneLayout'
 import { useShellSessionsPage } from './useShellSessionsPage'
 import { useShellModelSharing } from './useShellModelSharing'
 import { ModelSharingContext } from './modelSharing/useModelSharing'
+import { SharingResumedToast } from './modelSharing/SharingResumedToast'
 import { AccountProvider } from './account/AccountProvider'
 import { useShellSidebarFrame } from './layout/useShellSidebarFrame'
 
@@ -1910,6 +1911,7 @@ export function MultiSessionShell({
       {/* Safety net for a refusal no `useCan` trimmed — and the thing that
           keeps `forbidden_scope` from surfacing as an unhandled rejection. */}
       <ForbiddenScopeNotice />
+      <SharingResumedToast />
       {cliLaunchType ? (
         <WorkspaceProjectFolderDialog
           onOpenFolder={pickCliFolder}

@@ -58,6 +58,7 @@ export function createPortRouter(manager: SharedWorkerSessionManager): PortMessa
     setHostBridgePort: (port, fromRuntimeHost, holdPage) =>
       manager.bridgeRouter.setHostPort(port, { fromRuntimeHost, holdPage }),
     hostBridgePortGone: port => manager.bridgeRouter.windowPortGone(port),
+    runtimeHostSaid: (isAppStart, use) => manager.runtimeHub.appStart.told(isAppStart, use),
     handlePortDisconnect: port => manager.handlePortDisconnect(port),
     attachRuntimePort: (port, homeDir, panelId, delegate) =>
       manager.runtimeHub.attachPort(port, homeDir, panelId, delegate),

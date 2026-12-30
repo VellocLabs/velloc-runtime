@@ -18,6 +18,11 @@
  * What is stored, or this computer's key, may turn out to be unusable. Nothing
  * is put in its place until the person asks for it with `startOver`: everyone
  * they share with loses access by it.
+ *
+ * With a start of the app only the shares that were in use when it last ended
+ * come back (`bringBack`), and without any the switch is turned off. A runtime
+ * that takes the place of another one goes on with all of them, and so does a
+ * person who turns sharing on.
  */
 import { currentUiChannel } from '../../branding/updateChannels'
 import { scopeAllows, type CapabilityRegistry } from '../runtimeHub/CapabilityRegistry'
@@ -42,7 +47,8 @@ import type { ProfileName, SharerView } from './sharer/sharerView'
 export type ModelShareHalf = {
   /** The key whose shares these are. */
   keyId?: string
-  dispose(): Promise<void>
+  /** `goesOn`: a half with the same shares is to follow, so who uses them stays on record. */
+  dispose(goesOn?: boolean): Promise<void>
   /** Serves the actions in `HALF_ACTIONS`. */
   act?(action: string, payload: unknown): Promise<unknown>
   view?(): SharerView
@@ -77,6 +83,12 @@ export type ModelShareGateDeps = {
   writeNotice?(): Promise<void>
   /** Loads and starts the half. `changed`: its view did. `lost`: it cannot go on, and a new start says why. */
   start(changed: () => void, lost: () => void): Promise<ModelShareHalf>
+  /** Whether this runtime came with a start of the app, not in the place of another one. Absent: it did not. */
+  isAppStart?(): Promise<boolean>
+  /** What comes back with the app is decided, so a runtime that takes this one's place does not ask again. */
+  startDecided?(): void
+  /** For such a start, unless a person decided meanwhile (`isOpen`): leaves only the shares of the key in use that were in use, and answers them; null: sharing is to stay off. */
+  bringBack?(isOpen: () => boolean): Promise<{ keyId: string; back: readonly string[] | null }>
   /** Puts a new state in the place of one that cannot be used. */
   startOver?(): Promise<void>
   /** `state` is not what it was. */
@@ -98,6 +110,8 @@ export type ModelShareGate = {
   keyInUse(keyId: string | null): void
   /** The Full name in the profile is this now: the one invites say. */
   nameChanged(fullName: string): void
+  /** Gives the names of what is `resumed` to one caller, the first, who tells the person. */
+  takeResumed(): { resumed: readonly string[] }
   /** Resolves when the half has started, stopped or failed as last asked. */
   settled(): Promise<void>
   dispose(): void
@@ -121,6 +135,12 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
   let keyNews = 0
   /** The Full name told while a half starts, which may have read the one before. */
   let newName: string | null = null
+  /** The app has started and what comes back with it is not decided yet. */
+  let isDeciding = false
+  /** Settings of the switch that are not saved yet. One that is saved decides it too. */
+  let setting = 0
+  /** The shares that came back with the app, until a person was told or changed something. */
+  let broughtBack: readonly string[] = []
 
   const wanted = (): boolean => !disposed && currentUiChannel() === 'beta' && on === true
   const tell = (): void => {
@@ -128,12 +148,20 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
   }
   const status = (): ModelShareStatus => ({ on: on === true, phase })
 
-  const end = (ended: ModelShareHalf): void => {
-    written = ended.dispose().catch(error => log(`[modelShare] saving while stopping failed: ${String(error)}`))
+  const decided = (): void => {
+    isDeciding = false
+    deps.startDecided?.()
   }
 
-  const stop = (): void => {
-    if (half) end(half)
+  const end = (ended: ModelShareHalf, goesOn = false): void => {
+    written = ended.dispose(goesOn).catch(error => log(`[modelShare] saving while stopping failed: ${String(error)}`))
+  }
+
+  const stop = (goesOn = false): void => {
+    if (half) {
+      end(half, goesOn)
+      broughtBack = []
+    }
     half = null
     phase = 'off'
   }
@@ -155,10 +183,23 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
       const seen = keyNews
       try {
         await written
+        while (isDeciding && wanted()) {
+          if (setting > 0) {
+            await writes
+            continue
+          }
+          const { keyId, back } = await deps.bringBack?.(() => isDeciding && setting === 0) ?? { keyId: key, back: null }
+          if (seen !== keyNews && keyId !== key) return void reconcile()
+          if (!isDeciding || setting > 0) continue
+          if (back === null) return stayOff()
+          broughtBack = back
+          decided()
+        }
+        if (!wanted()) return
         newName = null
         const started = await deps.start(tell, startAgain)
         // Turned off meanwhile.
-        if (!wanted()) return end(started)
+        if (!wanted()) return end(started, disposed)
         if (seen !== keyNews && started.keyId !== key) {
           end(started)
           return void reconcile()
@@ -180,12 +221,26 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
     })
     return work
   }
+  /** Nothing was in use when the app ended. */
+  function stayOff(): void {
+    isDeciding = false
+    on = false
+    settle()
+    writes = writes.then(() => deps.writeOn(false)).then(() => deps.startDecided?.()).catch(error => log(`[modelShare] saving that sharing is off failed: ${String(error)}`))
+    tell()
+  }
   function startAgain(): void {
     if (!half) return
-    stop()
+    stop(true)
     void reconcile()
   }
-  const state = (): ModelSharingState => ({ ...status(), noticeRead, problem, sharing: half?.view?.() ?? null })
+  const state = (): ModelSharingState => {
+    const sharing = half?.view?.() ?? null
+    // Before the relay is reached nobody can use the models yet.
+    const back = sharing?.relay === 'online' ? sharing.shares : []
+    const resumed = back.filter(({ id, paused, ended }) => broughtBack.includes(id) && !paused && !ended).map(({ label }) => label)
+    return { ...status(), noticeRead, resumed, problem, sharing }
+  }
 
   return {
     status,
@@ -200,9 +255,13 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
         })
         if (saved === null) return
         noticeRead ||= saved[1]
+        const isAppStart = saved[0] && (await deps.isAppStart?.() ?? false)
         // A person who set the switch meanwhile knows better.
+        while (setting > 0) await writes
         if (on !== null) return tell()
         on = saved[0]
+        if (isAppStart) isDeciding = true
+        else decided()
         tell()
       }
       if (!half && wanted() && phase !== 'starting') await reconcile()
@@ -211,6 +270,7 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
       if (next && currentUiChannel() !== 'beta') {
         return Promise.reject(wireError('conflict', 'model sharing is only available on the beta channel'))
       }
+      setting += 1
       const run = async (): Promise<ModelShareStatus> => {
         if (notice && !noticeRead) {
           await deps.writeNotice?.()
@@ -218,10 +278,12 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
         }
         await deps.writeOn(next)
         on = next
+        decided()
+        broughtBack = []
         void reconcile()
         return status()
       }
-      const saved = writes.then(run)
+      const saved = writes.then(run).finally(() => { setting -= 1 })
       writes = saved.catch(() => undefined)
       return saved
     },
@@ -230,6 +292,8 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
         if (!endsByStartingOver(problem)) throw wireError('conflict', 'nothing here ends by starting over')
         await deps.startOver?.()
         problem = null
+        decided()
+        broughtBack = []
       })
       work = started.catch(() => undefined)
       await started
@@ -254,9 +318,17 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
       if (half) half.nameChanged?.(fullName)
       else newName = fullName
     },
+    takeResumed() {
+      const { resumed } = state()
+      if (resumed.length > 0) {
+        broughtBack = []
+        tell()
+      }
+      return { resumed }
+    },
     dispose() {
       disposed = true
-      stop()
+      stop(true)
     },
   }
 }
@@ -265,7 +337,7 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
 export function registerModelShareGate(
   registry: CapabilityRegistry,
   broker: TopicBroker,
-  deps: Omit<ModelShareGateDeps, 'start' | 'startOver' | 'onState'> & {
+  deps: Omit<ModelShareGateDeps, 'start' | 'bringBack' | 'startOver' | 'onState'> & {
     context(): RuntimeContext
     runtimeVersion: string
     /** The saved development relay address, if any. */
@@ -291,6 +363,7 @@ export function registerModelShareGate(
         ...(deps.log ? { log: deps.log } : {}),
       })
     },
+    bringBack: async isOpen => (await import('./sharer/sharerHalf')).bringBackUsed(() => deps.context(), isOpen),
     startOver: async () => (await import('./sharer/sharerHalf')).startSharingOver(() => deps.context()),
   })
   broker.registerProvider({
@@ -316,11 +389,13 @@ export function registerModelShareGate(
       // What the topic tells, for whoever does not subscribe.
       show: { scope: 'full' },
       startOver: { scope: 'full' },
+      takeResumed: { scope: 'full' },
       ...Object.fromEntries(HALF_ACTIONS.map(action => [action, { scope: 'full' as const }])),
     },
     handle: async request => {
       if (request.route.act === 'show') return gate.state()
       if (request.route.act === 'startOver') return gate.startOver()
+      if (request.route.act === 'takeResumed') return gate.takeResumed()
       if (request.route.act !== 'setOn') return gate.act(request.route.act, request.payload)
       const { on, noticeRead } = request.payload as { on: boolean; noticeRead?: boolean }
       return gate.setOn(on, noticeRead)

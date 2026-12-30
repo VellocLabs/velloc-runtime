@@ -33,6 +33,11 @@ export type ModelSharingState = ModelShareStatus & {
   problem: SharingProblem | null
   /** The person has read what sharing means for them. */
   noticeRead: boolean
+  /**
+   * The names of the shares that came back by themselves with this start of the app, until a window says so: the one
+   * that `modelSharing.takeResumed` gives them to.
+   */
+  resumed: readonly string[]
   /** Null while the half does not run, as with sharing off. */
   sharing: SharerView | null
 }

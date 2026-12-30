@@ -19,13 +19,16 @@ import { removeEntriesOfKey } from '../keyData'
 import { stateFilesOver } from '../stateFiles'
 import { thisComputersKeys, thisComputersKeySlots } from '../thisComputersKeys'
 import { createModelSource } from './modelSource'
+import { modelUsers } from './modelUsers'
 import { createRelayLink, type RelayLinkState } from './relayLink'
 import type { ModelSource } from './sharedModels'
 import { identityOf, type ShareState } from './shareState'
 import { createSharingActions } from './sharingActions'
 import { nextQuiet, sharerView, type ProfileName, type SharerView } from './sharerView'
 import { dayEndOf, dayOf, dayStartOf, isSpendingMissing, withRebuilt, type Spending } from './spending'
+import { REPLY_KEPT_SECONDS, markReplying } from './people'
 import { ShareStore, type ShareFilesOf } from './shareStore'
+import { afterAppStart } from './afterAppStart'
 import { createSharingHub, type SharingHub } from './sharingHub'
 
 export const MODEL_SHARING_FILE = 'model-sharing.json'
@@ -59,6 +62,20 @@ async function removeEntriesOfNoKey(context: () => RuntimeContext, slots: Pick<K
     if (source !== 'shared' || others.has(id)) continue
     await removeSharedProviderEntry(id).catch(error => console.warn(`[modelShare] removing the shared provider '${id}' failed: ${String(error)}`))
   }
+}
+
+/**
+ * For a start of the app, before a half runs: only the shares that were in use when it last ended come back. Answers
+ * them, or null when sharing is to stay off. Changes nothing once `isOpen` is false.
+ */
+export async function bringBackUsed(context: () => RuntimeContext, isOpen: () => boolean, keys: DeviceKeys = thisComputersKeys): Promise<{ keyId: string; back: readonly string[] | null }> {
+  const store = await ShareStore.open(shareFilesOver(context), keys)
+  const back = await store.change(before => {
+    const { state, back } = isOpen() ? afterAppStart(before, Date.now()) : { state: before, back: [] }
+    return { state, value: back }
+  })
+  await store.close()
+  return { keyId: store.key.fingerprint, back }
 }
 
 /** The runtime's own model path over the host's current bridge; null while there is none. */
@@ -147,13 +164,15 @@ export type SharerHalfDeps = {
 /** Several changes this close together are told once. */
 const VIEW_DELAY_MS = 50
 
-export type SharerHalf = SharingHub & {
+export type SharerHalf = Omit<SharingHub, 'dispose'> & {
   /** The key whose shares these are. */
   keyId: string
   act(action: string, payload: unknown): Promise<unknown>
   view(): SharerView
   relayState(): RelayLinkState
   nameChanged(fullName: string): void
+  /** `goesOn`: a half with the same shares is to follow, so who uses them stays on record. */
+  dispose(goesOn?: boolean): Promise<void>
 }
 
 export async function startSharerHalf(context: () => RuntimeContext, deps: SharerHalfDeps): Promise<SharerHalf> {
@@ -240,15 +259,28 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     wayOf: running.wayOf,
     offered: share => running.offered(share).length,
   })
+  function keepInUse(inUse: readonly string[]): void {
+    if (inUse.join() === store.state.inUse.join()) return
+    void store.keep(state => ({ ...state, inUse })).catch(error => log(`[modelShare] saving which shares are in use failed: ${String(error)}`))
+  }
   function tell(): void {
     telling = undefined
+    const nowMs = Date.now()
+    const replying = new Set(running.running().map(reply => reply.credentialId))
+    if (replying.size > 0) {
+      void store.keep(state => markReplying(state, Math.floor(nowMs / 1000), replying))
+        .catch(error => log(`[modelShare] saving when the models were used failed: ${String(error)}`))
+    }
     const now = JSON.stringify(view())
     if (now !== told) deps.onView?.()
     told = now
+    const users = modelUsers(running.state(), replying, nowMs)
+    // Kept as it changes, since nothing is written when the app is ended.
+    keepInUse([...new Set(users.flatMap(({ shares }) => shares))].sort())
     // A day that ends changes it with nothing happening, and so does a person who has gone quiet.
     clearTimeout(later)
-    const nowMs = Date.now()
-    later = setTimeout(changed, Math.min(dayEndOf(nowMs), nextQuiet(running.state(), nowMs) ?? Infinity) - nowMs + 1)
+    const moments = [dayEndOf(nowMs), nextQuiet(running.state(), nowMs), ...users.map(({ until }) => until), replying.size > 0 ? nowMs + REPLY_KEPT_SECONDS * 1000 : null]
+    later = setTimeout(changed, Math.min(...moments.map(moment => moment ?? Infinity)) - nowMs + 1)
   }
   function changed(): void {
     if (!stopped) telling ??= setTimeout(tell, VIEW_DELAY_MS)
@@ -283,8 +315,10 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     }),
     view,
     nameChanged: fullName => { void follow(fullName).then(changed, nameTrouble) },
-    dispose() {
+    dispose(goesOn = false) {
       stopped = true
+      // Turned off, or with another key in use, nobody uses them when the app ends later.
+      if (!goesOn) keepInUse([])
       clearTimeout(telling)
       clearTimeout(later)
       relay?.stop()

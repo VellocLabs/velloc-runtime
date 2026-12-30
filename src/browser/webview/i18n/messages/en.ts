@@ -4406,6 +4406,10 @@ export const en = {
   'topbar.modelSharing.title': 'Model sharing',
   'topbar.modelSharing.attention': 'Needs attention: {count}',
   'modelSharing.title': 'Model sharing',
+  // `{names}` is a list of invite links by their names, at most two and then how many more.
+  'modelSharing.resumed': 'Model sharing resumed: {names}',
+  'modelSharing.resumedMoreOne': '{count} more',
+  'modelSharing.resumedMore': '{count} more',
   'modelSharing.enable': 'Share models',
   'modelSharing.statusOn': 'On',
   'modelSharing.statusOffShort': 'Off',
