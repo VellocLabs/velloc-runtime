@@ -55,6 +55,9 @@ export type BridgeHttpRequestPayload = {
    *  `{{oauth:account_id}}` that expands to nothing is omitted
    *  (`model.rawStreamOpen.oauthOptional`). */
   providerId?: string
+  /** Also fill in `{{secret:account:NAME}}`, for a host that lists `secrets.account` (F-48).
+   *  Security: only for the runtime's own requests to the account service. */
+  accountSecrets?: boolean
 }
 
 /** `network.streamOpen` — general streaming HTTP (the `model.rawStream*`

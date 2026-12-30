@@ -674,6 +674,14 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
       return send('network.secretFormBody', 'network', 'httpRequest', { ...payload, method: 'POST' })
     },
 
+    /** A request to the account service (F-48), whose header values may carry `{{secret:account:NAME}}`. */
+    async accountRequest(
+      payload: Omit<BrowserBridgeRequestPayload<'network', 'httpRequest'>, 'accountSecrets'>,
+    ): Promise<BrowserBridgeResult<'network', 'httpRequest'>> {
+      requireListed('secrets.account')
+      return send('secrets.account', 'network', 'httpRequest', { ...payload, accountSecrets: true })
+    },
+
     /** The secrets gate for `network.httpRequest`: callers that put a
      *  `{{secret:NAME}}` in headers or queryParams check here first. */
     assertSecretTemplatesSupported(): void {
@@ -751,6 +759,12 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
     },
   }
 
+  /** An older host would refuse an `account:` name as a bad one. */
+  function requireSecretName(name: BridgeSecretName): void {
+    requireCapability('secrets')
+    if (name.startsWith('account:')) requireListed('secrets.account')
+  }
+
   const secrets = {
     /** `origin` may be omitted only with `processEnv` (a process-only
      *  secret, `shell.spawn` env values alone). */
@@ -758,22 +772,23 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
       name: BridgeSecretName,
       value: string,
       origin: string | undefined,
-      options: { processEnv?: boolean } = {},
+      options: { processEnv?: boolean; replaces?: string } = {},
     ): Promise<void> {
-      requireCapability('secrets')
+      requireSecretName(name)
       await send('secrets', 'secrets', 'set', {
         name,
         value,
         ...(origin !== undefined ? { origin } : {}),
         ...(options.processEnv ? { processEnv: true } : {}),
+        ...(options.replaces !== undefined ? { replaces: options.replaces } : {}),
       })
     },
-    async has(name: BridgeSecretName): Promise<{ exists: boolean; origin?: string }> {
-      requireCapability('secrets')
+    async has(name: BridgeSecretName): Promise<BrowserBridgeResult<'secrets', 'has'>> {
+      requireSecretName(name)
       return send('secrets', 'secrets', 'has', { name })
     },
     async delete(name: BridgeSecretName): Promise<boolean> {
-      requireCapability('secrets')
+      requireSecretName(name)
       return (await send('secrets', 'secrets', 'delete', { name })).deleted
     },
     async listNames(namespace?: BridgeSecretNamespace) {
@@ -832,6 +847,11 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
     async takeShareInvite(): Promise<BrowserBridgeResult<'appInfo', 'takeShareInvite'>> {
       requirePrimitive('appInfo.takeShareInvite')
       return send('appInfo.takeShareInvite', 'appInfo', 'takeShareInvite', {})
+    },
+    /** The code of the last account link opened on this computer, once (F-48). */
+    async takeAccountLink(): Promise<BrowserBridgeResult<'appInfo', 'takeAccountLink'>> {
+      requireListed('appInfo.takeAccountLink')
+      return send('appInfo.takeAccountLink', 'appInfo', 'takeAccountLink', {})
     },
     async getDeviceCode(audience: string): Promise<BrowserBridgeResult<'appInfo', 'getDeviceCode'>> {
       requirePrimitive('appInfo.getDeviceCode')

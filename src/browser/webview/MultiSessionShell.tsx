@@ -228,6 +228,7 @@ import { useShellPaneLayout } from './layout/useShellPaneLayout'
 import { useShellSessionsPage } from './useShellSessionsPage'
 import { useShellModelSharing } from './useShellModelSharing'
 import { ModelSharingContext } from './modelSharing/useModelSharing'
+import { AccountProvider } from './account/AccountProvider'
 import { useShellSidebarFrame } from './layout/useShellSidebarFrame'
 
 export type MultiSessionShellProps = {
@@ -1556,6 +1557,12 @@ export function MultiSessionShell({
     <SettingsHostActionsContext.Provider value={settingsHostActions}>
     <SettingsSessionContext.Provider value={activeSessionId ?? null}>
     <ModelSharingContext.Provider value={sharingSource}>
+    <AccountProvider
+      conn={terminalConnection}
+      remoteClient={remoteHost !== undefined}
+      openSettings={handleOpenNexusSettings}
+      openApp={handleOpenApp}
+    >
     {sharingSource?.arrival ? <InviteTroubleDialog arrival={sharingSource.arrival} /> : null}
     {sharingSource?.adding && (sharingSource.adding.open || sharingSource.arrival?.invite) ? (
       <Suspense fallback={null}>
@@ -1914,6 +1921,7 @@ export function MultiSessionShell({
       ) : null}
     </main>
     </ShellThemeProviders>
+    </AccountProvider>
     </ModelSharingContext.Provider>
     </SettingsSessionContext.Provider>
     </SettingsHostActionsContext.Provider>

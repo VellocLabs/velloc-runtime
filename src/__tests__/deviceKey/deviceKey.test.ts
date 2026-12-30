@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { BrowserBridgeTransport } from '../../browser/bridge/browserBridgeProtocol'
-import { hostDeviceKeys, isSignedWith, signedMessage, type DeviceKey, type DeviceKeyHost } from '../../browser/deviceKey/deviceKey'
+import { hostDeviceKeys, hostKeySlots, isSignedWith, signedMessage, type DeviceKey, type DeviceKeyHost } from '../../browser/deviceKey/deviceKey'
 import { base64UrlDecode, base64UrlEncode } from '../../browser/modelShare/base64url'
 import { newDeviceKey } from './memoryKeys'
 
@@ -29,6 +29,11 @@ async function client(state: State, primitives: readonly string[] = ACTIONS) {
       case 'create':
         at.state = 'ready'
         return { ...slot, state: 'ready', ...nameOf(at.key), protection: 'system' }
+      case 'list':
+        return { inUse: 'default', slots: [{ ...slot, state: at.state, ...nameOf(at.key) }, { slot: 'acc1', inUse: false, state: 'unreadable' }] }
+      case 'use':
+      case 'rename':
+        return { ...slot, state: 'none' }
       default:
         throw new Error(`not asked for here: ${action}`)
     }
@@ -46,7 +51,7 @@ async function client(state: State, primitives: readonly string[] = ACTIONS) {
     manifest: () => ({ capabilities: primitives.length > 0 ? ['deviceKey'] : [], primitives: [...primitives] }) as never,
     createRequestId: () => 'r',
   }
-  return { at, first, second, calls, keys: hostDeviceKeys(() => host) }
+  return { at, first, second, calls, keys: hostDeviceKeys(() => host), slots: hostKeySlots(() => host) }
 }
 const actions = (calls: Array<{ action: string }>): string[] => calls.map(({ action }) => action)
 
@@ -129,5 +134,41 @@ describe('this computer\u2019s key', () => {
 
   it('says nothing for good while the client is not there', async () => {
     await expect(hostDeviceKeys(() => null).current()).rejects.toMatchObject({ code: 'key_unavailable' })
+  })
+})
+
+describe('every key of this computer', () => {
+  it('is named by its slot, also when it cannot be opened or named', async () => {
+    const { slots, first } = await client('locked')
+    expect(await slots.inUse()).toEqual({ slot: 'default', keyId: first.fingerprint })
+    expect(await slots.list()).toEqual([{ slot: 'default', keyId: first.fingerprint }, { slot: 'acc1', keyId: null }])
+  })
+
+  it('is asked for, and signs, by its slot', async () => {
+    const { slots, first, calls } = await client('ready')
+    await (await slots.key('acc1'))!.sign('account-request-v1', Uint8Array.of(1))
+    expect(calls.map(({ payload }) => payload)).toEqual([
+      { slot: 'acc1' }, { slot: 'acc1', keyId: first.fingerprint, purpose: 'account-request-v1', message: 'AQ' },
+    ])
+  })
+
+  it('is switched and renamed only from what the caller saw', async () => {
+    const { slots, at, calls } = await client('ready')
+    expect(await slots.use('acc1', null)).toBe(true)
+    expect(await slots.rename('default', 'acc1', 'k')).toBe(true)
+    expect(calls.map(({ payload }) => payload)).toEqual([{ slot: 'acc1', keyId: null }, { slot: 'default', to: 'acc1', keyId: 'k' }])
+    for (const code of ['OTHER_KEY', 'SLOT_TAKEN', 'NO_SLOT', 'NO_KEY']) {
+      at.fails = code
+      expect(await slots.use('acc1', 'k'), code).toBe(false)
+      expect(await slots.rename('default', 'acc1', 'k'), code).toBe(false)
+    }
+    at.fails = 'SECRET_STORE_UNAVAILABLE'
+    await expect(slots.use('acc1', 'k')).rejects.toMatchObject({ code: 'key_unavailable' })
+  })
+
+  it('is destroyed only as the key that was named', async () => {
+    const { slots, first, calls } = await client('unreadable')
+    expect(await slots.remove('default', first.fingerprint)).toBe(true)
+    expect(calls.filter(({ action }) => action === 'remove').map(({ payload }) => payload)).toEqual([{ slot: 'default', keyId: first.fingerprint }])
   })
 })

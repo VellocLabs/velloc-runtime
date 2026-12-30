@@ -34,6 +34,8 @@ import { SETTINGS_SELECT_WIDTH,
   SettingsSection,
   SettingsSubpageLayout,
 } from "../SettingsSubpageLayout";
+import { ProfileAccountFold, ProfileAccountRow } from "../../account/ProfileAccount";
+import { useAccount } from "../../account/useAccount";
 
 /**
  * General — Profile, Appearance, then System (background toggle, then language),
@@ -108,6 +110,7 @@ function TextField({
   id,
   label,
   description,
+  hint,
   value,
   placeholder,
   testId,
@@ -116,13 +119,21 @@ function TextField({
   id: string;
   label: string;
   description?: string;
+  /** Shown as a tooltip of the field. */
+  hint?: string;
   value: string;
   placeholder?: string;
   testId?: string;
   onCommit: (next: string) => void;
 }) {
   const [draft, setDraft] = React.useState(value);
-  React.useEffect(() => setDraft(value), [value]);
+  const lastValue = React.useRef(value);
+  // A value that arrives while the person types does not take what they typed.
+  React.useEffect(() => {
+    const last = lastValue.current;
+    lastValue.current = value;
+    setDraft((typed) => (typed.trim() === last.trim() || typed.trim() === value ? value : typed));
+  }, [value]);
   // Uncommitted typing lives only in this page (glic/unsavedEditsGate.ts).
   useUnsavedEditsGate(draft.trim() !== value);
   return (
@@ -130,6 +141,7 @@ function TextField({
       <Input
         id={id}
         className="h-9"
+        title={hint}
         value={draft}
         placeholder={placeholder}
         onChange={(e) => setDraft(e.target.value)}
@@ -152,6 +164,9 @@ export function GeneralSection({
   const bridge = useSettingsBridge();
   const capabilities = useCapabilities();
   const [values, setValues] = React.useState<ProfileValues | null>(null);
+  // The account fills in the Full name and follows it (F-48).
+  const account = useAccount();
+  const accountName = account?.state.fullName;
   const roleOptions = React.useMemo(
     () =>
       WORK_ROLE_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) })),
@@ -270,7 +285,7 @@ export function GeneralSection({
     return () => {
       cancelled = true;
     };
-  }, [bridge]);
+  }, [bridge, accountName]);
 
   const commit = React.useCallback(
     async (patch: GeneralProfilePatch) => {
@@ -325,39 +340,44 @@ export function GeneralSection({
           {/* The profile fields sit in a card like every other settings group.
               Bare on the page they read as a different design system from the
               cards in the Appearance and System groups below them. */}
-          <SettingsCard className="flex flex-col gap-3 p-4">
-            <TextField
-              id="profile-full-name"
-              label={t("settings.general.fullName")}
-              value={values.fullName}
-              placeholder={t("settings.general.fullNamePlaceholder")}
-              testId="profile-full-name"
-              onCommit={(next) => void commit({ fullName: next || null })}
-            />
-
-            <TextField
-              id="profile-call-name"
-              label={t("settings.general.callName")}
-              description={t("settings.general.callNameDescription")}
-              value={values.callName}
-              placeholder={t("settings.general.callNamePlaceholder")}
-              testId="profile-call-name"
-              onCommit={(next) => void commit({ callName: next || null })}
-            />
-
-            <Field
-              label={t("settings.general.workRole")}
-              htmlFor="profile-work-role"
-            >
-              <Select
-                value={values.workRole}
-                placeholder={t("settings.general.rolePlaceholder")}
-                options={roleOptions}
-                onValueChange={(next) => void commit({ workRole: next })}
-                className="w-full"
-                testId="profile-work-role"
+          <SettingsCard className="divide-y-0">
+            <ProfileAccountRow />
+            <div className="flex flex-col gap-3 p-4">
+              <TextField
+                id="profile-full-name"
+                label={t("settings.general.fullName")}
+                hint={account ? t("account.fullNameHint") : undefined}
+                value={values.fullName}
+                placeholder={t("settings.general.fullNamePlaceholder")}
+                testId="profile-full-name"
+                onCommit={(next) => void commit({ fullName: next || null })}
               />
-            </Field>
+
+              <TextField
+                id="profile-call-name"
+                label={t("settings.general.callName")}
+                description={t("settings.general.callNameDescription")}
+                value={values.callName}
+                placeholder={t("settings.general.callNamePlaceholder")}
+                testId="profile-call-name"
+                onCommit={(next) => void commit({ callName: next || null })}
+              />
+
+              <Field
+                label={t("settings.general.workRole")}
+                htmlFor="profile-work-role"
+              >
+                <Select
+                  value={values.workRole}
+                  placeholder={t("settings.general.rolePlaceholder")}
+                  options={roleOptions}
+                  onValueChange={(next) => void commit({ workRole: next })}
+                  className="w-full"
+                  testId="profile-work-role"
+                />
+              </Field>
+            </div>
+            <ProfileAccountFold />
           </SettingsCard>
         </SettingsSection>
 

@@ -16,6 +16,7 @@ let log: InsightPersonDay[]
 let askedFrom: number
 let models: ModelSource
 const retryRelay = vi.fn()
+const onName = vi.fn()
 const copy = vi.fn(async (_text: string) => true)
 
 beforeEach(async () => {
@@ -23,6 +24,7 @@ beforeEach(async () => {
   log = []
   models = sourceOf(facts())
   retryRelay.mockClear()
+  onName.mockClear()
   const run = createSharingActions({
     state: () => state,
     change: async <T>(step: (state: ShareState, ctx: ShareContext) => Change<T>) => {
@@ -41,6 +43,7 @@ beforeEach(async () => {
       return log
     },
     now: () => NOW * 1000,
+    onName,
   })
   act = (action, payload) => run(action, payload) as Promise<Record<string, unknown>>
 })
@@ -55,6 +58,12 @@ const join = async (patch = {}): Promise<string> => {
   return joined.value.credential.id
 }
 const person = (id: string) => state.credentials.find(row => row.id === id)!
+
+it('tells the name given with a new share, and none that was refused', async () => {
+  await share({ sharerName: 'Sam Lee' })
+  await share({ sharerName: ' ' })
+  expect(onName.mock.calls).toEqual([['Sam Lee']])
+})
 
 describe('acting on a person', () => {
   it('changes what was sent and nothing else', async () => {

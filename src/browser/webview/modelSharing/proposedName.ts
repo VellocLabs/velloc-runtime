@@ -1,8 +1,9 @@
 /**
  * Contract: what this person is probably called, to start a name field with
- * (F-47): their name in the profile, else the account they are signed in to
- * this computer with. Only a proposal: nothing is sent before the person sees
- * the field and presses the button beside it.
+ * (F-47): their Full name in the profile, else what they like to be called,
+ * else the account they are signed in to this computer with. Only a proposal:
+ * nothing is sent before the person sees the field and presses the button
+ * beside it.
  */
 import { useEffect, useState } from 'react'
 
@@ -30,7 +31,7 @@ export function useProposedName(): string {
     if (!bridge) return
     let live = true
     profileSnapshot(bridge).then(({ values }) => {
-      const inProfile = firstName([values.callName, values.fullName])
+      const inProfile = firstName([values.fullName, values.callName])
       if (live && inProfile !== '') setName(inProfile)
     }, () => {})
     return () => { live = false }

@@ -88,6 +88,9 @@ export type SharerAttention =
   | { kind: 'limit'; id: string; label: string }
   | { kind: 'provider'; id: string; label: string }
 
+/** The person's Full name in the profile, which is the name invites say. */
+export type ProfileName = { read(): Promise<string>; write(fullName: string): Promise<void> }
+
 export type SharerView = {
   relay: RelayLinkState
   /** `replying`: those of `people` with a reply in progress. `only`: the one person, and their latest model when it is known. */

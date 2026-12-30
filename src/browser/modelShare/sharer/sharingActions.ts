@@ -42,6 +42,8 @@ export type SharingActionPorts = {
   /** The usage log's rows of shared requests from `from` on, by local day. */
   usage(from: number): Promise<readonly InsightPersonDay[]>
   now(): number
+  /** The person gave this name with a new share. */
+  onName?(name: string): void
 }
 
 type Dict = Record<string, unknown>
@@ -217,7 +219,10 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
         const made = await ports.change((state, ctx) =>
           createShare({ ...state, sharerName }, ctx, draft as ShareDraft, modelsFrom(ctx, priced, [])))
         // The link names the models, so what they are has to be known first.
-        if (made.ok) await ports.refresh()
+        if (made.ok) {
+          ports.onName?.(sharerName)
+          await ports.refresh()
+        }
         return linksFor(made)
       }
       case 'changeShare': {

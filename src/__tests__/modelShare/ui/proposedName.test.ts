@@ -57,6 +57,12 @@ it('takes the name of the profile, but never over what was typed', async () => {
   expect(typed.name()).toBe('Countess')
 })
 
+it('proposes the Full name when the profile also says how to call the person', async () => {
+  const field = drafting()
+  await field.profile('Ada', 'Ada Lovelace')
+  expect(field.name()).toBe('Ada Lovelace')
+})
+
 it('fills an emptied field again once it is left, also one that started with a saved name', () => {
   const field = drafting('Sam')
   expect(field.name()).toBe('Sam')

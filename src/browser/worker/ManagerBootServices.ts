@@ -57,6 +57,7 @@ import type {
 } from '../../routines/NotificationHub'
 import type { RoutineCoordinator } from './RoutineCoordinator'
 import { followKeyInUse } from '../deviceKey/keyInUse'
+import { followAccountLinks } from '../account/accountLinks'
 import { followShareInvites } from '../modelShare/waitingInvite'
 import { installRuntimeRenderCache } from '../../renderCache/runtimeRenderCache'
 import { readIdlePurgeEnabled } from '../../renderCache/idlePurgeFlag'
@@ -185,7 +186,7 @@ export class ManagerBootServices {
     void this.installAppUpdate()
     // The render-cache purge policy needs the port and the manifest too.
     this.installRenderCache()
-    this.followShareAndKey()
+    this.followLinksAndKey()
     // MCP server sign-in (F-10): its availability follows the manifest.
     this.installMcpOAuth()
     // …and the shell write sandbox (F-44): its backend is asked of each new port.
@@ -201,7 +202,7 @@ export class ManagerBootServices {
     if (!this.host.getDirectBridgeTransport()) return
     void this.installAppUpdate()
     this.installRenderCache()
-    this.followShareAndKey()
+    this.followLinksAndKey()
     this.installMcpOAuth()
     this.installShellSandbox()
   }
@@ -210,7 +211,7 @@ export class ManagerBootServices {
   onDirectTransportDetached(): void {
     this.terminals.hostGone()
     // Lets go of the closed port.
-    this.followShareAndKey()
+    this.followLinksAndKey()
   }
 
   /**
@@ -338,14 +339,15 @@ export class ManagerBootServices {
     }
   }
 
-  /** The invite links opened on this computer (F-47), and which of its keys is in use (P-3). */
-  private followShareAndKey(): void {
+  /** The invite links (F-47) and account links (F-48) opened on this computer, and which of its keys is in use (P-3). */
+  private followLinksAndKey(): void {
     const host = {
       transport: () => this.host.getDirectBridgeTransport(),
       manifest: () => this.host.getHostManifest?.() ?? null,
       createRequestId: () => this.host.createBridgeRequestId(),
     }
     followShareInvites(host)
+    followAccountLinks(host)
     followKeyInUse(host)
   }
 

@@ -92,6 +92,20 @@ export type AppInfoBridgeActionMap = {
     payload: { audience: string }
     result: { code?: string; source?: string }
   }
+  /**
+   * The code of the last account link opened on this computer in the last ten
+   * minutes (F-48), once; no `code` when none waits. A host that lists
+   * `appInfo.takeAccountLink` also pushes `onAccountLinkArrived`.
+   */
+  takeAccountLink: {
+    payload: Record<string, never>
+    result: { code?: string }
+  }
+  /** Host-pushed event, not a request: an account link waits to be taken. */
+  onAccountLinkArrived: {
+    payload: Record<string, never>
+    result: never
+  }
   /** Host-pushed event, not a request: an invite waits to be taken. */
   onShareInviteArrived: {
     payload: Record<string, never>

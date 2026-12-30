@@ -1,11 +1,14 @@
 /**
- * Contract: the key pair that says which computer this is (F-47), of those the
- * host keeps the one in use. The host makes it, keeps it and signs with it; this
- * module names it, asks for signatures and checks those of other computers. A
- * key that is not in use any more signs nothing. `current` never makes a key,
- * `obtain` makes one only when there is none, and only `renew` puts another in
- * the place of one that cannot be opened here any more. Every call rejects with
- * a `DeviceKeyError` that says why there is no key to use.
+ * Contract: the key pairs that say which computer this is (F-47, F-48). The
+ * host makes them, keeps them in named slots, one slot in use, and signs with
+ * them; this module names them, asks for signatures and checks those of other
+ * computers. Every call rejects with a `DeviceKeyError` that says why there is
+ * no key to use.
+ *
+ * `DeviceKeys` is the key in use, which signs nothing once it is not in use any
+ * more. `current` never makes a key, `obtain` makes one only when there is none,
+ * and only `renew` puts another in the place of one that cannot be opened here
+ * any more. `KeySlots` is all of them, for the account.
  *
  * Security: what is signed begins with the text of its purpose, so a signature
  * made for one use never counts for another. The private half is never here,
@@ -14,13 +17,18 @@
  */
 import type { BrowserBridgeTransport } from '../bridge/browserBridgeProtocol'
 import { NativePrimitiveError, createNativePrimitives, isNativePrimitiveUnsupported } from '../bridge/nativePrimitives'
-import type { BridgeDeviceKeyName } from '../bridge/protocol/deviceKey'
+import type { BridgeDeviceKeyName, BridgeDeviceKeyState } from '../bridge/protocol/deviceKey'
 import type { BrowserHostManifest } from '../bridge/protocol/manifest'
 import { base64UrlDecode, base64UrlEncode } from '../modelShare/base64url'
 import { concatBytes, source, utf8 } from '../modelShare/bytes'
 
 /** What a signature is for, with the version of the message it is over. */
-export type SigningPurpose = 'share-sharer-v2' | 'share-consumer-v2' | 'share-bill-v2' | 'share-bill-trial-v2'
+export type SigningPurpose =
+  | 'share-sharer-v2'
+  | 'share-consumer-v2'
+  | 'share-bill-v2'
+  | 'share-bill-trial-v2'
+  | 'account-request-v1'
 
 const LABEL_END = Uint8Array.of(0x0a)
 const ALGORITHM = 'ES256'
@@ -62,6 +70,34 @@ export type DeviceKeys = {
   renew(): Promise<DeviceKey>
 }
 
+/** The slot of the key that belongs to no account. */
+export const BLANK_SLOT = 'default'
+
+/** `keyId`: the fingerprint of the key in it; null when it is empty or the host cannot tell. */
+export type KeySlot = { slot: string; keyId: string | null }
+
+/** Every key of this computer by its slot. A slot that is not there is an empty one. */
+export type KeySlots = {
+  inUse(): Promise<KeySlot>
+  list(): Promise<KeySlot[]>
+  /** The key in `slot`, which signs whether it is in use or not; null when there is none. */
+  key(slot: string): Promise<DeviceKey | null>
+  /** The same, made when there is none. */
+  obtain(slot: string): Promise<DeviceKey>
+  /**
+   * Puts `slot` in use, with a new key when it is empty and one can be made. `from`: the key that was in use. False,
+   * and nothing is changed, when that is not so any more.
+   */
+  use(slot: string, from: string | null): Promise<boolean>
+  /** Gives the key `keyId` in `slot` the name `to`. False, and nothing is changed, when it is not there or `to` has a key. */
+  rename(slot: string, to: string, keyId: string): Promise<boolean>
+  /**
+   * Destroys the key `keyId` in `slot` for good; null: one the host cannot tell. A slot in use stays in use. False, and
+   * nothing is changed, when another key is there.
+   */
+  remove(slot: string, keyId: string | null): Promise<boolean>
+}
+
 /** The bytes a signature for `purpose` is over. */
 export const signedMessage = (purpose: SigningPurpose, message: Uint8Array): Uint8Array =>
   concatBytes(utf8(`velloc-${purpose}`), LABEL_END, message)
@@ -98,8 +134,10 @@ function problemOf(error: unknown): DeviceKeyError {
   return new DeviceKeyError(code === 'UNREADABLE_KEY' ? 'key_unreadable' : 'key_unavailable')
 }
 
-/** The key the host of `host()` keeps. Every call asks the host in use at that moment. */
-export function hostDeviceKeys(host: () => DeviceKeyHost | null | Promise<DeviceKeyHost | null>): DeviceKeys {
+type HostNow = () => DeviceKeyHost | null | Promise<DeviceKeyHost | null>
+
+/** Every call asks the host in use at that moment. */
+function keyCalls(host: HostNow) {
   const reach = async () => {
     const at = await host()
     const transport = at?.transport()
@@ -116,7 +154,7 @@ export function hostDeviceKeys(host: () => DeviceKeyHost | null | Promise<Device
     }
   }
   /** A key of an algorithm that is not known here cannot be used. */
-  const named = async ({ keyId, algorithm, publicKey: publicText }: BridgeDeviceKeyName): Promise<DeviceKey> => {
+  const named = async ({ keyId, algorithm, publicKey: publicText }: BridgeDeviceKeyName, slot?: string): Promise<DeviceKey> => {
     const publicKey = algorithm === ALGORITHM ? base64UrlDecode(publicText) : null
     if (publicKey?.byteLength !== POINT_BYTES) throw new DeviceKeyError('key_unavailable')
     return {
@@ -124,22 +162,30 @@ export function hostDeviceKeys(host: () => DeviceKeyHost | null | Promise<Device
       publicText: base64UrlEncode(publicKey),
       fingerprint: await fingerprintOf(publicKey),
       sign: (purpose, message) => asked(async calls => {
-        const signature = base64UrlDecode(await calls.sign(keyId, purpose, base64UrlEncode(message)))
+        const signature = base64UrlDecode(await calls.sign(keyId, purpose, base64UrlEncode(message), slot))
         if (signature?.byteLength !== SIGNATURE_BYTES) throw new DeviceKeyError('key_unavailable')
         return signature
       }),
     }
   }
-  const current = (): Promise<DeviceKey | null> => asked(async calls => {
-    const found = await calls.get()
+  /** The key in `slot`, else the one in use. */
+  const keyIn = (slot?: string): Promise<DeviceKey | null> => asked(async calls => {
+    const found = await calls.get(slot)
     switch (found.state) {
-      case 'ready': return named(found)
+      case 'ready': return named(found, slot)
       case 'none': return null
       case 'locked': throw new DeviceKeyError('key_locked')
       case 'unreadable': throw new DeviceKeyError('key_unreadable')
       default: throw new DeviceKeyError('key_unavailable')
     }
   })
+  const obtain = async (slot?: string): Promise<DeviceKey> => (await keyIn(slot)) ?? asked(async calls => named(await calls.create(slot), slot))
+  return { asked, named, keyIn, obtain }
+}
+
+/** The key in use of those that the host of `host()` keeps. */
+export function hostDeviceKeys(host: HostNow): DeviceKeys {
+  const { asked, named, keyIn, obtain } = keyCalls(host)
   return {
     inUse: () => asked(async calls => {
       const found = await calls.get()
@@ -147,12 +193,33 @@ export function hostDeviceKeys(host: () => DeviceKeyHost | null | Promise<Device
       if (found.keyId !== undefined) return found.keyId
       throw new DeviceKeyError(found.state === 'locked' ? 'key_locked' : 'key_unreadable')
     }),
-    current,
-    obtain: async () => (await current()) ?? asked(async calls => named(await calls.create())),
+    current: () => keyIn(),
+    obtain: () => obtain(),
     renew: () => asked(async calls => {
       const found = await calls.get()
       if (found.state === 'unreadable') await calls.remove(found.slot, found.keyId)
       return named(await calls.create())
     }),
+  }
+}
+
+const CHANGED = new Set(['OTHER_KEY', 'SLOT_TAKEN', 'NO_SLOT', 'NO_KEY'])
+
+/** Every key that the host of `host()` keeps. */
+export function hostKeySlots(host: HostNow): KeySlots {
+  const { asked, keyIn, obtain } = keyCalls(host)
+  const slotOf = (found: BridgeDeviceKeyState): KeySlot => ({ slot: found.slot, keyId: ('keyId' in found && found.keyId) || null })
+  const unlessChanged = (step: Promise<unknown>): Promise<boolean> => step.then(() => true, (error: unknown) => {
+    if (error instanceof NativePrimitiveError && CHANGED.has(error.code)) return false
+    throw error
+  })
+  return {
+    inUse: () => asked(async calls => slotOf(await calls.get())),
+    list: () => asked(async calls => (await calls.list()).slots.map(slotOf)),
+    key: keyIn,
+    obtain,
+    use: (slot, from) => asked(calls => unlessChanged(calls.use(slot, from))),
+    rename: (slot, to, keyId) => asked(calls => unlessChanged(calls.rename(slot, to, keyId))),
+    remove: (slot, keyId) => asked(calls => unlessChanged(calls.remove(slot, keyId ?? undefined))),
   }
 }

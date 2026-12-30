@@ -7,7 +7,8 @@
  * `processEnv` (else `SECRET_NOT_PERMITTED`).
  */
 
-export type BridgeSecretNamespace = 'provider' | 'plugin' | 'mcp'
+/** `account`: the tokens of the account service (F-48), for a host that lists `secrets.account`. */
+export type BridgeSecretNamespace = 'provider' | 'plugin' | 'mcp' | 'account'
 
 /** A namespaced secret name, e.g. `mcp:github`. */
 export type BridgeSecretName = `${BridgeSecretNamespace}:${string}`
@@ -19,15 +20,20 @@ export type SecretsBridgeActionMap = {
    *  mark on a `provider:` name, or a missing origin without the mark.
    *  Replacing a secret without `processEnv` clears the mark. A value
    *  already sealed (`NEXUSENC1:`) is kept as it is, so a sealed provider
-   *  key can be stored without the guest ever opening it. */
+   *  key can be stored without the guest ever opening it. `replaces`
+   *  (`account:` names only): the SHA-256, in base64url, of the value this one
+   *  follows; while another is stored nothing changes and the answer is
+   *  `SECRET_CHANGED`. */
   set: {
-    payload: { name: BridgeSecretName; value: string; origin?: string; processEnv?: boolean }
+    payload: { name: BridgeSecretName; value: string; origin?: string; processEnv?: boolean; replaces?: string }
     result: { ok: true }
   }
-  /** `origin` is `''` for a process-only secret. */
+  /** `origin` is `''` for a process-only secret. Of an `account:` secret also
+   *  the value's SHA-256 in base64url, or why it cannot be opened: at a later
+   *  time (`keystore_not_ready`) or never again (`unreadable`). */
   has: {
     payload: { name: BridgeSecretName }
-    result: { exists: boolean; origin?: string }
+    result: { exists: boolean; origin?: string; sha256?: string; problem?: 'keystore_not_ready' | 'unreadable' }
   }
   delete: {
     payload: { name: BridgeSecretName }

@@ -36,7 +36,7 @@ import {
   type ModelSharingState,
   type SharingProblem,
 } from './modelSharingState'
-import type { SharerView } from './sharer/sharerView'
+import type { ProfileName, SharerView } from './sharer/sharerView'
 
 /** A running half. `dispose` stops it at once and resolves when it has written everything. */
 export type ModelShareHalf = {
@@ -46,6 +46,8 @@ export type ModelShareHalf = {
   /** Serves the actions in `HALF_ACTIONS`. */
   act?(action: string, payload: unknown): Promise<unknown>
   view?(): SharerView
+  /** The Full name in the profile is this now. */
+  nameChanged?(fullName: string): void
 }
 
 /** The `modelSharing.*` actions only a running half can answer. */
@@ -94,6 +96,8 @@ export type ModelShareGate = {
   status(): ModelShareStatus
   /** This computer's key in use, which may be the one it was; null: none. */
   keyInUse(keyId: string | null): void
+  /** The Full name in the profile is this now: the one invites say. */
+  nameChanged(fullName: string): void
   /** Resolves when the half has started, stopped or failed as last asked. */
   settled(): Promise<void>
   dispose(): void
@@ -115,6 +119,8 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
   /** The key last said to be in use, and how often one was said to be. */
   let key: string | null = null
   let keyNews = 0
+  /** The Full name told while a half starts, which may have read the one before. */
+  let newName: string | null = null
 
   const wanted = (): boolean => !disposed && currentUiChannel() === 'beta' && on === true
   const tell = (): void => {
@@ -149,6 +155,7 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
       const seen = keyNews
       try {
         await written
+        newName = null
         const started = await deps.start(tell, startAgain)
         // Turned off meanwhile.
         if (!wanted()) return end(started)
@@ -157,6 +164,8 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
           return void reconcile()
         }
         half = started
+        if (newName !== null) half.nameChanged?.(newName)
+        newName = null
         problem = null
         settle()
       } catch (error) {
@@ -238,6 +247,10 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
       stop()
       void reconcile()
     },
+    nameChanged(fullName) {
+      if (half) half.nameChanged?.(fullName)
+      else newName = fullName
+    },
     dispose() {
       disposed = true
       stop()
@@ -256,6 +269,7 @@ export function registerModelShareGate(
     relayOverride?(): Promise<unknown>
     /** Absent: nothing is dialled. */
     createSocket?(url: string): SocketSurface
+    profileName?: ProfileName
   },
 ): ModelShareGate {
   const gate = createModelShareGate({
@@ -267,6 +281,7 @@ export function registerModelShareGate(
         runtimeVersion: deps.runtimeVersion,
         onView: changed,
         onKeyLost: lost,
+        ...(deps.profileName ? { profileName: deps.profileName } : {}),
         ...(deps.createSocket
           ? { relay: { base: relayBaseFrom(await deps.relayOverride?.()), createSocket: deps.createSocket } }
           : {}),

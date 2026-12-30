@@ -52,6 +52,7 @@ export type SharedProvidersGateDeps = {
 export type SharedProvidersGate = {
   /** Starts the half when the settings hold a shared provider. */
   boot(): Promise<void>
+  state(): SharedProvidersState
   /** This computer's key in use, which may be the one it was; null: none. */
   keyInUse(keyId: string | null): void
   dispose(): void
@@ -200,6 +201,7 @@ export function createSharedProvidersGate(
 
   return {
     boot,
+    state,
     keyInUse(keyId) {
       key = keyId
       keyNews += 1

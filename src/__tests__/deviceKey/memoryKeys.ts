@@ -1,10 +1,12 @@
 import {
+  BLANK_SLOT,
   DeviceKeyError,
   fingerprintOf,
   signedMessage,
   type DeviceKey,
   type DeviceKeyProblem,
   type DeviceKeys,
+  type KeySlots,
 } from '../../browser/deviceKey/deviceKey'
 import { source } from '../../browser/modelShare/bytes'
 import { base64UrlEncode } from '../../browser/modelShare/base64url'
@@ -55,4 +57,64 @@ export function memoryDeviceKeys(key: DeviceKey | null = null): MemoryDeviceKeys
     },
   }
   return keys
+}
+
+export type MemoryKeySlots = KeySlots & {
+  /** The keys by slot; a slot that is not here is empty. */
+  held: Map<string, DeviceKey>
+  now: string
+  /** Why the key in a slot cannot be opened. */
+  problems: Map<string, DeviceKeyProblem>
+}
+
+/** One computer's `KeySlots`, with the host's rules. */
+export function memoryKeySlots(): MemoryKeySlots {
+  const held = new Map<string, DeviceKey>()
+  const problems = new Map<string, DeviceKeyProblem>()
+  const named = (slot: string) => ({ slot, keyId: held.get(slot)?.fingerprint ?? null })
+  const opened = (slot: string): DeviceKey | null => {
+    const problem = problems.get(slot)
+    if (problem) throw new DeviceKeyError(problem)
+    return held.get(slot) ?? null
+  }
+  const slots: MemoryKeySlots = {
+    held,
+    problems,
+    now: BLANK_SLOT,
+    inUse: async () => named(slots.now),
+    list: async () => [...new Set([...held.keys(), slots.now])].map(named),
+    key: async slot => {
+      const key = opened(slot)
+      return key && { ...key, sign: async (purpose, message) => {
+        if (opened(slot)?.fingerprint !== key.fingerprint) throw new DeviceKeyError('key_unavailable')
+        return key.sign(purpose, message)
+      } }
+    },
+    async obtain(slot) {
+      if (!opened(slot)) held.set(slot, await newDeviceKey())
+      return (await slots.key(slot))!
+    },
+    async use(slot, from) {
+      const fresh = held.has(slot) ? null : await newDeviceKey()
+      if (named(slots.now).keyId !== from) return false
+      if (fresh && !held.has(slot)) held.set(slot, fresh)
+      slots.now = slot
+      return true
+    },
+    async rename(slot, to, keyId) {
+      const key = held.get(slot)
+      if (key?.fingerprint !== keyId || held.has(to)) return false
+      held.delete(slot)
+      held.set(to, key)
+      if (slots.now === slot) slots.now = to
+      return true
+    },
+    async remove(slot, keyId) {
+      if (named(slot).keyId !== keyId) return false
+      held.delete(slot)
+      problems.delete(slot)
+      return true
+    },
+  }
+  return slots
 }

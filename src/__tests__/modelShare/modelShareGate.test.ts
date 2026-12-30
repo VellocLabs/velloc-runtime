@@ -47,6 +47,24 @@ describe('when the sharer\u2019s half runs', () => {
     expect(deps.start).toHaveBeenCalledTimes(1)
   })
 
+  it('hands on a Full name that was changed while it started', async () => {
+    const nameChanged = vi.fn()
+    let loaded = (): void => {}
+    const start = vi.fn(async () => {
+      await new Promise<void>(resolve => { loaded = resolve })
+      return { dispose: async () => undefined, nameChanged }
+    })
+    const { gate } = rig(true, { start })
+    // Told before, it is what the half reads itself.
+    gate.nameChanged('Mira')
+    const started = gate.boot()
+    await vi.waitFor(() => expect(start).toHaveBeenCalled())
+    gate.nameChanged('Mira C.')
+    loaded()
+    await started
+    expect(nameChanged.mock.calls).toEqual([['Mira C.']])
+  })
+
   it('loads nothing when sharing is off', async () => {
     const { gate, deps } = rig(false)
     await gate.boot()
@@ -297,6 +315,7 @@ describe('the switch', () => {
   it('is kept in the settings only as yes or no', () => {
     expect(normalizeSettings({ modelSharing: true } as never).modelSharing).toBe(true)
     expect(normalizeSettings({ modelSharing: 'on' } as never)).not.toHaveProperty('modelSharing')
+    expect(normalizeSettings({ accountService: 'http://127.0.0.1:1' } as never).accountService).toBe('http://127.0.0.1:1')
   })
 })
 
@@ -447,6 +466,21 @@ describe('the stored file', () => {
     expect(second.state()).toEqual(first.state())
     // Written over in place, half a file could be left.
     expect(inPlace).toEqual([])
+  })
+
+  it('says the Full name of the profile in its invites, but none that no invite could say', async () => {
+    const { context } = hostFiles()
+    let fullName = 'Mira Chen'
+    const profileName = { read: async () => fullName, write: vi.fn(async (name: string) => { fullName = name }) }
+    const half = await startSharerHalf(context, { runtimeVersion: 't', keys, profileName })
+    expect(half.state().sharerName).toBe('Mira Chen')
+    half.nameChanged('Mira C.')
+    await vi.waitFor(() => expect(half.state().sharerName).toBe('Mira C.'))
+    half.nameChanged('  ')
+    half.nameChanged('a\u202Eb')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(half.state().sharerName).toBe('Mira C.')
+    await half.dispose()
   })
 
   it('is kept beside a new one when it cannot be read', async () => {

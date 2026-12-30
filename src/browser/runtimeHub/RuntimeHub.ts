@@ -106,6 +106,8 @@ import { appViewClientGone } from '../../mods/app/appSurfaceRegistry'
 import { knownProjectRoots, type SessionProjectRoot } from './knownProjects'
 import { registerBrowserViewCapability, type BrowserViewController } from './browserViewCapability'
 import { onKeyInUse } from '../deviceKey/keyInUse'
+import { registerAccountGate, type AccountGate } from '../account/accountGate'
+import { profileNamesOver } from '../account/profileNames'
 import { registerModelShareGate, type ModelShareGate } from '../modelShare/modelShareGate'
 import { registerSharedProvidersGate, type SharedProvidersGate } from '../modelShare/sharedProvidersGate'
 import { readLayerFresh, updateSectionInSource } from '../../settings/settingsStore'
@@ -264,6 +266,8 @@ export class RuntimeHub {
   readonly modelShare: ModelShareGate
   readonly sharedProviders: SharedProvidersGate
   private readonly stopKeyInUse: () => void
+  /** Who is signed in on this computer (F-48). */
+  readonly account: AccountGate
   private relayErrorText: string | undefined
   private readonly pluginUpdates: { dispose(): void }
   private readonly renderCache: { dispose(): void }
@@ -568,7 +572,9 @@ export class RuntimeHub {
     })
     // Model sharing (F-47): `modelSharing.setOn` (`full`). The hub other people's
     // Velloc connects to is loaded only while sharing is on, on the beta channel.
+    const profile = profileNamesOver(() => this.context, () => this.settingsHome('profile'))
     this.modelShare = registerModelShareGate(this.registry, this.broker, {
+      profileName: { read: async () => (await profile.read()).fullName, write: fullName => profile.write({ fullName }) },
       context: () => this.context,
       runtimeVersion: host.runtimeVersion,
       readOn: () => this.readUserSwitch('modelSharing'),
@@ -589,27 +595,44 @@ export class RuntimeHub {
       }),
       log: message => traceLine(message, { level: 'info' }),
     })
+    // The account (F-48): its code is loaded on the beta channel only.
+    this.account = registerAccountGate(this.registry, this.broker, {
+      context: () => this.context,
+      profile,
+      originOverride: async () => (await this.userSettings('accountService')).accountService,
+      openBrowser: async url => (await this.systemBrowser?.open(url))?.opened === true,
+      sharing: () => {
+        const { on, sharing } = this.modelShare.state()
+        return { isOn: on, hasShares: sharing?.shares.some(share => !share.ended) === true || this.sharedProviders.state().providers.length > 0 }
+      },
+      log: message => traceLine(message, { level: 'info' }),
+    })
     this.stopKeyInUse = onKeyInUse(keyId => {
       this.modelShare.keyInUse(keyId)
       this.sharedProviders.keyInUse(keyId)
+      this.account.keyInUse()
     })
     if (transport) {
       void this.ensureHomeDir()
       void this.modelShare.boot()
       void this.sharedProviders.boot()
+      void this.account.boot()
     }
   }
 
   /** The relay a developer set for tests; `modelShareGate.ts` takes one on this machine only. */
   private async modelShareRelay(): Promise<unknown> {
-    const homeDir = await this.settingsHome('modelSharingRelay')
-    return (await readLayerFresh('userSettings', { homeDir }, this.context.fs)).settings.modelSharingRelay
+    return (await this.userSettings('modelSharingRelay')).modelSharingRelay
+  }
+
+  /** The user's settings as they are on disk; rejects, naming `key`, while the home folder is unknown. */
+  private async userSettings(key: string) {
+    return (await readLayerFresh('userSettings', { homeDir: await this.settingsHome(key) }, this.context.fs)).settings
   }
 
   /** An on/off user setting, read from disk; rejects while the home folder is unknown. */
   private async readUserSwitch(key: UserSwitch): Promise<boolean> {
-    const { settings } = await readLayerFresh('userSettings', { homeDir: await this.settingsHome(key) }, this.context.fs)
-    return settings[key] === true
+    return (await this.userSettings(key))[key] === true
   }
 
   /** Off is stored as an absent key. */
@@ -751,6 +774,7 @@ export class RuntimeHub {
       void this.ensureHomeDir()
       void this.modelShare?.boot()
       void this.sharedProviders?.boot()
+      void this.account?.boot()
     }
   }
 
@@ -790,7 +814,16 @@ export class RuntimeHub {
    */
   publishLegacyBroadcast(route: BrowserBridgeRoute, payload: Record<string, unknown>): void {
     if (!isLegacyWebUiCapability(route.capability)) return
+    if (route.capability === 'profile') this.namesChanged(payload.values)
     this.broker.publish(topic.settings(route.capability), payload, { type: route.action })
+  }
+
+  /** The person's names are also what the account and the invites of model sharing say. */
+  private namesChanged(values: unknown): void {
+    if (typeof values !== 'object' || values === null) return
+    const { fullName } = values as { fullName?: unknown }
+    this.account.profileChanged(values)
+    this.modelShare.nameChanged(typeof fullName === 'string' ? fullName : '')
   }
 
   /**
@@ -874,6 +907,7 @@ export class RuntimeHub {
     this.stopKeyInUse()
     this.modelShare.dispose()
     this.sharedProviders.dispose()
+    this.account.dispose()
     this.stopNotingProviderConfigs()
     this.connections.dispose(code)
   }

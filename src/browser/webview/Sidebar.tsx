@@ -46,6 +46,7 @@ import {
   type SidebarSection,
 } from './sessionListView'
 import { buildPinnedFirstView, sidebarRowOrder, withFamilyActivity } from './sessionPinning'
+import { AccountRow } from './account/AccountRow'
 import { AppUpdateBar } from './AppUpdateBar'
 import type { RuntimeConnection } from '../runtimeClient/RuntimeConnection'
 import { SESSION_PAGE_SIZE } from './sessionListPaging'
@@ -828,7 +829,10 @@ export function Sidebar({
           <AppUpdateBar runtimeConnection={runtimeConnection} variant="rail" />
         </div>
       ) : (
-        <AppUpdateBar runtimeConnection={runtimeConnection} variant="bar" />
+        <>
+          <AppUpdateBar runtimeConnection={runtimeConnection} variant="bar" />
+          <AccountRow />
+        </>
       )}
     </aside>
   )

@@ -5,6 +5,7 @@
  * can connect, and everything else about it can still be seen and changed.
  */
 import type { RuntimeContext } from '../../runtimeHub/types'
+import { accountName } from '../../account/accountProtocol'
 import { createBridgeRoute, type BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
 import type { SocketSurface } from '../../runtimeTransport'
 import { withModelProviders } from '../../../models/drivers/driverTransport'
@@ -19,7 +20,7 @@ import { createRelayLink, type RelayLinkState } from './relayLink'
 import type { ModelSource } from './sharedModels'
 import { identityOf, type ShareState } from './shareState'
 import { createSharingActions } from './sharingActions'
-import { nextQuiet, sharerView, type SharerView } from './sharerView'
+import { nextQuiet, sharerView, type ProfileName, type SharerView } from './sharerView'
 import { dayEndOf, dayOf, dayStartOf, type Spending } from './spending'
 import { ShareStore, type ShareFilesOf } from './shareStore'
 import { createSharingHub, type SharingHub } from './sharingHub'
@@ -122,6 +123,8 @@ export type SharerHalfDeps = {
   onKeyLost?(): void
   /** What `view` answers is not what it answered before. */
   onView?(): void
+  /** Absent: the name is only the one given with the last new share. */
+  profileName?: ProfileName
 }
 
 /** Several changes this close together are told once. */
@@ -133,12 +136,22 @@ export type SharerHalf = SharingHub & {
   act(action: string, payload: unknown): Promise<unknown>
   view(): SharerView
   relayState(): RelayLinkState
+  nameChanged(fullName: string): void
 }
 
 export async function startSharerHalf(context: () => RuntimeContext, deps: SharerHalfDeps): Promise<SharerHalf> {
   const log = deps.log ?? (() => {})
   const keys = deps.keys ?? thisComputersKeys
   const store = await ShareStore.open(shareFilesOver(context), keys)
+  /** Follows the profile; a name that no invite could say leaves the last one. */
+  const follow = async (fullName: string): Promise<void> => {
+    const sharerName = accountName(fullName)
+    if (sharerName !== '' && sharerName !== store.state.sharerName) {
+      await store.change(state => ({ state: { ...state, sharerName }, value: null }))
+    }
+  }
+  const nameTrouble = (error: unknown): void => log(`[modelShare] the name in the profile was not followed: ${String(error)}`)
+  await deps.profileName?.read().then(follow).catch(nameTrouble)
   const send = modelPath(context)
   const hostPort = () => context().webUiBridge?.directBridge
   const costs = async (from: number, to: number) => {
@@ -245,8 +258,14 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
         return answer.by === 'person_day' ? answer.days : []
       },
       now: () => Date.now(),
+      onName: name => {
+        void deps.profileName?.read()
+          .then(fullName => (accountName(fullName) === name ? undefined : deps.profileName?.write(name)))
+          .catch(nameTrouble)
+      },
     }),
     view,
+    nameChanged: fullName => { void follow(fullName).then(changed, nameTrouble) },
     dispose() {
       stopped = true
       clearTimeout(telling)

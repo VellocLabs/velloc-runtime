@@ -470,6 +470,7 @@ export function normalizeSettings(
   if (typeof raw.modelSharing === 'boolean') out.modelSharing = raw.modelSharing
   if (raw.modelSharingNoticeRead === true) out.modelSharingNoticeRead = true
   if (typeof raw.modelSharingRelay === 'string') out.modelSharingRelay = raw.modelSharingRelay
+  if (typeof raw.accountService === 'string') out.accountService = raw.accountService
 
   // mods (F-25): `headless: true` opts a headless run (routine, cron,
   // remote trigger) into loading mods; `themeMods` and `backdropScope` are

@@ -469,6 +469,9 @@ export type NexusSettingsV1 = {
   /** A relay on this machine for development and tests (F-47); any other
    *  address is ignored. */
   modelSharingRelay?: string
+  /** An account service on this machine for development and tests (F-48); any
+   *  other address is ignored. */
+  accountService?: string
   /** Mods (F-25). `headless: true` lets a headless run (a routine, a cron or
    *  remote trigger) load the enabled plugins' hooks modules, which it
    *  otherwise never does — nobody is at a headless session to see a mod
