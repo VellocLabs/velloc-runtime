@@ -4,7 +4,7 @@
  * side's addresses, says its description once, and then carries whole
  * messages both ways in order. It ends when either side closes, when the way
  * between the two is lost, or when it never came about; the port says so once.
- * What was handed over before a `close` is still sent.
+ * What was handed over before a `close` is still sent, unless the way is interrupted.
  */
 import { MAX_MESSAGE_BYTES } from '../channel/limits'
 import { createPartJoiner, partsOf } from './parts'
@@ -14,8 +14,8 @@ import type { FromPeerPage, PeerRequest, ToPeerPage } from './peerWire'
 const GATHER_MS = 1_500
 /** Descriptions exchanged and both sides trying included. */
 const OPEN_MS = 20_000
-/** A way that is interrupted often comes back by itself. */
-const INTERRUPTED_MS = 8_000
+/** A way that is interrupted often comes back by itself. The runtime gives up sooner when something waits for it. */
+const INTERRUPTED_MS = 30_000
 /** For what is still to be sent when it is closed. */
 const CLOSE_MS = 5_000
 /** Bytes left to the browser's own queue at a time. */
@@ -36,6 +36,7 @@ export function servePeer(
   let channel: RTCDataChannel | null = null
   let over = false
   let closing = false
+  let interrupted = false
   let lost: ReturnType<typeof setTimeout> | undefined
   const queue: { part: Uint8Array<ArrayBuffer>; done: number }[] = []
   const join = createPartJoiner(MAX_MESSAGE_BYTES)
@@ -78,8 +79,13 @@ export function servePeer(
     peer = made
     made.addEventListener('connectionstatechange', () => {
       clearTimeout(lost)
-      if (made.connectionState === 'failed' || made.connectionState === 'closed') end()
-      else if (made.connectionState === 'disconnected') lost = setTimeout(end, INTERRUPTED_MS)
+      if (made.connectionState === 'failed' || made.connectionState === 'closed') return end()
+      if (over) return
+      interrupted = made.connectionState === 'disconnected'
+      if (interrupted) {
+        lost = setTimeout(end, INTERRUPTED_MS)
+        say({ t: 'interrupted' })
+      } else if (made.connectionState === 'connected') say({ t: 'restored' })
     })
     // Agreed on beforehand, so a channel the other side opens on its own is never listened to.
     const data = made.createDataChannel('model-share', { negotiated: true, id: 0 })
@@ -120,7 +126,7 @@ export function servePeer(
       pump()
     } else {
       closing = true
-      if (channel?.readyState !== 'open') return end()
+      if (channel?.readyState !== 'open' || interrupted) return end()
       setTimeout(end, CLOSE_MS)
       pump()
     }

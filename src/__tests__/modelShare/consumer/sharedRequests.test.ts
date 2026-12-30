@@ -96,7 +96,7 @@ describe('a request to a shared model', () => {
   it('takes few messages however many pieces the provider writes', async () => {
     await sharer.dispose()
     consumer.service.dispose()
-    sharer = await sharerRig({ relayedPartMs: 30_000 })
+    sharer = await sharerRig({ relayedPartMs: 30_000, firstWordsMs: 30_000 })
     consumer = await consumerRig(sharer)
     id = await addShared(sharer, consumer)
     const run = ask()

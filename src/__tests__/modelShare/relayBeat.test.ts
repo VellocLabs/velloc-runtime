@@ -32,16 +32,18 @@ describe('the way to the relay', () => {
     expect(link.consumer.readyState).toBe(1)
   })
 
-  it('is asked for every ten minutes while nothing is under way, and at the next beat once something is', async () => {
+  it('is asked for within a minute, then every ten minutes while nothing is under way, and at the next beat once something is', async () => {
     let isBusy = false
     watchRelay(link.consumer.surface, () => isBusy)
+    await vi.advanceTimersByTimeAsync(RELAY_BEAT_MS)
+    expect(asked).toBe(1)
     await vi.advanceTimersByTimeAsync(RELAY_IDLE_BEAT_MS - RELAY_BEAT_MS)
-    expect(asked).toBe(0)
+    expect(asked).toBe(1)
     await vi.advanceTimersByTimeAsync(2 * RELAY_BEAT_MS)
-    expect([RELAY_IDLE_BEAT_MS, asked]).toEqual([600_000, 1])
+    expect([RELAY_IDLE_BEAT_MS, asked]).toEqual([600_000, 2])
     isBusy = true
     await vi.advanceTimersByTimeAsync(RELAY_BEAT_MS)
-    expect(asked).toBe(2)
+    expect(asked).toBe(3)
   })
 
   it('is closed one beat after a question without an answer, also when idle', async () => {

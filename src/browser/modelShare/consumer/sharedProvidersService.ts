@@ -3,9 +3,9 @@
  * adding, checking, replacing and removing one, and what the last check found.
  * A provider exists once it has both a record here and an entry in the
  * settings; `onChange` runs whenever either side or a record changed.
- * Connections are made when a check or a request needs one. To sharers used
- * lately a direct one is also held while the person is there; each try at it
- * tells whether the sharer is reached, as a check does.
+ * Connections are made when a check or a request needs one, and held to sharers
+ * used lately: the relay's always, a direct one while the person is there. Each
+ * try at it tells whether the sharer is reached, as a check does.
  *
  * Every place here is this computer's, by the one key it has. A record keeps
  * which key that was: with another one the place is gone.
@@ -39,6 +39,8 @@ import { DeviceKeyError, type DeviceKey, type DeviceKeys } from '../../deviceKey
 import { statusOfFailure, statusOfOffer, statusOfRedeemRefusal, type SharedFailure } from './failures'
 import { redeemOver } from './redeem'
 import { LinkError, dialSharer, type LinkFailure } from './relayDial'
+import { createDialBudget, type DialBudget } from '../dialBudget'
+import type { LadderSteps } from './ladder'
 import { createSharerConnection, type LinkWay, type SharerConnection } from './sharerConnection'
 import { agreedPrices, type SharedProviderRecord, type SharedProviderStatus, type SharedProviderStore } from './sharedProviders'
 import {
@@ -59,6 +61,8 @@ export type SharedProvidersPorts = {
   store: SharedProviderStore
   keys: Pick<DeviceKeys, 'current' | 'obtain'>
   relay: { base: string; createSocket(url: string): SocketSurface }
+  /** Kept by whoever starts one service after the other; a new one without it. */
+  budget?: DialBudget
   /** The settings entries of shared providers, by id, with the name each has. */
   entries(): ReadonlyMap<string, string>
   writeEntry(id: string, displayName: string): Promise<void>
@@ -71,9 +75,11 @@ export type SharedProvidersPorts = {
   device?: { available(): boolean; codeFor(sharerFingerprint: string): Promise<ShareDevice | null> }
   now?(): number
   enforceBills?: boolean
-  timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number; directAnswerMs?: number; directRetryMs?: number; directIdleMs?: number; silentMs?: number; keep?: { soon: number; steps: readonly number[] } }
-  /** Calls back when a direct connection may be possible again: a network, or a page to hold it. Returns how to stop that. */
-  onWayBack?(back: () => void): () => void
+  timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number; directAnswerMs?: number; lookMs?: number; silentMs?: number; directSteps?: LadderSteps; dialSteps?: LadderSteps }
+  /** Calls back when the network is back or the computer woke; returns how to stop that. */
+  onReturn?(back: () => void): () => void
+  /** The same when a page is there that can hold a direct connection. */
+  onPageThere?(there: () => void): () => void
   /** Calls back whenever the person does something in the app; returns how to stop that. Absent: they are always there. */
   onPersonActive?(active: () => void): () => void
   log?(message: string): void
@@ -94,7 +100,8 @@ export type SharedProvidersService = {
    * `direct`: the two computers may connect directly.
    */
   add(text: string, name?: string, displayName?: string, riskAccepted?: boolean, infoAgreed?: boolean, direct?: boolean): Promise<AddOutcome>
-  check(id: string): Promise<CheckOutcome>
+  /** `pressed`: the person asked for it by hand, and not only by opening a page. */
+  check(id: string, pressed?: boolean): Promise<CheckOutcome>
   replaceInvite(id: string, text: string, name?: string, infoAgreed?: boolean): Promise<AddOutcome>
   /** The person agreed to run tools without being asked on this sharer's replies. */
   acceptAutoRun(id: string): Promise<void>
@@ -118,7 +125,7 @@ type Place = Pick<SharedProviderRecord, 'room' | 'sharerFingerprint' | 'knock' |
 const LEAVE_TIMEOUT_MS = 5_000
 /** As long as a piece of a request may take: it can wait behind one, and a timeout ends the connection for both. */
 const FORGET_INFO_TIMEOUT_MS = 60_000
-/** A direct connection is held to those whose models were used this recently. */
+/** A connection is held to those whose models were used this recently. */
 const KEEP_FOR_MS = 7 * 24 * 60 * 60_000
 const USED_STEP_MS = 60 * 60_000
 /** The browser keeps the computer awake while a direct connection is open, so none is held for a person who is away. */
@@ -181,6 +188,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   const nowMs = ports.now ?? (() => Date.now())
   const nowSeconds = (): number => Math.floor(nowMs() / 1000)
   const log = ports.log ?? (() => {})
+  const budget = ports.budget ?? createDialBudget()
   const connections = new Map<string, SharerConnection>()
   const ways = new Map<string, LinkWay>()
   const checks = new Map<string, Promise<CheckOutcome>>()
@@ -242,10 +250,12 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   }
 
   const connectionOver = (
+    { room, credentialId, knock }: Pick<SharedProviderRecord, 'room' | 'credentialId' | 'knock'>,
     read: () => SharedProviderRecord | undefined,
     onOffer: (offer: ModelShareOffer) => void,
-    held?: { onWay(way: LinkWay | null): void; keep(): boolean; onUnreached(failure: LinkFailure): void },
+    held?: { onWay(way: LinkWay | null): void; keep(): boolean; isAway(): boolean; onUnreached(failure: LinkFailure): void },
   ): SharerConnection => {
+    const place = credentialId ?? knock
     const current = (): SharedProviderRecord => {
       const record = read()
       if (!record) throw new LinkError('sharer_offline')
@@ -253,6 +263,8 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     }
     return createSharerConnection({
       dial: async () => dial(current()),
+      pace: budget.guest(room, place),
+      background: budget.background,
       identity: async () => {
         const record = current()
         const key = await keyOfPlace(record)
@@ -269,10 +281,10 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       onOffer,
       // Only a connection somebody keeps is worth it.
       ...(held ? { ...held, openDirect: () => (read()?.direct ? (ports.openDirect?.() ?? null) : null) } : {}),
-      ...(ports.timeouts?.keep !== undefined ? { keepMs: ports.timeouts.keep } : {}),
+      ...(ports.timeouts?.directSteps !== undefined ? { directMs: ports.timeouts.directSteps } : {}),
+      ...(ports.timeouts?.dialSteps !== undefined ? { dialMs: ports.timeouts.dialSteps } : {}),
       ...(ports.timeouts?.directAnswerMs !== undefined ? { directAnswerTimeoutMs: ports.timeouts.directAnswerMs } : {}),
-      ...(ports.timeouts?.directRetryMs !== undefined ? { directRetryMs: ports.timeouts.directRetryMs } : {}),
-      ...(ports.timeouts?.directIdleMs !== undefined ? { directIdleMs: ports.timeouts.directIdleMs } : {}),
+      ...(ports.timeouts?.lookMs !== undefined ? { lookMs: ports.timeouts.lookMs } : {}),
       ...(ports.timeouts?.idleMs !== undefined ? { idleMs: ports.timeouts.idleMs } : {}),
       ...(ports.timeouts?.offerMs !== undefined ? { offerTimeoutMs: ports.timeouts.offerMs } : {}),
       ...(ports.timeouts?.aliveMs !== undefined ? { aliveMs: ports.timeouts.aliveMs } : {}),
@@ -284,12 +296,12 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
 
   const isKept = (id: string): boolean => {
     const record = store.get(id)
-    return record !== undefined && record.direct && record.credentialId !== null && record.usedAt !== null &&
-      nowMs() - record.usedAt < KEEP_FOR_MS && !NOT_KEPT.includes(record.status) &&
-      ports.entries().has(id) && !isAway() && !!ports.openDirect?.()
+    return record !== undefined && record.credentialId !== null && record.usedAt !== null &&
+      nowMs() - record.usedAt < KEEP_FOR_MS && !NOT_KEPT.includes(record.status) && ports.entries().has(id)
   }
-  const holdAll = (): void => {
-    for (const { id } of present()) if (isKept(id)) connection(id).hold()
+  const holdAll = (returned = false): void => {
+    if (isAway()) return
+    for (const { id } of present()) if (isKept(id)) connection(id).hold(returned)
   }
   const used = (id: string): void => {
     const record = store.get(id)
@@ -300,7 +312,9 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     if (disposed) throw new LinkError('sharer_offline')
     let made = connections.get(id)
     if (!made) {
-      made = connectionOver(() => store.get(id), offer => {
+      const place = store.get(id)
+      if (!place) throw new LinkError('sharer_offline')
+      made = connectionOver(place, () => store.get(id), offer => {
         note(id, {
           offer,
           prices: agreedPrices(store.get(id)?.prices ?? {}, offer),
@@ -319,6 +333,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
           ports.onChange()
         },
         keep: () => isKept(id),
+        isAway,
         onUnreached: failure => noteFailure(id, failure),
       })
       connections.set(id, made)
@@ -338,9 +353,11 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
    * Takes the place and puts it into the record. A lost answer is found again by asking once more: the key is the same.
    * `asks`: what the person agreed to tell. Nothing of it leaves unless all of it is there; a country the relay cannot tell goes as unknown.
    */
-  const redeem = async (id: string, place: Place, name: string | undefined, asks: readonly ShareAsk[]): Promise<Redeemed> => {
+  const redeem = async (id: string, place: Place, name: string | undefined, asks: readonly ShareAsk[], pressed: boolean): Promise<Redeemed> => {
     const record = store.get(id)
     if (!record) return { ok: false, failure: 'sharer_offline' }
+    const pace = budget.guest(place.room, place.knock)
+    let isPaired = false
     // The word that this computer left would end the place it is about to get back.
     await leaves.get(place.sharerFingerprint)
     const said: Record<string, unknown> = {
@@ -350,7 +367,14 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     const fromRelay = asks.some(ask => ask === 'country' || ask === 'ip')
     try {
       const key = await withKey(keys.obtain())
-      const socket = await dial(place, fromRelay ? where => Object.assign(said, whereFrom(where)) : undefined)
+      const held = pace.held(pressed)
+      if (held) return { ok: false, failure: held }
+      const socket = await dial(place, fromRelay ? where => Object.assign(said, whereFrom(where)) : undefined).catch((error: unknown) => {
+        if (error instanceof LinkError) pace.failed(error.failure, false, error.ofPlace)
+        else pace.failed('sharer_offline', false)
+        throw error
+      })
+      isPaired = true
       const info = readShareInfo(said, asks)
       if (!isComplete(info, asks)) {
         socket.close(1000)
@@ -368,6 +392,9 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       // Busy is no answer to the invite: it is asked again later, as if the sharer were not there.
       if (!reply.ok) return { ok: false, failure: reply.refusal === 'busy' ? 'sharer_offline' : reply.refusal }
       const { redeemCode: _spent, ...reached } = place
+      // What failed with the place before says nothing about this one, which can have the same credential.
+      pace.stood()
+      budget.guest(place.room, reply.credentialId).stood()
       drop(id)
       await store.update(id, {
         ...reached,
@@ -386,16 +413,17 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       })
       return { ok: true, status: 'online' }
     } catch (error) {
-      if (error instanceof LinkError) return { ok: false, failure: error.failure }
-      throw error
+      if (!(error instanceof LinkError)) throw error
+      if (isPaired) pace.failed(error.failure, true)
+      return { ok: false, failure: error.failure }
     }
   }
 
-  const redeemWaiting = async (record: SharedProviderRecord): Promise<Redeemed> => {
+  const redeemWaiting = async (record: SharedProviderRecord, pressed: boolean): Promise<Redeemed> => {
     const waiting = record.waiting!
     const { room, sharerFingerprint, knock, inviteId } = record
     const place = { room, sharerFingerprint, knock, inviteId, redeemCode: waiting.redeemCode }
-    const redeemed = await redeem(record.id, place, waiting.name, record.told)
+    const redeemed = await redeem(record.id, place, waiting.name, record.told, pressed)
     if (redeemed.ok) return redeemed
     const { failure } = redeemed
     const lapsed = nowSeconds() > waiting.useBy && (isUnreached(failure) || failure === 'invite_invalid')
@@ -416,9 +444,9 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
 
   // ---- checking ------------------------------------------------------------------
 
-  /** Asks for the offer; a connection found dead, or a direct one that was lost, is replaced once. */
-  const readOffer = async (id: string): Promise<void> => {
-    for (let last = false; ; last = true) {
+  /** Asks for the offer; a connection found dead is replaced: the direct one, then the relay's. */
+  const readOffer = async (id: string, pressed: boolean): Promise<void> => {
+    for (let replaced = 0; ; replaced += 1) {
       let sure = true
       try {
         await connection(id).use(async (live, made) => {
@@ -430,12 +458,12 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
           } catch (error) {
             throw new LinkError(live.failureOf(error))
           }
-        })
+        }, pressed)
         return
       } catch (error) {
         const failure = error instanceof LinkError ? error.failure : 'sharer_offline'
         if (!(error instanceof LinkError)) log(`[sharedProviders] a check failed: ${String(error)}`)
-        if (failure === 'sharer_offline' && !sure && !last) continue
+        if (failure === 'sharer_offline' && !sure && replaced < 2) continue
         return noteFailure(id, failure)
       }
     }
@@ -479,30 +507,30 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     return running
   }
 
-  const runCheck = async (id: string): Promise<CheckOutcome> => {
+  const runCheck = async (id: string, pressed: boolean): Promise<CheckOutcome> => {
     keyless.delete(id)
-    const { status } = await runCheckNow(id)
+    const { status } = await runCheckNow(id, pressed)
     return { status: keyless.delete(id) ? 'key_locked' : status }
   }
-  const runCheckNow = async (id: string): Promise<CheckOutcome> => {
+  const runCheckNow = async (id: string, pressed: boolean): Promise<CheckOutcome> => {
     const record = store.get(id)
     if (record?.waiting) {
       const redeemed = await inTurn(async () => {
         const now = store.get(id)
-        return now?.waiting ? redeemWaiting(now) : null
+        return now?.waiting ? redeemWaiting(now, pressed) : null
       })
       if (redeemed && !redeemed.ok) return { status: store.get(id)?.status ?? 'waiting' }
     }
-    if (store.get(id)) await readOffer(id)
+    if (store.get(id)) await readOffer(id, pressed)
     if (!['offline', 'relay_unreachable'].includes(store.get(id)?.status ?? 'offline')) await tellToForget(id)
     return { status: store.get(id)?.status ?? 'stopped' }
   }
 
-  const check = (id: string): Promise<CheckOutcome> => {
+  const check = (id: string, pressed = false): Promise<CheckOutcome> => {
     if (disposed || !store.get(id)) return Promise.reject(wireError('not_found', `no shared provider '${id}'`))
     let running = checks.get(id)
     if (!running) {
-      running = runCheck(id).finally(() => {
+      running = runCheck(id, pressed).finally(() => {
         checks.delete(id)
         ports.onChange()
       })
@@ -606,7 +634,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     }
     const record = store.get(id)!
     if (record.waiting) {
-      const redeemed = await redeemWaiting(record)
+      const redeemed = await redeemWaiting(record, true)
       if (!redeemed.ok && redeemed.failure !== 'sharer_offline') {
         const now = store.get(id)
         // A left-over record may hold the place already.
@@ -633,7 +661,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     if (needsAgreement(asks) && !infoAgreed) return { ok: false, refusal: 'info_not_agreed' }
     const named = nameFor(invite, name)
     if (!named) return { ok: false, refusal: 'name_needed' }
-    const redeemed = await redeem(id, place, named.name, asks)
+    const redeemed = await redeem(id, place, named.name, asks, true)
     if (!redeemed.ok) return { ok: false, refusal: refusalOf(redeemed.failure) }
     // The old place would count toward the sharer's people for good.
     if (record.credentialId !== null && store.get(id)?.credentialId !== record.credentialId) {
@@ -647,14 +675,14 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   const withModels = async (work: Promise<AddOutcome>): Promise<AddOutcome> => {
     const outcome = await work
     if (!outcome.ok || disposed || store.get(outcome.id)?.credentialId === null) return outcome
-    const { status } = await check(outcome.id)
+    const { status } = await check(outcome.id, true)
     return { ...outcome, status }
   }
 
   const sayLeft = async (record: SharedProviderRecord): Promise<void> => {
-    const last = connectionOver(() => record, () => undefined)
+    const last = connectionOver(record, () => record, () => undefined)
     try {
-      await last.use(live => live.request(MODEL_SHARE_LEAVE_ACTION, null, { timeoutMs: LEAVE_TIMEOUT_MS }))
+      await last.use(live => live.request(MODEL_SHARE_LEAVE_ACTION, null, { timeoutMs: LEAVE_TIMEOUT_MS }), true)
     } catch {
       // The sharer still sees this device until they remove it.
     } finally {
@@ -672,11 +700,12 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   // Those the sharer could not be told while this ran last.
   for (const { id } of store.all()) void tellToForget(id)
   holdAll()
-  const stopWayBack = ports.onWayBack?.(holdAll)
+  const stopReturns = ports.onReturn?.(() => holdAll(true))
+  const stopPages = ports.onPageThere?.(() => holdAll())
   const stopActive = ports.onPersonActive?.(() => {
     const wasAway = isAway()
     activeAt = nowMs()
-    if (wasAway) holdAll()
+    if (wasAway) holdAll(true)
   })
 
   return {
@@ -750,7 +779,8 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     dispose() {
       disposed = true
       bills.dispose()
-      stopWayBack?.()
+      stopReturns?.()
+      stopPages?.()
       stopActive?.()
       for (const made of connections.values()) made.close()
       connections.clear()

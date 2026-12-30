@@ -42,6 +42,7 @@ import {
   type SharingProblem,
 } from './modelSharingState'
 import type { ModelUser } from './sharer/modelUsers'
+import type { DialBudget } from './dialBudget'
 import type { ProfileName, SharerView } from './sharer/sharerView'
 import { sayModelUsers } from './usersToHost'
 
@@ -353,6 +354,8 @@ export function registerModelShareGate(
     profileName?: ProfileName
   },
 ): ModelShareGate {
+  /** Outlives a half that stops and starts again. */
+  let budget: DialBudget | undefined
   const gate = createModelShareGate({
     ...deps,
     onState: () => {
@@ -360,14 +363,15 @@ export function registerModelShareGate(
       sayModelUsers(gate.users)
     },
     start: async (changed, lost) => {
-      const { startSharerHalf } = await import('./sharer/sharerHalf')
+      const [{ startSharerHalf }, { createDialBudget }] = await Promise.all([import('./sharer/sharerHalf'), import('./dialBudget')])
+      budget ??= createDialBudget()
       return startSharerHalf(() => deps.context(), {
         runtimeVersion: deps.runtimeVersion,
         onView: changed,
         onKeyLost: lost,
         ...(deps.profileName ? { profileName: deps.profileName } : {}),
         ...(deps.createSocket
-          ? { relay: { base: relayBaseFrom(await deps.relayOverride?.()), createSocket: deps.createSocket } }
+          ? { relay: { base: relayBaseFrom(await deps.relayOverride?.()), createSocket: deps.createSocket, pace: budget.control } }
           : {}),
         ...(deps.log ? { log: deps.log } : {}),
       })

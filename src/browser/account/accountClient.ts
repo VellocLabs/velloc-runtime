@@ -79,6 +79,8 @@ export type AccountClient = {
   ask(request: AccountRequest, from?: Signer): Promise<unknown>
   /** Stores the tokens of a new session. */
   keep(tokens: Tokens): Promise<void>
+  /** Since when, by `now`, the answer to a renewal is missing: the service may have replaced the token already. */
+  renewalOpenSince(): number | null
 }
 
 export function createAccountClient(
@@ -89,6 +91,7 @@ export function createAccountClient(
   /** The service's clock minus this computer's, in seconds. */
   let offset = 0
   let renewing: Promise<void> | null = null
+  let openSince: number | null = null
 
   const keyOf = async ({ account, fingerprint }: Signer): Promise<DeviceKey> => {
     const key = await slots.key(account.id)
@@ -149,9 +152,12 @@ export function createAccountClient(
     if (refresh === null) throw new AccountError('signed_out')
     const key = await keyOf(from)
     let answer: unknown
+    const askedAt = ports.now()
     try {
       answer = await signed(() => once({ method: 'POST', path: '/v1/session/renew' }, key, from.deviceId, { name: 'refresh', hash: refresh }))
+      openSince = null
     } catch (error) {
+      openSince = error instanceof AccountError && error.code === 'unreachable' ? (openSince ?? askedAt) : null
       // Another profile of this computer was first: the refused token is not the one that counts.
       const now = await hashOf('refresh')
       if (now === refresh) throw error
@@ -195,7 +201,9 @@ export function createAccountClient(
         }
       }
     },
+    renewalOpenSince: () => openSince,
     async keep({ accessToken, refreshToken }) {
+      openSince = null
       await tokens.set('refresh', refreshToken)
       await tokens.set('access', accessToken)
     },

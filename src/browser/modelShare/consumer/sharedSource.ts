@@ -21,6 +21,7 @@
 import type { SharedModelExchange, SharedModelSource } from '../../../models/drivers/sharedModelStream'
 import type { RequestBases } from '../delta/requestBases'
 import { requestBase } from '../delta/requestDelta'
+import { noteSharingUsed } from '../sharingUse'
 import { MODEL_SHARE_SIGN_ACTION, MODEL_SHARE_STREAM_CANCEL_ACTION } from '../wire'
 import type { BilledRequest, BillKeeper } from './billKeeper'
 import { failureEvent, type SharedFailure } from './failures'
@@ -111,6 +112,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       expected += 1
       // One that carries nothing is no sign that the reply goes on.
       if (part.done || part.chunks.length > 0) expect()
+      noteSharingUsed()
       isWhole = part.done
       exchange.answered()
       let failed: Ending = null
@@ -252,6 +254,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       if (!billed) return finish({ failure: 'bill_disputed' })
       const outgoing: BilledOutgoing = { person: record.credentialId, row, request, whole, id: billed.id, providerId, billed }
 
+      noteSharingUsed()
       for (let reconnects = 0; ; reconnects += 1) {
         let ending: Ending | 'not_started' | 'interrupted'
         try {

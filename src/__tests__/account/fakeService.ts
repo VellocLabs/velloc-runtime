@@ -6,6 +6,7 @@ import { AccountError, type HttpAnswer, type TokenName, type TokenState, type To
 import { proofMessage, sha256Text } from '../../browser/account/accountProtocol'
 import type { AccountPorts } from '../../browser/account/accountService'
 import { startAccountService, type AccountService, type Opener } from '../../browser/account/accountService'
+import { onSharingUsed, sharingUsedAt } from '../../browser/modelShare/sharingUse'
 import type { StateFiles } from '../../browser/modelShare/stateFiles'
 import type { AccountProvider, AccountState } from '../../browser/account/accountState'
 import type { ProfileNames } from '../../browser/account/profileNames'
@@ -273,6 +274,8 @@ export function computer(service: FakeService, names: ProfileNames = { fullName:
           for (const name of [...files.keys()]) if (name.startsWith(`${keyId}/`)) files.delete(name)
         },
         hasShares: async () => pc.sharing,
+        sharingUsedAt,
+        onSharingUsed,
         profile: { read: async () => ({ ...pc.names }), write: async patch => {
           if (pc.settingsBusy) throw new Error('busy')
           Object.assign(pc.names, patch)

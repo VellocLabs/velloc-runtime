@@ -4,6 +4,7 @@
  * CONNECTING until the two computers reached each other, then `open` fires;
  * `close` fires once, with code 1006 unless this side closed. `description`
  * is for the other side, whose own is given to `accept` when this side began.
+ * `interrupted` and `restored` fire while it is open: `giveUpWhenAwaited`.
  *
  * Security: that it opened proves nothing about who is there. The channel's
  * handshake runs over it like over the relay.
@@ -65,6 +66,7 @@ export function openDirect(
     else if (message.t === 'data') emit('message', { data: message.data })
     else if (message.t === 'sent') unsent -= message.bytes
     else if (message.t === 'closed') finish()
+    else if (message.t === 'interrupted' || message.t === 'restored') emit(message.t, {})
     else if (readyState === CONNECTING) {
       readyState = OPEN
       emit('open', {})
@@ -123,6 +125,23 @@ export function whenOpen(socket: SocketSurface): Promise<void> {
     socket.addEventListener('open', () => resolve())
     socket.addEventListener('close', () => reject(new Error('no direct connection')))
   })
+}
+
+/** An interruption is waited out this long while something is under way. */
+const AWAITED_MS = 8_000
+
+/** Closes a direct connection that is interrupted for `AWAITED_MS` while `isAwaited`: what waits for it can go another way. */
+export function giveUpWhenAwaited(socket: SocketSurface, isAwaited: () => boolean): void {
+  let timer: ReturnType<typeof setInterval> | undefined
+  const listen = (type: string, listener: () => void): void =>
+    (socket as unknown as EventTarget).addEventListener(type, listener)
+  listen('interrupted', () => {
+    clearInterval(timer)
+    timer = setInterval(() => {
+      if (isAwaited()) socket.close(1000)
+    }, AWAITED_MS)
+  })
+  for (const over of ['restored', 'close']) listen(over, () => clearInterval(timer))
 }
 
 /** The side that begins: how to reach the other one once descriptions can be exchanged. Null when this runtime cannot. */

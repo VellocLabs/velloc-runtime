@@ -178,6 +178,20 @@ const DOTS: Record<SharingStatus['tone'], string> = {
   error: 'bg-destructive',
 }
 
+/** A press that dials rests this long: more of them reach nobody sooner. */
+const RETRY_REST_MS = 5_000
+
+/** True from a call of the second for `ms`. */
+function useRest(ms: number): [boolean, () => void] {
+  const [resting, setResting] = useState(false)
+  useEffect(() => {
+    if (!resting) return
+    const timer = setTimeout(() => setResting(false), ms)
+    return () => clearTimeout(timer)
+  }, [resting, ms])
+  return [resting, () => setResting(true)]
+}
+
 /** Whether sharing goes on with the window closed; null until known. */
 function useRunsInBackground(transport: BrowserBridgeTransport): boolean | null {
   const [runs, setRuns] = useState<boolean | null>(null)
@@ -209,6 +223,7 @@ function StatusLines({
 }) {
   const t = useT()
   const retry = useSharingAct(conn)
+  const [isRetryResting, restRetry] = useRest(RETRY_REST_MS)
   const [startingOver, setStartingOver] = useState(false)
   useEffect(() => {
     if (!state.on) setStartingOver(false)
@@ -219,8 +234,8 @@ function StatusLines({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const spoken = useMemo(() => status.text, [status.spoken])
 
-  const next = (key: Parameters<typeof t>[0], run: () => void, testId: string) => (
-    <Button variant="outline" size="xs" onClick={run} data-testid={testId}>
+  const next = (key: Parameters<typeof t>[0], run: () => void, testId: string, disabled = false) => (
+    <Button variant="outline" size="xs" disabled={disabled} onClick={run} data-testid={testId}>
       {t(key)}
     </Button>
   )
@@ -235,7 +250,10 @@ function StatusLines({
     status.kind === 'relay' ? (
       <>
         {t('modelSharing.relayUnreachableDetail')}
-        {next('modelSharing.retryNow', () => void retry.act('retryRelay'), 'model-sharing-retry')}
+        {next('modelSharing.retryNow', () => {
+          restRetry()
+          void retry.act('retryRelay')
+        }, 'model-sharing-retry', isRetryResting)}
         {next('modelSharing.openNetwork', () => onOpenSettings('network'), 'model-sharing-open-network')}
       </>
     ) : status.kind === 'problem' || status.kind === 'failed' ? null

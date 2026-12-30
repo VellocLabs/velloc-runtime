@@ -21,7 +21,7 @@ class Dialled {
   }
   open() { this.readyState = 1; this.fire('open') }
   say(message: unknown) { this.fire('message', { data: typeof message === 'string' ? message : JSON.stringify(message) }) }
-  end(code: number) { this.readyState = 3; this.fire('close', { code }) }
+  end(code: number, reason = '') { this.readyState = 3; this.fire('close', { code, reason }) }
 }
 
 const TOKEN = mint(32)
@@ -35,7 +35,7 @@ beforeEach(async () => {
   dialled = []
   accepted = []
   link = createRelayLink({
-    base: 'ws://relay', hostToken: TOKEN, random: () => 1,
+    base: 'ws://relay', hostToken: TOKEN, random: () => 0.5,
     createSocket: url => {
       const socket = new Dialled(url)
       dialled.push(socket)
@@ -109,9 +109,16 @@ describe('the control connection', () => {
   it('gives up after being refused three times in a row', () => {
     for (let i = 0; i < 3; i += 1) {
       dialled[i]!.end(4401)
-      vi.advanceTimersByTime(30_000)
+      vi.advanceTimersByTime(5_000)
     }
+    vi.advanceTimersByTime(600_000)
     expect([link.state, dialled.length]).toEqual(['refused', 3])
+    // Asked by hand, it is tried once more, and one more refusal is enough.
+    link.retry()
+    expect([link.state, dialled.length]).toEqual(['connecting', 4])
+    dialled[3]!.end(4401)
+    vi.advanceTimersByTime(600_000)
+    expect([link.state, dialled.length]).toEqual(['refused', 4])
   })
 
   it('is dialled at once when asked, also after it was given up, and only while there is none', () => {

@@ -12,12 +12,12 @@ export const RELAY_PING = 'ping'
 export const RELAY_PONG = 'pong'
 
 /**
- * Asks until the socket closes: every `RELAY_BEAT_MS` while `isBusy`, else every
- * `RELAY_IDLE_BEAT_MS`. Closes it when an answer has not come one beat later.
+ * Asks until the socket closes: once after the first `RELAY_BEAT_MS`, as the relay takes only a
+ * connection that has asked before for dead; then as often while `isBusy`, else every `RELAY_IDLE_BEAT_MS`. Closes it when an answer has not come one beat later.
  */
 export function watchRelay(socket: SocketSurface, isBusy: () => boolean): void {
   let isAnswered = true
-  let quietMs = 0
+  let quietMs = RELAY_IDLE_BEAT_MS
   const onMessage = (event: MessageEvent): void => {
     if (event.data === RELAY_PONG) isAnswered = true
   }

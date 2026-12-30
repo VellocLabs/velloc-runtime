@@ -14,6 +14,7 @@ import {
   revoke,
   type ShareDraft,
 } from '../../../browser/modelShare/sharer/people'
+import { onSharingUsed } from '../../../browser/modelShare/sharingUse'
 import { createSharingHub, type SharingHub } from '../../../browser/modelShare/sharer/sharingHub'
 import type { SharedModel, ShareInvite } from '../../../browser/modelShare/sharer/shareState'
 import type { KnockHashes } from '../../../browser/modelShare/sharer/relayLink'
@@ -63,6 +64,7 @@ const start = (): SharingHub => {
     now: () => clock,
     onKnocks: hashes => knocks.push(hashes),
     redeemTimeoutMs: 200,
+    accountWaitMs: 50,
     onSignFailed: () => { unsigned += 1 },
     models,
     send: () => provider.via,
@@ -198,6 +200,17 @@ describe('redeeming over a connection', () => {
     const person = await join()
     expect(await redeem(person.row, person.device)).toMatchObject({ ok: true, credentialId: person.id })
     expect(await redeem(person.row, await newDeviceKey())).toEqual({ ok: false, refusal: 'no_places_left' })
+  })
+
+  it('lets nobody in when the account turns out to be over on this computer, and goes on when it does not answer', async () => {
+    const [row, device] = [await invite(), await newDeviceKey()]
+    let stop = onSharingUsed(async () => false)
+    expect(await redeem(row, device)).toEqual({ ok: false, refusal: 'busy' })
+    expect(hub.state().credentials).toEqual([])
+    stop()
+    stop = onSharingUsed(() => new Promise(() => undefined))
+    expect(await redeem(row, device)).toMatchObject({ ok: true })
+    stop()
   })
 
   it('refuses something that is not a request', async () => {
@@ -437,6 +450,10 @@ describe('the offer', () => {
     await hub.change(state => setPaused(state, ada.id, true))
     await until(() => expect(lastOffer(adaClient)).toMatchObject({ paused: true }))
     expect(lastOffer(bobClient)).toMatchObject({ paused: false })
+    // Each message counts at the relay: nothing is sent to whom nothing changed, and nothing twice.
+    await hub.change(state => ({ ok: true, state: { ...state }, value: null }))
+    await quiet()
+    expect([adaClient.offers().length, bobClient.offers().length]).toEqual([2, 1])
     expect(JSON.stringify(bobClient.frames)).not.toContain(ada.id)
   })
 

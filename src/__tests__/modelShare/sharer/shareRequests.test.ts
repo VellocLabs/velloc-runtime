@@ -17,6 +17,7 @@ import {
   sourceOf as models, at, credential, facts, fakeProvider, freshState, mint, must, shared, sharedModel, midnightAfter, setPaused, textDelta, usageDelta, NOW, type FakeProvider,
 } from './fixtures'
 import type { ModelSource, SharableModel } from '../../../browser/modelShare/sharer/sharedModels'
+import { sharingUsedAt } from '../../../browser/modelShare/sharingUse'
 import type { ModelShareChunk, ModelShareReplyPart, ModelShareStreamStartReply } from '../../../browser/modelShare/wire'
 import { routeTermsOf } from '../../../models/drivers/routeTerms'
 import { isExemptFromMasking } from '../../../models/masking/maskingExemption'
@@ -317,6 +318,32 @@ describe('the parts of a reply', () => {
     await until(() => expect(partsOf(id)).toHaveLength(1))
     expect(Date.now() - began).toBeGreaterThanOrEqual(95)
     expect(partsOf(id)[0]).toEqual({ id, seq: 0, chunks: [textDelta('One'), textDelta('Two')], done: false })
+  })
+
+  it('begin soon through the relay with the first thinking and the first text, and with nothing else', async () => {
+    world = await setUp({ relayed: true, limits: { firstWordsMs: 60 } })
+    const id = await started()
+    const { push } = world.provider.calls[0]!
+    const thinking = (text: string): object => ({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: text } })
+    push([{ type: 'message_start', message: {} }])
+    await quiet(100)
+    expect(partsOf(id)).toEqual([])
+    push([thinking('Well')])
+    await until(() => expect(partsOf(id)).toHaveLength(1))
+    push([thinking(' then')])
+    await quiet(100)
+    expect(partsOf(id)).toHaveLength(1)
+    push([textDelta('One')])
+    await until(() => expect(partsOf(id)).toHaveLength(2))
+    push([textDelta('Two')])
+    await quiet(100)
+    expect(partsOf(id)).toHaveLength(2)
+    push([usageDelta(10, 1)], true)
+    const before = sharingUsedAt()
+    await wholeOf(id)
+    expect(partsOf(id)).toHaveLength(3)
+    // A long reply is use all along, not only when it begins.
+    expect(sharingUsedAt()).toBeGreaterThan(before)
   })
 
   it('do not wait through the relay once no more is kept', async () => {

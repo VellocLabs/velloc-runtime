@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { bytesToBase64 } from '../../browser/bridge/nativePrimitives'
 import { ATTEMPT_MS, PICTURE_MAX_BYTES, type AccountDevice } from '../../browser/account/accountState'
 import { UNDER_WAY_MS } from '../../browser/account/accountKeys'
-import { CHECK_EVERY_MS } from '../../browser/account/accountService'
+import { ASK_EVERY_MS, CHECK_EVERY_MS } from '../../browser/account/accountService'
+import { fakeHours } from '../modelShare/hours'
 import { computer, fakeService, ORIGIN, PNG, type Computer, type FakeService } from './fakeService'
 
 let service: FakeService
@@ -286,7 +287,8 @@ describe('staying signed in', () => {
     await pc.act('refresh')
     service.down = false
     service.seen.length = 0
-    await vi.advanceTimersByTimeAsync(60_001)
+    // Give or take a fifth.
+    await vi.advanceTimersByTimeAsync(72_001)
     vi.useRealTimers()
     await vi.waitFor(() => expect(service.seen).toContain('GET /v1/account'))
   })
@@ -308,12 +310,13 @@ describe('staying signed in', () => {
   })
 
   it('asks for the account again by itself', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const hours = fakeHours()
+    onTestFinished(() => hours.end())
     await pc.act('refresh')
     service.devices[0].signedIn = false
-    await vi.advanceTimersByTimeAsync(CHECK_EVERY_MS + 1)
-    vi.useRealTimers()
-    await vi.waitFor(() => expect(pc.state().account).toBeNull())
+    // Give or take a fifth, at the next look.
+    await hours.pass(ASK_EVERY_MS * 1.2 + CHECK_EVERY_MS)
+    expect(pc.state().account).toBeNull()
   })
 
   it('says that the key store is locked, not that something went wrong', async () => {

@@ -18,6 +18,9 @@ export type FromPeerPage =
   /** This side's description, for the other one. */
   | { t: 'description'; sdp: string }
   | { t: 'open' }
+  /** The way between the two is interrupted, or there again. */
+  | { t: 'interrupted' }
+  | { t: 'restored' }
   | { t: 'data'; data: ArrayBuffer }
   /** That many bytes given to `data` have left the page's own queue. */
   | { t: 'sent'; bytes: number }

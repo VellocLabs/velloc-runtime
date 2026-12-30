@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { viewOf } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import { deleteShare, invitedBy, replaceDevice, revoke } from '../../../browser/modelShare/sharer/people'
@@ -7,7 +7,8 @@ import { quiet, until } from '../channel/harness'
 import { DAY, setPaused, storedJson } from '../sharer/fixtures'
 import { DeviceKeyError } from '../../../browser/deviceKey/deviceKey'
 import { memoryDeviceKeys } from '../../deviceKey/memoryKeys'
-import { MODEL_ROW, RELAY_BASE, addShared, consumerRig, sharerRig, type ConsumerRig, type SharerRig } from './rig'
+import { createDialBudget } from '../../../browser/modelShare/dialBudget'
+import { MODEL_ROW, RELAY_BASE, addShared, consumerRig, later, sharerRig, type ConsumerRig, type SharerRig } from './rig'
 
 let sharer: SharerRig
 let consumer: ConsumerRig
@@ -17,6 +18,7 @@ beforeEach(async () => {
   consumer = await consumerRig(sharer)
 })
 afterEach(async () => {
+  vi.restoreAllMocks()
   consumer.service.dispose()
   await sharer.dispose()
 })
@@ -147,13 +149,14 @@ describe('adding a provider from an invite', () => {
 
       it('by a check', async () => {
         const { rig, id, deleted } = await takenBackWhileAway()
-        await rig.service.check(id)
+        await rig.service.check(id, true)
         await deleted()
         rig.service.dispose()
       })
 
       it('by a request, which goes on', async () => {
         const { rig, id, deleted } = await takenBackWhileAway()
+        later(60_000)
         const abort = new AbortController()
         const failed: unknown[] = []
         const ended = rig.service.source.run({ providerId: id, model: MODEL_ROW, messages: [{ role: 'user', content: 'Hi' }] }, MODEL_ROW, {
@@ -183,7 +186,7 @@ describe('adding a provider from an invite', () => {
       const added = await rig.service.add((await sharer.invite({ asks: ['device'] })).link, 'Ada', undefined, true, true)
       if (!added.ok) throw new Error(added.refusal)
       sharer.relay.sharerThere = true
-      await rig.service.check(added.id)
+      await rig.service.check(added.id, true)
       expect(held()[0]!.device).toEqual(code)
       rig.service.dispose()
     })
@@ -297,7 +300,7 @@ describe('a sharer who is not there', () => {
     expect(only().waiting).toEqual({ redeemCode: row.redeemCode, useBy: row.useBy, several: false })
     expect(only().deviceKey).toBeNull()
     sharer.relay.sharerThere = true
-    expect(await consumer.service.check(only().id)).toEqual({ status: 'online' })
+    expect(await consumer.service.check(only().id, true)).toEqual({ status: 'online' })
     expect(only()).toMatchObject({ waiting: null, deviceKey: consumer.keys.key!.publicText })
   })
 
@@ -341,6 +344,7 @@ describe('a sharer who is not there', () => {
     expect(await shaky.service.add(link)).toEqual({ ok: false, refusal: 'relay_unreachable' })
     expect(shaky.store.all()).toHaveLength(1)
     sharer.relay.up = saving = true
+    later(5_000)
     expect(await shaky.service.add(link)).toMatchObject({ ok: true, status: 'online' })
     expect(sharer.hub.state().credentials).toHaveLength(1)
     shaky.service.dispose()
@@ -407,9 +411,11 @@ describe('a sharer who is not there', () => {
     sharer.relay.sharerThere = false
     expect(await fresh.service.check(id)).toEqual({ status: 'offline' })
     sharer.relay.up = false
+    later(60_000)
     expect(await fresh.service.check(id)).toEqual({ status: 'relay_unreachable' })
     expect(only().credentialId).not.toBeNull()
     sharer.relay.up = sharer.relay.sharerThere = true
+    later(60_000)
     expect(await fresh.service.check(id)).toEqual({ status: 'online' })
     fresh.service.dispose()
   })
@@ -436,7 +442,7 @@ describe('what the sharer changes', () => {
     expect(only().credentialId).not.toBeNull()
     sharer.relay.paused.clear()
     sharer.relay.sharerThere = true
-    expect(await fresh.service.check(id)).toEqual({ status: 'online' })
+    expect(await fresh.service.check(id, true)).toEqual({ status: 'online' })
     fresh.service.dispose()
   })
 
@@ -565,6 +571,21 @@ describe('removing a provider', () => {
     expect(await consumer.service.add(link)).toMatchObject({ ok: true, status: 'online' })
     expect(only().credentialId).toBe(place)
     expect(sharer.hub.state().credentials.map(({ status }) => status)).toEqual(['active'])
+  })
+
+  it('has the place it got back by the link answer for itself, whatever was said to it before', async () => {
+    const budget = createDialBudget()
+    const other = await consumerRig(sharer, { budget })
+    const { link } = await sharer.invite()
+    const added = await other.service.add(link)
+    if (!added.ok) throw new Error(added.refusal)
+    const { room, credentialId } = other.store.get(added.id)!
+    other.entries.delete(added.id)
+    await other.service.removed(added.id)
+    budget.guest(room, credentialId!).failed('revoked', false)
+    expect(budget.guest(room, credentialId!).held(true)).toBeNull()
+    expect(await other.service.add(link)).toMatchObject({ ok: true, status: 'online' })
+    other.service.dispose()
   })
 
   it('forgets the place at once and tells the sharer', async () => {

@@ -180,8 +180,18 @@ describe('the status line', () => {
 
   it('tries the relay again when told to', async () => {
     const { conn } = await open({ relay: 'unreachable', attention: [{ kind: 'relay' }] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => void vi.useRealTimers())
     await press('model-sharing-retry')
     expect(changes(conn)).toEqual([['retryRelay', {}]])
+    // It rests for five seconds.
+    await press('model-sharing-retry')
+    act(() => void vi.advanceTimersByTime(4_900))
+    await press('model-sharing-retry')
+    expect(changes(conn)).toHaveLength(1)
+    act(() => void vi.advanceTimersByTime(100))
+    await press('model-sharing-retry')
+    expect(changes(conn)).toHaveLength(2)
   })
 
   it('starts sharing again after it failed', async () => {

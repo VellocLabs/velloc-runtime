@@ -12,6 +12,7 @@ import { dropKeyData, keyHasShares } from '../modelShare/keyData'
 import { stateFilesOver } from '../modelShare/stateFiles'
 import { shortOsText, thisComputer } from '../modelShare/thisComputer'
 import { thisComputersKeySlots } from '../modelShare/thisComputersKeys'
+import { onSharingUsed, sharingUsedAt } from '../modelShare/sharingUse'
 import { readyShareHost } from '../modelShare/waitingInvite'
 import type { RuntimeContext } from '../runtimeHub/types'
 import { AccountError, type AccountClientPorts, type TokenName, type TokenStore } from './accountClient'
@@ -138,6 +139,8 @@ export function accountPorts({ origin, context, profile, openBrowser, sharing, l
         return true
       })
     },
+    sharingUsedAt,
+    onSharingUsed,
     dropFiles: keyId => dropKeyData(context, keyId),
     profile,
     device: () => ({ name: fact(hostFacts().hostName) ?? system() ?? getProductName(), os: system() ?? getProductName() }),

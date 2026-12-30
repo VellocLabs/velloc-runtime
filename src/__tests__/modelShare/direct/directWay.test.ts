@@ -1,11 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DriverStreamEvent } from '../../../models/drivers/driverTypes'
+import type { SharedProvidersPorts } from '../../../browser/modelShare/consumer/sharedProvidersService'
 import { openDirect, reachDirectly } from '../../../browser/modelShare/direct/directSocket'
 import { revoke } from '../../../browser/modelShare/sharer/people'
 import { classifyProviderConnectivityIssue, ProviderApiError } from '../../../utils/providerConnectivity'
 import { quiet, until } from '../channel/harness'
-import { MODEL_ROW, RELAY_BASE, addShared, consumerRig, sharerRig, type ConsumerRig, type SharerRig } from '../consumer/rig'
+import { MODEL_ROW, RELAY_BASE, addShared, consumerRig, later, sharerRig, type ConsumerRig, type SharerRig } from '../consumer/rig'
 import { textDelta, usageDelta } from '../sharer/fixtures'
 import { PeerNet } from './fakePeers'
 
@@ -14,10 +15,14 @@ let sharer: SharerRig
 let consumer: ConsumerRig
 let id: string
 
-const start = async (directRetryMs = 60_000, ...steps: number[]): Promise<void> => {
+const SLOW = { soon: 60_000, steps: [60_000] }
+const TIMES = { openMs: 1000, pairMs: 1000, replyMs: 1000, directSteps: SLOW, dialSteps: SLOW }
+type Steps = { soon: number; steps: number[] }
+const start = async (directSteps: Steps = SLOW, dialSteps: Steps = SLOW, more: Partial<SharedProvidersPorts> = {}): Promise<void> => {
   consumer = await consumerRig(sharer, {
     openDirect: () => reachDirectly(RELAY_BASE, net.open),
-    timeouts: { openMs: 1000, pairMs: 1000, replyMs: 1000, directRetryMs, keep: { soon: 5, steps: steps.length > 0 ? steps : [60_000] } },
+    timeouts: { ...TIMES, directSteps, dialSteps },
+    ...more,
   })
 }
 
@@ -27,6 +32,7 @@ beforeEach(async () => {
   await start()
 })
 afterEach(async () => {
+  vi.restoreAllMocks()
   consumer.service.dispose()
   await sharer.dispose()
 })
@@ -58,16 +64,16 @@ const relayLink = () => sharer.relay.links.at(-1)!
 const isDirect = () => until(() => expect(consumer.service.wayOf(id)).toBe('direct'))
 
 describe('the way between two computers', () => {
-  it('is direct before the first request, and the relay is let go', async () => {
+  it('is direct before the first request, and the relay stays without being used', async () => {
     id = await addShared(sharer, consumer)
     await isDirect()
-    await until(() => expect(relayLink().consumer.readyState).toBe(3))
     const carried = relayLink().sent.consumer.length
     await answered('Hello', 0)
     expect(consumer.service.wayOf(id)).toBe('direct')
     expect(sharer.hub.connected('direct')).toEqual([person()])
     expect(sharer.hub.wayOf(person())).toBe('direct')
-    expect(sharer.hub.connected('relay')).toEqual([])
+    expect(sharer.hub.connected('relay')).toEqual([person()])
+    expect(relayLink().consumer.readyState).toBe(1)
     expect(relayLink().sent.consumer).toHaveLength(carried)
   })
 
@@ -99,7 +105,7 @@ describe('the way between two computers', () => {
 
   it('is tried again beside the relay while that is in use, and nobody waits for it', async () => {
     net.reachable = false
-    await start(1)
+    await start({ soon: 1, steps: [1] })
     const adding = addShared(sharer, consumer)
     await until(() => expect(net.waiting).toHaveLength(1))
     net.cut()
@@ -110,8 +116,8 @@ describe('the way between two computers', () => {
     await until(() => expect(net.waiting).toHaveLength(1))
 
     relayLink().cut()
-    net.cut()
     await until(() => expect(consumer.service.wayOf(id)).toBeNull())
+    net.cut()
     await quiet(20)
     await answered('Again', 1)
     expect(consumer.service.wayOf(id)).toBe('relay')
@@ -135,8 +141,8 @@ describe('the way between two computers', () => {
     upstream.push([textDelta('Still here'), usageDelta(1, 1)], true)
     await run.ended
     expect(run.events.at(-1)?.type).toBe('finish')
-    await until(() => expect(sharer.hub.connected('relay')).toEqual([]))
     await answered('Next', 1)
+    expect(sharer.relay.links.filter(link => link.consumer.readyState === 1)).toHaveLength(1)
   })
 
   it('goes back to the relay when it is lost, and the engine asks again', async () => {
@@ -152,8 +158,10 @@ describe('the way between two computers', () => {
     const issue = classifyProviderConnectivityIssue(new ProviderApiError(last.message, { httpStatus: last.httpStatus }))
     expect(issue?.retryable).toBe(true)
     expect(consumer.store.get(id)!.status).toBe('online')
+    const dials = sharer.relay.urls.length
     await answered('Hello', 1)
     expect(consumer.service.wayOf(id)).toBe('relay')
+    expect(sharer.relay.urls).toHaveLength(dials)
   })
 })
 
@@ -161,7 +169,7 @@ it('a check whose direct connection is lost at once asks through the relay', asy
   id = await addShared(sharer, consumer)
   await until(() => expect(consumer.service.wayOf(id)).toBe('direct'))
   net.cut()
-  await until(() => expect(consumer.service.wayOf(id)).toBeNull())
+  await until(() => expect(consumer.service.wayOf(id)).toBe('relay'))
   expect(await consumer.service.check(id)).toEqual({ status: 'online' })
   expect(consumer.service.wayOf(id)).toBe('relay')
 })
@@ -186,6 +194,7 @@ it('a sharer who never answers the question leaves what the relay carries alone'
 
 describe('either side', () => {
   it('can keep to the relay: the one who uses the models', async () => {
+    await start({ soon: 5, steps: [60_000] })
     const { link } = await sharer.invite()
     const added = await consumer.service.add(link, 'Ada', undefined, true, false, false)
     if (!added.ok) throw new Error(added.refusal)
@@ -198,7 +207,7 @@ describe('either side', () => {
     const run = ask('Long')
     const upstream = await call(1)
     await consumer.service.setDirect(id, false)
-    expect(consumer.service.wayOf(id)).toBeNull()
+    expect(consumer.service.wayOf(id)).toBe('relay')
     upstream.push([textDelta('Still here'), usageDelta(1, 1)], true)
     await run.ended
     expect(run.events.at(-1)?.type).toBe('finish')
@@ -227,7 +236,7 @@ describe('a direct connection that is held', () => {
 
   it('leaves a reply alone that still comes through the relay when it is lost', async () => {
     net.reachable = false
-    await start(60_000, 20)
+    await start({ soon: 20, steps: [20] })
     id = await addShared(sharer, consumer)
     await until(() => expect(net.waiting).toHaveLength(1))
     const run = ask('Long')
@@ -254,67 +263,73 @@ describe('a direct connection that is held', () => {
     expect(consumer.service.wayOf(id)).toBe('direct')
   })
 
-  it('is tried less often each time it fails', async () => {
-    await start(60_000, 5, 1_000_000)
-    id = await addShared(sharer, consumer)
-    await isDirect()
-    sharer.relay.sharerThere = false
-    const before = sharer.relay.links.length
-    net.cut()
-    await until(() => expect(sharer.relay.links).toHaveLength(before + 1))
-    await quiet(60)
-    expect(sharer.relay.links).toHaveLength(before + 1)
-  })
-
-  it('is tried without keeping the unused connection through the relay for ever', async () => {
+  it('is tried less often each time it fails, and nothing is dialled for it', async () => {
     net.reachable = false
-    consumer.service.dispose()
-    consumer = await consumerRig(sharer, {
-      openDirect: () => reachDirectly(RELAY_BASE, net.open),
-      timeouts: { openMs: 1000, pairMs: 1000, replyMs: 1000, idleMs: 150, keep: { soon: 5, steps: [20] } },
-    })
-    id = await addShared(sharer, consumer)
-    const link = relayLink()
+    await start({ soon: 5, steps: [10, 1_000_000] })
     const failing = setInterval(() => net.cut(), 5)
     try {
-      await until(() => expect(net.requests.length).toBeGreaterThan(2))
-      await until(() => expect(link.consumer.readyState).toBe(3))
+      id = await addShared(sharer, consumer)
+      const dials = sharer.relay.urls.length
+      // Both sides' of each try.
+      await until(() => expect(net.requests).toHaveLength(4))
+      await quiet(100)
+      expect(net.requests).toHaveLength(4)
+      expect(sharer.relay.urls).toHaveLength(dials)
     } finally {
       clearInterval(failing)
     }
   })
 
-  it('is made again without a request when it is lost', async () => {
-    await start(60_000, 20)
+  it('is made again over the relay without a request or a dial when it is lost', async () => {
+    await start({ soon: 5, steps: [20] })
     id = await addShared(sharer, consumer)
     await isDirect()
-    const tried = net.requests.length
+    const [tried, dials] = [net.requests.length, sharer.relay.urls.length]
     net.cut()
     await until(() => expect(net.requests.length).toBeGreaterThan(tried))
     await isDirect()
-    await until(() => expect(sharer.hub.connected('relay')).toEqual([]))
+    expect(sharer.relay.urls).toHaveLength(dials)
     nothingAsked()
   })
 
+  it('goes on when the relay is lost, which is dialled only once it is needed', async () => {
+    await start({ soon: 5, steps: [20] }, { soon: 5, steps: [20] })
+    id = await addShared(sharer, consumer)
+    await isDirect()
+    const dials = sharer.relay.urls.length
+    relayLink().cut()
+    await until(() => expect(sharer.hub.connected('relay')).toEqual([]))
+    await answered('Hello', 0)
+    await quiet(100)
+    expect(consumer.service.wayOf(id)).toBe('direct')
+    expect(sharer.relay.urls).toHaveLength(dials)
+    net.cut()
+    await until(() => expect(sharer.relay.urls).toHaveLength(dials + 1))
+    await isDirect()
+  })
+
   it('is made again when the sharer is back', async () => {
-    await start(60_000, 20)
+    await start({ soon: 5, steps: [20] }, { soon: 5, steps: [20] })
     id = await addShared(sharer, consumer)
     await isDirect()
     sharer.relay.sharerThere = false
+    for (const link of sharer.relay.links) link.cut()
+    await until(() => expect(sharer.hub.connected('relay')).toEqual([]))
     net.cut()
     await until(() => expect(consumer.store.get(id)!.status).toBe('offline'))
     sharer.relay.sharerThere = true
+    later(60_000)
     await isDirect()
     expect(consumer.store.get(id)!.status).toBe('online')
     nothingAsked()
   })
 
-  it('is there once a page can hold it, and at once when the network is back', async () => {
+  it('is there once a page can hold it, and soon when the network is back', async () => {
     id = await addShared(sharer, consumer)
     await isDirect()
     consumer.service.dispose()
     await until(() => expect(sharer.hub.connected()).toEqual([]))
-    let back = (): void => undefined
+    let [there, back] = [(): void => undefined, (): void => undefined]
     let page = false
     const { store, entries, keys } = consumer
     consumer = {
@@ -323,31 +338,41 @@ describe('a direct connection that is held', () => {
         entries: () => entries,
         keys,
         openDirect: () => (page ? reachDirectly(RELAY_BASE, net.open) : null),
-        timeouts: { openMs: 1000, pairMs: 1000, replyMs: 1000, keep: { soon: 5, steps: [60_000] } },
-        onWayBack: heard => {
+        timeouts: { ...TIMES, directSteps: { soon: 5, steps: [60_000] } },
+        onPageThere: heard => {
+          there = heard
+          return () => undefined
+        },
+        onReturn: heard => {
           back = heard
           return () => undefined
         },
       })),
       store,
     }
-    await quiet(20)
-    expect(consumer.service.wayOf(id)).toBeNull()
+    await until(() => expect(consumer.service.wayOf(id)).toBe('relay'))
     page = true
-    back()
+    there()
     await isDirect()
+    net.reachable = false
     net.cut()
-    await until(() => expect(consumer.service.wayOf(id)).toBeNull())
+    await until(() => expect(consumer.service.wayOf(id)).toBe('relay'))
+    await until(() => expect(net.waiting).toHaveLength(1))
+    net.cut()
+    net.reachable = true
+    await quiet(20)
+    expect(consumer.service.wayOf(id)).toBe('relay')
+    const dials = sharer.relay.urls.length
     back()
     await isDirect()
+    expect(sharer.relay.urls).toHaveLength(dials)
     nothingAsked()
   })
 
-  it('is let go while the person is away, and made again when they are back', async () => {
+  it('is let go while the person is away, and made again over the relay when they are back', async () => {
     let active = (): void => undefined
-    consumer = await consumerRig(sharer, {
-      openDirect: () => reachDirectly(RELAY_BASE, net.open),
-      timeouts: { openMs: 1000, pairMs: 1000, replyMs: 1000, directIdleMs: 30, keep: { soon: 5, steps: [20] } },
+    await start({ soon: 5, steps: [20] }, SLOW, {
+      timeouts: { ...TIMES, directSteps: { soon: 5, steps: [20] }, lookMs: 30 },
       onPersonActive: heard => {
         active = heard
         return () => undefined
@@ -357,22 +382,25 @@ describe('a direct connection that is held', () => {
     await isDirect()
     await quiet(100)
     expect(consumer.service.wayOf(id)).toBe('direct')
+    const dials = sharer.relay.urls.length
     sharer.clock.ms += 11 * 60_000
-    await until(() => expect(sharer.hub.connected()).toEqual([]))
+    await until(() => expect(sharer.hub.connected('direct')).toEqual([]))
     await quiet(60)
-    expect(consumer.service.wayOf(id)).toBeNull()
+    expect(consumer.service.wayOf(id)).toBe('relay')
     active()
     await isDirect()
+    expect(sharer.relay.urls).toHaveLength(dials)
     nothingAsked()
   })
 
   it('is let go when nothing was used for a week', async () => {
-    await start(60_000, 20)
+    await start(undefined, undefined, { timeouts: { ...TIMES, lookMs: 20, idleMs: 20 } })
     id = await addShared(sharer, consumer)
     await isDirect()
+    await quiet(60)
+    expect(sharer.hub.connected('relay')).toEqual([person()])
     await consumer.store.update(id, { usedAt: sharer.clock.ms - 8 * 24 * 60 * 60_000 })
-    net.cut()
-    await until(() => expect(consumer.service.wayOf(id)).toBeNull())
+    await until(() => expect(sharer.hub.connected()).toEqual([]))
     await quiet(60)
     expect(consumer.service.wayOf(id)).toBeNull()
     await answered('Hello', 0)
@@ -386,7 +414,7 @@ describe('the sharer', () => {
     await isDirect()
     await sharer.store.change(state => ({ state: { ...state, direct: false }, value: null }))
     await until(() => expect(sharer.hub.connected('direct')).toEqual([]))
-    await until(() => expect(consumer.service.wayOf(id)).toBeNull())
+    await until(() => expect(consumer.service.wayOf(id)).toBe('relay'))
     await answered('Hello', 0)
     expect(consumer.service.wayOf(id)).toBe('relay')
   })

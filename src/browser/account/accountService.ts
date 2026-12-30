@@ -29,13 +29,26 @@ import {
   type Account, type AccountAnswer, type AccountAttempt, type AccountDevice, type AccountNews, type AccountNotice, type AccountProblem,
   type AccountProvider, type AccountState, type LinkFailure, type PageToOpen,
 } from './accountState'
+import { jittered } from '../modelShare/dialBudget'
+import { isOffline, onReturn } from '../modelShare/networkReturn'
 import type { ProfileNames, ProfileNamesPort } from './profileNames'
 import { NO_NOTE, checkedPicture, type SavedAccount } from './savedAccount'
 
-/** How often a signed-in computer asks whether it still is. */
+/**
+ * How often this computer's own keys are looked at. The service is asked then only when models were shared or used
+ * since the last answer: a key that was ended elsewhere must not serve anybody for longer.
+ */
 export const CHECK_EVERY_MS = 15 * 60_000
-/** The same after the service was not reached. */
-const RETRY_MS = 60_000
+/** How often a signed-in computer asks whether it still is when nothing was shared. */
+export const ASK_EVERY_MS = 60 * 60_000
+/** Waits after the service was not reached, the last again and again. */
+const RETRY_MS = [60_000, 2 * 60_000, 5 * 60_000, 15 * 60_000]
+/** After the network is back. */
+const RETURN_MS = 2_000
+/** A renewal whose answer got lost can be asked for again only this long: until then no wait is longer than the second. */
+const RENEWAL_OPEN_MS = 5 * 60_000
+const RENEWAL_AGAIN_MS = 60_000
+const RETURNS_APART_MS = 60_000
 /** Any web page can open a link of ours: only so many are kept to be tried again. */
 const CODES_KEPT = 4
 /** How long signing out waits for the service. */
@@ -53,6 +66,13 @@ export type AccountPorts = Omit<AccountKeysPorts, 'log'> & {
   onLink(listener: () => void): () => void
   /** Whether anything is shared by this person or with them now, also when sharing has not started yet. */
   hasShares(): Promise<boolean>
+  /** When a shared model was last used, here or by somebody else on this computer's account; milliseconds. */
+  sharingUsedAt?(): number
+  /**
+   * Calls back whenever one is, and is answered whether the sign-in still stands. `isAwaited`: something waits for that.
+   * Returns how to stop it.
+   */
+  onSharingUsed?(listener: (isAwaited: boolean) => Promise<boolean>): () => void
   profile: ProfileNamesPort
   /** This computer, as the other computers of the account show it. */
   device(): { name: string; os: string }
@@ -131,6 +151,20 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
   let count = 0
   let disposed = false
   let checking: ReturnType<typeof setTimeout> | undefined
+  /** When the service last answered for this session, and how often it was not reached since. */
+  let answeredAt = -Infinity
+  let unreached = 0
+  /** Between answers when nothing is shared: not the same for every computer. */
+  let askEveryMs = jittered(ASK_EVERY_MS)
+  let returnedAt = -Infinity
+  /** The question that the return of the network led to, still to come. */
+  let returning: ReturnType<typeof setTimeout> | undefined
+  /** When it was last asked, reached or not. */
+  let triedAt = -Infinity
+  /** The look at the keys, and the question if it is time for one, under way. */
+  let asking: Promise<void> | null = null
+  /** The session that the service ended, also while signing out here has not worked. */
+  let overSession: string | null = null
   /** The file does not say what `saved` does. */
   let unsaved = false
   /** Answers that changed the account: one that was asked for before the last of them is old. */
@@ -359,7 +393,9 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
         return await client.ask(request)
       }
     } catch (error) {
+      if (isOver(error)) overSession = session
       await ended(error, session)
+      if (isRenewalOpen()) checkLater()
       throw error
     }
   }
@@ -372,33 +408,88 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     return DONE
   }
 
+  function isRenewalOpen(): boolean {
+    const since = client.renewalOpenSince()
+    const openMs = since === null ? Infinity : ports.now() - since
+    return openMs >= 0 && openMs < RENEWAL_OPEN_MS
+  }
   function checkLater(ms = CHECK_EVERY_MS): void {
     clearTimeout(checking)
-    if (!disposed) checking = setTimeout(() => void check(), ms)
+    if (!disposed) checking = setTimeout(() => void check(), isRenewalOpen() ? Math.min(ms, RENEWAL_AGAIN_MS) : ms)
   }
 
-  const check = async (): Promise<void> => {
+  const isDue = (): boolean => {
+    const quietMs = ports.now() - answeredAt
+    return quietMs < 0 || quietMs >= askEveryMs || (ports.sharingUsedAt?.() ?? -Infinity) > answeredAt
+  }
+  const retryLater = (): void => {
+    checkLater(jittered(RETRY_MS[Math.min(unreached, RETRY_MS.length - 1)]!))
+    unreached += 1
+  }
+
+  /** `asks`: also when the service answered a while ago. */
+  const check = (asks = false): Promise<void> => {
+    const mine: Promise<void> = checked(asks).finally(() => { if (asking === mine) asking = null })
+    return (asking = mine)
+  }
+  const checked = async (asks: boolean): Promise<void> => {
     checkLater()
     await inTurn(async () => {
       const waits = await tidy()
       await look()
       if (waits) checkLater(UNDER_WAY_MS)
     }).catch(error => log(`[account] asking for this computer's key failed: ${problemOf(error)}`))
-    if (!saved || disposed) return
+    if (!saved || disposed || !(asks || unreached > 0 || isRenewalOpen() || isDue())) return
     checkLater()
+    if (isOffline() && !asks) return retryLater()
     const before = changes
+    triedAt = ports.now()
     try {
       const account = readAccount(await ask({ method: 'GET', path: '/v1/account' }))
+      answeredAt = ports.now()
+      overSession = null
+      askEveryMs = jittered(ASK_EVERY_MS)
+      unreached = 0
       if (before !== changes) return
       if (account) await adopt(account)
-      await alignNames()
     } catch (error) {
       if (isOver(error)) return
       log(`[account] asking for the account failed: ${problemOf(error)}`)
-      // Tokens that were renewed by an answer that got lost can be asked for again only for a few minutes.
-      if (problemOf(error) === 'unreachable') checkLater(RETRY_MS)
+      return retryLater()
+    }
+    try {
+      await alignNames()
+    } catch (error) {
+      if (isOver(error)) return
+      log(`[account] the name was not sent: ${problemOf(error)}`)
+      // One that is refused goes with the next regular question, not sooner.
+      if (problemOf(error) === 'unreachable') retryLater()
     }
   }
+  /** Somebody uses a shared model after a while in which the service was not asked. */
+  const used = async (isAwaited: boolean): Promise<boolean> => {
+    if (!saved || disposed) return true
+    const { account: { id }, fingerprint } = saved
+    const isWithin = (at: number, ms: number): boolean => ports.now() >= at && ports.now() - at < ms
+    while (isAwaited && asking) await asking.catch(() => undefined)
+    // After a failure it is asked again by itself, sooner only for somebody who waits for the answer.
+    const isStale = unreached > 0 ? isAwaited && !isWithin(triedAt, RETURNS_APART_MS) : !isWithin(answeredAt, CHECK_EVERY_MS)
+    if (isStale && !asking) await check(true).catch(() => undefined)
+    // Another profile may have confirmed the sign-in, which makes a new session of the same key.
+    return saved?.account.id === id && saved.fingerprint === fingerprint && saved.session !== overSession
+  }
+  const stopUse = ports.onSharingUsed?.(used)
+  const stopReturns = onReturn(() => {
+    // Awake, but not on a network yet: that tells of itself.
+    if (unreached === 0 || returning !== undefined || isOffline()) return
+    const sinceMs = ports.now() - returnedAt
+    const restMs = sinceMs >= 0 && sinceMs < RETURNS_APART_MS ? RETURNS_APART_MS - sinceMs : 0
+    returning = setTimeout(() => {
+      returning = undefined
+      returnedAt = ports.now()
+      if (unreached > 0) void check()
+    }, restMs + jittered(RETURN_MS))
+  })
 
   /** Ends the attempt without a word. */
   function drop(): void {
@@ -820,7 +911,7 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
         return attempt && attempt.codes.length > 0 ? again(attempt) : DONE
       case 'signOut': return signOut(payload.agreed === true)
       case 'refresh':
-        await check()
+        await check(true)
         return DONE
       case 'noticeSeen':
         if (notice && notice.id === id) {
@@ -864,7 +955,7 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
   }
 
   await lookNow().catch(error => log(`[account] asking for this computer's key failed: ${problemOf(error)}`))
-  void check()
+  void check(true)
   return {
     state: () => ({
       account: saved?.account ?? null,
@@ -895,7 +986,10 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     dispose() {
       disposed = true
       unlisten()
+      stopUse?.()
+      stopReturns()
       clearTimeout(checking)
+      clearTimeout(returning)
       clearTimeout(refused?.timer)
       if (attempt) clearTimeout(attempt.timer)
       attempt = null

@@ -33,6 +33,7 @@ import type { BridgeModelRequestContext, BridgeModelRequestPayload, BridgeModelS
 import { wireError } from '../../runtimeProtocol'
 import { readSignedBill, type BillPart } from '../bill/bill'
 import { utf8 } from '../bytes'
+import { noteSharingUsed } from '../sharingUse'
 import {
   isStreamStartPiece,
   readStreamStart,
@@ -72,6 +73,8 @@ export type ShareRequestLimits = RequestGateLimits & RequestIntakeLimits & {
   gatherMs: number
   /** The same through the relay, which counts messages and not bytes: a reply that is over goes out at once, of any other what there is after this long. */
   relayedPartMs: number
+  /** But its first text, and its first thinking, wait only this long: somebody sits before an empty page. */
+  firstWordsMs: number
   /** UTF-8 bytes of reply kept for a slow reader before the provider is read no further. */
   bufferBytes: number
 }
@@ -91,6 +94,7 @@ export const SHARE_REQUEST_LIMITS: ShareRequestLimits = {
   pieceIdleMs: 300_000,
   gatherMs: 50,
   relayedPartMs: 30_000,
+  firstWordsMs: 1_000,
   bufferBytes: 1024 * 1024,
 }
 
@@ -187,6 +191,8 @@ type Stream = {
   /** Wakes the delivery and the pump. */
   changed: Set<() => void>
   replyBytes: number
+  /** The kinds of words that came so far. */
+  words: Set<'text' | 'thinking'>
   usage: ModelShareUsage | null
   /** The provider's last figures are in `usage`. */
   told: boolean
@@ -205,6 +211,13 @@ const usageOf = (tokens: TokenCounts): RequestLogRow['usage'] =>
 /** Its last chunk is here, and only the count of it can still follow. */
 const isAtEnd = ({ over, buffer }: Stream): boolean =>
   over || buffer.some(({ type }) => type === 'message_delta' || type === 'error')
+
+/** Which kind of words `chunk` has that a person can read, if any. */
+function wordsIn(chunk: ModelShareChunk): 'text' | 'thinking' | null {
+  const part = chunk.type === 'content_block_delta' ? chunk.delta : chunk.type === 'content_block_start' ? chunk.content_block : null
+  if (part && 'text' in part && part.text !== '') return 'text'
+  return part && 'thinking' in part && part.thinking !== '' ? 'thinking' : null
+}
 
 const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -340,6 +353,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     const length = replyBytes(chunk)
     stream.buffered += length
     stream.replyBytes += length
+    const words = wordsIn(chunk)
+    if (words) stream.words.add(words)
     if (chunk.type === 'message_delta') {
       stream.usage = mergeUsage(stream.usage, chunk.usage)
       stream.told ||= chunk.usage.output_tokens > 0
@@ -461,13 +476,22 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   /** Passes the reply on until its end is out or it is stopped. */
   const deliver = async (stream: Stream, id: string, path: ReplyPath): Promise<void> => {
     const isOver = (): boolean => stream.ended || stream.stopping
+    /** Kinds of words that went out. */
+    let shown = 0
     for (let seq = 0; ; seq += 1) {
       while (stream.buffer.length === 0 && !isOver()) await untilChanged(stream, CHANGE_WAIT_MS)
       while (!stream.stopping && (await receiving.wait(stream.identity, stream.stop.signal)) > 0);
-      const sendAt = Date.now() + (path.relayed ? limits.relayedPartMs : limits.gatherMs)
+      let sendAt = Date.now() + (path.relayed ? limits.relayedPartMs : limits.gatherMs)
       // The end waits for nothing more to come, and a full buffer holds up the provider.
       const mayGrow = (): boolean => !isAtEnd(stream) && !isOver() && stream.buffered <= limits.bufferBytes
-      for (let left = sendAt - Date.now(); left > 0 && mayGrow(); left = sendAt - Date.now()) {
+      let noticed = shown
+      for (;;) {
+        if (path.relayed && stream.words.size > noticed) {
+          noticed = stream.words.size
+          sendAt = Math.min(sendAt, Date.now() + limits.firstWordsMs)
+        }
+        const left = sendAt - Date.now()
+        if (left <= 0 || !mayGrow()) break
         await untilChanged(stream, left)
       }
       // It waits a moment for its bill, which otherwise comes with the next reply.
@@ -478,10 +502,12 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       if (stream.stopping) return
       const chunks = stream.buffer
       const done = stream.ended
+      shown = stream.words.size
       stream.buffer = []
       stream.buffered = 0
       const bill = done ? bills.of(stream.credentialId) : null
       if (limits.download) receiving.spend(stream.identity, utf8(JSON.stringify(chunks)).byteLength)
+      noteSharingUsed()
       path.push({ id, seq, chunks, done, ...(bill ? { bill } : {}) })
       if (done) {
         streams.delete(stream.key)
@@ -541,6 +567,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       }
       undo.push(() => ports.endReply(caller.credentialId, spot))
 
+      noteSharingUsed()
       const startedMs = ports.now()
       const provider = { id: live.model.providerId, label: live.facts.providerLabel }
       asked = provider
@@ -552,7 +579,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       const stream: Stream = {
         key, identity, stopped, stop: stopper, credentialId: caller.credentialId, connectionId: caller.connectionId, row: request.row, origin: originOf(outgoing), via, upstream: streamId,
         buffer: [], buffered: 0, over: false, ended: false, stopping: false, changed: new Set(),
-        replyBytes: 0, usage: null, told: false, sends, counted: Promise.resolve(),
+        replyBytes: 0, words: new Set(), usage: null, told: false, sends, counted: Promise.resolve(),
       }
 
       const settle = async (): Promise<void> => {

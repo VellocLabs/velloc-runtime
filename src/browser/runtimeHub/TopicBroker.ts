@@ -255,6 +255,23 @@ export class TopicBroker {
   }
 
   /**
+   * Give one subscriber a fresh snapshot, and the others nothing: for a topic that each sees
+   * differently, where a withheld delta would still be a message to all of them. False: nothing was
+   * sent, as it does not subscribe or lags; one that lags gets it with `catchUp` or the next call.
+   */
+  sendAgain(topic: TopicId, connectionId: string): boolean {
+    const state = this.topics.get(topic)
+    const subscription = state?.subscriptions.get(connectionId)
+    if (!state || !subscription) return false
+    if (subscription.sub.bufferedBytes() > this.lagBytes) {
+      subscription.lagging = true
+      return false
+    }
+    this.recover(topic, state, subscription)
+    return true
+  }
+
+  /**
    * Bring `topic`'s lagging subscribers whose transport has drained up to date with a snapshot,
    * without waiting for the next publish. True while one still lags.
    */

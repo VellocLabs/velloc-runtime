@@ -30,9 +30,11 @@ import type { RuntimeContext } from '../../runtimeHub/types'
 import { wireError } from '../../runtimeProtocol'
 import type { SocketSurface } from '../../runtimeTransport'
 import { DeviceKeyError, type DeviceKey, type DeviceKeys, type KeySlots } from '../../deviceKey/deviceKey'
+import { onReturn } from '../networkReturn'
 import { stateFilesOver, type StateFiles } from '../stateFiles'
 import type { SharedProvidersHalf } from '../sharedProvidersGate'
 import { canMakeDeviceCode, makeDeviceCode } from '../deviceCode'
+import type { DialBudget } from '../dialBudget'
 import { onPageThere } from '../direct/directPage'
 import { reachDirectly } from '../direct/directSocket'
 import { thisComputer } from '../thisComputer'
@@ -51,6 +53,7 @@ import { isKeyFailure, viewOf, viewWithoutKey, type KeyFailure } from './sharedP
 export type ConsumerHalfOptions = {
   relay: { base: string; createSocket(url: string): SocketSurface }
   publish(): void
+  budget?: DialBudget
   /** The file of the key with this fingerprint. */
   files?(keyId: string): StateFiles
   keys?: DeviceKeys
@@ -144,14 +147,9 @@ export async function startConsumerHalf(
     system: thisComputer,
     device: { available: canMakeDeviceCode, codeFor: makeDeviceCode },
     openDirect: options.openDirect ?? (() => reachDirectly(options.relay.base)),
-    onWayBack: back => {
-      globalThis.addEventListener?.('online', back)
-      const stop = onPageThere(back)
-      return () => {
-        stop()
-        globalThis.removeEventListener?.('online', back)
-      }
-    },
+    onReturn,
+    onPageThere,
+    ...(options.budget ? { budget: options.budget } : {}),
     ...(options.onPersonActive ? { onPersonActive: options.onPersonActive } : {}),
     log,
     ...(options.now ? { now: options.now } : {}),
@@ -269,8 +267,8 @@ export async function startConsumerHalf(
       }
     },
     async act(action, payload) {
-      const { id, text, name, displayName, riskAccepted, infoAgreed, direct, on } =
-        (payload ?? {}) as Record<'id' | 'text' | 'name' | 'displayName' | 'riskAccepted' | 'infoAgreed' | 'direct' | 'on', unknown>
+      const { id, text, name, displayName, riskAccepted, infoAgreed, direct, on, pressed } =
+        (payload ?? {}) as Record<'id' | 'text' | 'name' | 'displayName' | 'riskAccepted' | 'infoAgreed' | 'direct' | 'on' | 'pressed', unknown>
       const given = isText(name) ? name : undefined
       if (action === 'startOver') return startOver()
       if (problem !== undefined && isText(id)) {
@@ -287,7 +285,7 @@ export async function startConsumerHalf(
       if (action === 'add' && isText(text)) {
         return service.add(text, given, isText(displayName) ? displayName : undefined, riskAccepted === true, infoAgreed === true, direct !== false)
       }
-      if (action === 'check' && isText(id)) return service.check(id)
+      if (action === 'check' && isText(id)) return service.check(id, pressed === true)
       if (action === 'acceptAutoRun' && isText(id)) return service.acceptAutoRun(id).then(() => ({ ok: true }))
       if (action === 'acceptBill' && isText(id)) {
         service.acceptBill(id)

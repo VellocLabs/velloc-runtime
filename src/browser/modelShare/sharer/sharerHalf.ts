@@ -14,6 +14,7 @@ import { openDirect, stunFor } from '../direct/directSocket'
 import { DeviceKeyError, type DeviceKeys, type KeySlots } from '../../deviceKey/deviceKey'
 import { removeSharedProviderEntry, runtimeProviderConfigs } from '../../../models/drivers/runtimeProviders'
 import { sharedWithKnownKeys } from '../consumer/otherKeys'
+import type { ControlPace } from '../dialBudget'
 import { SHARED_PROVIDERS_FILE, SHARED_PROVIDERS_UNREADABLE_FILE } from '../consumer/sharedProviders'
 import { removeEntriesOfKey } from '../keyData'
 import { stateFilesOver } from '../stateFiles'
@@ -151,7 +152,7 @@ export type SharerHalfDeps = {
   keys?: DeviceKeys
   log?(message: string): void
   /** Absent: nobody can connect. */
-  relay?: { base: string; createSocket(url: string): SocketSurface }
+  relay?: { base: string; createSocket(url: string): SocketSurface; pace?: ControlPace }
   models?: ModelSource
   /** This computer's key can no longer be used, or is another one: a new start says which. */
   onKeyLost?(): void

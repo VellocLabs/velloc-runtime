@@ -1,16 +1,16 @@
 /**
- * Contract: the one connection to a sharer (F-47), made when something needs
- * it and closed once nothing has for a while. Checks and every stream share
- * it. Nothing is resumed: what was in progress when it ended is over. The
- * sharer's offer is read whenever it comes and handed to `onOffer`.
+ * Contract: the connections to one sharer (F-47): one through the relay and,
+ * beside it, a direct one when the two computers can reach each other. Checks
+ * and every stream share them; what comes next takes the direct one when there
+ * is one, and nothing waits for it. Nothing is resumed: what was in progress
+ * when a connection ended is over. The sharer's offer is read whenever it comes
+ * and handed to `onOffer`.
  *
- * It is made through the relay, which also carries what two computers need to
- * reach each other directly. When they do, everything new goes that way and
- * the first one is closed once nothing uses it. Nothing waits for that: what is
- * used takes the direct connection when there is one, and the relay otherwise.
- *
- * While `keep` says so, a direct connection is held without being used, and
- * made again in the background when it is lost. The relay's is never held.
+ * Opening a connection to the relay costs, an open one does not. So while
+ * `keep` says so the relay's is held without being used, and the direct one is
+ * made and made again over it. One that is lost while a direct one stands is
+ * not dialled until it is needed. When and how often it is dialled is up to
+ * `dialBudget.ts`.
  *
  * Security: `hello` carries a random id made for this sharer and nothing else
  * of this device: no browser, build or machine name.
@@ -25,6 +25,10 @@ import { ChannelFailure, openConsumerChannel } from '../channel'
 import { MODEL_SHARE_DIRECT_ACTION, MODEL_SHARE_OFFER_TOPIC, modelShareReplyTopic, type ModelShareOffer } from '../wire'
 import { readOffer } from './offerReader'
 import { LinkError, failureOfClose, watchedKey, type LinkFailure } from './relayDial'
+import { STOOD_MS, createDialBudget, jittered, type Allowance, type GuestPace } from '../dialBudget'
+import { giveUpWhenAwaited } from '../direct/directSocket'
+import { isOffline } from '../networkReturn'
+import { createLadder, type LadderSteps } from './ladder'
 
 export type SharerIdentity = {
   credentialId: string
@@ -45,18 +49,26 @@ export type SharerConnectionOptions = {
   openDirect?(): ((exchange: (offer: string) => Promise<unknown>) => Promise<SocketSurface>) | null
   /** Which way what comes next goes; null: not connected. */
   onWay?(way: LinkWay | null): void
+  /** When this sharer may be dialled, and what may be dialled with nobody waiting. */
+  pace?: GuestPace
+  background?: Allowance
+  /** How long the relay's connection stays unused when it is not held. */
   idleMs?: number
   welcomeTimeoutMs?: number
   offerTimeoutMs?: number
   aliveMs?: number
-  /** Whether a direct connection is held although nothing uses it. Asked each time it matters. */
+  /** Whether the sharer is one that a connection is held to. Asked each time it matters. */
   keep?(): boolean
-  /** Making the held connection failed before the sharer was reached. */
+  /** Whether the person is away: then no direct connection is held, and nothing is dialled without a use. */
+  isAway?(): boolean
+  /** Making the held connection came to nothing, or the sharer ended one with a word of their own. */
   onUnreached?(failure: LinkFailure): void
-  /** Until the next try after a lost connection, and after the first, second and every later failure. */
-  keepMs?: { soon: number; steps: readonly number[] }
-  directIdleMs?: number
-  directRetryMs?: number
+  /** Between tries for a direct connection, over the relay's. */
+  directMs?: LadderSteps
+  /** Between dials for the held connection. */
+  dialMs?: LadderSteps
+  /** Between looks whether what is unused is still wanted. */
+  lookMs?: number
   directAnswerTimeoutMs?: number
 }
 
@@ -71,7 +83,7 @@ export type LiveConnection = {
   /** Hands over every part, unread, of the reply to the request `id`, or that the connection ended; returns how to stop that. */
   onReply(id: string, taker: ReplyTaker): () => void
   /**
-   * Resolves with true when the other end answers: the sharer, or the relay for the way to it.
+   * Resolves with true when the sharer answers.
    * With false, asking nobody, while a request or a reply is under way, which finds a dead connection itself.
    */
   ping(): Promise<boolean>
@@ -87,16 +99,18 @@ export type LiveConnection = {
 }
 
 export type SharerConnection = {
-  /** Runs `task` on the connection; `fresh` says that it was made for this task. */
-  use<T>(task: (live: LiveConnection, fresh: boolean) => Promise<T>): Promise<T>
-  /** Makes the held connection now if there is none, whatever failed before. */
-  hold(): void
+  /** Runs `task` on the connection; `fresh` says that it was made for this task. `pressed`: a person asked for it by hand. */
+  use<T>(task: (live: LiveConnection, fresh: boolean) => Promise<T>, pressed?: boolean): Promise<T>
+  /**
+   * Makes what is to be held soon, whatever failed before. `returned`: because the network, the computer or the person
+   * is back, which can happen again and again.
+   */
+  hold(returned?: boolean): void
   /** Uses the direct connection no more; it ends with the last use of it. */
   leaveDirect(): void
   close(): void
 }
 
-/** Making a connection counts for more at the relay than many messages. */
 const IDLE_MS = 60 * 60_000
 const WELCOME_TIMEOUT_MS = 10_000
 /** The sharer may read its model lists first. */
@@ -106,42 +120,67 @@ const PING_TIMEOUT_MS = 10_000
 const ALIVE_MS = { relay: RELAY_BEAT_MS, direct: 5_000 }
 
 /** Asked while nothing else is under way, so an answer takes one way there and back. */
-const DIRECT_PING_TIMEOUT_MS = 2_000
-const KEEP_MS = { soon: 1_000, steps: [2 * 60_000, 5 * 60_000, 10 * 60_000] }
+const PROBE_TIMEOUT_MS = { relay: 5_000, direct: 2_000 }
+const MINUTE = 60_000
+/** Adds up to about an hour before the last. */
+const DIRECT_MS: LadderSteps = { soon: 1_000, steps: [30_000, 2 * MINUTE, 5 * MINUTE, ...Array<number>(6).fill(10 * MINUTE), 30 * MINUTE] }
+/** After a deploy of the relay the sharer dials first. */
+const DIAL_MS: LadderSteps = { soon: 5_000, steps: [2 * MINUTE, 5 * MINUTE, ...Array<number>(5).fill(10 * MINUTE), 30 * MINUTE] }
+/** One that lasted this long says that the way is good. */
+const STEADY_MS = 10 * MINUTE
+/** A direct one that lasted this long is worth a new try soon: a try is no dial. */
+const WORTH_MS = 20_000
 /** One that is to be held is asked about this often. */
-const DIRECT_IDLE_MS = 10 * 60_000
-const DIRECT_RETRY_MS = 2 * 60_000
-const DIRECT_STEADY_MS = 60_000
+const LOOK_MS = 10 * MINUTE
+/** After the person, the network or the computer is back. */
+const RETURN_MS = 2_000
+const RETURNS_APART_MS = MINUTE
+/** Without a network it is looked at again after this long; nothing is dialled. */
+const OFFLINE_LOOK_MS = 30_000
 /** The sharer gathers their addresses first. */
 const DIRECT_ANSWER_TIMEOUT_MS = 15_000
 
 type Open = {
   live: LiveConnection
   connection: RuntimeConnection
-  /** Has the sharer answer a description. No answer says nothing about this connection, which others may be using. */
+  /** Has the sharer answer a description. No answer says nothing about this connection while others are using it. */
   askDirect(offer: string): Promise<unknown>
+  /** Ends it when the relay does not answer. The sharer is not asked. */
+  askRelay(): Promise<void>
   ended: boolean
   since: number
   users: number
-  /** Nothing new uses it. */
-  replaced: boolean
-  /** The direct connection being tried beside it. */
-  reaching: Promise<void> | null
+  /** Direct connections are not wanted any more: nothing new uses it. */
+  left: boolean
+  /** Ended from here because nobody needs it. */
+  dropped: boolean
+  ending(): LinkFailure | null
 }
 
 export function createSharerConnection(options: SharerConnectionOptions): SharerConnection {
-  let current: Promise<Open> | null = null
+  const pace = options.pace ?? createDialBudget().guest('', '')
+  const background = options.background ?? createDialBudget().background
+  /** The relay's connection, and the one being made. */
+  let relayed: Open | null = null
+  let making: Promise<Open> | null = null
+  let direct: Open | null = null
+  let reaching: Promise<void> | null = null
   /** Every connection that has not ended, in use or not. */
   const opens = new Set<Open>()
-  let users = 0
-  let idle: ReturnType<typeof setTimeout> | undefined
-  /** The last use ended. Tries for the held connection are none. */
+  /** The last use ended. Tries for what is held are none. */
   let unusedSince = Date.now()
+  let looking: ReturnType<typeof setTimeout> | undefined
   let closed = false
-  let noDirectBefore = 0
-  /** Tries for the held connection that failed since there was a steady one. */
-  let failures = 0
-  let again: ReturnType<typeof setTimeout> | undefined
+
+  const directSteps = createLadder(options.directMs ?? DIRECT_MS, STEADY_MS, WORTH_MS)
+  /** Tries for a direct connection wait until then. */
+  let directAt = 0
+  let directTimer: ReturnType<typeof setTimeout> | undefined
+  const dialSteps = createLadder(options.dialMs ?? DIAL_MS, STEADY_MS)
+  let dialAt = Infinity
+  let dialTimer: ReturnType<typeof setTimeout> | undefined
+  /** The last try because something was back, made or still to come. */
+  let returnAt = -Infinity
 
   const connect = async (way: LinkWay, dial: () => Promise<SocketSurface>): Promise<Open> => {
     const identity = await options.identity()
@@ -209,16 +248,6 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       }
     }
     const ping = async (timeoutMs = PING_TIMEOUT_MS): Promise<void> => void (await ask(SYS_PING_ROUTE, { t: Date.now() }, { timeoutMs }))
-    const reachRelay = async (): Promise<void> => {
-      try {
-        await askRelay(under, PING_TIMEOUT_MS)
-        heardAt = Date.now()
-      } catch {
-        open.ended = true
-        connection.close()
-        throw new LinkError('sharer_offline')
-      }
-    }
     let trying: Promise<void> | null = null
     const takers = new Map<string, ReplyTaker>()
     /** A ping would wait behind a long upload, and its timeout would end what is under way. */
@@ -226,12 +255,22 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
     const open: Open = {
       connection,
       askDirect: offered =>
-        ask(`modelShare.${MODEL_SHARE_DIRECT_ACTION}`, { offer: offered }, { timeoutMs: options.directAnswerTimeoutMs ?? DIRECT_ANSWER_TIMEOUT_MS }, true),
+        ask(`modelShare.${MODEL_SHARE_DIRECT_ACTION}`, { offer: offered }, { timeoutMs: options.directAnswerTimeoutMs ?? DIRECT_ANSWER_TIMEOUT_MS }, true)
+          .catch((error: unknown) => {
+            // The other computer may be gone without the relay knowing.
+            if (!isBusy()) ping(PROBE_TIMEOUT_MS.relay).catch(() => undefined)
+            throw error
+          }),
+      askRelay: () => askRelay(under, PING_TIMEOUT_MS).catch(() => {
+        open.ended = true
+        connection.close()
+      }),
       ended: false,
       since: Date.now(),
       users: 0,
-      replaced: false,
-      reaching: null,
+      left: false,
+      dropped: false,
+      ending: () => ending,
       live: {
         way,
         offer,
@@ -244,7 +283,7 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
         },
         ping: async () => {
           if (isBusy()) return false
-          await (way === 'direct' ? ping() : reachRelay())
+          await ping()
           return true
         },
         ensureAlive: async () => {
@@ -252,20 +291,21 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
           if (trying) return trying
           const quiet = Date.now() - heardAt >= (options.aliveMs ?? ALIVE_MS[way])
           if (isBusy() || (!open.ended && !quiet)) return
-          trying = (way === 'direct' ? ping(DIRECT_PING_TIMEOUT_MS) : reachRelay()).finally(() => (trying = null))
+          trying = ping(PROBE_TIMEOUT_MS[way]).finally(() => (trying = null))
           return trying
         },
       },
     }
     opens.add(open)
     if (way === 'relay') watchRelay(under, () => open.users > 0)
+    else giveUpWhenAwaited(under, () => open.users > 0)
     connection.watchLinkState(state => {
       if (state.status !== 'closed') return
       open.ended = true
       opens.delete(open)
-      onEnded(open)
       clearTimeout(late)
       const failure = ending ?? 'sharer_offline'
+      onEnded(open)
       settle.reject(new LinkError(failure))
       for (const taker of Array.from(takers.values())) taker.ended(failure)
     })
@@ -291,226 +331,253 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       // The first promise may have been given up already.
       open.live.offer = Promise.resolve(read)
       options.onOffer(read)
+      // They may just have allowed it.
+      if (read.direct) tryDirect()
     })
     return open
   }
 
-  /** The connection `current` settled to, for what is told of it. */
-  let shown: Open | null = null
-  const isDirect = (): boolean => shown?.live.way === 'direct'
-  const show = (open: Open | null): void => {
-    shown = open
-    options.onWay?.(open?.live.way ?? null)
+  /** What comes next goes this way. */
+  const inUse = (): Open | null => {
+    if (direct && !direct.ended && !direct.left) return direct
+    return relayed && !relayed.ended ? relayed : null
+  }
+  let shown: LinkWay | null = null
+  const show = (): void => {
+    const way = inUse()?.live.way ?? null
+    if (way === shown) return
+    shown = way
+    options.onWay?.(way)
   }
 
-  /**
-   * Gives what comes next the replaced connection that something still uses:
-   * the sharer keeps one for each way, so a new one would end it.
-   */
-  const takeBack = (way: LinkWay): boolean => {
-    // One still being made has its own waiters.
-    if (current && !shown) return false
-    const left = Array.from(opens).find(open => open.live.way === way && open.replaced && !open.ended && open.users > 0)
-    if (!left) return false
-    const other = current ? shown : null
-    left.replaced = false
-    current = Promise.resolve(left)
-    show(left)
-    if (other) {
-      other.replaced = true
-      if (other.users === 0) other.connection.close()
+  const isKept = (): boolean => !closed && options.keep?.() === true
+  /** Whether a direct connection is held; one in use may be there without that. */
+  const holdsDirect = (): boolean => isKept() && !options.isAway?.() && !!options.openDirect?.()
+
+  // ---- the direct connection ---------------------------------------------------
+
+  const directBy = (at: number): void => {
+    directAt = at
+    clearTimeout(directTimer)
+    if (!holdsDirect()) return
+    directTimer = setTimeout(() => {
+      // A timer may be a little early.
+      directAt = 0
+      tryDirect()
+    }, Math.max(0, at - Date.now()))
+  }
+
+  /** Makes a direct connection beside the relay's, if it is time to; what is in progress stays where it is. */
+  function tryDirect(): void {
+    const over = relayed
+    if (!over || over.ended || reaching || (direct && !direct.ended) || Date.now() < directAt || !options.openDirect?.()) return
+    clearTimeout(directTimer)
+    const reach = async (): Promise<void> => {
+      const isWelcome = await over.live.offer.then(offer => offer.direct, () => false)
+      const by = isWelcome ? options.openDirect?.() : null
+      if (!by) return
+      let made: Open
+      try {
+        made = await connect('direct', () => by(over.askDirect))
+      } catch {
+        // With the relay's connection gone nothing was learnt about this way.
+        if (!over.ended) directBy(Date.now() + directSteps.failed())
+        return
+      }
+      if (closed || !options.openDirect?.()) return made.connection.close()
+      direct = made
+      show()
+      look()
+      if (!opens.has(made)) onEnded(made)
     }
-    return true
+    reaching = reach().finally(() => (reaching = null))
   }
 
-  const drop = (): void => {
-    clearTimeout(idle)
-    clearTimeout(again)
-    again = undefined
-    const ending = current
-    current = null
-    ending?.then(({ connection }) => connection.close(), () => undefined)
-  }
+  // ---- the relay's connection --------------------------------------------------
 
-  const avoidDirect = (): void => void (noDirectBefore = Date.now() + (options.directRetryMs ?? DIRECT_RETRY_MS))
-  const keepMs = options.keepMs ?? KEEP_MS
-  const mayKeep = (): boolean => !closed && options.keep?.() === true
-
-  const holdIn = (ms: number): void => {
-    clearTimeout(again)
-    again = mayKeep() ? setTimeout(() => void holdDirect(), ms) : undefined
-  }
-  const holdLater = (): void => {
-    holdIn(keepMs.steps[Math.min(failures, keepMs.steps.length - 1)]!)
-    failures += 1
-  }
-
-  function onEnded(open: Open): void {
-    if (shown !== open) return
-    show(null)
-    // Closed here when there is no `current`.
-    if (open.live.way !== 'direct' || !current) return
-    current = null
-    takeBack('relay')
-    if (Date.now() - open.since < DIRECT_STEADY_MS) {
-      // The way between the two is not steady.
-      avoidDirect()
-      holdLater()
-    } else {
-      failures = 0
-      holdIn(keepMs.soon)
-    }
-  }
-
-  /** Puts a direct connection in the place of `made`, whose requests in progress stay on it. */
-  const replaceByDirect = async (made: Promise<Open>, relayed: Open): Promise<void> => {
-    if (Date.now() < noDirectBefore || !options.openDirect?.()) return
-    const welcome = await relayed.live.offer.then(offer => offer.direct, () => false)
-    const reach = welcome && current === made ? options.openDirect() : null
-    if (!reach) return
-    let direct: Open
-    try {
-      direct = await connect('direct', () => reach(relayed.askDirect))
-    } catch {
-      // With the relay's connection gone nothing was learnt about this way.
-      if (!relayed.ended) avoidDirect()
-      return
-    }
-    // Dropped meanwhile, made anew, or no longer wanted.
-    if (current !== made || !options.openDirect()) return direct.connection.close()
-    current = Promise.resolve(direct)
-    show(direct)
-    relayed.replaced = true
-    if (relayed.users === 0) relayed.connection.close()
-    if (users === 0) restIdle()
-  }
-
-  const goDirect = (made: Promise<Open>, open: Open): void => {
-    if (open.live.way === 'direct' || open.reaching || open.ended) return
-    open.reaching = replaceByDirect(made, open).finally(() => (open.reaching = null))
-  }
-
-  const make = (): Promise<Open> => {
-    const made: Promise<Open> = connect('relay', options.dial).then(open => {
-      if (current !== made) return open
-      show(open)
-      return open
-    })
+  const make = (pressed: boolean): Promise<Open> => {
+    const held = pace.held(pressed)
+    if (held) return Promise.reject(new LinkError(held))
+    let dialled = false
+    const made = connect('relay', () => {
+      dialled = true
+      return options.dial()
+    }).then(
+      open => {
+        making = null
+        if (closed) {
+          dropIt(open)
+          throw new LinkError('sharer_offline')
+        }
+        clearTimeout(dialTimer)
+        dialAt = Infinity
+        isOfflineTold = false
+        relayed = open
+        show()
+        look()
+        // Cut again before it could be used.
+        if (!opens.has(open)) onEnded(open)
+        else if (Date.now() < directAt) directBy(directAt)
+        else tryDirect()
+        return open
+      },
+      (error: unknown) => {
+        making = null
+        // Without a key nothing was dialled.
+        if (dialled && !closed) {
+          if (error instanceof LinkError) pace.failed(error.failure, false, error.ofPlace)
+          else pace.failed('sharer_offline', false)
+        }
+        dialLater()
+        throw error
+      },
+    )
+    making = made
     return made
   }
 
+  const wantsRelay = (): boolean => isKept() && !options.isAway?.() && !making && !inUse()
+  const dialIn = (ms: number): void => {
+    clearTimeout(dialTimer)
+    dialAt = Date.now() + ms
+    dialTimer = setTimeout(dialHeld, ms)
+  }
+  function dialLater(): void {
+    if (dialAt === Infinity && wantsRelay()) dialIn(jittered(dialSteps.failed()))
+  }
+
+  let isOfflineTold = false
+  /** One dial for the held connection, with nobody waiting. */
+  function dialHeld(): void {
+    dialAt = Infinity
+    if (!wantsRelay()) return
+    if (isOffline()) {
+      if (!isOfflineTold) options.onUnreached?.('relay_unreachable')
+      isOfflineTold = true
+      return dialIn(OFFLINE_LOOK_MS)
+    }
+    isOfflineTold = false
+    // Somebody just tried, which is no try of this one.
+    const heldMs = pace.heldMs()
+    if (heldMs > 0) return dialIn(heldMs)
+    const wait = background.waitMs()
+    if (wait > 0) return dialIn(wait)
+    background.take()
+    make(false).catch((error: unknown) => {
+      if (!closed) options.onUnreached?.(error instanceof LinkError ? error.failure : 'sharer_offline')
+    })
+  }
+
+  function onEnded(open: Open): void {
+    const stoodMs = Date.now() - open.since
+    const ending = open.ending()
+    // The sharer's own word, which nobody has to ask for again. Another version was found when it was made, or not at all:
+    // the relay, too, can close with that code.
+    if (!open.dropped && !closed && ending && ending !== 'sharer_offline' && ending !== 'version_mismatch') options.onUnreached?.(ending)
+    if (open === relayed) {
+      relayed = null
+      if (stoodMs >= STOOD_MS) pace.stood()
+      else if (!open.dropped && !closed) pace.failed(ending ?? 'sharer_offline', true)
+      if (!open.dropped && wantsRelay()) dialIn(jittered(dialSteps.lost(stoodMs)))
+    } else if (open === direct) {
+      direct = null
+      if (!open.dropped && !closed) directBy(Date.now() + directSteps.lost(stoodMs))
+      // Needed again: to make the direct one over it, or because there is to be none any more.
+      if (dialAt === Infinity && wantsRelay()) dialIn(jittered(dialSteps.lost(stoodMs)))
+    }
+    show()
+  }
+
+  const dropIt = (open: Open): void => {
+    open.dropped = true
+    open.connection.close()
+  }
+
+  /** Ends what is unused and not held, now and from time to time: what is held may not be wanted for ever. */
+  function look(): void {
+    clearTimeout(looking)
+    if (closed || opens.size === 0) return
+    const quietMs = Date.now() - unusedSince
+    const idleMs = options.idleMs ?? IDLE_MS
+    const lookMs = options.lookMs ?? LOOK_MS
+    if (direct && !direct.ended && direct.users === 0 && !holdsDirect() && quietMs >= lookMs) dropIt(direct)
+    if (relayed && !relayed.ended && relayed.users === 0 && !isKept() && quietMs >= idleMs) dropIt(relayed)
+    looking = setTimeout(look, Math.min(lookMs, idleMs))
+  }
+
+  // ---- use ---------------------------------------------------------------------
+
   /** The connection there is, or a new one, with this use counted: one that nobody uses may be closed at any time. */
-  const obtain = async (): Promise<{ open: Open; fresh: boolean }> => {
+  const obtain = async (pressed: boolean): Promise<{ open: Open; fresh: boolean }> => {
     for (let made = 0; ; ) {
       if (closed) throw new LinkError('sharer_offline')
-      if (!current) made += 1
-      const joined = (current ??= make())
-      try {
-        const open = await joined
-        // A second one that ended at once says why itself.
-        if (current === joined && (!open.ended || made > 1)) {
-          open.users += 1
-          goDirect(joined, open)
-          return { open, fresh: made > 0 }
-        }
-      } catch (error) {
-        if (current === joined) current = null
-        throw error
+      const there = inUse()
+      if (there) {
+        there.users += 1
+        tryDirect()
+        return { open: there, fresh: made > 0 }
       }
-      // It ended, or a direct one took its place.
-      if (current === joined) current = null
+      // A second one that ended at once is no reason for a third.
+      if (made === 2) throw new LinkError('sharer_offline')
+      if (!making) made += 1
+      const open = await (making ?? make(pressed))
+      const ending = open.ended ? open.ending() : null
+      // The sharer's own word: asking again gets the same.
+      if (ending && ending !== 'sharer_offline') throw new LinkError(ending)
     }
   }
 
   const release = (open: Open): void => {
     open.users -= 1
-    if (open.replaced && open.users === 0) open.connection.close()
-  }
-
-  function restIdle(): void {
-    clearTimeout(idle)
-    if (closed) return
-    const direct = isDirect()
-    if (!direct && again === undefined) holdIn(keepMs.steps[0]!)
-    idle = setTimeout(() => {
-      if (!direct) return letRelayGo()
-      // Asked again later: what is kept now may not be wanted for ever.
-      if (mayKeep()) restIdle()
-      else drop()
-    }, direct ? (options.directIdleMs ?? DIRECT_IDLE_MS) : Math.max(0, unusedSince + (options.idleMs ?? IDLE_MS) - Date.now()))
-  }
-
-  /** Ends an unused relay connection; the tries for a held one go on. */
-  function letRelayGo(): void {
-    const ending = current
-    current = null
-    ending?.then(({ connection }) => connection.close(), () => undefined)
-  }
-
-  /** One try for the held connection, over a relay connection that ends when nobody else uses it. */
-  async function holdDirect(): Promise<void> {
-    again = undefined
-    if (!mayKeep() || isDirect()) return
-    noDirectBefore = 0
-    users += 1
-    clearTimeout(idle)
-    let own = false
-    try {
-      const { open, fresh } = await obtain()
-      own = fresh
-      try {
-        await open.reaching
-      } finally {
-        release(open)
-      }
-    } catch (error) {
-      if (!closed) options.onUnreached?.(error instanceof LinkError ? error.failure : 'sharer_offline')
-    } finally {
-      users -= 1
-    }
-    if (closed) return
-    const held = isDirect()
-    if (!held) holdLater()
-    // The last of the others starts the wait.
-    if (users > 0) return
-    if (own && !held) letRelayGo()
-    else restIdle()
+    unusedSince = Date.now()
+    if (open.left && open.users === 0) dropIt(open)
   }
 
   return {
-    async use(task) {
-      users += 1
-      clearTimeout(idle)
+    async use(task, pressed = false) {
+      const { open, fresh } = await obtain(pressed)
       try {
-        const { open, fresh } = await obtain()
-        try {
-          return await task(open.live, fresh)
-        } finally {
-          release(open)
-        }
+        return await task(open.live, fresh)
       } finally {
-        users -= 1
-        unusedSince = Date.now()
-        if (users === 0) restIdle()
+        release(open)
       }
     },
-    hold() {
-      failures = 0
-      if (!isDirect() && !takeBack('direct')) holdIn(keepMs.soon)
+    hold(returned = false) {
+      if (closed) return
+      if (direct && !direct.ended) {
+        direct.left = false
+        show()
+      }
+      if (!isKept()) return
+      const now = Date.now()
+      if (returned) {
+        // A connection from before may be dead, and the relay is asked for nothing.
+        if (relayed && relayed.users === 0) void relayed.askRelay()
+        // The clock may have been set back.
+        if (returnAt > now + 2 * RETURNS_APART_MS) returnAt = -Infinity
+        if (returnAt > now) return
+        returnAt = Math.max(now + jittered(RETURN_MS), returnAt + RETURNS_APART_MS)
+      }
+      const at = returned ? returnAt : now + (options.directMs ?? DIRECT_MS).soon
+      directSteps.reset()
+      dialSteps.reset()
+      if (relayed && !relayed.ended) {
+        if (!direct) directBy(at)
+      } else {
+        directAt = 0
+        if (wantsRelay() && at < dialAt) dialIn(at - now)
+      }
     },
     leaveDirect() {
-      const open = shown
-      if (open?.live.way !== 'direct') return
-      current = null
-      show(null)
-      open.replaced = true
-      takeBack('relay')
-      if (open.users === 0) open.connection.close()
+      if (!direct || direct.ended) return
+      direct.left = true
+      show()
+      if (direct.users === 0) dropIt(direct)
     },
     close() {
       closed = true
-      drop()
-      for (const open of Array.from(opens)) open.connection.close()
+      for (const timer of [looking, directTimer, dialTimer]) clearTimeout(timer)
+      for (const open of Array.from(opens)) dropIt(open)
     },
   }
 }

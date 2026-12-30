@@ -29,6 +29,7 @@ import {
   type SharedProvidersState,
   type WaitingInviteState,
 } from './consumer/sharedProvidersState'
+import type { DialBudget } from './dialBudget'
 import { relayBaseFrom } from './modelShareGate'
 import { waitingInvite } from './waitingInvite'
 
@@ -239,13 +240,17 @@ export function registerSharedProvidersGate(
     log?(message: string): void
   },
 ): SharedProvidersGate {
+  /** Outlives a half that stops and starts again. */
+  let budget: DialBudget | undefined
   const gate: SharedProvidersGate = createSharedProvidersGate(registry, broker, {
     ...(deps.log ? { log: deps.log } : {}),
     start: async publish => {
-      const { startConsumerHalf } = await import('./consumer/consumerHalf')
+      const [{ startConsumerHalf }, { createDialBudget }] = await Promise.all([import('./consumer/consumerHalf'), import('./dialBudget')])
+      budget ??= createDialBudget()
       return startConsumerHalf(() => deps.context(), {
         relay: { base: relayBaseFrom(await deps.relayOverride()), createSocket: deps.createSocket },
         publish,
+        budget,
         onPersonActive: deps.onPersonActive,
         onKeyTold: keyId => gate.keyInUse(keyId),
         ...(deps.log ? { log: deps.log } : {}),

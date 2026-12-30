@@ -22,7 +22,8 @@ import { CLOSE_SHARE_REFUSED, isShareRefusal, type ShareRefusal } from '../wire'
 export type LinkFailure = 'relay_unreachable' | 'sharer_offline' | 'version_mismatch' | DeviceKeyProblem | ShareRefusal
 
 export class LinkError extends Error {
-  constructor(readonly failure: LinkFailure) {
+  /** `ofPlace`: found out with one place at the sharer, and no word about another. */
+  constructor(readonly failure: LinkFailure, readonly ofPlace = false) {
     super(`shared model connection: ${failure}`)
     this.name = 'LinkError'
   }
@@ -86,14 +87,14 @@ export function dialSharer(options: DialOptions): Promise<SocketSurface> {
       socket.removeEventListener('close', onClose)
       socket.removeEventListener('error', onError)
     }
-    const fail = (failure: LinkFailure): void => {
+    const fail = (failure: LinkFailure, ofPlace = false): void => {
       settle()
       try {
         socket.close(1000)
       } catch {
         /* already gone */
       }
-      reject(new LinkError(failure))
+      reject(new LinkError(failure, ofPlace))
     }
     const onOpen = (): void => {
       opened = true
@@ -108,7 +109,9 @@ export function dialSharer(options: DialOptions): Promise<SocketSurface> {
       if (typeof paired.where === 'object' && paired.where !== null) options.onWhere?.(paired.where as Record<string, unknown>)
       resolve(socket)
     }
-    const onClose = (event: CloseEvent): void => fail((opened && FAILURE_OF_CLOSE.get(event.code)) || 'relay_unreachable')
+    // The relay does not say whether the sharer is away or only this knock value is not let in.
+    const onClose = (event: CloseEvent): void =>
+      fail((opened && FAILURE_OF_CLOSE.get(event.code)) || 'relay_unreachable', opened && event.code === CLOSE_NOT_ADMITTED)
     const onError = (): void => {
       // Its close follows and carries the code; an error with none after it runs into the timeout.
       if (socket.readyState === 3) fail('relay_unreachable')

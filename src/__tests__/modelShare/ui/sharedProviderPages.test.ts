@@ -288,7 +288,7 @@ describe('the page of a shared provider', () => {
     conn.publishShared(sharedProvider({ status: 'offline' }))
     expect(names(conn)).toEqual(['check'])
     await press('shared-refresh')
-    expect(names(conn)).toEqual(['check', 'check'])
+    expect(conn.asked.slice(1)).toEqual([['check', { id: SHARED_ID, pressed: true }]])
   })
 
   it('says what was told, lets the person have it deleted, and says so until it is', async () => {

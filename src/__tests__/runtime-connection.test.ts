@@ -609,6 +609,29 @@ describe('resync snapshots (a recovered gap)', () => {
     connection.close()
   })
 
+  it('one subscriber is sent a fresh snapshot alone, and none while it lags', async () => {
+    const server = makeServer()
+    const state = new Map([['t/a', ['S']]])
+    server.broker.registerProvider(server.provider(state))
+    let buffered = 0
+    const [one, other] = [await connect(server, { serverBufferedBytes: () => buffered }), await connect(server)]
+    const seen: TopicEvent[] = []
+    const others: TopicEvent[] = []
+    one.connection.subscribe('t/a', e => seen.push(e))
+    other.connection.subscribe('t/a', e => others.push(e))
+    await until(() => seen.length === 1 && others.length === 1, 'the initial snapshots')
+    const id = one.connection.welcome!.connectionId
+    state.set('t/a', ['R'])
+    expect(server.broker.sendAgain('t/a', id)).toBe(true)
+    await until(() => seen.length === 2, 'the fresh snapshot')
+    expect([seen[1]?.payload, others.length]).toEqual(['R', 1])
+    buffered = 2 * 1024 * 1024
+    expect(server.broker.sendAgain('t/a', id)).toBe(false)
+    expect(server.broker.sendAgain('t/a', 'nobody')).toBe(false)
+    one.connection.close()
+    other.connection.close()
+  })
+
   it('a hole the replay ring no longer covers is re-snapshotted, flagged resync', async () => {
     const server = makeServer({ broker: new TopicBroker({ ringCount: 2 }) })
     server.broker.registerProvider(server.provider(new Map([['t/e', ['S']]])))

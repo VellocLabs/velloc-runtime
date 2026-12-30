@@ -1,3 +1,5 @@
+import { vi } from 'vitest'
+
 import { base64UrlEncode } from '../../../browser/modelShare/base64url'
 import { SharedProviderStore } from '../../../browser/modelShare/consumer/sharedProviders'
 import { createSharedProvidersService, type SharedProvidersPorts } from '../../../browser/modelShare/consumer/sharedProvidersService'
@@ -158,6 +160,14 @@ export async function consumerRig(sharer: SharerRig, patch: Partial<SharedProvid
     ...patch,
   })
   return { service, store, files, entries, keys }
+}
+
+const clockNow = Date.now.bind(Date)
+let ahead = 0
+/** Lets that much time pass on the clock alone; `vi.restoreAllMocks` ends it. */
+export function later(ms: number): void {
+  ahead = (vi.isMockFunction(Date.now) ? ahead : 0) + ms
+  vi.spyOn(Date, 'now').mockImplementation(() => clockNow() + ahead)
 }
 
 /** Adds the sharer's provider and returns its id. */

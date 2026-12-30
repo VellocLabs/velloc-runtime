@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { dropDirectPage, hasDirectPage, onPageThere, setDirectPage } from '../../../browser/modelShare/direct/directPage'
-import { openDirect, reachDirectly, stunFor, whenOpen, type DirectConnection } from '../../../browser/modelShare/direct/directSocket'
+import { giveUpWhenAwaited, openDirect, reachDirectly, stunFor, whenOpen, type DirectConnection } from '../../../browser/modelShare/direct/directSocket'
 import { PART_BYTES, createPartJoiner, partsOf } from '../../../browser/modelShare/direct/parts'
 import { isDescription, withTriedCandidates } from '../../../browser/modelShare/direct/peerWire'
 import type { SocketSurface } from '../../../browser/runtimeTransport'
@@ -137,6 +137,50 @@ describe('two computers', () => {
     theirs.addEventListener('close', () => closes.push('theirs'))
     net.cut()
     await until(() => expect(closes.sort()).toEqual(['own', 'theirs']))
+  })
+
+  describe('whose way is interrupted', () => {
+    const interrupted = async (isAwaited: () => boolean) => {
+      const [own] = await both()
+      giveUpWhenAwaited(own, isAwaited)
+      const closes: number[] = []
+      own.addEventListener('close', event => closes.push(event.code))
+      const told = new Promise<void>(resolve => (own as unknown as EventTarget).addEventListener('interrupted', () => resolve()))
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+      const peer = net.peers[0]!
+      peer.turn('disconnected')
+      await told
+      const passes = async (ms: number): Promise<void> => {
+        vi.advanceTimersByTime(ms)
+        await new Promise(resolve => setImmediate(resolve))
+        await new Promise(resolve => setImmediate(resolve))
+      }
+      return { peer, closes, passes }
+    }
+    afterEach(() => void vi.useRealTimers())
+
+    it('go on when it comes back within half a minute', async () => {
+      const { peer, closes, passes } = await interrupted(() => false)
+      await passes(29_000)
+      expect(closes).toEqual([])
+      peer.turn('connected')
+      await passes(60_000)
+      expect(closes).toEqual([])
+    })
+
+    it('end after half a minute', async () => {
+      const { closes, passes } = await interrupted(() => false)
+      await passes(30_000)
+      expect(closes).toHaveLength(1)
+    })
+
+    it('end sooner while something waits for it', async () => {
+      const { closes, passes } = await interrupted(() => true)
+      await passes(7_000)
+      expect(closes).toEqual([])
+      await passes(1_000)
+      expect(closes).toHaveLength(1)
+    })
   })
 
   it('are told when the page that holds the connection is gone', async () => {

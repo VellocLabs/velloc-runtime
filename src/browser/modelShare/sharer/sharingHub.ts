@@ -21,7 +21,7 @@ import { createWebSocketTransport, type SocketSurface } from '../../runtimeTrans
 import type { DeviceKey } from '../../deviceKey/deviceKey'
 import { base64UrlDecode, base64UrlEncode } from '../base64url'
 import { watchRelay } from '../relayBeat'
-import type { DirectConnection } from '../direct/directSocket'
+import { giveUpWhenAwaited, type DirectConnection } from '../direct/directSocket'
 import { isDescription } from '../direct/peerWire'
 import { MODE_REDEEM, acceptSharerChannel, type ChannelMode, type PeerSecret } from '../channel'
 import { sha256 } from '../channel/handshake'
@@ -60,6 +60,7 @@ import { identityOf, type ShareCredential, type ShareState } from './shareState'
 import { createSharedModelView, withoutRemovedProviders, type ModelSource } from './sharedModels'
 import { createShareRequests, type ShareRequestLimits, type ShareRequestPorts, type ShareRequests } from './shareRequests'
 import { randomBase64Url, type ShareStore } from './shareStore'
+import { mayBeUsed } from '../sharingUse'
 import { SPOT_HOLD_MS } from './limits'
 import { endReply, fitSpots, releaseSpots, takeSpot, type SpotRules, type SpotTable } from './spots'
 import { allowanceOn, countedDayEnd, limitReached, usedPercentOf } from './spending'
@@ -82,6 +83,8 @@ const SIGNED_PER_MINUTE = { credential: 30, invite: 120, unknown: 60 }
 const MODELS_FRESH_MS = 1_000
 /** How long a consumer that proved an invite has to say what it redeems. */
 const REDEEM_TIMEOUT_MS = 10_000
+/** The account service may be slow or gone, and the guest waits. */
+const ACCOUNT_WAIT_MS = 5_000
 /** Changes to the models this close together are read once. */
 const MODELS_DELAY_MS = 250
 /** Longest wait for a deadline: a machine that slept or changed its clock is noticed within this. */
@@ -106,6 +109,7 @@ export type SharingHubDeps = {
   /** Answers a direct connection somebody asks for; null when this runtime cannot hold one. */
   answerDirect?(offer: string): Pick<DirectConnection, 'socket' | 'description'> | null
   redeemTimeoutMs?: number
+  accountWaitMs?: number
   /** This computer's key did not sign, so somebody could not connect. */
   onSignFailed?(): void
   /** Something `sharerView` shows may have changed. */
@@ -240,15 +244,29 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     }
   }
 
+  /** The offer each connection has, as text. A new one gets its first with the snapshot. */
+  const told = new Map<string, string>()
+  const offerText = (peer: string | undefined): string => JSON.stringify(offerFor(peer) ?? null)
+  /** Every message counts at the relay, and most changes here are none to those connected. */
+  const publishOffers = (): void => {
+    for (const { connectionId, peer } of hub.list()) {
+      const text = offerText(peer)
+      if (!told.has(connectionId) || told.get(connectionId) === text) continue
+      if (broker.sendAgain(MODEL_SHARE_OFFER_TOPIC, connectionId)) told.set(connectionId, text)
+    }
+  }
+
   const offerTopic: TopicProvider = {
     matches: id => id === MODEL_SHARE_OFFER_TOPIC,
     authorize: (_id, conn) => conn.peer !== undefined,
     async *snapshot(_id, conn) {
-      await readModelsFor(conn.peer).catch(error => log(`[modelShare] reading the shared models failed: ${String(error)}`))
+      if (!told.has(conn.connectionId)) {
+        await readModelsFor(conn.peer).catch(error => log(`[modelShare] reading the shared models failed: ${String(error)}`))
+      }
+      // It may have closed meanwhile, and nothing would take its entry away.
+      if (hub.list().some(({ connectionId }) => connectionId === conn.connectionId)) told.set(conn.connectionId, offerText(conn.peer))
       yield { type: 'offer', payload: offerFor(conn.peer) ?? null }
     },
-    // The published event only says that something changed; each subscriber gets its own view.
-    project: (_id, conn) => offerFor(conn.peer),
   }
   broker.registerProvider(offerTopic)
   broker.registerProvider({
@@ -311,6 +329,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     // Nobody pings through the relay: each end watches its own way there. A direct connection notices by itself that it is over.
     heartbeatTimeoutMs: Infinity,
     onConnectionClosed: info => {
+      told.delete(info.connectionId)
       requests.connectionEnded(info.connectionId)
       broker.dropTopic(modelShareReplyTopic(info.connectionId))
     },
@@ -441,7 +460,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     settleLegs()
     settleSpots()
     requests.peopleChanged()
-    broker.publish(MODEL_SHARE_OFFER_TOPIC, {}, { type: 'offer' })
+    publishOffers()
     publishKnocks().catch(error => log(`[modelShare] hashing knock values failed: ${String(error)}`))
     armDeadline()
     changed()
@@ -463,6 +482,12 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     const redeem = async (data: unknown): Promise<RedeemReply> => {
       const request = readRedeemRequest(data)
       if (!request || disposed) return { ok: false, refusal: 'invite_invalid' }
+      // Security: a computer that was revoked elsewhere lets nobody in. Without an answer it does as before.
+      let late: ReturnType<typeof setTimeout> | undefined
+      const isWaitOver = new Promise<true>(resolve => (late = setTimeout(() => resolve(true), deps.accountWaitMs ?? ACCOUNT_WAIT_MS)))
+      const isStanding = await Promise.race([mayBeUsed(), isWaitOver]).finally(() => clearTimeout(late))
+      // Its shares pause: the guest may ask again later.
+      if (!isStanding || disposed) return { ok: false, refusal: 'busy' }
       const over: Leg[] = []
       const saved = store.change(state => {
         // The link may have been replaced since.
@@ -578,12 +603,12 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     })
     sockets.add(socket)
     socket.addEventListener('close', () => sockets.delete(socket))
-    if (only === undefined) {
-      watchRelay(under, () => {
-        const connectionId = Array.from(legs).find(leg => leg.socket === socket)?.handle.info()?.connectionId
-        return connectionId !== undefined && requests.isServing(connectionId)
-      })
+    const isServing = (): boolean => {
+      const connectionId = Array.from(legs).find(leg => leg.socket === socket)?.handle.info()?.connectionId
+      return connectionId !== undefined && requests.isServing(connectionId)
     }
+    if (only === undefined) watchRelay(under, isServing)
+    else giveUpWhenAwaited(under, isServing)
     handshake.then(
       peer => {
         // A closed socket fires no more `close`, so nothing would take its leg away.
@@ -637,7 +662,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     await readModels()
     if (!untold || disposed) return
     untold = false
-    broker.publish(MODEL_SHARE_OFFER_TOPIC, {}, { type: 'offer' })
+    publishOffers()
     changed()
   }
   // A router lists a guessed window until it knows its members, so what was read first may be wrong.

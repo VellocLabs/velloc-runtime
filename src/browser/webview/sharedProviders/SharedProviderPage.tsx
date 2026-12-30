@@ -118,9 +118,9 @@ function State({ id, conn, view, replace }: {
   knownNow.current = known
   /** What was known when a check could not use this computer's key, which changes none of it; news of the provider ends that. */
   const [lockedAt, setLockedAt] = useState<string | null>(null)
-  const check = useCallback(() => {
+  const check = useCallback((pressed = false) => {
     setFailed(false)
-    askSharedProviders<CheckOutcome>(conn, 'check', { id }).then(
+    askSharedProviders<CheckOutcome>(conn, 'check', { id, ...(pressed ? { pressed } : {}) }).then(
       ({ status }) => setLockedAt(status === 'key_locked' ? knownNow.current : null),
       () => {
         setLockedAt(null)
@@ -128,7 +128,7 @@ function State({ id, conn, view, replace }: {
       },
     )
   }, [conn, id])
-  useEffect(check, [check])
+  useEffect(() => check(), [check])
 
   const words = { t, locale, now }
   const name = view.sharerName
@@ -162,7 +162,7 @@ function State({ id, conn, view, replace }: {
           <div className="flex shrink-0 flex-wrap gap-2">
             {replace}
             {view.status === 'key_unreadable' ? <StartOverButton conn={conn} /> : null}
-            <Button variant="outline" size="sm" disabled={view.checking} onClick={check} data-testid="shared-refresh">
+            <Button variant="outline" size="sm" disabled={view.checking} onClick={() => check(true)} data-testid="shared-refresh">
               {t('settings.models.shared.refresh')}
             </Button>
           </div>
