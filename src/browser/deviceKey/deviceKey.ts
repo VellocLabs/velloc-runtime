@@ -77,7 +77,10 @@ export const BLANK_SLOT = 'default'
 /** `keyId`: the fingerprint of the key in it; null when it is empty, or damaged so that no key can be told. */
 export type KeySlot = { slot: string; keyId: string | null }
 
-/** Every key of this computer by its slot. A slot that is not there is an empty one. Rejects while the host cannot read them. */
+/**
+ * Every key of this computer by its slot. A slot that is not there is an empty one. Rejects while the host cannot
+ * read them, unless it says that their file is damaged: the blank slot is all there is then.
+ */
 export type KeySlots = {
   inUse(): Promise<KeySlot>
   list(): Promise<KeySlot[]>
@@ -138,16 +141,16 @@ function problemOf(error: unknown): DeviceKeyError {
 const isUnnamed = (found: BridgeDeviceKeyState): boolean => found.state !== 'none' && !found.keyId
 
 /**
- * Rejects when `slots`, which are all, are what the host answers for a file that it cannot read as a whole, or when a
- * locked key is not told.
- * Security: giving up a key then would give up every one of this computer, which a later client may still open. A
- * damaged key alone in the blank slot looks the same, and is kept too.
+ * Rejects when `slots`, which are all, are what the host answers for a file that it cannot read as a whole, unless it
+ * says that no client can, or when a locked key is not told.
+ * Security: giving up a key then would give up every one of this computer, which a later client may still open. From a
+ * host that gives no reason a damaged key alone in the blank slot looks the same, and is kept too.
  */
 function assertRead(slots: BridgeDeviceKeyState[]): void {
   if (slots.some(slot => slot.state === 'locked' && isUnnamed(slot))) throw new DeviceKeyError('key_locked')
-  if (slots.length === 1 && slots[0].slot === BLANK_SLOT && slots[0].state === 'unreadable' && isUnnamed(slots[0])) {
-    throw new DeviceKeyError('client_outdated')
-  }
+  const [only, ...others] = slots
+  if (others.length > 0 || only?.slot !== BLANK_SLOT || only.state !== 'unreadable' || !isUnnamed(only)) return
+  if (only.problem !== 'key' && only.problem !== 'damagedFile') throw new DeviceKeyError('client_outdated')
 }
 
 type HostNow = () => DeviceKeyHost | null | Promise<DeviceKeyHost | null>
@@ -169,7 +172,7 @@ function keyCalls(host: HostNow) {
       throw problemOf(error)
     }
   }
-  /** What is in `slot`, else in the one in use. Rejects while the host cannot read the keys, or tell a locked one. */
+  /** What is in `slot`, else in the one in use. Rejects as `assertRead` does. */
   const look = async (calls: Awaited<ReturnType<typeof reach>>, slot?: string): Promise<BridgeDeviceKeyState> => {
     const found = await calls.get(slot)
     if (isUnnamed(found)) assertRead((await calls.list()).slots)

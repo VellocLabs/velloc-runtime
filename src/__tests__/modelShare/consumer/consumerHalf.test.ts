@@ -346,6 +346,20 @@ describe('a shared provider in the runtime', () => {
       expect(Object.keys(runtimeProviderConfigs())).toEqual([theirs])
     })
 
+    it.each([true, false])('starts over without any of them when the file of all keys is damaged, before the half started: %s', async before => {
+      const { id, theirs } = await both()
+      if (before) await half.dispose()
+      keys.problem = slots.unread = 'key_unreadable'
+      keys.key = null
+      if (before) {
+        half = await start()
+        expect(half.state().providers.map(one => [one.id, one.status]).sort()).toEqual([[id, 'key_unreadable'], [theirs, 'key_unreadable']].sort())
+      }
+      expect(await half.act('startOver', {})).toEqual({ ok: true })
+      expect(runtimeProviderConfigs()).toEqual({})
+      expect(onKeyTold.mock.calls).toEqual([[keys.key!.fingerprint]])
+    })
+
     it('deletes nothing when it cannot tell whose it is', async () => {
       const { id, theirs } = await both()
       await half.dispose()

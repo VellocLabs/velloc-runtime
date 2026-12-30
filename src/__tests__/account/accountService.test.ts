@@ -535,6 +535,24 @@ describe('each account has a key of its own here', () => {
     expect(keyIn('acc1')).toBe(now)
   })
 
+  it('starts over after a damaged file of all keys, also for the account that the sign-in is for', async () => {
+    await pc.signIn()
+    const lost = [...pc.slots.held.values()].map(({ fingerprint }) => fingerprint)
+    pc.slots.unread = 'key_unreadable'
+    await pc.act('refresh')
+    expect([pc.state().account, pc.stored.size]).toEqual([null, 0])
+    pc.slots.unread = null
+    pc.slots.now = 'default'
+    pc.slots.problems.set('acc1', 'key_unreadable')
+    await pc.act('signIn', { provider: 'github' })
+    expect(await pc.act('enterCode', { code: await service.signInOn(pc.opened.at(-1)!) })).toEqual(refused('key_unreadable'))
+    pc.slots.problems.clear()
+    pc.slots.unread = 'key_unreadable'
+    expect(await pc.act('renewKey')).toEqual({ ok: true })
+    expect(pc.state().account).toMatchObject({ id: 'acc1' })
+    expect([...pc.slots.held.values()].some(({ fingerprint }) => lost.includes(fingerprint))).toBe(false)
+  })
+
   it.each(['client_outdated', 'key_locked'] as const)('changes and gives up nothing while the keys cannot be named (%s)', async problem => {
     await pc.signIn()
     pc.service!.dispose()

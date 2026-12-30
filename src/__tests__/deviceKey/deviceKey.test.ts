@@ -14,12 +14,12 @@ const ACTIONS = ['get', 'list', 'create', 'use', 'rename', 'remove', 'sign'].map
 async function client(state: State, primitives: readonly string[] = ACTIONS) {
   const [first, second] = [await newDeviceKey(), await newDeviceKey()]
   const calls: Array<{ action: string; payload: unknown }> = []
-  const at = { state, key: first, algorithm: 'ES256', fails: null as string | null, unnamed: false, others: [] as unknown[] }
+  const at = { state, key: first, algorithm: 'ES256', fails: null as string | null, unnamed: false, problem: undefined as string | undefined, others: [] as unknown[] }
   const slot = { slot: 'default', inUse: true }
   const answer = async (action: string, payload: Record<string, unknown>): Promise<unknown> => {
     switch (action) {
       case 'get':
-        if (at.unnamed) return { ...slot, state: at.state }
+        if (at.unnamed) return { ...slot, state: at.state, problem: at.problem }
         return at.state === 'none' ? { ...slot, state: 'none' } : { ...slot, state: at.state, ...nameOf(at.key), algorithm: at.algorithm, protection: 'system' }
       case 'sign':
         return { signature: base64UrlEncode(await at.key.sign(payload.purpose as 'share-bill-v2', base64UrlDecode(payload.message as string)!)) }
@@ -31,7 +31,7 @@ async function client(state: State, primitives: readonly string[] = ACTIONS) {
         at.state = 'ready'
         return { ...slot, state: 'ready', ...nameOf(at.key), protection: 'system' }
       case 'list':
-        if (at.unnamed) return { inUse: 'default', slots: [{ ...slot, state: at.state }, ...at.others] }
+        if (at.unnamed) return { inUse: 'default', slots: [{ ...slot, state: at.state, problem: at.problem }, ...at.others] }
         return { inUse: 'default', slots: [{ ...slot, state: at.state, ...nameOf(at.key) }, { slot: 'acc1', inUse: false, state: 'unreadable' }] }
       case 'use':
       case 'rename':
@@ -119,15 +119,29 @@ describe('this computer\u2019s key', () => {
     expect(actions(whole.calls)).not.toContain('remove')
   })
 
-  it.each([['unreadable', 'client_outdated'], ['locked', 'key_locked']] as const)(
-    'is never given up, nor taken for none, when the host names no key (%s)', async (state, code) => {
+  it.each([
+    ['unreadable', undefined, 'client_outdated'], ['unreadable', 'laterFile', 'client_outdated'], ['unreadable', 'of a later host', 'client_outdated'],
+    ['locked', undefined, 'key_locked'],
+  ] as const)(
+    'is never given up, nor taken for none, when the host names no key (%s, %s)', async (state, problem, code) => {
       const { at, keys, slots, calls } = await client(state)
-      at.unnamed = true
+      Object.assign(at, { unnamed: true, problem })
       for (const step of [
         keys.renew, keys.inUse, keys.current, keys.obtain, slots.inUse, slots.list, () => slots.key('acc1'), () => slots.obtain('acc1'),
       ]) await expect(step()).rejects.toMatchObject({ code })
       expect(new Set(actions(calls))).toEqual(new Set(['get', 'list']))
     })
+
+  it.each(['damagedFile', 'key'])('can be given up when the host says that no client can read it (%s)', async problem => {
+    const { at, keys, slots, calls } = await client('unreadable')
+    Object.assign(at, { unnamed: true, problem })
+    for (const step of [keys.inUse, keys.current, keys.obtain]) await expect(step()).rejects.toMatchObject({ code: 'key_unreadable' })
+    expect(await slots.inUse()).toEqual({ slot: 'default', keyId: null })
+    expect(await slots.list()).toEqual([{ slot: 'default', keyId: null }])
+    expect(actions(calls)).not.toContain('remove')
+    await keys.renew()
+    expect(calls.filter(({ action }) => action === 'remove').map(({ payload }) => payload)).toEqual([{ slot: 'default' }])
+  })
 
   it('is given up alone when it is damaged and the others are not', async () => {
     const { at, keys, slots, second, calls } = await client('unreadable')

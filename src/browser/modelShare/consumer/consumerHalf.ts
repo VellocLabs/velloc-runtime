@@ -200,13 +200,14 @@ export async function startConsumerHalf(
     const found = await keys.current().then(() => null, (error: unknown) => error instanceof DeviceKeyError ? error.code : null)
     if (found !== null && isKeyFailure(found)) await nowProblem(found)
     if (found !== 'key_unreadable') throw wireError('conflict', 'nothing here ends by starting over')
-    // Read again: only what is known now not to be another key's may go.
+    // Read again: only what is known now not to be another key's may go. A damaged file of all keys leaves no other key.
+    const known = await readForeign()
     if (problem !== undefined) {
-      const known = await readForeign()
       if (!known && foreign) throw wireError('conflict', 'what is shared with the other keys cannot be read now')
       foreign = known
     }
-    const lost = problem !== undefined && foreign === null ? [] : shown().map(({ id }) => id)
+    const own = problem === undefined ? service.present().map(({ id }) => id) : []
+    const lost = known ? [...sharedEntries().keys()].filter(id => !known.has(id)) : own
     // First, so that starting over can be asked for again when one of them stays.
     for (const id of lost) await removeSharedProviderEntry(id)
     const { fingerprint } = await keys.renew()

@@ -777,9 +777,12 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     })
   }
 
-  /** After the person agreed: another key in the place of each that the sign-in needs and that cannot be opened. */
+  /**
+   * After the person agreed: another key in the place of each that the sign-in needs and that cannot be opened. The blank
+   * one goes first: a damaged file of all keys is given up with it alone.
+   */
   const renewKey = (): Promise<void> => inTurn(async () => {
-    for (const slot of new Set([attempt?.account ?? BLANK_SLOT, BLANK_SLOT])) {
+    for (const slot of new Set([BLANK_SLOT, attempt?.account ?? BLANK_SLOT])) {
       const isLost = await ports.slots.key(slot).then(() => false, (error: unknown) => {
         if (error instanceof DeviceKeyError && error.code === 'key_unreadable') return true
         throw error

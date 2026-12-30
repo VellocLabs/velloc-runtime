@@ -65,7 +65,7 @@ export type MemoryKeySlots = KeySlots & {
   now: string
   /** Why the key in a slot cannot be opened. */
   problems: Map<string, DeviceKeyProblem>
-  /** While set, the host cannot read the file of all keys, and names none. */
+  /** While set, the host cannot read the file of all keys, and names none. `key_unreadable`: it is damaged, and can be given up. */
   unread: DeviceKeyProblem | null
 }
 
@@ -74,6 +74,7 @@ export function memoryKeySlots(): MemoryKeySlots {
   const held = new Map<string, DeviceKey>()
   const problems = new Map<string, DeviceKeyProblem>()
   const named = (slot: string) => {
+    if (slots.unread === 'key_unreadable') return { slot: BLANK_SLOT, keyId: null }
     if (slots.unread) throw new DeviceKeyError(slots.unread)
     return { slot, keyId: held.get(slot)?.fingerprint ?? null }
   }
@@ -88,7 +89,7 @@ export function memoryKeySlots(): MemoryKeySlots {
     unread: null,
     now: BLANK_SLOT,
     inUse: async () => named(slots.now),
-    list: async () => [...new Set([...held.keys(), slots.now])].map(named),
+    list: async () => (slots.unread ? [named(BLANK_SLOT)] : [...new Set([...held.keys(), slots.now])].map(named)),
     key: async slot => {
       const key = opened(slot)
       return key && { ...key, sign: async (purpose, message) => {
@@ -102,6 +103,7 @@ export function memoryKeySlots(): MemoryKeySlots {
     },
     async use(slot, from) {
       const fresh = held.has(slot) ? null : await newDeviceKey()
+      if (slots.unread) throw new DeviceKeyError(slots.unread)
       if (named(slots.now).keyId !== from) return false
       if (fresh && !held.has(slot)) held.set(slot, fresh)
       slots.now = slot
@@ -116,6 +118,13 @@ export function memoryKeySlots(): MemoryKeySlots {
       return true
     },
     async remove(slot, keyId) {
+      if (slots.unread === 'key_unreadable') {
+        if (slot !== BLANK_SLOT || keyId !== null) throw new DeviceKeyError('key_unreadable')
+        held.clear()
+        slots.now = BLANK_SLOT
+        slots.unread = null
+        return true
+      }
       if (named(slot).keyId !== keyId) return false
       held.delete(slot)
       problems.delete(slot)

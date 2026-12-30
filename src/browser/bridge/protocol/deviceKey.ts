@@ -26,7 +26,12 @@ export type BridgeDeviceKeyState = InSlot & (
   | { state: 'none' }
   | ({ state: 'ready' } & BridgeDeviceKey)
   /** `locked`: the system's key store does not open it now. `unreadable`: it never will here. */
-  | ({ state: 'locked' | 'unreadable' } & Partial<BridgeDeviceKeyName>)
+  | ({ state: 'locked' } & Partial<BridgeDeviceKeyName>)
+  /**
+   * `problem`: this key alone, the whole file, which no client can read, or the whole file, which a later client can. Left
+   * out by a host that cannot tell or does not say it; there may be others.
+   */
+  | ({ state: 'unreadable'; problem?: 'key' | 'damagedFile' | 'laterFile' } & Partial<BridgeDeviceKeyName>)
 )
 
 /** Every failure leaves the keys as they were. A `slot` that is left out is the one in use. */
