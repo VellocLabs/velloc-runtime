@@ -30,6 +30,7 @@ import type {
   RemoteAccessConnection,
   RemoteAccessPageState,
 } from "./sections/RemoteAccessSection";
+import { SettingsCloseContext } from "./SettingsCloseButton";
 import { SettingsSubpageLayout } from "./SettingsSubpageLayout";
 import {
   NAV,
@@ -313,6 +314,7 @@ export function SettingsScreen({
           ))}
         </nav>
         <div className="min-w-0 flex-1">
+          <SettingsCloseContext.Provider value={onClose}>
           <SectionContent
             section={shown}
             focusSessionModels={section === "sessionModels" && shown === "models"}
@@ -331,6 +333,7 @@ export function SettingsScreen({
             remoteConn={remoteConn}
             t={t}
           />
+          </SettingsCloseContext.Provider>
         </div>
       </div>
     </div>

@@ -196,6 +196,7 @@ describe('Customize → Yours — the row and the tabs', () => {
     fireEvent.click(view.getByTestId('customize-yours-tab-plugins'))
     const pane = view.getByTestId('customize-yours-plugins')
     await waitFor(() => expect(within(pane).getByTestId('plugin-toggle-lagoon')).toBeTruthy())
+    expect(view.queryByTestId('settings-page-close')).toBeNull()
     expect(view.queryByTestId('customize-yours-themes')).toBeNull()
     fireEvent.click(view.getByTestId('customize-yours-tab-themes'))
     expect(view.getByTestId('customize-yours-themes')).toBeTruthy()

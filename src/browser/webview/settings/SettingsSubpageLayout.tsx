@@ -2,6 +2,8 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
+import { SettingsCloseButton, SettingsCloseContext } from "./SettingsCloseButton";
+
 /** Shared width for settings selects so pages don't each pick their own
  *  magic number — Appearance and Language both use this. */
 export const SETTINGS_SELECT_WIDTH = "w-56";
@@ -31,7 +33,7 @@ export const settingsText = {
 
 /**
  * The frame of every settings page: one page header (`<h1>` + optional description)
- * and the body. Section spacing is owned here and by `SettingsSection`; pages must
+ * and the body. Inside Settings the title row ends with the close button. Section spacing is owned here and by `SettingsSection`; pages must
  * not draw their own `border-t` between groups.
  */
 export function SettingsSubpageLayout({
@@ -54,6 +56,7 @@ export function SettingsSubpageLayout({
   /** Optional stable `data-testid` for the scroll container (e.g. for E2E). */
   testId?: string;
 }) {
+  const closable = React.useContext(SettingsCloseContext) !== null;
   return (
     <div className="h-full overflow-y-auto" data-testid={testId}>
       {/* Centered in the space beside the nav. */}
@@ -72,11 +75,14 @@ export function SettingsSubpageLayout({
           >
             <div className="flex items-center justify-between gap-4">
               <div className="flex min-w-0 items-center gap-3">
-                <h1 className={settingsText.pageTitle}>{title}</h1>
+                <h1 className={cn(settingsText.pageTitle, closable && "truncate")}>{title}</h1>
                 {adornment}
               </div>
-              {actions ? (
-                <div className="flex shrink-0 items-center gap-2">{actions}</div>
+              {actions || closable ? (
+                <div className="flex shrink-0 items-center gap-2">
+                  {actions}
+                  <SettingsCloseButton />
+                </div>
               ) : null}
             </div>
             {description ? (

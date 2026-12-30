@@ -9,6 +9,7 @@ import type {
 } from "../../../../bridge/protocol/nexus_llm";
 import type { useLocale } from "../../../i18n";
 import type { TranslateFn } from "../../../i18n/translate";
+import { SettingsCloseButton } from "../../SettingsCloseButton";
 import { settingsText } from "../../SettingsSubpageLayout";
 import {
   resolveCustomProviderIconSvg,
@@ -71,13 +72,16 @@ export function renderProviderEditorHeader({
         <ArrowLeftIcon className="size-4" />
         {t("settings.models.backToProviders")}
       </Button>
-      <h1
-        className={cn("flex items-center gap-2.5", settingsText.pageTitle)}
-        data-testid="models-editing-provider"
-      >
-        <ProviderIcon svg={editingIconSvg} />
-        <span className="truncate">{editingName}</span>
-      </h1>
+      <div className="flex items-center justify-between gap-4">
+        <h1
+          className={cn("flex min-w-0 items-center gap-2.5", settingsText.pageTitle)}
+          data-testid="models-editing-provider"
+        >
+          <ProviderIcon svg={editingIconSvg} />
+          <span className="truncate">{editingName}</span>
+        </h1>
+        <SettingsCloseButton />
+      </div>
     </header>
   );
 }
