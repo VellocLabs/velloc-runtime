@@ -579,7 +579,7 @@ describe('creating an invite', () => {
     const [[action, draft]] = changes(conn) as [[string, { sharingEnds: number }]]
     expect(action).toBe('createShare')
     expect(draft).toMatchObject({
-      sharerName: 'Sam', label: 'Climbing', models: [LARGE], places: 3, tier: 'regular',
+      sharerName: 'Sam', label: 'Climbing', models: [LARGE], places: 5, tier: 'regular',
       dailyAllowance: 3 * DOLLAR, totalLimit: 50 * DOLLAR, effortCapped: true, windowLimit: 500_000, spotCount: 8, asks: ['system', 'country'],
     })
     expect(draft).not.toHaveProperty('needsApproval')
@@ -661,6 +661,7 @@ describe('creating an invite', () => {
     await press(`model-sharing-tick-${KEY}`)
     await press('model-sharing-more')
     expect(within(screen.getByTestId('model-sharing-places')).getAllByRole('radio').map(option => option.textContent)).toEqual(['1', '3', '5', '8'])
+    expect(screen.getByTestId('model-sharing-places-5').getAttribute('data-state')).toBe('checked')
     await press('model-sharing-places-1')
     expect(screen.queryByTestId('model-sharing-spots')).toBeNull()
     await press('model-sharing-places-3')
@@ -851,6 +852,17 @@ describe('the shares', () => {
     expect(changes(conn)).toEqual([['restartShare', { id: 's1' }]])
   })
 
+  it('find a model that is no longer there by its id too', async () => {
+    const some = Array.from({ length: 9 }, (_, index) => model({ modelId: `m${index}`, displayName: `Model ${index}` }))
+    await open({ shares: [share({ models: [{ ...LARGE, modelId: 'removed' }] })] }, list(...some))
+    await fromMenu('s1', 'edit')
+    type('model-sharing-search', 'remov')
+    expect(screen.getByTestId('model-sharing-tick-acme-removed')).toBeTruthy()
+    expect(screen.getByTestId('model-sharing-models').textContent).not.toContain('No model matches.')
+    type('model-sharing-search', 'model 7')
+    expect(screen.queryByTestId('model-sharing-tick-acme-removed')).toBeNull()
+  })
+
   it('can lose a model that is no longer picked or there', async () => {
     const held = [LARGE, { ...LARGE, modelId: 'stopped' }, { ...LARGE, modelId: 'removed' }]
     const stopped = model({ modelId: 'stopped' })
@@ -858,7 +870,7 @@ describe('the shares', () => {
       const { conn } = await open({ shares: [share({ models: held })] }, list(...listed))
       await fromMenu('s1', 'edit')
       expect(conn.asked).toContainEqual(['listModels', { share: 's1' }])
-      expect(screen.getByTestId('model-sharing-chosen').textContent).toBe('3 chosen')
+      expect(screen.getByTestId('model-sharing-chosen').textContent).toBe('3 selected')
       await press('model-sharing-tick-acme-removed')
       await press('model-sharing-tick-acme-stopped')
       expect(screen.queryByTestId('model-sharing-tick-acme-removed')).toBeNull()
@@ -940,12 +952,47 @@ describe('picking models', () => {
     const { conn } = await picker(model(), ...['b', 'c', 'e'].map(modelId => model({ modelId })), model({ providerId: 'other', modelId: 'd' }))
     expect(screen.queryByTestId('model-sharing-all-other')).toBeNull()
     await press('model-sharing-tick-other-d')
+    expect(screen.getByTestId('model-sharing-all-acme').textContent).toBe('Select all')
     await press('model-sharing-all-acme')
-    expect(screen.getByTestId('model-sharing-chosen').textContent).toBe('5 chosen')
+    expect(screen.getByTestId('model-sharing-all-acme').textContent).toBe('Clear')
+    expect(screen.getByTestId('model-sharing-chosen').textContent).toBe('5 selected')
     await press('model-sharing-all-acme')
-    expect(screen.queryByTestId('model-sharing-chosen')).toBeNull()
+    expect(screen.getByTestId('model-sharing-chosen').textContent).toBe('1 selected')
     await press('model-sharing-invite-create')
     expect(changes(conn)[0]![1]).toMatchObject({ models: [{ providerId: 'other', modelId: 'd' }] })
+  })
+
+  it('names the providers, and puts them in order, as the model picker does', async () => {
+    const conn = fakeConnection(sharing({ sharing: view() }), list(
+      model({ providerId: 'unlisted', providerLabel: 'Unlisted' }), model({ providerId: 'two', providerLabel: 'two' }), model({ providerId: 'one', providerLabel: 'one' }),
+    ))
+    await show(createElement(ModelSharingScreen, {
+      source: { conn, shown: true, open: () => {}, close }, transport: {} as never, onOpenSettings: openSettings,
+      providers: [{ id: 'one', label: 'First Maker', iconSvg: '<svg data-maker="one"></svg>' }, { id: 'two', label: 'Second Maker' }],
+    }))
+    await press('model-sharing-invite')
+    const headings = [...screen.getByTestId('model-sharing-list').querySelectorAll('h3')].map(heading => heading.textContent)
+    expect(headings).toEqual(['First Maker', 'Second Maker', 'Unlisted'])
+    expect(screen.getByTestId('model-sharing-provider-one').querySelector('[data-maker="one"]')).toBeTruthy()
+  })
+
+  it('opens with the model in use in view', async () => {
+    const heights = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200)
+    const rows = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(30)
+    const tops = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.row === 'acme-late' ? 900 : 850
+    })
+    try {
+      const conn = fakeConnection(sharing({ sharing: view() }), list(model(), model({ modelId: 'late' })))
+      await show(createElement(ModelSharingScreen, {
+        source: { conn, shown: true, open: () => {}, close }, transport: {} as never, onOpenSettings: openSettings,
+        currentModel: { providerId: 'acme', modelId: 'late' },
+      }))
+      await press('model-sharing-invite')
+      expect(screen.getByTestId('model-sharing-list').scrollTop).toBe(850)
+    } finally {
+      for (const spy of [heights, rows, tops]) spy.mockRestore()
+    }
   })
 
   it('can be searched once there are many, and keeps what was ticked', async () => {
@@ -955,7 +1002,7 @@ describe('picking models', () => {
     type('model-sharing-search', 'model 7')
     expect(text()).toContain('Model 7')
     expect(text()).not.toContain('Model 1')
-    expect(screen.getByTestId('model-sharing-chosen').textContent).toBe('2 chosen')
+    expect(screen.getByTestId('model-sharing-chosen').textContent).toBe('2 selected')
     type('model-sharing-search', 'nothing like it')
     expect(text()).toContain('No model matches.')
   })

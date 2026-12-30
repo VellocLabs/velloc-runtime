@@ -1844,7 +1844,7 @@ export function MultiSessionShell({
         ) : null}
         {sharingPageOpen && sharingSource ? (
           <Suspense fallback={null}>
-            <ModelSharingScreen source={sharingSource} transport={hostBridgeTransport} onOpenSettings={handleOpenNexusSettings} currentModel={activeModelKey(configuredActiveCatalog, topbarSelection)} />
+            <ModelSharingScreen source={sharingSource} transport={hostBridgeTransport} onOpenSettings={handleOpenNexusSettings} currentModel={activeModelKey(configuredActiveCatalog, topbarSelection)} providers={orderedActiveCatalog?.providers} />
           </Suspense>
         ) : null}
         {/* `contents` keeps PaneArea a flex child of the session area; hidden,

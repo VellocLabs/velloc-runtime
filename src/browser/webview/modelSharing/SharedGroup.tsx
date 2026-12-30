@@ -18,6 +18,7 @@ import { ActFailure, Fold } from './parts'
 import { DeleteShareDialog, RemoveDialog } from './PersonDialogs'
 import { PersonEditDialog } from './PersonEditDialog'
 import { isOver, PeopleHeader, PersonRow } from './PersonRow'
+import type { ListedProviders } from './ModelPicker'
 import { RowMenu, type MenuAction } from './RowMenu'
 import { ShareDialog } from './ShareDialog'
 import { day, money } from './sharingFormat'
@@ -53,6 +54,7 @@ export function SharedGroup({
   openShare,
   setOpenShare,
   currentModel,
+  listed,
   onOpenModels,
 }: {
   sharing: SharerView
@@ -61,6 +63,7 @@ export function SharedGroup({
   openShare: OpenShare
   setOpenShare: (open: OpenShare) => void
   currentModel: { providerId: string; modelId: string } | null
+  listed: ListedProviders | undefined
   onOpenModels: () => void
 }) {
   const t = useT()
@@ -230,6 +233,7 @@ export function SharedGroup({
           conn={conn}
           now={now}
           currentModel={currentModel}
+          listed={listed}
           onOpenModels={onOpenModels}
           onClose={() => setOpenShare(null)}
         />

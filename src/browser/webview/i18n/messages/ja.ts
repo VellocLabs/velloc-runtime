@@ -4186,7 +4186,6 @@ export const ja: Messages = {
   'settings.models.shared.trustAlter': '{name} さん、またはそのコンピューター上のマルウェアは、内容を読み取り、返答を書き換えることができます。書き換えられた返答には、コマンドやファイル編集などのツール呼び出しが含まれることがあり、それがこのコンピューターで実行されます。{name} さんのコンピューターがこのコンピューターに影響を与える方法は、これだけです。',
   'settings.models.shared.trustAdvice': '{product} は {name} さんのコンピューターにあなたの内容を保存も表示もしませんが、そのコンピューターが何をするかは確認できません。信頼できる人のモデルだけを使い、コマンドと編集の承認はオンのままにしてください。',
   'settings.models.shared.trustRelay': '直接送られないリクエストは中継サーバーを経由します。中継サーバーは内容を読めませんが、双方の IP アドレス、あなたが {name} さんのモデルを使っていること、経由する各リクエストの時刻とサイズが分かります。',
-  'settings.models.shared.trustKey': 'このコンピューターは、あなたにモデルを共有するすべての人に対して同じ鍵を使います。そのうちの 2 人が情報を突き合わせると、同じコンピューターだとわかります。',
   'settings.models.shared.directHint':
     'より速く、リクエストは中継サーバーを経由しません。直接接続を試みると、成功しなくても、あなたと {name} さんは互いの IP アドレスが分かります。両方がオンラインの間は接続が保たれることがあります。オフのとき、または直接接続できないときは、中継サーバーを使います。',
   'settings.models.shared.wayDirect': '現在、直接接続しています。',
@@ -4329,6 +4328,8 @@ export const ja: Messages = {
   'modelSharing.models.description': '価格は 100 万トークンあたりで、利用分の価値の見積もりにだけ使います。誰にも請求されません。',
   'modelSharing.models.noPrices': '価格表をダウンロードできなかったため、保存されませんでした。インターネット接続を確認して、もう一度試してください。',
   'modelSharing.models.chosen': '{count} 件を選択中',
+  'modelSharing.models.selectAll': 'すべて選択',
+  'modelSharing.models.clearAll': '選択を解除',
   'modelSharing.models.empty': '共有できるモデルがまだありません。「モデル」でプロバイダを追加してください。',
   'modelSharing.limits.total': '累計の上限',
   'modelSharing.limits.totalDescription': '達すると共有は一時停止します。',

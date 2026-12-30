@@ -13,7 +13,6 @@ const TRUST_KEYS: readonly MessageKey[] = [
   'settings.models.shared.trustAlter',
   'settings.models.shared.trustAdvice',
   'settings.models.shared.trustRelay',
-  'settings.models.shared.trustKey',
   'settings.models.shared.trustRunning',
 ]
 

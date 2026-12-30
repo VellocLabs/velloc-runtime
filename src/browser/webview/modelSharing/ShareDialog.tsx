@@ -26,7 +26,7 @@ import { ASK_TEXTS, askNames } from './askTexts'
 import { Hint } from './fields'
 import { IconMark } from './IconMark'
 import { InviteLinkView, type InviteLinkAnswer } from './InviteLink'
-import { ModelPicker } from './ModelPicker'
+import { ModelPicker, type ListedProviders } from './ModelPicker'
 import { ActFailure, ChoiceSelect, DIALOG_CLASS, Fold, Segments, type Choice } from './parts'
 import { useNameDraft } from './proposedName'
 import { compact, day, roundMoney, UNITS_PER_DOLLAR } from './sharingFormat'
@@ -77,6 +77,7 @@ export function ShareDialog({
   conn,
   now,
   currentModel,
+  listed,
   onOpenModels,
   onClose,
 }: {
@@ -89,6 +90,7 @@ export function ShareDialog({
   now: number
   /** Ticked from the start in a new one. */
   currentModel: { providerId: string; modelId: string } | null
+  listed: ListedProviders | undefined
   onOpenModels: () => void
   onClose: () => void
 }) {
@@ -190,6 +192,7 @@ export function ShareDialog({
             conn={conn}
             share={share?.id}
             suggested={currentModel}
+            listed={listed}
             missing={tried && models.length === 0}
             chosen={models}
             onChange={setModels}

@@ -134,7 +134,7 @@ export function ChoiceSelect({
   )
 }
 
-/** One of a few, all of them in view, side by side in one frame. */
+/** One of a few, all of them in view, side by side in one frame that is as wide as they are. */
 export function Segments({ label, hint, value, choices, onChange, testId, children }: {
   label: string
   hint: string | null
@@ -155,14 +155,14 @@ export function Segments({ label, hint, value, choices, onChange, testId, childr
         onValueChange={onChange}
         aria-labelledby={id}
         aria-describedby={hint ? hintId : undefined}
-        className="flex flex-wrap overflow-hidden rounded-lg border"
+        className="flex max-w-full flex-wrap gap-0.5 self-start rounded-lg border p-0.5"
         data-testid={testId}
       >
         {choices.map(choice => (
           <RadioGroupPrimitive.Item
             key={choice.value}
             value={choice.value}
-            className="min-h-[30px] px-[11px] py-1 text-sm outline-none transition-colors hover:bg-highlight focus-visible:focus-ring data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground"
+            className="min-h-[26px] rounded-md px-[11px] py-0.5 text-sm outline-none transition-colors hover:bg-highlight focus-visible:focus-ring data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground"
             data-testid={`${testId}-${choice.value}`}
           >
             {choice.label}

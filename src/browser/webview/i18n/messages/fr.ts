@@ -4283,7 +4283,6 @@ export const fr: Messages = {
   'settings.models.shared.trustAlter': '{name}, ou un logiciel malveillant sur cet ordinateur-là, peut lire ces contenus et modifier les réponses. Une réponse modifiée peut contenir des appels d’outils, comme des commandes ou des modifications de fichiers, qui s’exécutent ensuite sur votre ordinateur. C’est le seul moyen pour l’ordinateur de {name} d’agir sur le vôtre.',
   'settings.models.shared.trustAdvice': '{product} n’enregistre ni n’affiche vos contenus sur l’ordinateur de {name}, mais ne peut pas vérifier ce que fait cet ordinateur. N’utilisez que les modèles de personnes en qui vous avez confiance et gardez les approbations actives pour les commandes et les modifications.',
   'settings.models.shared.trustRelay': 'Les requêtes qui ne sont pas envoyées directement passent par un relais. Il ne peut pas les lire, mais il voit les deux adresses IP, le fait que vous utilisez les modèles de {name}, ainsi que l’heure et la taille de chaque requête qui y transite.',
-  'settings.models.shared.trustKey': 'Cet ordinateur utilise la même clé avec toutes les personnes qui partagent des modèles avec vous. Si deux d’entre elles comparent leurs informations, elles peuvent savoir qu’il s’agit du même ordinateur.',
   'settings.models.shared.directHint':
     'Plus rapide, et vos requêtes ne passent pas par le relais. Dès la tentative, même si elle échoue, vous et {name} pouvez voir vos adresses IP respectives. Les ordinateurs peuvent rester connectés tant que les deux sont en ligne. Si cette option est désactivée ou si la connexion directe est impossible, le relais est utilisé.',
   'settings.models.shared.wayDirect': 'Connexion directe en cours.',
@@ -4425,7 +4424,9 @@ export const fr: Messages = {
   'modelSharing.models.title': 'Modèles',
   'modelSharing.models.description': 'Les prix sont indiqués par million de jetons et estiment seulement la valeur de l’utilisation. Personne n’est facturé.',
   'modelSharing.models.noPrices': 'La liste des prix n’a pas pu être téléchargée, rien n’a donc été enregistré. Vérifiez votre connexion Internet et réessayez.',
-  'modelSharing.models.chosen': '{count} choisis',
+  'modelSharing.models.chosen': 'Sélection : {count}',
+  'modelSharing.models.selectAll': 'Tout sélectionner',
+  'modelSharing.models.clearAll': 'Tout désélectionner',
   'modelSharing.models.empty': 'Aucun modèle ne peut encore être partagé. Ajoutez un fournisseur dans Modèles.',
   'modelSharing.limits.total': 'Limite totale',
   'modelSharing.limits.totalDescription': 'Une fois atteinte, le partage est en pause.',

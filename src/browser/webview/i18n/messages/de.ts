@@ -4259,7 +4259,6 @@ export const de: Messages = {
   'settings.models.shared.trustAlter': '{name} oder Schadsoftware auf jenem Computer kann alles lesen und die Antworten verändern. Eine veränderte Antwort kann Tool-Aufrufe enthalten, etwa Befehle oder Dateiänderungen, die dann auf diesem Computer ausgeführt werden. Nur so kann der Computer von {name} auf diesen hier einwirken.',
   'settings.models.shared.trustAdvice': '{product} speichert deine Inhalte nicht auf dem Computer von {name} und zeigt sie dort nicht an, kann aber nicht prüfen, was dieser Computer tut. Verwende nur Modelle von Personen, denen du vertraust, und lass Genehmigungen für Befehle und Änderungen eingeschaltet.',
   'settings.models.shared.trustRelay': 'Anfragen, die nicht direkt gesendet werden, laufen über ein Relay. Es kann sie nicht lesen, sieht aber beide IP-Adressen, dass du die Modelle von {name} verwendest, sowie Zeitpunkt und Größe jeder darüber gesendeten Anfrage.',
-  'settings.models.shared.trustKey': 'Dieser Computer verwendet bei allen, die Modelle mit dir teilen, denselben Schlüssel. Wenn zwei von ihnen sich austauschen, können sie erkennen, dass es derselbe Computer ist.',
   'settings.models.shared.directHint':
     'Schneller, und deine Anfragen laufen nicht über das Relay. Schon beim Versuch könnt du und {name} gegenseitig eure IP-Adressen sehen, auch wenn er nicht gelingt. Die Computer können verbunden bleiben, solange beide online sind. Wenn dies aus ist oder keine direkte Verbindung möglich ist, wird das Relay verwendet.',
   'settings.models.shared.wayDirect': 'Derzeit direkt verbunden.',
@@ -4402,6 +4401,8 @@ export const de: Messages = {
   'modelSharing.models.description': 'Die Preise gelten pro Million Tokens und schätzen nur, was die Nutzung wert ist. Niemandem wird etwas berechnet.',
   'modelSharing.models.noPrices': 'Die Preisliste konnte nicht heruntergeladen werden, daher wurde nichts gespeichert. Prüfe deine Internetverbindung und versuche es erneut.',
   'modelSharing.models.chosen': '{count} ausgewählt',
+  'modelSharing.models.selectAll': 'Alle auswählen',
+  'modelSharing.models.clearAll': 'Auswahl aufheben',
   'modelSharing.models.empty': 'Es gibt noch keine Modelle, die geteilt werden können. Füge unter „Modelle“ einen Anbieter hinzu.',
   'modelSharing.limits.total': 'Gesamtlimit',
   'modelSharing.limits.totalDescription': 'Ist es erreicht, pausiert das Teilen.',

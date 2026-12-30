@@ -4312,7 +4312,6 @@ export const en = {
   'settings.models.shared.trustAlter': '{name}, or malware on that computer, can read it and can change the replies. A changed reply can include tool calls, such as commands or file edits, that then run on this computer. That is the only way {name}\'s computer can act on this one.',
   'settings.models.shared.trustAdvice': '{product} does not save or show your content on {name}\'s computer, but it cannot check what that computer does. Use models only from people you trust, and keep approvals on for commands and edits.',
   'settings.models.shared.trustRelay': 'Requests that do not go directly travel through a relay. It cannot read them, but it sees both IP addresses, that you use {name}\'s models, and the time and size of each request sent through it.',
-  'settings.models.shared.trustKey': 'This computer uses the same key with everyone who shares models with you. Two of them who compare notes can tell that it is the same computer.',
   'settings.models.shared.directHint':
     'Faster, and your requests do not pass through the relay. Trying this shows you and {name} each other\'s IP address, even if it does not work. The computers can stay connected while both are online. When this is off, or a direct connection is not possible, the relay is used.',
   'settings.models.shared.wayDirect': 'Connected directly now.',
@@ -4461,7 +4460,9 @@ export const en = {
   'modelSharing.models.title': 'Models',
   'modelSharing.models.description': 'Prices are per million tokens and only estimate what the use is worth. Nobody is charged.',
   'modelSharing.models.noPrices': 'The price list couldn\'t be downloaded, so nothing was saved. Check your internet connection and try again.',
-  'modelSharing.models.chosen': '{count} chosen',
+  'modelSharing.models.chosen': '{count} selected',
+  'modelSharing.models.selectAll': 'Select all',
+  'modelSharing.models.clearAll': 'Clear',
   'modelSharing.models.empty': 'No models can be shared yet. Add a provider in Models.',
   'modelSharing.limits.total': 'Total limit',
   'modelSharing.limits.totalDescription': 'Sharing pauses once it is reached.',

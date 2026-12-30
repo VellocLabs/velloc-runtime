@@ -4126,7 +4126,6 @@ export const zh: Messages = {
   'settings.models.shared.trustAlter': '{name} 或那台电脑上的恶意软件可以读取这些内容，也可以改动回复。被改动的回复可能包含工具调用，例如命令或文件编辑，它们随后会在这台电脑上运行。{name} 的电脑只能通过这种方式对这台电脑产生作用。',
   'settings.models.shared.trustAdvice': '{product} 不会在 {name} 的电脑上保存或显示你的内容，但无法检查那台电脑会做什么。请只使用你信任的人的模型，并为命令和编辑保留审批。',
   'settings.models.shared.trustRelay': '未直接发送的请求会经过中继服务器。它无法读取请求内容，但能看到双方的 IP 地址、你在使用 {name} 的模型，以及经过它的每个请求的时间和大小。',
-  'settings.models.shared.trustKey': '这台电脑对所有与你共享模型的人使用同一个密钥。如果其中两个人互相核对，就能知道这是同一台电脑。',
   'settings.models.shared.directHint':
     '速度更快，请求也不经过中继服务器。尝试直接连接时，即使没有成功，你和 {name} 也能看到彼此的 IP 地址。双方都在线时，可能会一直保持连接。关闭后，或无法直接连接时，会使用中继服务器。',
   'settings.models.shared.wayDirect': '目前为直接连接。',
@@ -4269,6 +4268,8 @@ export const zh: Messages = {
   'modelSharing.models.description': '价格按每百万 token 计，只用来估算用量价值，不会向任何人收费。',
   'modelSharing.models.noPrices': '价格表下载失败，因此没有保存。请检查网络连接后重试。',
   'modelSharing.models.chosen': '已选 {count} 个',
+  'modelSharing.models.selectAll': '全选',
+  'modelSharing.models.clearAll': '取消选择',
   'modelSharing.models.empty': '还没有可共享的模型。请在“模型”中添加服务商。',
   'modelSharing.limits.total': '总上限',
   'modelSharing.limits.totalDescription': '达到后共享会暂停。',

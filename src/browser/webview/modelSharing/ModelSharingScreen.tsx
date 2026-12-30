@@ -15,6 +15,7 @@ import { endsByStartingOver, type ModelSharingState } from '../../modelShare/mod
 import { useT } from '../i18n'
 import { getSystemPrefs } from '../nexusBridgeActions'
 import type { SettingsSectionId } from '../settings/settingsNav'
+import type { ListedProviders } from './ModelPicker'
 import { Fold, useNow } from './parts'
 import { StartOverDialog } from './PersonDialogs'
 import { SharedGroup, type OpenShare } from './SharedGroup'
@@ -29,9 +30,11 @@ export type ModelSharingScreenProps = {
   onOpenSettings: (section: SettingsSectionId) => void
   /** The model this person works with now; a new link starts with it. */
   currentModel?: { providerId: string; modelId: string } | null
+  /** The providers in the order, and by the names, that the model picker has them. */
+  providers?: ListedProviders
 }
 
-export function ModelSharingScreen({ source, transport, onOpenSettings, currentModel = null }: ModelSharingScreenProps) {
+export function ModelSharingScreen({ source, transport, onOpenSettings, currentModel = null, providers }: ModelSharingScreenProps) {
   const t = useT()
   const { conn, close } = source
   const state = useModelSharing(conn)
@@ -120,6 +123,7 @@ export function ModelSharingScreen({ source, transport, onOpenSettings, currentM
             openShare={openShare}
             setOpenShare={setOpenShare}
             currentModel={currentModel}
+            listed={providers}
             onOpenModels={() => {
               setOpenShare(null)
               onOpenSettings('models')

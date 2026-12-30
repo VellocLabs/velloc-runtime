@@ -4258,7 +4258,6 @@ export const es: Messages = {
   'settings.models.shared.trustAlter': '{name}, o un programa malicioso en ese equipo, puede leerlo y puede modificar las respuestas. Una respuesta modificada puede incluir llamadas a herramientas, como comandos o ediciones de archivos, que después se ejecutan en este equipo. Es la única forma en que el equipo de {name} puede actuar sobre este.',
   'settings.models.shared.trustAdvice': '{product} no guarda ni muestra su contenido en el equipo de {name}, pero no puede comprobar lo que hace ese equipo. Use solo modelos de personas en las que confíe y mantenga activadas las aprobaciones de comandos y ediciones.',
   'settings.models.shared.trustRelay': 'Las solicitudes que no se envían directamente pasan por un servidor de retransmisión. No puede leerlas, pero ve ambas direcciones IP, que usted usa los modelos de {name} y la hora y el tamaño de cada solicitud que pasa por él.',
-  'settings.models.shared.trustKey': 'Este equipo usa la misma clave con todas las personas que comparten modelos con usted. Si dos de ellas comparan sus datos, pueden saber que se trata del mismo equipo.',
   'settings.models.shared.directHint':
     'Es más rápido y sus solicitudes no pasan por el servidor de retransmisión. Al intentarlo, aunque no funcione, usted y {name} pueden ver sus respectivas direcciones IP. Los equipos pueden seguir conectados mientras ambos estén en línea. Si está desactivado o no es posible la conexión directa, se usa el servidor de retransmisión.',
   'settings.models.shared.wayDirect': 'Conectado directamente ahora.',
@@ -4400,7 +4399,9 @@ export const es: Messages = {
   'modelSharing.models.title': 'Modelos',
   'modelSharing.models.description': 'Los precios son por millón de tokens y solo estiman lo que vale el uso. No se cobra a nadie.',
   'modelSharing.models.noPrices': 'No se ha podido descargar la lista de precios, así que no se ha guardado nada. Compruebe su conexión a Internet e inténtelo de nuevo.',
-  'modelSharing.models.chosen': '{count} elegidos',
+  'modelSharing.models.chosen': 'Seleccionados: {count}',
+  'modelSharing.models.selectAll': 'Seleccionar todo',
+  'modelSharing.models.clearAll': 'Borrar selección',
   'modelSharing.models.empty': 'Aún no hay modelos que se puedan compartir. Añada un proveedor en Modelos.',
   'modelSharing.limits.total': 'Límite total',
   'modelSharing.limits.totalDescription': 'Al alcanzarlo, el uso compartido se pausa.',

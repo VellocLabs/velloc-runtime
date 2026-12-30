@@ -4174,7 +4174,6 @@ export const ko: Messages = {
   'settings.models.shared.trustAlter': '{name} 님이나 해당 컴퓨터의 악성 소프트웨어는 내용을 읽고 응답을 변경할 수 있습니다. 변경된 응답에는 명령이나 파일 편집 같은 도구 호출이 포함될 수 있으며, 이 컴퓨터에서 실행됩니다. {name} 님의 컴퓨터가 이 컴퓨터에 영향을 줄 수 있는 방법은 이것뿐입니다.',
   'settings.models.shared.trustAdvice': '{product}은(는) {name} 님의 컴퓨터에 내 콘텐츠를 저장하거나 표시하지 않지만, 그 컴퓨터가 무엇을 하는지는 확인할 수 없습니다. 신뢰하는 사람의 모델만 사용하고, 명령과 편집에 대한 승인을 켜 두세요.',
   'settings.models.shared.trustRelay': '직접 전달되지 않는 요청은 중계 서버를 거칩니다. 중계 서버는 요청 내용을 읽을 수 없지만, 양쪽의 IP 주소, 내가 {name} 님의 모델을 사용한다는 사실, 거쳐 가는 각 요청의 시간과 크기는 알 수 있습니다.',
-  'settings.models.shared.trustKey': '이 컴퓨터는 나에게 모델을 공유하는 모든 사람에게 같은 키를 사용합니다. 그중 두 사람이 정보를 비교하면 같은 컴퓨터라는 것을 알 수 있습니다.',
   'settings.models.shared.directHint':
     '더 빠르고 요청이 중계 서버를 거치지 않습니다. 직접 연결을 시도하면 성공하지 못해도 나와 {name} 님은 서로의 IP 주소를 볼 수 있습니다. 둘 다 온라인인 동안 연결이 유지될 수 있습니다. 이 기능을 끄거나 직접 연결할 수 없으면 중계 서버를 사용합니다.',
   'settings.models.shared.wayDirect': '지금 직접 연결되어 있습니다.',
@@ -4317,6 +4316,8 @@ export const ko: Messages = {
   'modelSharing.models.description': '가격은 토큰 100만 개 기준이며 사용량의 가치를 추정하는 데만 쓰입니다. 누구에게도 청구되지 않습니다.',
   'modelSharing.models.noPrices': '가격표를 다운로드하지 못해 저장하지 않았습니다. 인터넷 연결을 확인하고 다시 시도하세요.',
   'modelSharing.models.chosen': '{count}개 선택됨',
+  'modelSharing.models.selectAll': '모두 선택',
+  'modelSharing.models.clearAll': '선택 해제',
   'modelSharing.models.empty': '아직 공유할 수 있는 모델이 없습니다. "모델"에서 제공업체를 추가하세요.',
   'modelSharing.limits.total': '총 한도',
   'modelSharing.limits.totalDescription': '한도에 도달하면 공유가 일시 중지됩니다.',
