@@ -99,7 +99,8 @@ export type SharerRig = {
 export async function sharerRig(limits: Partial<ShareRequestLimits> = {}, answerDirect?: SharingHubDeps['answerDirect'], enforceBills?: boolean, model: Parameters<typeof facts>[0] = {}): Promise<SharerRig> {
   const clock = { ms: NOW * 1000 }
   const provider = fakeProvider()
-  const store = await ShareStore.open(memoryFiles(), memoryDeviceKeys())
+  const files = memoryFiles()
+  const store = await ShareStore.open(() => files, memoryDeviceKeys())
   await store.change(state => ({ state: { ...state, sharerName: 'Sam' }, value: null }))
   const hub = createSharingHub({
     store,

@@ -28,11 +28,11 @@ describe('the status line', () => {
   })
 
   it('says first what stands in the way of sharing at all', () => {
-    expect(status({}, { phase: 'failed', problem: 'other_key', sharing: null })).toMatchObject({ kind: 'problem', tone: 'error', spoken: 'problem:other_key' })
+    expect(status({}, { phase: 'failed', problem: 'state_unreadable', sharing: null })).toMatchObject({ kind: 'problem', tone: 'error', spoken: 'problem:state_unreadable' })
   })
 
   it('says off, failed and not connected yet before anything else', () => {
-    expect(status({ using: SERVING }, { on: false, problem: 'other_key' }).kind).toBe('off')
+    expect(status({ using: SERVING }, { on: false, problem: 'state_unreadable' }).kind).toBe('off')
     expect(status({ attention: [LIMIT] }, { phase: 'failed' })).toMatchObject({ kind: 'failed', tone: 'error' })
     expect(sharingStatus(sharing({ phase: 'starting', sharing: null }), t).kind).toBe('starting')
     expect(status({ relay: 'connecting' }).kind).toBe('starting')

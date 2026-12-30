@@ -33,7 +33,6 @@ export function rowStatus(view: SharedProviderView, { t, locale, now }: Words): 
     case 'client_outdated':
     case 'key_locked':
     case 'key_unreadable':
-    case 'key_replaced':
       return { tone: 'warn', text: t('settings.models.shared.unusable') }
     default:
       return { tone: 'warn', text: t('settings.models.shared.ended') }
@@ -42,7 +41,7 @@ export function rowStatus(view: SharedProviderView, { t, locale, now }: Words): 
 
 /** Whether the models on offer still say something: not before the place is taken, nor once it is gone. */
 export const showsModels = (view: SharedProviderView): boolean =>
-  !['waiting', 'stopped', 'ended', 'key_replaced', 'invite_used', 'invite_invalid', 'invite_lapsed'].includes(view.status)
+  !['waiting', 'stopped', 'ended', 'invite_used', 'invite_invalid', 'invite_lapsed'].includes(view.status)
 
 /** What this computer lacks to prove itself to anybody. */
 function keyText(problem: KeyFailure, name: string, t: TranslateFn): string {
@@ -53,8 +52,6 @@ function keyText(problem: KeyFailure, name: string, t: TranslateFn): string {
       return t('settings.models.shared.keyLocked')
     case 'key_unreadable':
       return t('settings.models.shared.keyUnreadable', { screen: t('modelSharing.title'), button: t('modelSharing.startOver.open') })
-    case 'key_replaced':
-      return t('settings.models.shared.keyReplaced', { name })
   }
 }
 
@@ -96,8 +93,6 @@ export function stateCard(view: SharedProviderView, { t, locale, now }: Words): 
     case 'key_locked':
     case 'key_unreadable':
       return { tone: 'warn', text: keyText(view.status, name, t), replace: false }
-    case 'key_replaced':
-      return over(keyText(view.status, name, t))
     case 'ended':
       return {
         tone: 'warn',

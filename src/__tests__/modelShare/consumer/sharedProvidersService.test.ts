@@ -512,13 +512,13 @@ describe('this computer\u2019s key', () => {
     fresh.service.dispose()
   })
 
-  it('that was replaced leaves a place only a new invite brings back, the same link with a free place too', async () => {
+  it('that is another one than the place was taken with leaves a place only a new invite brings back, the same link with a free place too', async () => {
     const { link } = await sharer.invite({ places: 2 })
     const added = await consumer.service.add(link, 'Ada')
     if (!added.ok) throw new Error(added.refusal)
     consumer.service.dispose()
     const fresh = await consumerRig(sharer, { store: consumer.store, entries: () => consumer.entries })
-    expect(await fresh.service.check(added.id)).toEqual({ status: 'key_replaced' })
+    expect(await fresh.service.check(added.id)).toEqual({ status: 'stopped' })
     expect(await fresh.service.replaceInvite(added.id, link, 'Ada')).toEqual({ ok: true, id: added.id, status: 'online' })
     expect(only().deviceKey).toBe(fresh.keys.key!.publicText)
     fresh.service.dispose()

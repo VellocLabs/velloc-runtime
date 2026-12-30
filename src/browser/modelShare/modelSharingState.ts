@@ -12,17 +12,16 @@ export const MODEL_SHARING_EVENT = 'state'
 /**
  * Why nobody can be let in and trying again does not help; the `code` of the
  * error a half does not start with. `state_unreadable`: what is stored cannot
- * be read. `other_key`: it was made with another key than this computer has
- * now. `key_unreadable`: this computer's key cannot be opened here any more.
+ * be read. `key_unreadable`: this computer's key cannot be opened here any more.
  * `key_locked`: the system does not open it now. `client_outdated`: this client
  * keeps no such key.
  */
-export const SHARING_PROBLEMS = ['state_unreadable', 'other_key', 'key_unreadable', 'key_locked', 'client_outdated'] as const
+export const SHARING_PROBLEMS = ['state_unreadable', 'key_unreadable', 'key_locked', 'client_outdated'] as const
 export type SharingProblem = (typeof SHARING_PROBLEMS)[number]
 
 /** Whether beginning anew helps. */
 export const endsByStartingOver = (problem: SharingProblem | null): boolean =>
-  problem === 'state_unreadable' || problem === 'other_key' || problem === 'key_unreadable'
+  problem === 'state_unreadable' || problem === 'key_unreadable'
 
 /** `failed`: the half could not be loaded or could not read its state. */
 export type ModelSharePhase = 'off' | 'starting' | 'running' | 'failed'

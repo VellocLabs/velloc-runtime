@@ -11,6 +11,7 @@ import { withModelProviders } from '../../../models/drivers/driverTransport'
 import { attachRequestLogBridge, readRequestLog, recordRequest } from '../../../models/usage/requestLogWriter'
 import { openDirect, stunFor } from '../direct/directSocket'
 import { DeviceKeyError, type DeviceKeys } from '../../deviceKey/deviceKey'
+import { removeEntriesOfKey } from '../keyData'
 import { stateFilesOver } from '../stateFiles'
 import { thisComputersKeys } from '../thisComputersKeys'
 import { createModelSource } from './modelSource'
@@ -20,20 +21,27 @@ import { identityOf, type ShareState } from './shareState'
 import { createSharingActions } from './sharingActions'
 import { nextQuiet, sharerView, type SharerView } from './sharerView'
 import { dayEndOf, dayOf, dayStartOf, type Spending } from './spending'
-import { ShareStore, type ShareFiles } from './shareStore'
+import { ShareStore, type ShareFilesOf } from './shareStore'
 import { createSharingHub, type SharingHub } from './sharingHub'
 
 export const MODEL_SHARING_FILE = 'model-sharing.json'
 /** What the name of a kept file that could not be read begins with. */
 export const MODEL_SHARING_UNREADABLE_FILE = 'model-sharing.unreadable'
 
-/** The stored state under the user's own folder. */
-export const shareFilesOver = (context: () => RuntimeContext): ShareFiles =>
-  stateFilesOver(context, MODEL_SHARING_FILE, MODEL_SHARING_UNREADABLE_FILE)
+/** The stored state of each key. */
+export const shareFilesOver = (context: () => RuntimeContext): ShareFilesOf => keyId =>
+  stateFilesOver(context, keyId, MODEL_SHARING_FILE, MODEL_SHARING_UNREADABLE_FILE)
 
-/** A new sharer in the place of a stored one that cannot be used; no half may be running. */
-export const startSharingOver = (context: () => RuntimeContext, keys: DeviceKeys = thisComputersKeys): Promise<void> =>
-  ShareStore.startOver(shareFilesOver(context), keys)
+/**
+ * A new sharer in the place of a stored one that cannot be used; no half may be running. What others shared with a key
+ * that was given up leaves the settings.
+ */
+export async function startSharingOver(context: () => RuntimeContext, keys: DeviceKeys = thisComputersKeys): Promise<void> {
+  const before = await keys.inUse().catch(() => null)
+  const { gaveUpKey } = await ShareStore.startOver(shareFilesOver(context), keys)
+  if (!gaveUpKey || before === null) return
+  await removeEntriesOfKey(context, before).catch(error => console.warn(`[modelShare] removing what was shared with a key failed: ${String(error)}`))
+}
 
 /** The runtime's own model path over the host's current bridge; null while there is none. */
 function modelPath(context: () => RuntimeContext): () => BrowserBridgeTransport | null {
@@ -120,6 +128,8 @@ export type SharerHalfDeps = {
 const VIEW_DELAY_MS = 50
 
 export type SharerHalf = SharingHub & {
+  /** The key whose shares these are. */
+  keyId: string
   act(action: string, payload: unknown): Promise<unknown>
   view(): SharerView
   relayState(): RelayLinkState
@@ -218,6 +228,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
   void relay?.start().catch(error => log(`[modelShare] the relay link did not start: ${String(error)}`))
   return {
     ...running,
+    keyId: store.key.fingerprint,
     relayState: () => relay?.state ?? 'off',
     act: createSharingActions({
       state: running.state,
@@ -241,7 +252,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
       clearTimeout(telling)
       clearTimeout(later)
       relay?.stop()
-      return running.dispose()
+      return running.dispose().finally(() => store.close())
     },
   }
 }

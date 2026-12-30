@@ -27,7 +27,6 @@ const TONES: Record<SharingStatusKind, SharingStatus['tone']> = {
 
 const PROBLEM_TEXTS: Record<SharingProblem, MessageKey> = {
   state_unreadable: 'modelSharing.statusUnreadable',
-  other_key: 'modelSharing.statusOtherKey',
   key_unreadable: 'modelSharing.statusKeyUnreadable',
   key_locked: 'modelSharing.statusKeyLocked',
   client_outdated: 'modelSharing.statusClientOutdated',

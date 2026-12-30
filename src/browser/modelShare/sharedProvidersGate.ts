@@ -5,6 +5,9 @@
  * is said to wait, and handing it over loads nothing. The half is loaded, on every
  * channel, once the settings hold a shared provider or a person opens an invite;
  * its code is not part of the runtime's start.
+ *
+ * The providers belong to the key their places were taken with: `keyInUse`
+ * stops the half of another key and starts that of the one in use.
  */
 import { isSharedProviderId } from '../../config/sharedProviderId'
 import {
@@ -30,11 +33,14 @@ import { relayBaseFrom } from './modelShareGate'
 import { waitingInvite } from './waitingInvite'
 
 export type SharedProvidersHalf = {
+  /** The key whose providers these are; absent while the host cannot tell it. */
+  keyId?: string
   state(): SharedProvidersState
   act(action: string, payload: unknown): Promise<unknown>
   /** This person removed the provider. */
   removed(id: string): Promise<void>
-  dispose(): void
+  /** Stops at once, and resolves when everything is written. */
+  dispose(): Promise<void>
 }
 
 export type SharedProvidersGateDeps = {
@@ -46,6 +52,8 @@ export type SharedProvidersGateDeps = {
 export type SharedProvidersGate = {
   /** Starts the half when the settings hold a shared provider. */
   boot(): Promise<void>
+  /** This computer's key in use, which may be the one it was; null: none. */
+  keyInUse(keyId: string | null): void
   dispose(): void
 }
 
@@ -92,18 +100,41 @@ export function createSharedProvidersGate(
   const log = deps.log ?? (() => {})
   let half: SharedProvidersHalf | null = null
   let starting: Promise<SharedProvidersHalf> | null = null
+  /** The half stopped last has written its state; the next one reads it only then. */
+  let written: Promise<void> = Promise.resolve()
   let disposed = false
+  /** The key last said to be in use, and how often one was said to be. */
+  let key: string | null = null
+  let keyNews = 0
 
+  const state = (): SharedProvidersState => half?.state() ?? { providers: [] }
   const publish = (): void => {
-    if (half) broker.publish(SHARED_PROVIDERS_TOPIC, half.state(), { type: SHARED_PROVIDERS_EVENT })
+    if (half) broker.publish(SHARED_PROVIDERS_TOPIC, state(), { type: SHARED_PROVIDERS_EVENT })
+  }
+  const end = (ended: SharedProvidersHalf): void => {
+    written = ended.dispose().catch(error => log(`[sharedProviders] saving while stopping failed: ${String(error)}`))
+  }
+
+  /** The half of the key in use, also when that changes while one starts. */
+  const start = async (): Promise<SharedProvidersHalf> => {
+    for (;;) {
+      const seen = keyNews
+      await written
+      const started = await deps.start(publish).catch(error => {
+        if (seen === keyNews || disposed) throw error
+        return null
+      })
+      if (started && (disposed || seen === keyNews || started.keyId === key)) return started
+      if (started) end(started)
+    }
   }
 
   const obtain = (): Promise<SharedProvidersHalf> => {
     if (disposed) return Promise.reject(wireError('conflict', 'the runtime is stopping'))
-    starting ??= deps.start(publish).then(
+    starting ??= start().then(
       started => {
         if (disposed) {
-          started.dispose()
+          end(started)
           throw wireError('conflict', 'the runtime is stopping')
         }
         half = started
@@ -131,7 +162,7 @@ export function createSharedProvidersGate(
     // Who shares with this person is theirs alone.
     authorize: (_id, conn) => scopeAllows(conn.scope.mode, 'full'),
     async *snapshot() {
-      yield { type: SHARED_PROVIDERS_EVENT, payload: half?.state() ?? { providers: [] } }
+      yield { type: SHARED_PROVIDERS_EVENT, payload: state() }
     },
   }
   broker.registerProvider(topic)
@@ -169,12 +200,24 @@ export function createSharedProvidersGate(
 
   return {
     boot,
+    keyInUse(keyId) {
+      key = keyId
+      keyNews += 1
+      if (half) {
+        if (half.keyId === keyId) return
+        end(half)
+        half = null
+        starting = null
+        broker.publish(SHARED_PROVIDERS_TOPIC, state(), { type: SHARED_PROVIDERS_EVENT })
+      }
+      void boot()
+    },
     dispose() {
       disposed = true
       stopWatching()
       stopInvites()
       if (onRemoved === removed) onRemoved = null
-      half?.dispose()
+      if (half) end(half)
       half = null
     },
   }
@@ -194,7 +237,7 @@ export function registerSharedProvidersGate(
     log?(message: string): void
   },
 ): SharedProvidersGate {
-  return createSharedProvidersGate(registry, broker, {
+  const gate: SharedProvidersGate = createSharedProvidersGate(registry, broker, {
     ...(deps.log ? { log: deps.log } : {}),
     start: async publish => {
       const { startConsumerHalf } = await import('./consumer/consumerHalf')
@@ -202,8 +245,10 @@ export function registerSharedProvidersGate(
         relay: { base: relayBaseFrom(await deps.relayOverride()), createSocket: deps.createSocket },
         publish,
         onPersonActive: deps.onPersonActive,
+        onKeyTold: keyId => gate.keyInUse(keyId),
         ...(deps.log ? { log: deps.log } : {}),
       })
     },
   })
+  return gate
 }

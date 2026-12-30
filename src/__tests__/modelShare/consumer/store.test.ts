@@ -90,6 +90,18 @@ describe('the stored providers', () => {
     expect(storedJson(files)).toMatchObject({ providers: [{ id: row.id, status: 'offline' }] })
   })
 
+  it('are written once more when the store closes, and never after it', async () => {
+    const files = memoryFiles()
+    const store = await SharedProviderStore.open(files)
+    files.failing = true
+    const row = record()
+    await expect(store.put(row)).rejects.toThrow('disk full')
+    files.failing = false
+    await store.close()
+    await expect(store.update(row.id, { status: 'offline' })).rejects.toThrow('closed')
+    expect(storedJson(files)).toMatchObject({ providers: [{ id: row.id, status: row.status }] })
+  })
+
   it('do not bring back one that was removed', async () => {
     const store = await SharedProviderStore.open(memoryFiles())
     const row = record()

@@ -105,6 +105,7 @@ import { modSlotsClientGone } from '../../mods/modSlotRegistry'
 import { appViewClientGone } from '../../mods/app/appSurfaceRegistry'
 import { knownProjectRoots, type SessionProjectRoot } from './knownProjects'
 import { registerBrowserViewCapability, type BrowserViewController } from './browserViewCapability'
+import { onKeyInUse } from '../deviceKey/keyInUse'
 import { registerModelShareGate, type ModelShareGate } from '../modelShare/modelShareGate'
 import { registerSharedProvidersGate, type SharedProvidersGate } from '../modelShare/sharedProvidersGate'
 import { readLayerFresh, updateSectionInSource } from '../../settings/settingsStore'
@@ -262,6 +263,7 @@ export class RuntimeHub {
   /** Whether this person shares models with others (F-47). */
   readonly modelShare: ModelShareGate
   readonly sharedProviders: SharedProvidersGate
+  private readonly stopKeyInUse: () => void
   private relayErrorText: string | undefined
   private readonly pluginUpdates: { dispose(): void }
   private readonly renderCache: { dispose(): void }
@@ -587,6 +589,10 @@ export class RuntimeHub {
       }),
       log: message => traceLine(message, { level: 'info' }),
     })
+    this.stopKeyInUse = onKeyInUse(keyId => {
+      this.modelShare.keyInUse(keyId)
+      this.sharedProviders.keyInUse(keyId)
+    })
     if (transport) {
       void this.ensureHomeDir()
       void this.modelShare.boot()
@@ -865,6 +871,7 @@ export class RuntimeHub {
     this.review.dispose()
     this.composerHint.dispose()
     this.browserView.dispose()
+    this.stopKeyInUse()
     this.modelShare.dispose()
     this.sharedProviders.dispose()
     this.stopNotingProviderConfigs()

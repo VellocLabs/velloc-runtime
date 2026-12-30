@@ -33,7 +33,7 @@ const rig = () => {
     state: () => state,
     act: vi.fn(async (action: string) => action),
     removed: vi.fn(async () => undefined),
-    dispose: vi.fn(),
+    dispose: vi.fn(async () => undefined),
   } satisfies SharedProvidersHalf
   const start = vi.fn(async (_publish: () => void) => half as SharedProvidersHalf)
   gate = createSharedProvidersGate(hub.registry, hub.broker, { start })
@@ -77,6 +77,56 @@ describe('when the consumer\u2019s half runs', () => {
     expect(half.act).not.toHaveBeenCalled()
     setRuntimeProviderConfigs({ [ID]: { source: 'shared', displayName: 'Sam' } })
     expect(await asked).toMatchObject({ ok: true, result: 'preview' })
+  })
+})
+
+describe('the key in use', () => {
+  it('has a half of its own, which starts once the last one is written', async () => {
+    const hub = makeRig()
+    const steps: string[] = []
+    let inUse = 'a'
+    let written = (): void => {}
+    let during: (() => void) | null = null
+    const start = async (): Promise<SharedProvidersHalf> => {
+      const keyId = inUse
+      steps.push(`start ${keyId}`)
+      during?.()
+      return {
+        keyId,
+        state: () => ({ providers: [{ id: keyId }] }) as unknown as SharedProvidersState,
+        act: async () => null,
+        removed: async () => undefined,
+        dispose: () => new Promise(resolve => {
+          written = () => {
+            steps.push(`written ${keyId}`)
+            resolve()
+          }
+        }),
+      }
+    }
+    const publish = vi.spyOn(hub.broker, 'publish')
+    gate = createSharedProvidersGate(hub.registry, hub.broker, { start })
+    gate.keyInUse('a')
+    expect(steps).toEqual([])
+    setRuntimeProviderConfigs({ [ID]: { source: 'shared', displayName: 'Sam' } })
+    await vi.waitFor(() => expect(publish).toHaveBeenLastCalledWith('sharedProviders/state', { providers: [{ id: 'a' }] }, { type: 'state' }))
+    gate.keyInUse('a')
+    inUse = 'b'
+    during = () => {
+      during = null
+      inUse = 'c'
+      gate!.keyInUse('c')
+    }
+    gate.keyInUse('b')
+    expect(publish).toHaveBeenLastCalledWith('sharedProviders/state', { providers: [] }, { type: 'state' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(steps).toEqual(['start a'])
+    written()
+    await vi.waitFor(() => expect(steps).toEqual(['start a', 'written a', 'start b']))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    written()
+    await vi.waitFor(() => expect(publish).toHaveBeenLastCalledWith('sharedProviders/state', { providers: [{ id: 'c' }] }, { type: 'state' }))
+    expect(steps).toEqual(['start a', 'written a', 'start b', 'written b', 'start c'])
   })
 })
 

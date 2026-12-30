@@ -118,7 +118,7 @@ describe('opening and leaving the screen', () => {
   it.each([
     ['model-sharing-invite-dialog', {}, () => press('model-sharing-invite')],
     ['model-sharing-edit-dialog', {}, () => fromMenu('s1', 'edit')],
-    ['model-sharing-start-over-dialog', { phase: 'failed', problem: 'other_key', sharing: null }, () => press('model-sharing-start-over')],
+    ['model-sharing-start-over-dialog', { phase: 'failed', problem: 'state_unreadable', sharing: null }, () => press('model-sharing-start-over')],
     ['model-sharing-confirm-off', { sharing: view({ using: { people: 1, replying: 1, only: null } }) }, () => press('model-sharing-switch')],
   ] as const)('closes %s when sharing is turned off elsewhere, for good', async (dialog, state, openIt) => {
     const { conn } = await open({}, {}, state)
@@ -180,7 +180,7 @@ describe('the status line', () => {
     expect(changes(conn)).toEqual([['setOn', { on: true }]])
   })
 
-  it.each([['state_unreadable', false], ['other_key', false], ['key_unreadable', true]] as const)('starts over only after a yes with %s', async (problem, newKey) => {
+  it.each([['state_unreadable', false], ['key_unreadable', true]] as const)('starts over only after a yes with %s', async (problem, newKey) => {
     const { conn } = await open({}, {}, { phase: 'failed', problem, sharing: null })
     await press('model-sharing-start-over')
     expect(changes(conn)).toEqual([])

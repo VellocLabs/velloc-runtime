@@ -1,13 +1,16 @@
 /**
- * Contract: one state file of model sharing (F-47) under the user's own
- * folder, read and written through the host. `context` is read per call: its
- * host can be replaced.
+ * Contract: one state file of model sharing (F-47) in the folder of the key it
+ * belongs to, under the user's own, read and written through the host.
+ * `context` is read per call: its host can be replaced.
  */
 import { RUNTIME_DIR_NAME } from '../../branding/runtimeDir'
 import { joinRuntimePath } from '../../utils/runtimePaths'
 import { callHostFs, hostOf, resolveHostHome } from '../runtimeHub/hostFs'
 import type { RuntimeContext } from '../runtimeHub/types'
 import type { SharingProblem } from './modelSharingState'
+
+/** A SHA-256 in base64url. */
+const KEY_ID = /^[A-Za-z0-9_-]{43}$/
 
 export type StateFiles = {
   /** The stored bytes, or null when there is no file. Rejects when that cannot be told. */
@@ -18,16 +21,23 @@ export type StateFiles = {
   setAside(bytes: Uint8Array): Promise<void>
 }
 
-/** What is stored is there and cannot be understood, or used with the key this computer has. */
+/** What is stored is there and cannot be understood. */
 export class UnusableStateError extends Error {
-  constructor(readonly code: Extract<SharingProblem, 'state_unreadable' | 'other_key'>) {
-    super(`the stored state of model sharing cannot be used: ${code}`)
+  readonly code = 'state_unreadable' satisfies SharingProblem
+  constructor() {
+    super('the stored state of model sharing cannot be read')
   }
 }
 
-/** `unreadableName`: what the copies' names begin with. */
-export function stateFilesOver(context: () => RuntimeContext, name: string, unreadableName: string): StateFiles {
-  const dirOf = async (): Promise<string> => joinRuntimePath(await resolveHostHome(context()), RUNTIME_DIR_NAME)
+/** Holds one folder for each key, named by the key's id. */
+export const KEY_FOLDERS = 'keys'
+
+/** `keyId`: whose folder. `unreadableName`: what the copies' names begin with. */
+export function stateFilesOver(context: () => RuntimeContext, keyId: string, name: string, unreadableName: string): StateFiles {
+  // Security: the id becomes part of a path.
+  if (!KEY_ID.test(keyId)) throw new Error('not the id of a key')
+  const dirOf = async (): Promise<string> =>
+    joinRuntimePath(await resolveHostHome(context()), RUNTIME_DIR_NAME, KEY_FOLDERS, keyId)
   const write = async (file: string, content: Uint8Array): Promise<void> => {
     const dir = await dirOf()
     const host = hostOf(context())

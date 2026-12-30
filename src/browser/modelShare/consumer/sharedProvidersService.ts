@@ -106,6 +106,8 @@ export type SharedProvidersService = {
   acceptBill(id: string): void
   /** This person removed the provider. */
   removed(id: string): Promise<void>
+  /** Resolves when the change to the list that runs now is through, as an invite being redeemed. */
+  settled(): Promise<void>
   dispose(): void
 }
 
@@ -125,7 +127,7 @@ const AWAY_MS = 10 * 60_000
 const NOT_KEPT: readonly SharedProviderStatus[] =
   [
     'waiting', 'version_mismatch', 'stopped', 'ended', 'invite_used', 'invite_invalid', 'invite_lapsed',
-    'client_outdated', 'key_unreadable', 'key_replaced',
+    'client_outdated', 'key_unreadable',
   ]
 /** Longest name this person gives a provider, in code points. */
 const PROVIDER_NAME_MAX = 100
@@ -189,9 +191,12 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   let changes: Promise<unknown> = Promise.resolve()
   let disposed = false
 
-  /** Adding and replacing go one at a time, so that one invite is not redeemed twice at once. */
-  const inTurn = <T>(step: () => Promise<T>): Promise<T> => {
-    const next = changes.then(step)
+  /** Adding and replacing go one at a time, so that one invite is not redeemed twice at once. Only a removal (`always`) still begins once this ends. */
+  const inTurn = <T>(step: () => Promise<T>, always = false): Promise<T> => {
+    const next = changes.then(() => {
+      if (disposed && !always) throw wireError('conflict', 'the shared providers are stopping')
+      return step()
+    })
     changes = next.catch(() => undefined)
     return next
   }
@@ -249,8 +254,8 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         const record = current()
         const key = await keyOfPlace(record)
         if (record.credentialId === null) throw new LinkError('revoked')
-        // Without its key this computer has no place any more; only a new invite helps.
-        if (!key) throw new LinkError('key_replaced')
+        // A place that was taken with another key is not this computer's.
+        if (!key) throw new LinkError('revoked')
         return {
           credentialId: record.credentialId,
           key,
@@ -626,7 +631,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   /** The models are asked for once the place is taken, so that they are there when the person looks. */
   const withModels = async (work: Promise<AddOutcome>): Promise<AddOutcome> => {
     const outcome = await work
-    if (!outcome.ok || store.get(outcome.id)?.credentialId === null) return outcome
+    if (!outcome.ok || disposed || store.get(outcome.id)?.credentialId === null) return outcome
     const { status } = await check(outcome.id)
     return { ...outcome, status }
   }
@@ -725,7 +730,8 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         await forget(record)
         dropRequests(record.credentialId)
         if (record.credentialId !== null) leave(record)
-      }),
+      }, true),
+    settled: () => changes.then(() => undefined),
     dispose() {
       disposed = true
       bills.dispose()

@@ -51,6 +51,15 @@ async function client(state: State, primitives: readonly string[] = ACTIONS) {
 const actions = (calls: Array<{ action: string }>): string[] => calls.map(({ action }) => action)
 
 describe('this computer\u2019s key', () => {
+  it('is named also while it cannot be opened, and not when the host cannot name it', async () => {
+    expect(await (await client('none')).keys.inUse()).toBeNull()
+    for (const state of ['ready', 'locked', 'unreadable'] as const) {
+      const { keys, first } = await client(state)
+      expect(await keys.inUse(), state).toBe(first.fingerprint)
+    }
+    await expect((await client('ready', [])).keys.inUse()).rejects.toMatchObject({ code: 'client_outdated' })
+  })
+
   it('is none until one is wanted, and then the same', async () => {
     const { keys, first, calls } = await client('none')
     expect(await keys.current()).toBeNull()

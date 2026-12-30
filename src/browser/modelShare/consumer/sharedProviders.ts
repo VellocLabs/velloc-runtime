@@ -178,6 +178,7 @@ export class SharedProviderStore {
   private readonly rows = new Map<string, SharedProviderRecord>()
   private unsaved = false
   private writes: Promise<void> = Promise.resolve()
+  private closed = false
   /** Runs right after a record changed in memory. */
   onChange: (() => void) | null = null
 
@@ -226,9 +227,21 @@ export class SharedProviderStore {
     if (this.rows.delete(id)) await this.changed()
   }
 
+  /** Saves what is not saved yet; after it nothing is written any more, since another store may have the file. */
+  close(): Promise<void> {
+    const saved = this.save()
+    this.closed = true
+    return saved
+  }
+
   private changed(): Promise<void> {
+    if (this.closed) return Promise.reject(new Error('the list of shared providers is closed'))
     this.unsaved = true
     this.onChange?.()
+    return this.save()
+  }
+
+  private save(): Promise<void> {
     const write = async (): Promise<void> => {
       if (!this.unsaved) return
       this.unsaved = false

@@ -8,15 +8,18 @@ import {
   HALF_ACTIONS, MODEL_SHARE_RELAY, createModelShareGate, registerModelShareGate, relayBaseFrom, type ModelShareGateDeps,
 } from '../../browser/modelShare/modelShareGate'
 import { MODEL_SHARING_FILE, isKeyLost, shareFilesOver, startSharerHalf, startSharingOver } from '../../browser/modelShare/sharer/sharerHalf'
+import { NEW_BOOK } from '../../browser/modelShare/consumer/billBook'
+import { SharedProviderStore, type SharedProviderRecord } from '../../browser/modelShare/consumer/sharedProviders'
 import { addCost } from '../../browser/modelShare/sharer/spending'
 import { CapabilityRegistry, TopicBroker } from '../../browser/runtimeHub'
 import type { RuntimeContext } from '../../browser/runtimeHub/types'
 import { MODEL_SHARING_TOPIC } from '../../browser/modelShare/modelSharingState'
 import type { SharerView } from '../../browser/modelShare/sharer/sharerView'
+import { configureRuntimeProviders, resetRuntimeProviders, setRuntimeProviderConfigs } from '../../models/drivers/runtimeProviders'
 import { normalizeSettings } from '../../settings/settingsNormalize'
 import { makeRig } from '../_helpers/runtimeHubRig'
 import { memoryDeviceKeys, newDeviceKey } from '../deviceKey/memoryKeys'
-import { credential, freshState, shared, sourceOf } from './sharer/fixtures'
+import { credential, freshState, mint, shared, sourceOf } from './sharer/fixtures'
 import { SRC, staticClosure, staticImportPath, stripComments } from '../_helpers/staticImportGraph'
 
 const keys = memoryDeviceKeys()
@@ -173,7 +176,7 @@ describe('the switch', () => {
     expect(startOver).toHaveBeenCalledTimes(1)
   })
 
-  it.each([['other_key', true], ['key_unreadable', true], ['key_locked', false], ['client_outdated', false], ['key_unavailable', null]] as const)(
+  it.each([['state_unreadable', true], ['key_unreadable', true], ['key_locked', false], ['client_outdated', false], ['key_unavailable', null]] as const)(
     'passes on the problem %s, and starts over only where that helps', async (code, helps) => {
       const startOver = vi.fn(async () => undefined)
       const { gate } = rig(true, { start: async () => { throw Object.assign(new Error('odd'), { code }) }, startOver })
@@ -186,7 +189,7 @@ describe('the switch', () => {
 
   it('forgets a problem when turned off, and starts nothing over then', async () => {
     const startOver = vi.fn(async () => undefined)
-    const { gate } = rig(true, { start: async () => { throw Object.assign(new Error('odd'), { code: 'other_key' }) }, startOver })
+    const { gate } = rig(true, { start: async () => { throw Object.assign(new Error('odd'), { code: 'state_unreadable' }) }, startOver })
     await gate.boot()
     await gate.setOn(false)
     expect(gate.state()).toMatchObject({ on: false, phase: 'off', problem: null })
@@ -194,7 +197,54 @@ describe('the switch', () => {
     expect(startOver).not.toHaveBeenCalled()
     await gate.setOn(true)
     await gate.settled()
-    expect(gate.state()).toMatchObject({ phase: 'failed', problem: 'other_key' })
+    expect(gate.state()).toMatchObject({ phase: 'failed', problem: 'state_unreadable' })
+  })
+
+  it('runs the half of the key in use, and only that', async () => {
+    const [ended, opened]: [string[], string[]] = [[], []]
+    let inUse = 'a'
+    let during: (() => void) | null = null
+    const start = vi.fn(async () => {
+      const keyId = inUse
+      opened.push(keyId)
+      during?.()
+      return { keyId, dispose: async () => { ended.push(keyId) } }
+    })
+    const { gate } = rig(true, { start })
+    const use = async (next: string) => {
+      inUse = next
+      gate.keyInUse(next)
+      await gate.settled()
+    }
+    gate.keyInUse('a')
+    expect(start).not.toHaveBeenCalled()
+    await gate.boot()
+    await use('a')
+    expect([opened, ended]).toEqual([['a'], []])
+    await use('b')
+    expect([opened, ended, gate.status().phase]).toEqual([['a', 'b'], ['a'], 'running'])
+    // It changes once more while the half of the next one is being started.
+    during = () => {
+      during = null
+      inUse = 'd'
+      gate.keyInUse('d')
+    }
+    await use('c')
+    await vi.waitFor(() => expect([opened, ended]).toEqual([['a', 'b', 'c', 'd'], ['a', 'b', 'c']]))
+    expect(gate.status().phase).toBe('running')
+    await gate.setOn(false)
+    await use('a')
+    expect(opened).toHaveLength(4)
+  })
+
+  it('tries again with another key what failed with the last one', async () => {
+    const start = vi.fn(async () => ({ keyId: 'b', dispose: async () => undefined })).mockRejectedValueOnce(Object.assign(new Error('odd'), { code: 'key_unreadable' }))
+    const { gate } = rig(true, { start })
+    await gate.boot()
+    expect(gate.state().problem).toBe('key_unreadable')
+    gate.keyInUse('b')
+    await gate.settled()
+    expect(gate.state()).toMatchObject({ phase: 'running', problem: null })
   })
 
   it('starts again only after the last half has written its state', async () => {
@@ -361,6 +411,12 @@ describe('which relay is used', () => {
   })
 })
 
+const SHARED: SharedProviderRecord = {
+  id: 'shared.0a1b2c3d4e5f', room: mint(32), sharerFingerprint: mint(32), knock: mint(16), inviteId: mint(16), clientId: mint(16), deviceKey: mint(65),
+  credentialId: mint(16), waiting: null, sharerName: 'Sam', offer: null, status: 'online', checkedAt: 5, onlineAt: null, usedAt: null,
+  autoRunAccepted: false, direct: true, told: [], tellToForget: false, bills: NEW_BOOK, prices: {},
+}
+
 describe('the stored file', () => {
   const hostFiles = () => {
     const disk = new Map<string, Uint8Array>()
@@ -379,11 +435,13 @@ describe('the stored file', () => {
 
   it('lives in the runtime\u2019s folder under the home, which is made when missing', async () => {
     const { disk, dirs, inPlace, context } = hostFiles()
-    expect(await shareFilesOver(context).read()).toBeNull()
+    const { fingerprint } = await keys.obtain()
+    expect(await shareFilesOver(context)(fingerprint).read()).toBeNull()
+    expect(() => shareFilesOver(context)('..')).toThrow()
     const first = await startSharerHalf(context, { runtimeVersion: 't', keys })
     await first.dispose()
     expect(dirs.size).toBe(1)
-    expect([...disk.keys()]).toEqual([expect.stringMatching(new RegExp(`\\.velloc.*${MODEL_SHARING_FILE.replace('.', '\\.')}$`))])
+    expect([...disk.keys()]).toEqual([expect.stringMatching(new RegExp(`\\.velloc.keys.${fingerprint}.${MODEL_SHARING_FILE.replace('.', '\\.')}$`))])
     const second = await startSharerHalf(context, { runtimeVersion: 't', keys })
     await second.dispose()
     expect(second.state()).toEqual(first.state())
@@ -403,6 +461,29 @@ describe('the stored file', () => {
     const kept = [...disk].filter(([path]) => /model-sharing\.unreadable-\d+\.json$/.test(path))
     expect(kept.map(([, bytes]) => bytes)).toEqual([odd])
     await (await startSharerHalf(context, { runtimeVersion: 't', keys })).dispose()
+  })
+
+  it('stays when the person gave up its key, without what others shared with it', async () => {
+    const { disk, context } = hostFiles()
+    const { fingerprint } = await keys.obtain()
+    await (await startSharerHalf(context, { runtimeVersion: 't', keys })).dispose()
+    const [name] = [...disk.keys()]
+    const consumer = `C:\\Users\\ada\\.velloc\\keys\\${fingerprint}\\shared-providers.json`
+    expect(name).toBe(consumer.replace('shared-providers', 'model-sharing'))
+    const removed: string[] = []
+    configureRuntimeProviders({ removeProviderConfig: async (id: string) => { removed.push(id) } } as never)
+    setRuntimeProviderConfigs({ [SHARED.id]: { source: 'shared' }, 'shared.ffffffffffff': { source: 'shared' } } as never)
+    try {
+      await (await SharedProviderStore.open({ read: async () => null, write: async bytes => { disk.set(consumer, bytes) }, setAside: async () => {} })).put(SHARED)
+      await startSharingOver(context, keys)
+      expect(removed).toEqual([])
+      keys.problem = 'key_unreadable'
+      await startSharingOver(context, keys)
+      expect(await keys.inUse()).not.toBe(fingerprint)
+      expect([removed, disk.has(name!), disk.has(consumer)]).toEqual([[SHARED.id], true, true])
+    } finally {
+      resetRuntimeProviders()
+    }
   })
 
   it('keeps a lost record of the day\u2019s costs missing while the usage log cannot be read', async () => {

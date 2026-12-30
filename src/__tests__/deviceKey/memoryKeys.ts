@@ -36,6 +36,11 @@ export function memoryDeviceKeys(key: DeviceKey | null = null): MemoryDeviceKeys
   const keys: MemoryDeviceKeys = {
     key,
     problem: null,
+    async inUse() {
+      const { problem, key: now } = keys
+      if (problem && (!now || problem === 'client_outdated' || problem === 'key_unavailable')) throw new DeviceKeyError(problem)
+      return now?.fingerprint ?? null
+    },
     async current() {
       if (keys.problem) throw new DeviceKeyError(keys.problem)
       return keys.key

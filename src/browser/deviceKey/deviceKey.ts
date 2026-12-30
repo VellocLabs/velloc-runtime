@@ -53,6 +53,8 @@ export type DeviceKey = {
 }
 
 export type DeviceKeys = {
+  /** The fingerprint of the key in use, also of one that cannot be opened now; null when there is none. */
+  inUse(): Promise<string | null>
   /** Null when this computer has none. */
   current(): Promise<DeviceKey | null>
   obtain(): Promise<DeviceKey>
@@ -139,6 +141,12 @@ export function hostDeviceKeys(host: () => DeviceKeyHost | null | Promise<Device
     }
   })
   return {
+    inUse: () => asked(async calls => {
+      const found = await calls.get()
+      if (found.state === 'none') return null
+      if (found.keyId !== undefined) return found.keyId
+      throw new DeviceKeyError(found.state === 'locked' ? 'key_locked' : 'key_unreadable')
+    }),
     current,
     obtain: async () => (await current()) ?? asked(async calls => named(await calls.create())),
     renew: () => asked(async calls => {

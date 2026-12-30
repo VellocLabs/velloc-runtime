@@ -18,23 +18,26 @@ import { classifyEndpoint } from '../../../models/endpoints/endpointTrust'
 import { runtimePeerInstances } from '../../../mods/provider/nouns/providerPeersNoun'
 import { normalizeSettings } from '../../../settings/settingsNormalize'
 import { resolveProviderTrust } from '../../../settings/providerTrust'
-import { memoryDeviceKeys } from '../../deviceKey/memoryKeys'
+import { memoryDeviceKeys, newDeviceKey } from '../../deviceKey/memoryKeys'
 import { until } from '../channel/harness'
 import { memoryFiles, setPaused, textDelta, usageDelta, type MemoryFiles } from '../sharer/fixtures'
 import { MODEL_ROW, RELAY_BASE, sharerRig, type SharerRig } from './rig'
 
 let sharer: SharerRig
 let half: SharedProvidersHalf
-let files: MemoryFiles
+/** By the key they belong to. */
+let files: Map<string, MemoryFiles>
 const keys = memoryDeviceKeys()
 const publish = vi.fn()
+const onKeyTold = vi.fn()
 
 const start = () =>
   startConsumerHalf(() => ({}) as never, {
     relay: { base: RELAY_BASE, createSocket: url => sharer.relay.createSocket(url) },
     publish,
-    files,
+    files: keyId => files.get(keyId) ?? files.set(keyId, memoryFiles()).get(keyId)!,
     keys,
+    onKeyTold,
     now: () => sharer.clock.ms,
   })
 const add = async (): Promise<string> => {
@@ -46,7 +49,8 @@ const row = (id: string) => runtimeProviderCatalogRows().find(provider => provid
 
 beforeEach(async () => {
   sharer = await sharerRig()
-  files = memoryFiles()
+  files = new Map()
+  keys.problem = null
   configureRuntimeProviders({
     writeProviderConfig: async (id, config) => setRuntimeProviderConfigs({ ...runtimeProviderConfigs(), [id]: config }),
     readCache: async () => undefined,
@@ -56,7 +60,7 @@ beforeEach(async () => {
   half = await start()
 })
 afterEach(async () => {
-  half.dispose()
+  await half.dispose()
   await sharer.dispose()
   resetRuntimeProviders()
   resetProviderUsage()
@@ -135,13 +139,83 @@ describe('a shared provider in the runtime', () => {
 
   it('is taken out of the lists when the half stops, and comes back from the file without a connection', async () => {
     const id = await add()
-    half.dispose()
+    await half.dispose()
     expect(getProviderDefinition(id)).toBeUndefined()
     expect(row(id)?.models ?? []).toEqual([])
     const connections = sharer.relay.urls.length
     half = await start()
     expect(row(id)).toMatchObject({ models: [{ id: MODEL_ROW }] })
     expect(sharer.relay.urls).toHaveLength(connections)
+  })
+
+  it('belongs to the key its place was taken with', async () => {
+    const id = await add()
+    const { key } = keys
+    expect(half.keyId).toBe(key!.fingerprint)
+    await half.dispose()
+    keys.key = await newDeviceKey()
+    half = await start()
+    expect([half.keyId, half.state().providers, getProviderDefinition(id)]).toEqual([keys.key.fingerprint, [], undefined])
+    // Its entry waits in the settings.
+    expect(runtimeProviderConfigs()[id]).toBeDefined()
+    await half.dispose()
+    keys.key = key
+    half = await start()
+    expect(half.state()).toMatchObject({ providers: [{ id, status: 'online' }] })
+  })
+
+  it('proves nothing with another key that was put in use before the half ended', async () => {
+    const id = await add()
+    keys.key = await newDeviceKey()
+    const asked = sharer.relay.urls.length
+    expect(await half.act('add', { text: (await sharer.invite()).link, name: 'Ada' })).toMatchObject({ ok: false })
+    expect(half.state().providers.map(one => one.id)).toEqual([id])
+    expect(sharer.relay.urls).toHaveLength(asked)
+  })
+
+  it('keeps the place of an invite that was being redeemed when the half ended', async () => {
+    const { link } = await sharer.invite()
+    const dialled = sharer.relay.urls.length
+    const adding = half.act('add', { text: link }) as Promise<AddOutcome & { ok: true }>
+    await until(() => expect(sharer.relay.urls.length).toBeGreaterThan(dialled))
+    await half.dispose()
+    const { id } = await adding
+    half = await start()
+    expect(half.state()).toMatchObject({ providers: [{ id }] })
+    expect(await half.act('check', { id })).toEqual({ status: 'online' })
+  })
+
+  it('takes no invite once it has ended', async () => {
+    const { link } = await sharer.invite()
+    await half.dispose()
+    await expect(half.act('add', { text: link })).rejects.toMatchObject({ code: 'conflict' })
+    half = await start()
+    expect(half.state().providers).toEqual([])
+  })
+
+  it('is listed by its name, with what is wrong, while the key cannot be told', async () => {
+    const id = await add()
+    const { link } = await sharer.invite()
+    await half.dispose()
+    keys.problem = 'client_outdated'
+    const asked = sharer.relay.urls.length
+    half = await start()
+    expect(half.keyId).toBeUndefined()
+    expect(half.state().providers).toMatchObject([{ id, sharerName: 'Sam', status: 'client_outdated', models: [] }])
+    expect(row(id)).toMatchObject({ label: 'Sam', models: [] })
+    expect(await half.act('check', { id })).toEqual({ status: 'client_outdated' })
+    expect(await half.act('replaceInvite', { id, text: link })).toEqual({ ok: false, refusal: 'client_outdated' })
+    await expect(half.act('setDirect', { id, on: false })).rejects.toMatchObject({ code: 'conflict' })
+    expect(await half.act('add', { text: link })).toMatchObject({ ok: false, refusal: 'client_outdated' })
+    expect(sharer.relay.urls).toHaveLength(asked)
+    expect(onKeyTold).not.toHaveBeenCalled()
+    keys.problem = null
+    await half.act('check', { id })
+    expect(onKeyTold.mock.calls).toEqual([[keys.key!.fingerprint]])
+    setRuntimeProviderConfigs({})
+    expect(half.state().providers).toEqual([])
+    keys.problem = 'key_unavailable'
+    await expect(start()).rejects.toMatchObject({ code: 'key_unavailable' })
   })
 
   it('goes with its settings entry', async () => {

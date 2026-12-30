@@ -5,9 +5,9 @@
  * saves everything again. Nothing is written until the first change after a
  * first start, except this sharer's new identity.
  *
- * What this sharer proves itself with is this computer's key, which the host
- * keeps; the file names it by its fingerprint. A file that cannot be read, or
- * that names another key, is left as it is, and `open` rejects with an
+ * What this sharer proves itself with is this computer's key in use, which the
+ * host keeps; each key has a file of its own, which names it by its
+ * fingerprint. A file that cannot be read is left as it is, and `open` rejects with an
  * `UnusableStateError`: with a new identity every invite and everyone who
  * joined would be lost. A key that cannot be used now makes it reject with a
  * `DeviceKeyError`. Only `startOver` makes a new identity, which a person has
@@ -23,6 +23,8 @@ import { UnusableStateError, type StateFiles } from '../stateFiles'
 import { emptyShareState, readShareState, type ShareState } from './shareState'
 
 export type ShareFiles = StateFiles
+/** The files of the key with this fingerprint. */
+export type ShareFilesOf = (keyId: string) => ShareFiles
 
 export const SHARE_FILE_VERSION = 2
 
@@ -32,6 +34,7 @@ export function randomBase64Url(byteLength: number): string {
 
 export class ShareStore {
   private unsaved = false
+  private closed = false
   private writes: Promise<void> = Promise.resolve()
   /** Runs right after the state changed in memory, before it is saved. */
   onChange: (() => void) | null = null
@@ -42,14 +45,17 @@ export class ShareStore {
     readonly key: DeviceKey,
   ) {}
 
-  static async open(files: ShareFiles, keys: Pick<DeviceKeys, 'current' | 'obtain'>): Promise<ShareStore> {
+  static async open(filesOf: ShareFilesOf, keys: Pick<DeviceKeys, 'inUse' | 'current' | 'obtain'>): Promise<ShareStore> {
+    const keyId = (await keys.inUse()) ?? (await keys.obtain()).fingerprint
+    const files = filesOf(keyId)
     const bytes = await files.read()
-    if (!bytes) return ShareStore.create(files, await keys.obtain())
-    // First, since starting over with a key that cannot be opened costs more than with a file that cannot be read.
+    // Before the file is judged: starting over with a key that cannot be opened costs more than with a file that cannot be read.
     const key = await keys.current()
+    // Another one was put in use meanwhile.
+    if (key?.fingerprint !== keyId) throw new DeviceKeyError('key_unavailable')
+    if (!bytes) return ShareStore.create(files, key)
     const state = readShareState(parse(bytes))
-    if (!state) throw new UnusableStateError('state_unreadable')
-    if (key?.fingerprint !== state.keyFingerprint) throw new UnusableStateError('other_key')
+    if (state?.keyFingerprint !== keyId) throw new UnusableStateError()
     return new ShareStore(files, state, key)
   }
 
@@ -57,17 +63,21 @@ export class ShareStore {
    * Puts a new sharer in the place of a file that cannot be used; one that can
    * stays. A key that cannot be opened here any more is replaced first.
    */
-  static async startOver(files: ShareFiles, keys: DeviceKeys): Promise<void> {
+  static async startOver(filesOf: ShareFilesOf, keys: DeviceKeys): Promise<{ gaveUpKey: boolean }> {
+    let gaveUpKey = false
     const key = await keys.obtain().catch((error: unknown) => {
-      if (error instanceof DeviceKeyError && error.code === 'key_unreadable') return keys.renew()
-      throw error
+      if (!(error instanceof DeviceKeyError && error.code === 'key_unreadable')) throw error
+      gaveUpKey = true
+      return keys.renew()
     })
+    const files = filesOf(key.fingerprint)
     const bytes = await files.read()
     if (bytes) {
-      if (readShareState(parse(bytes))?.keyFingerprint === key.fingerprint) return
+      if (readShareState(parse(bytes))?.keyFingerprint === key.fingerprint) return { gaveUpKey }
       await files.setAside(bytes)
     }
     await ShareStore.create(files, key)
+    return { gaveUpKey }
   }
 
   private static async create(files: ShareFiles, key: DeviceKey): Promise<ShareStore> {
@@ -108,9 +118,18 @@ export class ShareStore {
     return this.save()
   }
 
+  /** Saves what is left and writes nothing any more: another store may have the file from then on. */
+  async close(): Promise<void> {
+    try {
+      await this.save()
+    } finally {
+      this.closed = true
+    }
+  }
+
   private save(): Promise<void> {
     const write = async (): Promise<void> => {
-      if (!this.unsaved) return
+      if (!this.unsaved || this.closed) return
       this.unsaved = false
       try {
         const text = JSON.stringify({ version: SHARE_FILE_VERSION, billsEnforced: BILLS_ENFORCED, ...this.current }, null, 2)

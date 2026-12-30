@@ -13,10 +13,9 @@ import type { LinkWay } from './sharerConnection'
 
 /**
  * Why this computer has nothing to prove itself with now; `key_locked` also
- * stands for a key nothing is known of, `key_replaced` for a place that was
- * taken with another key than the one it has.
+ * stands for a key nothing is known of.
  */
-export const KEY_FAILURES = ['client_outdated', 'key_locked', 'key_unreadable', 'key_replaced'] as const
+export const KEY_FAILURES = ['client_outdated', 'key_locked', 'key_unreadable'] as const
 export type KeyFailure = (typeof KEY_FAILURES)[number]
 export const isKeyFailure = (value: unknown): value is KeyFailure => KEY_FAILURES.some(known => known === value)
 
@@ -105,6 +104,26 @@ export function viewOf(record: SharedProviderRecord, checking: boolean, way: Lin
     models: (offer?.models ?? []).map(({ row, displayName, contextLength, effortCapped }) => ({ row, displayName, contextLength, effortCapped })),
   }
 }
+
+/** One of which only the settings entry can be read, because `problem` keeps this computer's key from being told. */
+export const viewWithoutKey = (id: string, sharerName: string, problem: KeyFailure, checkedAt: number): SharedProviderView => ({
+  id,
+  sharerName,
+  status: problem,
+  checking: false,
+  checkedAt,
+  onlineAt: null,
+  redeemBy: null,
+  severalPlaces: false,
+  autoRunAccepted: false,
+  direct: true,
+  way: null,
+  told: [],
+  forgetting: false,
+  billDispute: null,
+  allowance: null,
+  models: [],
+})
 
 /** Whether the person has to agree before this is told: all but the system names the computer or the place. */
 export const needsAgreement = (asks: readonly ShareAsk[]): boolean => asks.some(ask => ask !== 'system')

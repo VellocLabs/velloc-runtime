@@ -42,7 +42,7 @@ it('lets an invite be tried again once the other side may have changed', () => {
 })
 
 it('keeps an invite that this computer may accept after an update or once its key opens', () => {
-  expect((['client_outdated', 'key_locked', 'key_unreadable', 'key_replaced'] as const).map(refusal => mayWorkLater(refusal))).toEqual([true, true, false, false])
+  expect((['client_outdated', 'key_locked', 'key_unreadable'] as const).map(refusal => mayWorkLater(refusal))).toEqual([true, true, false])
 })
 
 describe('adding what somebody shares', () => {
@@ -325,7 +325,6 @@ describe('the page of a shared provider', () => {
     [{ status: 'client_outdated' }, 'need a newer version', false],
     [{ status: 'key_locked' }, "can't use its key right now", false],
     [{ status: 'key_unreadable' }, 'can no longer be opened', false],
-    [{ status: 'key_replaced' }, 'your place with Sam is gone', true],
     [{ status: 'ended' }, 'Sharing ended', false],
     [{ status: 'stopped' }, 'Sam stopped sharing with you.', true],
     [{ status: 'invite_used' }, 'This invite was already used.', true],
@@ -338,7 +337,7 @@ describe('the page of a shared provider', () => {
     expect(screen.getByTestId('shared-state').contains(screen.getByTestId('shared-replace'))).toBe(replace)
   })
 
-  it.each(['client_outdated', 'key_locked', 'key_unreadable', 'key_replaced'] as const)('does not say in the list that the sharing ended with %s', status => {
+  it.each(['client_outdated', 'key_locked', 'key_unreadable'] as const)('does not say in the list that the sharing ended with %s', status => {
     expect(rowStatus(sharedProvider({ status }), { t: createTranslate('en'), locale: 'en', now: NOW })).toEqual({ tone: 'warn', text: 'Not usable now' })
   })
 

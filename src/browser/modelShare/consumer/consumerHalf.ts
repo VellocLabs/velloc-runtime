@@ -3,8 +3,10 @@
  * `sharedProvidersGate.ts` and by nothing else. It ties the shared providers
  * to the runtime: a record with a settings entry is registered as a provider,
  * with the models its sharer last offered, and requests to it reach the
- * sharer. Stopping it takes the providers out of the lists again and deletes
- * nothing.
+ * sharer. The records are those of this computer's key in use. Without a key that
+ * can be told there are none and none can be added; every shared provider of the
+ * settings is then listed by its name, with what is wrong with the key. Stopping
+ * it takes the providers out of the lists again and deletes nothing.
  */
 import { reapplyProviderCatalog } from '../../../config/customProviderRegistry'
 import type { ProviderDefinition } from '../../../config/nexusModelConfig/providerDefinition'
@@ -25,7 +27,7 @@ import type { PlanUsageSnapshot } from '../../../models/usage/planUsage'
 import type { RuntimeContext } from '../../runtimeHub/types'
 import { wireError } from '../../runtimeProtocol'
 import type { SocketSurface } from '../../runtimeTransport'
-import type { DeviceKeys } from '../../deviceKey/deviceKey'
+import { DeviceKeyError, type DeviceKey, type DeviceKeys } from '../../deviceKey/deviceKey'
 import { stateFilesOver, type StateFiles } from '../stateFiles'
 import type { SharedProvidersHalf } from '../sharedProvidersGate'
 import { canMakeDeviceCode, makeDeviceCode } from '../deviceCode'
@@ -41,15 +43,18 @@ import {
   type SharedProviderRecord,
 } from './sharedProviders'
 import { createSharedProvidersService, type SharedProvidersPorts } from './sharedProvidersService'
-import { viewOf } from './sharedProvidersState'
+import { isKeyFailure, viewOf, viewWithoutKey, type KeyFailure } from './sharedProvidersState'
 
 export type ConsumerHalfOptions = {
   relay: { base: string; createSocket(url: string): SocketSurface }
   publish(): void
-  files?: StateFiles
+  /** The file of the key with this fingerprint. */
+  files?(keyId: string): StateFiles
   keys?: DeviceKeys
   openDirect?: SharedProvidersPorts['openDirect']
   onPersonActive?: SharedProvidersPorts['onPersonActive']
+  /** The key that could not be told when this began can be now: a half that has it is to take its place. */
+  onKeyTold?(keyId: string): void
   timeouts?: SharedProvidersPorts['timeouts']
   now?(): number
   log?(message: string): void
@@ -65,7 +70,7 @@ function sharedEntries(): Map<string, string> {
 }
 
 /** The daily allowance as the usage figures every provider has. */
-const usageOf = ({ offer }: SharedProviderRecord): PlanUsageSnapshot | undefined =>
+const usageOf = ({ offer }: Pick<SharedProviderRecord, 'offer'>): PlanUsageSnapshot | undefined =>
   offer
     ? {
         windows: [
@@ -74,6 +79,26 @@ const usageOf = ({ offer }: SharedProviderRecord): PlanUsageSnapshot | undefined
       }
     : undefined
 
+/** The key in use, made when there is none, or why the host has none that could be told. */
+const keyInUse = async (keys: DeviceKeys): Promise<{ keyId?: string; problem?: KeyFailure }> => {
+  try {
+    return { keyId: (await keys.inUse()) ?? (await keys.obtain()).fingerprint }
+  } catch (error) {
+    // While the host is away nothing is known, and a later start may tell.
+    if (error instanceof DeviceKeyError && isKeyFailure(error.code)) return { problem: error.code }
+    throw error
+  }
+}
+
+const NO_FILES: StateFiles = {
+  read: async () => null,
+  write: () => Promise.reject(new DeviceKeyError('key_unavailable')),
+  setAside: async () => undefined,
+}
+
+/** How long a half that ends waits for an invite being redeemed. */
+const LAST_CHANGE_MS = 5_000
+
 const isText = (value: unknown): value is string => typeof value === 'string'
 
 export async function startConsumerHalf(
@@ -81,9 +106,17 @@ export async function startConsumerHalf(
   options: ConsumerHalfOptions,
 ): Promise<SharedProvidersHalf> {
   const log = options.log ?? (() => {})
-  const store = await SharedProviderStore.open(
-    options.files ?? stateFilesOver(context, SHARED_PROVIDERS_FILE, SHARED_PROVIDERS_UNREADABLE_FILE),
-  )
+  const keys = options.keys ?? thisComputersKeys
+  const { keyId, problem } = await keyInUse(keys)
+  const startedAt = (options.now ?? Date.now)()
+  const filesOf = options.files ?? (id => stateFilesOver(context, id, SHARED_PROVIDERS_FILE, SHARED_PROVIDERS_UNREADABLE_FILE))
+  const store = await SharedProviderStore.open(keyId === undefined ? NO_FILES : filesOf(keyId))
+  /** Another key put in use has a half of its own, which is about to take the place of this one. */
+  const only = async <T extends DeviceKey | null>(step: Promise<T>): Promise<T> => {
+    const key = await step
+    if (key?.fingerprint !== keyId) throw new DeviceKeyError('key_unavailable')
+    return key
+  }
   const definitions = new Map<string, ProviderDefinition>()
   /** The models each listing was last made of, as text. */
   const listed = new Map<string, string>()
@@ -93,7 +126,7 @@ export async function startConsumerHalf(
 
   const service = createSharedProvidersService({
     store,
-    keys: options.keys ?? thisComputersKeys,
+    keys: { current: () => only(keys.current()), obtain: () => only(keys.obtain()) },
     relay: options.relay,
     entries: sharedEntries,
     writeEntry: writeSharedProviderEntry,
@@ -135,11 +168,17 @@ export async function startConsumerHalf(
     putProviderUsage(id, undefined, 0)
   }
 
+  /** What the lists show: the providers of the key in use, or without one the names in the settings. */
+  const shown = (): Pick<SharedProviderRecord, 'id' | 'sharerName' | 'offer' | 'checkedAt'>[] =>
+    problem === undefined
+      ? service.present()
+      : [...sharedEntries()].map(([id, name]) => ({ id, sharerName: name || id, offer: null, checkedAt: null }))
+
   /** Brings the runtime's provider lists in line with the records and the settings. */
   const sync = (): void => {
     if (disposed) return
     const entries = sharedEntries()
-    const records = service.present()
+    const records = shown()
     const next = records.map(({ id, sharerName }) => definitionOf(id, entries.get(id) || sharerName, sharerName))
     for (const id of [...definitions.keys()]) {
       if (!records.some(record => record.id === id)) takeOut(id)
@@ -179,11 +218,25 @@ export async function startConsumerHalf(
   sync()
 
   return {
-    state: () => ({ providers: service.present().map(record => viewOf(record, service.isChecking(record.id), service.wayOf(record.id))) }),
+    ...(keyId === undefined ? {} : { keyId }),
+    state: () => ({
+      providers: problem === undefined
+        ? service.present().map(record => viewOf(record, service.isChecking(record.id), service.wayOf(record.id)))
+        : shown().map(({ id, sharerName }) => viewWithoutKey(id, sharerName, problem, startedAt)),
+    }),
     async act(action, payload) {
       const { id, text, name, displayName, riskAccepted, infoAgreed, direct, on } =
         (payload ?? {}) as Record<'id' | 'text' | 'name' | 'displayName' | 'riskAccepted' | 'infoAgreed' | 'direct' | 'on', unknown>
       const given = isText(name) ? name : undefined
+      if (problem !== undefined && isText(id)) {
+        if (action === 'check') {
+          const now = await keyInUse(keys)
+          if (now.keyId !== undefined) options.onKeyTold?.(now.keyId)
+          return { status: now.problem ?? problem }
+        }
+        if (action === 'replaceInvite') return { ok: false, refusal: problem }
+        throw wireError('conflict', `sharedProviders.${action}: this computer has no key to use`)
+      }
       if (action === 'preview' && isText(text)) return service.preview(text)
       if (action === 'add' && isText(text)) {
         return service.add(text, given, isText(displayName) ? displayName : undefined, riskAccepted === true, infoAgreed === true, direct !== false)
@@ -200,7 +253,7 @@ export async function startConsumerHalf(
       throw wireError('bad_payload', `sharedProviders.${action}: not a request this action takes`)
     },
     removed: id => service.removed(id),
-    dispose() {
+    async dispose() {
       disposed = true
       stopWatching()
       store.onChange = null
@@ -211,6 +264,13 @@ export async function startConsumerHalf(
         reapplyProviderCatalog()
         void publishModProvidersChanged()
       }
+      // A place that a sharer is giving away now would be lost with the answer.
+      let late: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([service.settled(), new Promise(resolve => { late = setTimeout(resolve, LAST_CHANGE_MS) })])
+      clearTimeout(late)
+      // What the closed connections still tell of their last requests is written too.
+      await new Promise(resolve => setTimeout(resolve, 0))
+      await store.close()
     },
   }
 }

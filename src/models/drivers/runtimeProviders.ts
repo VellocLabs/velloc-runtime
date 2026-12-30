@@ -433,6 +433,12 @@ export async function writeSharedProviderEntry(providerId: string, displayName: 
   await host.writeProviderConfig(providerId, { source: 'shared', displayName })
 }
 
+/** Deletes a shared provider's settings entry. Rejects without a host. */
+export async function removeSharedProviderEntry(providerId: string): Promise<void> {
+  if (!host?.removeProviderConfig) throw new Error('the settings cannot be written now')
+  await host.removeProviderConfig(providerId)
+}
+
 function loadCachedListing(providerId: string): Promise<void> {
   if (isSharedProviderId(providerId) || !host) return Promise.resolve()
   let load = cacheLoads.get(providerId)

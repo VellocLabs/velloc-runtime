@@ -87,7 +87,7 @@ beforeEach(async () => {
   provider = fakeProvider()
   files = memoryFiles()
   keys = memoryDeviceKeys()
-  store = await ShareStore.open(files, keys)
+  store = await ShareStore.open(() => files, keys)
   await store.change(state => ({ state: { ...state, sharerName: 'Sam' }, value: null }))
   fingerprint = base64UrlDecode(store.key.fingerprint)!
   hub = start()
@@ -431,7 +431,7 @@ describe('the offer', () => {
     const person = await join()
     await hub.change((state, ctx) => changePerson(state, ctx, person.id, { allowance: 100_000, addForToday: 50_000 }))
     await hub.dispose()
-    store = await ShareStore.open(files, keys)
+    store = await ShareStore.open(() => files, keys)
     hub = start()
     const client = await ready(person)
     await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })

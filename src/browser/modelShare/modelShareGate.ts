@@ -12,6 +12,9 @@
  * and every action on it is refused, whichever window asks.
  * `modelSharing/state` tells every local window of each change.
  *
+ * The shares belong to the key they were made with. `keyInUse` stops the half of
+ * another key and starts that of the one in use.
+ *
  * What is stored, or this computer's key, may turn out to be unusable. Nothing
  * is put in its place until the person asks for it with `startOver`: everyone
  * they share with loses access by it.
@@ -37,6 +40,8 @@ import type { SharerView } from './sharer/sharerView'
 
 /** A running half. `dispose` stops it at once and resolves when it has written everything. */
 export type ModelShareHalf = {
+  /** The key whose shares these are. */
+  keyId?: string
   dispose(): Promise<void>
   /** Serves the actions in `HALF_ACTIONS`. */
   act?(action: string, payload: unknown): Promise<unknown>
@@ -87,6 +92,8 @@ export type ModelShareGate = {
   /** Hands one action to the running half; rejects while none runs, as while sharing is off. */
   act(action: string, payload: unknown): Promise<unknown>
   status(): ModelShareStatus
+  /** This computer's key in use, which may be the one it was; null: none. */
+  keyInUse(keyId: string | null): void
   /** Resolves when the half has started, stopped or failed as last asked. */
   settled(): Promise<void>
   dispose(): void
@@ -105,6 +112,9 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
   let work: Promise<void> = Promise.resolve()
   let writes: Promise<unknown> = Promise.resolve()
   let disposed = false
+  /** The key last said to be in use, and how often one was said to be. */
+  let key: string | null = null
+  let keyNews = 0
 
   const wanted = (): boolean => !disposed && currentUiChannel() === 'beta' && on === true
   const tell = (): void => {
@@ -136,15 +146,22 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
     work = work.then(async () => {
       settle()
       if (!wanted() || half) return
+      const seen = keyNews
       try {
         await written
         const started = await deps.start(tell, startAgain)
         // Turned off meanwhile.
         if (!wanted()) return end(started)
+        if (seen !== keyNews && started.keyId !== key) {
+          end(started)
+          return void reconcile()
+        }
         half = started
         problem = null
         settle()
       } catch (error) {
+        // With another key it may be different.
+        if (seen !== keyNews && wanted()) return void reconcile()
         const code = (error as { code?: unknown } | null)?.code
         problem = wanted() ? SHARING_PROBLEMS.find(known => known === code) ?? null : null
         phase = wanted() ? 'failed' : 'off'
@@ -213,6 +230,13 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
     async act(action, payload) {
       if (!half?.act) throw wireError('conflict', 'model sharing is not running')
       return half.act(action, payload)
+    },
+    keyInUse(keyId) {
+      key = keyId
+      keyNews += 1
+      if (half ? half.keyId === keyId : phase !== 'failed') return
+      stop()
+      void reconcile()
     },
     dispose() {
       disposed = true
