@@ -72,6 +72,7 @@ import { RemoteOfflineOverlay } from './remote/RemoteOfflineOverlay'
 import { ShellSandboxProvider } from './shellSandbox/ShellSandboxProvider'
 import { ShellGuardUnguardedProvider } from './shellGuard/ShellGuardUnguardedProvider'
 import { RuntimeCapabilitiesContext, useCapabilityQuery } from './useCan'
+import { ConversationArea } from './ConversationArea'
 import { SessionAreaVisibleContext } from './sessionAreaVisibility'
 import { renderShellSessionThread, type ShellSessionThreadInputs } from './shellSessionThread'
 import { renderShellSidePane, type ShellSidePaneInputs } from './shellSidePane'
@@ -1762,7 +1763,7 @@ export function MultiSessionShell({
       /* Full-bleed below the topbar: no radius and no outer border. */
       // Hidden is not gone: keyboard listeners stay live under Settings, so the area's
       // visibility is published as one flag, `SessionAreaVisibleContext`.
-      <SessionAreaVisibleContext.Provider value={!settingsSection && !customizeOpen && !conversationCovered}>
+      <SessionAreaVisibleContext.Provider value={!settingsSection && !customizeOpen}>
       <div
         ref={sessionAreaRef}
         data-testid="nexus-session-area"
@@ -1853,9 +1854,7 @@ export function MultiSessionShell({
             <ModelSharingScreen source={sharingSource} transport={hostBridgeTransport} onOpenSettings={handleOpenNexusSettings} currentModel={activeModelKey(configuredActiveCatalog, topbarSelection)} providers={orderedActiveCatalog?.providers} />
           </Suspense>
         ) : null}
-        {/* `contents` keeps PaneArea a flex child of the session area; hidden,
-            never unmounted, under a page that covers it. */}
-        <div className={conversationCovered ? 'hidden' : 'contents'}>
+        <ConversationArea covered={conversationCovered}>
         <PaneArea
           layout={paneLayout}
           maximized={paneMaximized}
@@ -1874,7 +1873,7 @@ export function MultiSessionShell({
           </>
           }
         />
-        </div>
+        </ConversationArea>
       </div>
       </SessionAreaVisibleContext.Provider>}
       <SessionDeleteConfirm

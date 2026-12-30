@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
-import { createElement } from 'react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createElement, Fragment } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { __setUiChannelForTest } from '../../../branding/updateChannels'
@@ -8,6 +10,8 @@ import type { AccountDevice } from '../../../browser/account/accountState'
 import { AccountHost } from '../../../browser/webview/account/AccountHost'
 import { AccountProvider } from '../../../browser/webview/account/AccountProvider'
 import { AccountRow } from '../../../browser/webview/account/AccountRow'
+import { ConversationArea } from '../../../browser/webview/ConversationArea'
+import { useSessionAreaVisible } from '../../../browser/webview/sessionAreaVisibility'
 import { lastUsedText } from '../../../browser/webview/account/accountTexts'
 import { NO_FRAME } from '../../../browser/webview/account/lastInput'
 import { middleSquare } from '../../../browser/webview/account/pictureFile'
@@ -75,6 +79,27 @@ describe('the row at the foot of the sidebar', () => {
     drawn(1)
     expect(screen.queryByTestId('account-panel')).toBeNull()
     vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['signed out', signedOut, 'account-continue-github'],
+    ['signing in', waiting(), 'account-panel'],
+    ['signed in', signedIn, 'account-menu-profile'],
+  ])('opens its panel beside a page that covers the conversation (%s)', async (_, state, inside) => {
+    const Conversation = () => createElement('i', { 'data-testid': 'conversation' }, String(useSessionAreaVisible()))
+    await accountRig(state).show(createElement(Fragment, null,
+      row, createElement(ConversationArea, { covered: true, children: createElement(Conversation) }),
+    ))
+    expect(screen.getByTestId('conversation').textContent, 'its keys rest while it is covered').toBe('false')
+    await click('account-row-button')
+    expect(screen.queryByTestId(inside)).not.toBeNull()
+  })
+
+  it('is told by the shell that it is off screen only where the sidebar is hidden too', () => {
+    const shell = readFileSync(join(__dirname, '../../../browser/webview/MultiSessionShell.tsx'), 'utf8')
+    const flags = [...shell.matchAll(/<SessionAreaVisibleContext\.Provider value=\{([^}]*)\}>/g)].map(match => match[1])
+    expect(flags).toHaveLength(1)
+    expect(flags[0]).not.toContain('conversationCovered')
   })
 
   it('names the person who has a name but no account', async () => {

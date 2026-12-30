@@ -443,7 +443,7 @@ const sessionItemsSource = readFileSync(
 
 describe('shell wiring', () => {
   it('hides the mounted threads under the page without unmounting them', () => {
-    expect(shellSource).toMatch(/className=\{conversationCovered \? 'hidden' : 'contents'\}/)
+    expect(shellSource).toMatch(/<ConversationArea covered=\{conversationCovered\}>\s*<PaneArea/)
     expect(sessionsPageSource).toMatch(/if \(!bulkDeletePendingRef\.current\) setPage\(null\)/)
   })
 
