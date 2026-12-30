@@ -15,7 +15,7 @@ import { requestConnect, type ConnectWay } from './connectModel'
 import { useIsFirstSession } from './firstSessions'
 import { useGettingStarted } from './gettingStarted'
 import { useHasProjectFolder } from './knownProjectFolders'
-import { newFolderMaker, type NewFolderMaker } from './newFolderMaker'
+import { newFolderMaker, noteFolderUsed, type NewFolderMaker } from './newFolderMaker'
 import { useCapabilities } from './useCan'
 
 export type SessionSetupStep = 'model' | 'folder'
@@ -70,7 +70,7 @@ export const SessionSetupContext = createContext<SessionSetup | null>(null)
 
 type SetupSnapshot = Pick<
   AgentRuntimeWorkerSnapshot,
-  'sessionId' | 'needsProjectFolder' | 'messageCount' | 'projectRoot' | 'modelCatalog' | 'modelCatalogLoadEnded' | 'currentSelection'
+  'sessionId' | 'uiReady' | 'needsProjectFolder' | 'messageCount' | 'projectRoot' | 'modelCatalog' | 'modelCatalogLoadEnded' | 'currentSelection'
 >
 
 /**
@@ -160,9 +160,16 @@ export function useSessionSetup({
     : snapshot?.modelCatalog?.providers.find(provider => provider.id === connectedId)?.label ?? connectedId ?? null
 
   const canBind = !!onOpenProjectFolder || !!onSelectProjectFolder
-  const folderMissing = !!snapshot?.needsProjectFolder && !started && canBind
+  const needsFolder = !!snapshot?.needsProjectFolder && canBind
+  const folderMissing = needsFolder && !started
   const projectRoot = snapshot?.projectRoot
-  const boundFolder = !folderMissing && templateType === 'code' && projectRoot ? basenameRuntimePath(projectRoot) || projectRoot : null
+  // The provisional snapshot: opening in that folder can still fail.
+  const isOpening = snapshot?.uiReady === true
+  const boundFolder = !needsFolder && templateType === 'code' && projectRoot ? basenameRuntimePath(projectRoot) || projectRoot : null
+
+  useEffect(() => {
+    if (projectRoot && !needsFolder && !isOpening) noteFolderUsed(projectRoot)
+  }, [projectRoot, needsFolder, isOpening])
 
   // Nothing is drawn before it is known what is missing and what the person put away.
   const isKnown = !!sessionId && values !== null && standing !== null && standing.kind !== 'awaiting-catalog'
@@ -196,14 +203,16 @@ export function useSessionSetup({
   }, [connected, openSettings, capabilities])
 
   const folder = useMemo<FolderSetupStep | undefined>(() => {
-    if (!sessionId || started || (!folderMissing && !boundFolder)) return undefined
+    if (!sessionId || (started ? !needsFolder : !folderMissing && !boundFolder)) return undefined
+    // The runtime binds a folder to an empty session only: one with messages can just go on elsewhere.
+    const binds = !started
     return {
       isCode: templateType === 'code',
       bound: boundFolder,
       choice,
-      ...(onOpenProjectFolder ? { pick: () => choose(() => onOpenProjectFolder(sessionId)) } : {}),
-      ...(onSelectProjectFolder ? { select: (path: string) => choose(() => onSelectProjectFolder(sessionId, path)) } : {}),
-      ...(onSelectProjectFolder && runtimeConnection && capabilities.can('workspace', 'createFolder')
+      ...(binds && onOpenProjectFolder ? { pick: () => choose(() => onOpenProjectFolder(sessionId)) } : {}),
+      ...(binds && onSelectProjectFolder ? { select: (path: string) => choose(() => onSelectProjectFolder(sessionId, path)) } : {}),
+      ...(binds && onSelectProjectFolder && runtimeConnection && capabilities.can('workspace', 'createFolder')
         ? { maker: newFolderMaker(runtimeConnection, capabilities.can('ui', 'pickProjectFolder') ? pickFolder : undefined) }
         : {}),
       ...(onChatInstead
@@ -217,12 +226,12 @@ export function useSessionSetup({
         : {}),
     }
   }, [
-    sessionId, started, folderMissing, boundFolder, templateType, choice, choose, runtimeConnection, pickFolder,
+    sessionId, started, needsFolder, folderMissing, boundFolder, templateType, choice, choose, runtimeConnection, pickFolder,
     capabilities, onOpenProjectFolder, onSelectProjectFolder, onChatInstead,
   ])
 
   const hidden = !!values?.hidden && !revealed
-  const isRefused = refused !== null && (refused.step === 'model' ? modelMissing : folderMissing)
+  const isRefused = refused !== null && (refused.step === 'model' ? modelMissing : needsFolder)
   const view = !sessionId
     ? null
     : isMissing && isGuided
@@ -235,7 +244,8 @@ export function useSessionSetup({
       suggests,
       started,
       model,
-      ...(folder ? { folder } : {}),
+      // A folder that is fixed is no step to do, only a reason a send came back.
+      ...(folder && (!started || view === 'notice') ? { folder } : {}),
       refused: isRefused ? refused : null,
       hide: () => {
         setRevealed(false)

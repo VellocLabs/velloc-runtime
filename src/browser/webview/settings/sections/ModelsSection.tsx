@@ -117,7 +117,7 @@ import {
 } from "./models/ProviderConfirmDialogs";
 import { createBuiltInProviderActions } from "./models/builtInProviderActions";
 import { usualLocalAddress } from "./models/localServerConnect";
-import { createProviderOAuthSignIn, type SignInRun } from "./models/providerOAuthSignIn";
+import { createProviderOAuthSignIn, hideSignIns } from "./models/providerOAuthSignIn";
 import { createCustomProviderActions } from "./models/customProviderActions";
 
 /** Debounce before an edit auto-triggers the verify+persist connection. */
@@ -217,7 +217,6 @@ export function ModelsSection({
   const [registryLoaded, setRegistryLoaded] = React.useState(false);
   // OAuth device-code scratch state for the in-progress sign-in.
   const [oauth, setOAuth] = React.useState<OAuthState>({ busy: false });
-  const signInRun = React.useRef<SignInRun | null>(null);
 
   // ── Custom-provider editor state ──────────────────────────────────────────
   const [creating, setCreating] = React.useState(false);
@@ -515,7 +514,7 @@ export function ModelsSection({
   React.useEffect(() => {
     setVerifyError(null);
     setOAuth({ busy: false });
-    if (signInRun.current) signInRun.current.isShown = false;
+    hideSignIns();
     setKeyStoredFor(null);
   }, [selectedId]);
 
@@ -883,7 +882,6 @@ export function ModelsSection({
     locale,
     setVerifyError,
     setOAuth,
-    run: signInRun,
     setAddedNotice,
     loadRegistry,
     reload,

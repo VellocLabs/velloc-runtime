@@ -14,7 +14,7 @@ import {
 } from '../../config/nexusModelConfig/modelEntries'
 import { providerModelPool } from '../../config/nexusModelConfig/providerModelPool'
 import { losslessEntryRow } from '../../models/drivers/modelEntryCatalog'
-import { isPickableProvider } from '../../models/drivers/providerRouter'
+import { isManagedProvider, isPickableProvider } from '../../models/drivers/providerRouter'
 import { concreteSuccessorId, withSuccessorModel } from '../../config/nexusModelConfig/retiredModels'
 
 export function getFirstEnabledSelection(
@@ -118,6 +118,24 @@ export function toEntrySelection<T extends BrowserLlmSelection | null | undefine
   if (exact) return { ...selection, modelId: exact.id }
   const match = entryForModelId(selection.modelId, entries, versionParser(provider.id))
   return match ? { ...selection, modelId: entryId(match) } : selection
+}
+
+/**
+ * Whether a session keeps its saved model although `catalog` offers no model of
+ * that provider now: it is not registered yet, still loads its models, is signed
+ * out, or is offline. One whose plugin is gone, or that a router manages, will
+ * not come back to the session. `isDelegated`: the session did not choose the
+ * model and has another to use, so only an unregistered provider is waited for.
+ */
+export function keepsSavedModel(
+  catalog: BrowserLlmCatalog | null,
+  saved: BrowserLlmSelection | null | undefined,
+  isDelegated = false,
+): boolean {
+  if (!saved) return false
+  const provider = getProviderById(catalog, saved.providerId)
+  if (!provider) return true
+  return !isDelegated && !provider.enabled && provider.mod?.state !== 'plugin-missing' && !isManagedProvider(provider)
 }
 
 export function resolveSelectionByModelId(

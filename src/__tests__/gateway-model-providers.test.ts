@@ -610,6 +610,19 @@ describe('providerDocuments — the provider-neutral fetch', () => {
     }
   })
 
+  it('ends a check the provider never answers as a timeout', async () => {
+    const ended = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(ended.signal)
+    try {
+      const transport = { request: () => new Promise((_resolve, reject) => ended.signal.addEventListener('abort', () => reject(new Error('aborted')))) } as never
+      const check = verifyProvider(transport, 'vercel-ai-gateway')
+      ended.abort()
+      expect(await check).toMatchObject({ ok: false, code: 'network_timeout' })
+    } finally {
+      timeout.mockRestore()
+    }
+  })
+
   // Regression: a key with $100 of limit left on an account at $0 — every
   // request 402'd while every surface showed "$100". The account balance is
   // `/credits`, read with the management key; it leads the snapshot.
@@ -1053,6 +1066,38 @@ describe('runtime provider listing, entries and catalog rows', () => {
     await pageFetch
     expect(await verify).toEqual({ ok: true, verifiedAtMs: NOW })
     expect(writes.at(-1)?.config.modelEntries?.length).toBeGreaterThan(0)
+  })
+
+  it('a check that passed does not wait for a slow listing, which is made known when it lands', async () => {
+    const broadcastProvidersChanged = vi.fn(async () => {})
+    configureRuntimeProviders({
+      writeProviderConfig: async () => {}, readCache: async () => undefined, writeCache: async () => {}, broadcastProvidersChanged,
+    })
+    setRuntimeProviderConfigs({ openrouter: { apiKey: 'NEXUSENC1:sealed' } })
+    const scripted = scriptedHost({
+      [`GET ${OR}/key`]: json({ data: {} }),
+      [`GET ${OR}/models`]: json(OPENROUTER_LISTING),
+    })
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const transport = {
+      async request(req: any) {
+        if (req.route.action === 'rawStreamOpen' && String(req.payload.url).endsWith('/models')) await gate
+        return scripted.transport.request(req)
+      },
+    } as unknown as BrowserBridgeTransport
+    vi.useFakeTimers()
+    try {
+      const verify = verifyRuntimeProvider(transport, 'openrouter', { now: NOW })
+      await vi.advanceTimersByTimeAsync(25_000)
+      expect(await verify).toEqual({ ok: true, verifiedAtMs: NOW })
+      expect(broadcastProvidersChanged).not.toHaveBeenCalled()
+      release()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(broadcastProvidersChanged).toHaveBeenCalledWith({ reason: 'listing', listedProviderIds: ['openrouter'] })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a cold start reads the cached listing — figures with no fetch while it is fresh', async () => {

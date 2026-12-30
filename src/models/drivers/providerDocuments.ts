@@ -160,6 +160,9 @@ export async function verifyProvider(
   return core()
 }
 
+/** How long the core probe waits for the provider, as the host's own check does. */
+const PROBE_MS = 30_000
+
 /** The core probe: a GET of the probe (else listing) path with the stored key. */
 async function probeStoredKey(
   transport: BrowserBridgeTransport,
@@ -168,9 +171,11 @@ async function probeStoredKey(
 ): Promise<ProviderVerifyResult> {
   const definition = getProviderDefinition(providerId)
   const path = definition?.verify?.path ?? definition?.models?.path ?? '/models'
+  const late = AbortSignal.timeout(PROBE_MS)
+  const signal = options.signal ? AbortSignal.any([options.signal, late]) : late
   try {
     const { status, bodyText } = await getProviderDocument(transport, providerId, path, {
-      ...options,
+      signal,
       maxBytes: 1024 * 1024,
     })
     if (status >= 200 && status < 300) return { ok: true }
@@ -185,6 +190,7 @@ async function probeStoredKey(
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+    if (late.aborted) return { ok: false, code: 'network_timeout', message }
     if (error instanceof RawProviderStreamError) {
       // No key stored yet — the same verdict as a 401.
       if (error.code === 'SECRET_UNAVAILABLE') return { ok: false, code: 'auth_unauthorized', message }

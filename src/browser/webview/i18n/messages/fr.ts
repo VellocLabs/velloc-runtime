@@ -717,6 +717,7 @@ export const fr: Messages = {
   'sessionSetup.folder.chat': "Discuter sans dossier",
   'sessionSetup.folder.failed': "Impossible d’utiliser ce dossier. Choisissez-en un autre.",
   'sessionSetup.refused.folder': "Votre message est conservé. Choisissez un dossier pour l’envoyer.",
+  'sessionSetup.refused.folderFixed': "Votre message est conservé. Cette session n’a pas de dossier ; continuez dans une autre session.",
   'sessionSetup.startedTitle': 'Avant votre prochain message',
   'sessionSetup.intro.folder': 'Un modèle est nécessaire pour tout ; un dossier, seulement pour coder. Vous pouvez écrire d’abord : votre message est conservé.',
   'sessionSetup.intro.model': 'Un modèle est nécessaire. Vous pouvez écrire d’abord : votre message est conservé.',

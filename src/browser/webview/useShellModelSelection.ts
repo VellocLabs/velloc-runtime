@@ -123,38 +123,61 @@ export function useShellModelSelection({
   // The first usable model of this computer, however it came: the session on
   // screen takes it. A person who went to Settings to connect it is brought
   // back to their message, once the key or sign-in was accepted.
-  const { returning, checking, unproven, notice } = useConnectModel()
-  const isInvited = notice !== null && notice.kind !== 'notUsed'
+  const { returning, checking, unproven, connected, notice } = useConnectModel()
+  const invitedProvider = notice !== null && notice.kind !== 'notUsed' ? notice.id : null
   const hadModelRef = useRef<boolean | null>(null)
-  const firstModelRef = useRef(false)
-  const hasModel = configuredActiveCatalog ? !!selectionOutside(configuredActiveCatalog, unproven) : null
+  // `asked`: the person was connecting one, so the session is meant to take it.
+  const connectedRef = useRef(connected)
+  const newlyConnectedRef = useRef<string | null>(null)
+  const firstProviderRef = useRef<string | null>(null)
+  // Tells a provider that was removed from one whose plugin has not started yet.
+  const listedRef = useRef(new Set<string>())
+  const firstModelRef = useRef<'none' | 'seen' | 'asked'>('none')
+  const usable = configuredActiveCatalog ? selectionOutside(configuredActiveCatalog, unproven) : null
+  const usableProvider = usable?.providerId ?? null
+  const hasModel = usable === null ? null : usable !== undefined
   useEffect(() => {
+    // Kept past the settings, which may close before the model is listed.
+    if (connected !== connectedRef.current) {
+      connectedRef.current = connected
+      newlyConnectedRef.current = connected?.providerId ?? null
+    }
     if (hasModel === null || checking) return
     const isFirst = hasModel && hadModelRef.current === false
     hadModelRef.current = hasModel
-    if (isFirst) firstModelRef.current = true
-    if (returning && hasModel) adoptDefaultAfterSettingsRef.current = true
+    if (isFirst) {
+      firstModelRef.current = 'seen'
+      firstProviderRef.current = usableProvider
+    }
+    if (hasModel) {
+      const isConnectedOne = newlyConnectedRef.current !== null && newlyConnectedRef.current === firstProviderRef.current
+      if (isConnectedOne && firstModelRef.current === 'seen') firstModelRef.current = 'asked'
+      newlyConnectedRef.current = null
+    }
     if (!returning || !hasModel) return
+    adoptDefaultAfterSettingsRef.current = true
+    firstModelRef.current = 'asked'
     closeSettings()
     // The box is on screen again only after this render.
     requestAnimationFrame(() => shownComposer()?.focus())
-  }, [hasModel, returning, checking, closeSettings])
+  }, [hasModel, usableProvider, returning, checking, closeSettings, connected, adoptDefaultAfterSettingsRef])
 
-  // Closing the settings page arms a one-shot "heal the selection" pass: if
-  // the active session's pinned model is (still) unavailable once the
-  // refreshed catalog lands, silently adopt the catalog default so the next
-  // send just works. The ref stays armed across renders because the
+  // Closing the settings page arms a one-shot pass for the active session: one
+  // with no usable model takes the catalog default once the refreshed catalog
+  // lands. A model chosen before gives way only to the first model the person
+  // connected, or when its provider was removed. The ref stays armed across renders because the
   // post-settings catalog broadcast arrives asynchronously; it disarms on the
-  // first render where the selection is valid (nothing to do) or a default
-  // exists (adopt it).
+  // first render where the selection is valid or a default exists, taken or not.
   useEffect(() => {
-    if (!adoptDefaultAfterSettingsRef.current && !firstModelRef.current) return
+    for (const { id } of configuredActiveCatalog?.providers ?? []) listedRef.current.add(id)
+    if (!adoptDefaultAfterSettingsRef.current && firstModelRef.current === 'none') return
     const snapshot = activeState.snapshot
     const catalog = configuredActiveCatalog
     if (!snapshot || !catalog) return
+    const chosen = snapshot.currentSelection
     if (isSelectionEnabled(catalog, snapshot.currentSelection)) {
       adoptDefaultAfterSettingsRef.current = false
-      firstModelRef.current = false
+      firstModelRef.current = 'none'
       return
     }
     // `createConfiguredModelCatalog` only keeps `defaultSelection` when it
@@ -162,14 +185,17 @@ export function useShellModelSelection({
     // yet — keep the pass armed and wait for the next catalog broadcast.
     const fallback = selectionOutside(catalog, unproven)
     if (!fallback) return
-    // Nobody asked: providers register one after another at start, so a chosen
-    // model whose provider is not listed yet stays chosen.
-    const isAsked = adoptDefaultAfterSettingsRef.current || isInvited
-    if (!isAsked && [snapshot.currentSelection, globalDefaultSelectionRef.current].some(chosen => isUnlisted(catalog, chosen))) return
+    const isRemoved = adoptDefaultAfterSettingsRef.current
+      && isUnlisted(catalog, chosen) && listedRef.current.has(chosen?.providerId ?? '')
     adoptDefaultAfterSettingsRef.current = false
-    firstModelRef.current = false
+    // A chosen model stays chosen while its provider loads, is signed out or
+    // is offline: the send gate says so, and shows what it changes to.
+    const isAsked = firstModelRef.current === 'asked'
+      || (firstModelRef.current === 'seen' && invitedProvider !== null && invitedProvider === firstProviderRef.current)
+    if (!isAsked && !isRemoved && (chosen ?? globalDefaultSelectionRef.current)) return
+    firstModelRef.current = 'none'
     healActiveSessionSelection(fallback)
-  }, [configuredActiveCatalog, activeState.snapshot, healActiveSessionSelection, hasModel, returning, checking, unproven, isInvited, globalDefaultSelectionRef])
+  }, [configuredActiveCatalog, activeState.snapshot, healActiveSessionSelection, hasModel, returning, checking, unproven, connected, invitedProvider, globalDefaultSelectionRef, adoptDefaultAfterSettingsRef])
 
   // What came of an invite is said in the session it was answered in.
   useEffect(() => () => noteInvite(null), [activeSessionId])

@@ -34,6 +34,8 @@ import {
   type ModelSetupStep,
   type SessionSetup,
 } from '../browser/webview/sessionSetup'
+import { newFolderMaker } from '../browser/webview/newFolderMaker'
+import { wireError } from '../browser/runtimeProtocol'
 import { SessionAreaVisibleContext } from '../browser/webview/sessionAreaVisibility'
 import { RuntimeCapabilitiesContext } from '../browser/webview/useCan'
 import { WorkspaceStore, resetWorkspaceStoreForTests } from '../browser/webview/workspaceStore'
@@ -204,6 +206,21 @@ describe('what a session still needs', () => {
     expect(setup()).toMatchObject({ view: 'ready' })
   })
 
+  it('does not hand a folder out as new once the session works in it', async () => {
+    const there = new Set<string>()
+    const request = async (_route: string, { name }: { name: string }) => {
+      if (there.has(name)) throw wireError('conflict', 'taken')
+      there.add(name)
+      return { path: `/work/${name}` }
+    }
+    const maker = newFolderMaker(async () => ({ request }) as never, undefined)
+    await maker.make('/work', 'app')
+    const { now } = read({ snapshot: { ...snapshot, uiReady: true, needsProjectFolder: false, projectRoot: '/work/app/' } })
+    expect(await maker.make('/work', 'app'), 'the session is still opening').toEqual({ path: '/work/app' })
+    now({ snapshot: { ...snapshot, needsProjectFolder: false, projectRoot: '/work/app/' } })
+    expect(await maker.make('/work', 'app')).toEqual({ failed: 'taken' })
+  })
+
   it('is a model alone in a chat', () => {
     const { setup } = read({ snapshot: { ...bare, needsProjectFolder: false } })
     expect(setup()!.view).toBe('steps')
@@ -276,6 +293,24 @@ describe('what a session still needs', () => {
     const { setup } = read({ snapshot: { ...bare, needsProjectFolder: false, messageCount: 4 } })
     expect(setup()).toMatchObject({ view: 'steps', started: true, model: { connected: null } })
     expect(setup()!.folder).toBeUndefined()
+  })
+
+  it('has no folder step for a session with messages, whose folder is fixed', () => {
+    const { setup } = read({ snapshot: { ...bare, messageCount: 4 }, onSelectProjectFolder: vi.fn(async () => true) })
+    expect(setup()).toMatchObject({ view: 'steps', started: true })
+    expect(setup()!.folder).toBeUndefined()
+  })
+
+  it('says why a send came back in a session with messages that has no folder, with the way on it has', () => {
+    const sessions = [{ sessionId: 's1', templateType: 'code', messageCount: 4 }] as never
+    const { setup, refuse } = read({
+      sessions, snapshot: { ...snapshot, messageCount: 4 }, onSelectProjectFolder: vi.fn(async () => true), onChatInstead: vi.fn(),
+    })
+    expect(setup()).toBeNull()
+    act(() => refuse('folder'))
+    expect(setup()).toMatchObject({ view: 'notice', refused: { step: 'folder' }, folder: { bound: null } })
+    expect(setup()!.folder!.chatInstead).toBeDefined()
+    expect([setup()!.folder!.pick, setup()!.folder!.select], 'its folder is fixed').toEqual([undefined, undefined])
   })
 
   it('is not said before the models and what was put away are known', () => {
@@ -399,6 +434,15 @@ describe('what came of an invite', () => {
 })
 
 describe('SessionSetupCard', () => {
+  it('sends a session with messages and no folder on to another one, and names no folder to choose', () => {
+    const folder = { isCode: true, bound: null, choice: 'none' as const, chatInstead: vi.fn() }
+    render(card(shape({ view: 'notice', started: true, folder, refused: { step: 'folder', count: 1 } })))
+    expect(screen.getByTestId('session-setup-refused').textContent).toContain('go on in another session')
+    expect(screen.getByTestId('session-setup-folder-chat')).toBeTruthy()
+    expect(screen.queryByTestId('session-setup-folder-open')).toBeNull()
+    expect(screen.queryByTestId('session-setup-folder-none')).toBeNull()
+  })
+
   it('draws nothing for a session that needs nothing', () => {
     render(card(null))
     expect(screen.queryByTestId('session-setup')).toBeNull()
@@ -539,6 +583,17 @@ describe('SessionSetupCard', () => {
     fireEvent.click(openButton())
     expect(pick).not.toHaveBeenCalled()
     expect(screen.getByTestId('desktop-folder-notice')).toBeTruthy()
+  })
+
+  it('on a remote client offers no folder to a session whose folder is fixed', () => {
+    render(
+      createElement(
+        RuntimeCapabilitiesContext.Provider,
+        { value: { can: (_domain: string, action?: string) => action !== 'pickProjectFolder' } as never },
+        card(folderSetup({ pick: undefined, select: undefined })),
+      ),
+    )
+    expect(screen.queryByTestId('session-setup-folder-open')).toBeNull()
   })
 
   it('on a remote client keeps the known folders to choose from in the one line too', () => {

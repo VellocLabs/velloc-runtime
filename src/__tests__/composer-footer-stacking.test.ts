@@ -35,6 +35,11 @@ describe('composer footer stacking', () => {
     expect(footerZ).not.toBe('auto')
   })
 
+  it('takes no press while it is not to be seen yet', () => {
+    expect(footer).toContain('data-[waiting=true]:opacity-0')
+    expect(footer).toContain('data-[waiting=true]:pointer-events-none')
+  })
+
   // Equal z with the footer later in the tree still puts the footer on top.
   const overlays: Array<[string, string, string]> = [
     ['user inject remove', 'user-message.tsx', 'absolute -top-2 -left-2'],

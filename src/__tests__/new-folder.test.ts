@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { createNewFolder, newFolderPlace } from '../browser/runtimeHub/newFolder'
 import type { RuntimeContext } from '../browser/runtimeHub'
+import { wireError } from '../browser/runtimeProtocol'
+import { newFolderMaker, noteFolderUsed } from '../browser/webview/newFolderMaker'
 import { isFolderName } from '../utils/folderName'
 
 function computer(...there: string[]) {
@@ -43,10 +45,26 @@ describe('making it', () => {
   })
 })
 
+it('hands a folder it made out again until a session works in it, and no other that is there', async () => {
+  const there = new Set(['/work/theirs'])
+  const request = vi.fn(async (_route: string, { parent, name }: { parent: string; name: string }) => {
+    const path = `${parent}/${name}`
+    if (there.has(path)) throw wireError('conflict', 'taken')
+    there.add(path)
+    return { path }
+  })
+  const maker = newFolderMaker(async () => ({ request }) as never, undefined)
+  expect(await maker.make('/work', 'app')).toEqual({ path: '/work/app' })
+  expect(await maker.make('/work', 'app'), 'no session could use it').toEqual({ path: '/work/app' })
+  expect(await maker.make('/work', 'theirs')).toEqual({ failed: 'taken' })
+  noteFolderUsed('/work/app')
+  expect(await maker.make('/work', 'app')).toEqual({ failed: 'taken' })
+})
+
 it.each([
   ['My project', true], ['网站', true], ['a.b', true],
   ['', false], [' x', false], ['x.', false], ['..', false], ['a\\b', false], ['c:', false], ['NUL', false], ['com1.txt', false],
-  ['x'.repeat(121), false],
+  ['x'.repeat(121), false], ['字'.repeat(85), true], ['字'.repeat(86), false], ['CONIN$', false], ['conout$.txt', false],
 ])('%j as the name of a folder: %s', (name, fits) => {
   expect(isFolderName(name)).toBe(fits)
 })

@@ -195,7 +195,7 @@ const FolderWays: FC<{ step: FolderSetupStep; ways: "all" | "few"; t: TranslateF
     }
   };
   const openFolder =
-    access === "explain" ? () => explain("open") : access === "pick" && pick ? () => void bind(pick) : undefined;
+    access === "explain" && (pick || select) ? () => explain("open") : access === "pick" && pick ? () => void bind(pick) : undefined;
   // Where the host's dialog opens, the folder chip lists the known folders already.
   const folders = select && (ways === "all" || access !== "pick") ? knownFolders : [];
   const goToChat = () => {
@@ -247,7 +247,7 @@ const FolderWays: FC<{ step: FolderSetupStep; ways: "all" | "few"; t: TranslateF
           </Buttons>
         </div>
       )}
-      {access !== "pick" && folders.length === 0 && (
+      {select && access !== "pick" && folders.length === 0 && (
         <p data-testid="session-setup-folder-none" className="mt-2 text-muted-foreground">
           {t("projectFolder.noKnownFolders")}
         </p>
@@ -419,7 +419,7 @@ export const SessionSetupCard: FC<{ isForeground: boolean }> = ({ isForeground }
         // A new element each time, so a repeated refusal is read out again.
         <Message key={refusal.count} tone="warning" role="alert" className={cn(view === "notice" && "flex-wrap items-center [&>svg]:mt-0")} data-testid="session-setup-refused">
           <InfoIcon aria-hidden="true" />
-          <div className="min-w-0 flex-1 basis-48">{t(REFUSED_KEYS[refusal.step])}</div>
+          <div className="min-w-0 flex-1 basis-48">{t(refusal.step === "folder" && setup?.started ? "sessionSetup.refused.folderFixed" : REFUSED_KEYS[refusal.step])}</div>
           {setup && view === "notice" && <MissingStep setup={setup} step={refusal.step} t={t} />}
         </Message>
       )}

@@ -23,6 +23,7 @@ import { entryId } from '../config/nexusModelConfig/modelEntries'
 import type { NexusProviderConfig } from '../settings/settingsTypes'
 import { OPENCODE_ZEN_USER_AGENT } from '../config/opencodeZen'
 import { hasUnsavedEdits } from '../glic/unsavedEditsGate'
+import { RUNTIME_CHECK_ANSWER_MS } from '../browser/webview/settings/clients'
 import { connectModelState, endConnect, requestConnect } from '../browser/webview/connectModel'
 import { groupProviders } from '../browser/webview/settings/sections/models/providerGroups'
 import { QWEN_CODE_PROVIDER_MODEL_CONFIG } from '../config/nexusModelConfig/providers/qwenCode/config'
@@ -614,6 +615,36 @@ describe('ModelsSection auto-connect', () => {
     expect((keyInput as HTMLInputElement).isConnected, 'the form stays open').toBe(true)
   })
 
+  it('ends a check that nobody answers, so that the next one runs', async () => {
+    const { calls, transport, bridge } = makeHarness()
+    const request = bridge.request as unknown as BridgeRequestMock
+    const passThrough = request.getMockImplementation()!
+    request.mockImplementation((route, payload) =>
+      route.action === 'verify' && calls.runtimeVerify++ === 0 ? new Promise(() => {}) : passThrough(route, payload))
+    sealKeysInResponses(bridge)
+    render(
+      createElement(
+        SettingsBridgeContext.Provider,
+        { value: bridge },
+        createElement(ModelsSection, { catalog, transport }),
+      ),
+    )
+    await addProviderFromMenu(`models-provider-select-option-${catalog.providers[0]!.id}`)
+    const keyInput = await screen.findByTestId('models-api-key')
+    vi.useFakeTimers()
+    try {
+      fireEvent.change(keyInput, { target: { value: 'sk-one' } })
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+      fireEvent.change(keyInput, { target: { value: 'sk-two' } })
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000) })
+      expect(calls.setActive, 'one at a time').toBe(0)
+      await act(async () => { await vi.advanceTimersByTimeAsync(RUNTIME_CHECK_ANSWER_MS) })
+      expect(calls.setActive).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('says nothing about a replacement key the probe rejected', async () => {
     const { calls, transport, bridge } = makeHarness({
       openai: {
@@ -1056,7 +1087,7 @@ describe('ModelsSection auto-connect', () => {
     expect(screen.getByTestId('custom-provider-added-notice').textContent).toBe(`Signed in to ${oauthCatalog.providers[0]!.label}`)
   })
 
-  it('says where a sign-in goes on while it waits, and gives it up on Cancel', async () => {
+  it('says where a sign-in goes on while it waits, and after Cancel still shows one finished in its window', async () => {
     const { transport, bridge } = makeOAuthHarness()
     const onProviderConnected = vi.fn()
     render(createElement(
@@ -1073,13 +1104,71 @@ describe('ModelsSection auto-connect', () => {
       expect(document.body.textContent).toContain('in the window that opened')
       expect(document.body.textContent).toContain('ABCD-1234')
       fireEvent.click(screen.getByTestId('models-sign-in-cancel'))
+      expect((screen.getByTestId('models-sign-in') as HTMLButtonElement).disabled).toBe(false)
+      expect(document.body.textContent).not.toContain('ABCD-1234')
+      expect(onProviderConnected).not.toHaveBeenCalled()
       await act(async () => { await vi.advanceTimersByTimeAsync(9000) })
     } finally {
       vi.useRealTimers()
     }
-    expect(onProviderConnected).not.toHaveBeenCalled()
-    expect((screen.getByTestId('models-sign-in') as HTMLButtonElement).disabled).toBe(false)
-    expect(document.body.textContent).not.toContain('ABCD-1234')
+    expect(onProviderConnected).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId('models-sign-in'), 'the page shows it as connected').toBeNull()
+    expect(screen.queryByTestId('custom-provider-added-notice'), 'nobody waits for it any more').toBeNull()
+  })
+
+  it('follows the last of two sign-ins to one provider alone', async () => {
+    const { transport, bridge } = makeOAuthHarness()
+    const onProviderConnected = vi.fn()
+    render(createElement(
+      SettingsBridgeContext.Provider,
+      { value: bridge },
+      createElement(ModelsSection, { catalog: oauthCatalog, transport, onProviderConnected }),
+    ))
+    await addProviderFromMenu(`models-provider-select-option-${oauthCatalog.providers[0]!.id}`)
+    const start = await screen.findByTestId('models-sign-in')
+    const polls = () => vi.mocked(transport.request).mock.calls.filter(([sent]) => (sent.route.action as string) === 'oauthStatus').length
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(start)
+      await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+      fireEvent.click(screen.getByTestId('models-sign-in-cancel'))
+      fireEvent.click(screen.getByTestId('models-sign-in'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(2100) })
+      expect(polls()).toBe(1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(onProviderConnected).toHaveBeenCalledTimes(1)
+    expect(screen.getAllByTestId('custom-provider-added-notice')).toHaveLength(1)
+  })
+
+  it('goes on following a sign-in when a second one could not be started', async () => {
+    const { transport, bridge } = makeOAuthHarness()
+    const request = transport.request as unknown as Mock<(sent: { route: { action: string } }) => Promise<any>>
+    const passThrough = request.getMockImplementation()!
+    let begun = 0
+    request.mockImplementation(async sent =>
+      sent.route.action === 'beginOAuth' && ++begun > 1 ? { ok: false, error: { code: 'LLM_ERROR', message: 'no' } } : passThrough(sent))
+    const onProviderConnected = vi.fn()
+    render(createElement(
+      SettingsBridgeContext.Provider,
+      { value: bridge },
+      createElement(ModelsSection, { catalog: oauthCatalog, transport, onProviderConnected }),
+    ))
+    await addProviderFromMenu(`models-provider-select-option-${oauthCatalog.providers[0]!.id}`)
+    const start = await screen.findByTestId('models-sign-in')
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(start)
+      await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+      fireEvent.click(screen.getByTestId('models-sign-in-cancel'))
+      fireEvent.click(screen.getByTestId('models-sign-in'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(9000) })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(onProviderConnected).toHaveBeenCalledTimes(1)
   })
 
   it('counts a sign-in that is finished after the page was left', async () => {

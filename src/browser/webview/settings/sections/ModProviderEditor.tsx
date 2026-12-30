@@ -56,7 +56,7 @@ import { mapErrorCode } from "../verifyErrorText";
 import { getProviderLoginStore, useProviderLogin } from "../../providerLoginStore";
 import { ModBaseUrlField } from "./ModBaseUrlField";
 import { ApiKeyLabel } from "./models/ApiKeyLabel";
-import { noteKeyRejected, noteProven } from "../../connectModel";
+import { noteConnected, noteKeyRejected, noteProven } from "../../connectModel";
 import { isKeyRejection } from "./models/connectLanding";
 import { modelCountText } from "./models/providerStatusPresentation";
 import { MissingRequiredMark, OptionFieldControl, OptionRow, OptionRowList } from "./ModOptionRows";
@@ -334,8 +334,10 @@ function ReadyEditor({
   // A finished sign-in changed the stored entry (account, secrets): read it again.
   const finishedLogin = loginSession?.step.kind === "done" ? loginSession.loginId : null;
   React.useEffect(() => {
-    if (finishedLogin) void onChanged();
-  }, [finishedLogin, onChanged]);
+    if (!finishedLogin) return;
+    noteConnected(providerId);
+    void onChanged();
+  }, [finishedLogin, onChanged, providerId]);
   const startSignIn = async () => {
     setLoginError(null);
     try {
@@ -440,6 +442,7 @@ function ReadyEditor({
       modProviderConfig(stored, { credentialMode: "anonymous" }),
     );
     await onChanged();
+    noteConnected(providerId);
   };
 
   // A provider whose only method is keyless is on once it is opened: there is
@@ -596,11 +599,13 @@ function ReadyEditor({
         providerId={providerId}
         configId={configId}
         bridge={bridge}
-        onSaved={async (checked) => {
+        onSaved={async (checked, isCredential) => {
           await onChanged();
           await loadOptions();
           // Last, and also when the form was left meanwhile.
-          if ((checked === undefined ? verifyFailed : checked) === null) noteProven(providerId, true);
+          if ((checked === undefined ? verifyFailed : checked) !== null) return;
+          if (isCredential) noteConnected(providerId);
+          else noteProven(providerId, true);
         }}
         buildBase={(change) => modProviderConfig(stored, change)}
         saveSecret={saveSecret}
@@ -769,8 +774,8 @@ function ModProviderForm({
   providerId: string;
   configId: string | undefined;
   bridge: NexusSettingsBridge;
-  /** `checked`: what the check of a new key said, an error code or null; absent when no key was new. */
-  onSaved: (checked?: string | null) => Promise<void>;
+  /** `checked`: what the check of a new key said, an error code or null; absent when no key was new. `isCredential`: a key, secret or account was saved, not settings alone. */
+  onSaved: (checked: string | null | undefined, isCredential: boolean) => Promise<void>;
   buildBase: (change: {
     apiKey?: string;
     secrets?: Record<string, string>;
@@ -911,7 +916,7 @@ function ModProviderForm({
       // A new key is stored first, then checked; the editor shows a failure.
       const checked = writes.credentials?.apiKey !== undefined ? await verifyKey() : undefined;
       setDone(checked === undefined || checked === null);
-      await onSaved(checked);
+      await onSaved(checked, writes.credentials !== undefined || Object.keys(writes.secrets).length > 0);
     } catch (error) {
       setFailed(error instanceof Error ? error.message : String(error));
     } finally {

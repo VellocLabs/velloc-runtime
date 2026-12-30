@@ -708,6 +708,7 @@ export const ko: Messages = {
   'sessionSetup.folder.chat': "폴더 없이 채팅하기",
   'sessionSetup.folder.failed': "이 폴더를 사용할 수 없습니다. 다른 폴더를 선택하세요.",
   'sessionSetup.refused.folder': "메시지는 그대로 있습니다. 보내려면 폴더를 선택하세요.",
+  'sessionSetup.refused.folderFixed': "메시지는 그대로 있습니다. 이 세션에는 폴더가 없습니다. 다른 세션에서 계속하세요.",
   'sessionSetup.startedTitle': '다음 메시지를 보내기 전에',
   'sessionSetup.intro.folder': '모델은 항상 필요하고, 폴더는 코딩할 때만 필요합니다. 먼저 입력해도 됩니다. 메시지는 그대로 남습니다.',
   'sessionSetup.intro.model': '모델이 필요합니다. 먼저 입력해도 됩니다. 메시지는 그대로 남습니다.',

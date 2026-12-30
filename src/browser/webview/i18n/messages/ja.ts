@@ -711,6 +711,7 @@ export const ja: Messages = {
   'sessionSetup.folder.chat': "フォルダなしでチャットする",
   'sessionSetup.folder.failed': "このフォルダは使用できませんでした。別のフォルダを選んでください。",
   'sessionSetup.refused.folder': "メッセージは残っています。送信するにはフォルダを選んでください。",
+  'sessionSetup.refused.folderFixed': "メッセージは残っています。このセッションにはフォルダがありません。別のセッションで続けてください。",
   'sessionSetup.startedTitle': '次のメッセージの前に',
   'sessionSetup.intro.folder': 'モデルは常に必要です。フォルダが必要なのはコーディングのときだけです。先に入力してもかまいません。メッセージは残ります。',
   'sessionSetup.intro.model': 'モデルが必要です。先に入力してもかまいません。メッセージは残ります。',

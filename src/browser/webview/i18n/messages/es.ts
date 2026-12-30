@@ -718,6 +718,7 @@ export const es: Messages = {
   'sessionSetup.folder.chat': "Solo chatear, sin carpeta",
   'sessionSetup.folder.failed': "No se pudo usar esa carpeta. Elija otra.",
   'sessionSetup.refused.folder': "Su mensaje se conserva. Elija una carpeta para enviarlo.",
+  'sessionSetup.refused.folderFixed': "Su mensaje se conserva. Esta sesión no tiene carpeta; continúe en otra sesión.",
   'sessionSetup.startedTitle': 'Antes de su próximo mensaje',
   'sessionSetup.intro.folder': 'El modelo hace falta para todo; la carpeta, solo para programar. Puede escribir primero: su mensaje se conserva.',
   'sessionSetup.intro.model': 'Hace falta un modelo. Puede escribir primero: su mensaje se conserva.',

@@ -9,7 +9,7 @@ import { verifiesInRuntime } from "../../../../../models/drivers/driverRegistry"
 import { getProviderUsageStore } from "../../../providerUsageStore";
 import { mergeProviderConfigForSave } from "../../providerConfigMerge";
 import type { ProviderTrust } from "../../../../../settings/providerTrust";
-import { noteKeyRejected, noteProven } from "../../../connectModel";
+import { noteConnected, noteKeyRejected } from "../../../connectModel";
 import { isKeyRejection } from "./connectLanding";
 import { connectLocalServer } from "./localServerConnect";
 import { defaultProviderTrust, resolveProviderTrust } from "../../../../../settings/providerTrust";
@@ -170,7 +170,7 @@ export function createBuiltInProviderActions({
       if (keyTyped) setKeyStoredFor(selectedId);
     } finally {
       // Last, and also when the page was left meanwhile.
-      if (isProven) noteProven(selectedId, true);
+      if (isProven) noteConnected(selectedId);
       savingRef.current = false;
       setSaving(false);
     }

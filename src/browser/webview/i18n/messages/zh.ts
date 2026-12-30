@@ -706,6 +706,7 @@ export const zh: Messages = {
   'sessionSetup.folder.chat': "只聊天，不用文件夹",
   'sessionSetup.folder.failed': "无法使用这个文件夹。请另选一个。",
   'sessionSetup.refused.folder': "消息已保留。选择文件夹后即可发送。",
+  'sessionSetup.refused.folderFixed': "消息已保留。此会话没有文件夹，请在其他会话中继续。",
   'sessionSetup.startedTitle': '发下一条消息前',
   'sessionSetup.intro.folder': '模型是都需要的；文件夹只有编程才需要。可以先打字，消息会保留。',
   'sessionSetup.intro.model': '需要先连接一个模型。可以先打字，消息会保留。',

@@ -25,12 +25,15 @@ export const NewFolderDialog: FC<{
   const aboutId = useId();
   const [name, setName] = useState(() => t("newFolder.defaultName"));
   const [parent, setParent] = useState<string | null>(null);
+  const [placeFailed, setPlaceFailed] = useState(false);
   const [making, setMaking] = useState(false);
   const [problem, setProblem] = useState<keyof typeof PROBLEM_KEYS | null>(null);
   useEffect(() => {
     let live = true;
     void maker.place().then((place) => {
-      if (live) setParent((picked) => picked ?? place);
+      if (!live) return;
+      setParent((picked) => picked ?? place);
+      setPlaceFailed(place === null);
     });
     return () => {
       live = false;
@@ -59,6 +62,9 @@ export const NewFolderDialog: FC<{
     onMade(made.path);
   };
 
+  // Without a place nothing can be made, whatever the name.
+  const shown = problem ?? (placeFailed && parent === null ? "other" : null);
+
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !making) onClose(); }}>
       <DialogContent data-testid="new-folder-dialog">
@@ -81,12 +87,12 @@ export const NewFolderDialog: FC<{
                 setProblem(null);
               }}
               aria-invalid={problem !== null}
-              aria-describedby={problem ? aboutId : undefined}
+              aria-describedby={shown ? aboutId : undefined}
               data-testid="new-folder-name"
             />
-            {problem && (
+            {shown && (
               <p id={aboutId} role="alert" className="text-destructive text-xs" data-testid="new-folder-problem">
-                {t(PROBLEM_KEYS[problem])}
+                {t(PROBLEM_KEYS[shown])}
               </p>
             )}
           </div>

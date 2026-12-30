@@ -701,7 +701,7 @@ export const Thread: FC<{
         {/* While the conversation is empty, the greeting, the composer and what
             is under them are one group in the middle of the view; the first
             message returns the composer to the bottom. */}
-        <ThreadPrimitive.ViewportFooter ref={attachFooter} data-centered={centerComposer ? "true" : undefined} data-more-under={hasMoreUnder ? "true" : undefined} data-waiting={isFooterHidden ? "true" : undefined} className="aui-thread-viewport-footer sticky bottom-0 mt-auto data-[centered=true]:relative data-[centered=true]:bottom-auto data-[centered=true]:mt-0 data-[more-under=true]:max-w-[680px] data-[waiting=true]:opacity-0 z-10 mx-auto flex w-full max-w-(--thread-max-width) flex-col gap-1.5 overflow-visible rounded-t-(--composer-radius) bg-background pb-4 md:pb-6">
+        <ThreadPrimitive.ViewportFooter ref={attachFooter} data-centered={centerComposer ? "true" : undefined} data-more-under={hasMoreUnder ? "true" : undefined} data-waiting={isFooterHidden ? "true" : undefined} className="aui-thread-viewport-footer sticky bottom-0 mt-auto data-[centered=true]:relative data-[centered=true]:bottom-auto data-[centered=true]:mt-0 data-[more-under=true]:max-w-[680px] data-[waiting=true]:pointer-events-none data-[waiting=true]:opacity-0 z-10 mx-auto flex w-full max-w-(--thread-max-width) flex-col gap-1.5 overflow-visible rounded-t-(--composer-radius) bg-background pb-4 md:pb-6">
           {/* The toasts' other seat, once one names `position: 'bottom'`:
               against the composer, never over it. */}
           <div

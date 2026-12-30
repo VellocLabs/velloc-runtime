@@ -57,6 +57,7 @@ import {
 import { sanitizeUserModels, withUserModels } from '../../config/nexusModelConfig/userModels'
 import { buildEntryRows, effectiveEntries } from './modelEntryCatalog'
 import { listProviderModels, verifyProvider } from './providerDocuments'
+import { answerWithin } from '../../utils/answerWithin'
 import { confineModelWire, parseModelWire } from './modelWire'
 import { clampModelsTtl, MODELS_TTL_MAX_MS } from '../../config/nexusModelConfig/providerDefinition'
 import {
@@ -984,6 +985,9 @@ export function dismissRemovedNotice(providerId: string): void {
   saveCache(providerId)
 }
 
+/** How long a check that passed waits for the model listing. */
+const VERIFY_LISTING_WAIT_MS = 20_000
+
 /**
  * Probe the stored key of a provider verified in the runtime (a runtime-only
  * provider, or a built-in on its ModelProvider). When it works: stamp the
@@ -1009,7 +1013,12 @@ export async function verifyRuntimeProvider(
     configs = { ...configs, [providerId]: { ...configs[providerId], ...stamped } }
     await host.writeProviderConfig(providerId, stamped)
   }
-  await refreshRuntimeProviderModels(transport, providerId, { force: true, pickDefaults: true })
+  // The key is proven: a slow listing goes on by itself, and is made known when it lands.
+  let isLate = false
+  const listing = refreshRuntimeProviderModels(transport, providerId, { force: true, pickDefaults: true })
+    .then(({ ok }) => { if (isLate && ok) return publishListingsChanged([providerId]) })
+  await answerWithin(listing, VERIFY_LISTING_WAIT_MS, undefined)
+  isLate = true
   return { ok: true, verifiedAtMs }
 }
 

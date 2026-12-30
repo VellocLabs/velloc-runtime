@@ -22,13 +22,15 @@ export type ConnectModelState = {
   checking: boolean
   /** Providers whose last check failed during this visit to Settings: listed, perhaps, but no reason to return. */
   unproven: readonly string[]
+  /** The provider the person connected last; a new object each time. */
+  connected: { providerId: string } | null
   /** The provider whose key was last turned down. */
   rejected: string | null
   notice: InviteNotice | null
 }
 
 const NONE: readonly string[] = []
-const START: ConnectModelState = { request: null, returning: false, checking: false, unproven: NONE, rejected: null, notice: null }
+const START: ConnectModelState = { request: null, returning: false, checking: false, unproven: NONE, connected: null, rejected: null, notice: null }
 
 let state = START
 const listeners = new Set<() => void>()
@@ -58,6 +60,11 @@ export const noteChecking = (checking: boolean): void => change({ checking })
 export function noteProven(providerId: string, isProven: boolean): void {
   if (state.unproven.includes(providerId) !== isProven) return
   change({ unproven: isProven ? state.unproven.filter(id => id !== providerId) : [...state.unproven, providerId] })
+}
+/** The person's key, sign-in or server for the provider was accepted. */
+export function noteConnected(providerId: string): void {
+  noteProven(providerId, true)
+  change({ connected: { providerId } })
 }
 export const noteKeyRejected = (providerId: string | null): void => change({ rejected: providerId })
 export const noteInvite = (notice: InviteNotice | null): void => change({ notice })

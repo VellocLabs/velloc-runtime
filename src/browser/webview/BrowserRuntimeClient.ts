@@ -914,15 +914,15 @@ export class BrowserRuntimeClient {
   /**
    * Re-bind this session's project folder IN PLACE: re-post `worker.init` with `forceReinit`
    * on the LIVE transport so the SAME worker re-inits. Resolves on the next `worker.ready`;
-   * falls back to `start()` if never started. Rejects when the runtime refuses the re-init.
+   * falls back to `start()` if never started. Rejects when the runtime refuses the re-init,
+   * with the session open as it was before.
    */
   async reinitWithProjectRoot(
     projectRoot: string,
   ): Promise<BrowserRuntimeClientState> {
     const sessionId =
       this.state.snapshot?.sessionId ?? this.initPayload.sessionId
-    this.initPayload = { ...withoutLastChoice(this.initPayload), projectRoot, sessionId }
-    return this.reinitInPlace()
+    return this.reinitWith({ ...withoutLastChoice(this.initPayload), projectRoot, sessionId })
   }
 
   /** Re-inits an empty session in place where the last session of its type was set to start (F-9):
@@ -931,8 +931,37 @@ export class BrowserRuntimeClient {
     const sessionId =
       this.state.snapshot?.sessionId ?? this.initPayload.sessionId
     const { projectRoot: _folder, ...rest } = withoutLastChoice(this.initPayload)
-    this.initPayload = { ...rest, sessionId }
-    return this.reinitInPlace({ startFromLastChoice: true })
+    return this.reinitWith({ ...rest, sessionId }, { startFromLastChoice: true })
+  }
+
+  /** Re-inits with `next`; a refusal leaves the session as it was and rejects. */
+  private async reinitWith(
+    next: AgentRuntimeWorkerInitPayload,
+    once: Partial<AgentRuntimeWorkerInitPayload> = {},
+  ): Promise<BrowserRuntimeClientState> {
+    const { initPayload: payloadBefore, state: stateBefore } = this
+    const isLive = this.transport !== null
+    this.initPayload = next
+    try {
+      return await this.reinitInPlace(once)
+    } catch (error) {
+      // A later re-init owns the session now.
+      if (!isLive || this.initPayload !== next) throw error
+      this.initPayload = payloadBefore
+      if (this.state.lastError?.code === 'worker_reinit_not_allowed' && stateBefore.snapshot) {
+        // Turned down before anything was touched: the session runs on.
+        // What came in meanwhile stays: another window may have started a turn.
+        this.state = {
+          ...this.state, status: stateBefore.status, snapshot: this.state.snapshot ?? stateBefore.snapshot, lastError: null,
+        }
+        this.emitState()
+        void this.requestState()
+        void this.requestMessages()
+      } else {
+        await this.reinitInPlace().catch(again => console.warn('Failed to re-open the session as it was:', again))
+      }
+      throw error
+    }
   }
 
   private async reinitInPlace(
@@ -956,7 +985,7 @@ export class BrowserRuntimeClient {
     let unsubscribe = () => {}
     const refused = new Promise<never>((_resolve, reject) => {
       unsubscribe = this.subscribe(({ status, snapshot, lastError }) => {
-        if (status === 'error' && !snapshot) reject(new Error(lastError?.message ?? 'the session did not re-open'))
+        if (status === 'error' && (!snapshot || lastError?.code === 'worker_reinit_not_allowed')) reject(new Error(lastError?.message ?? 'the session did not re-open'))
       })
     })
     // The refusal can come before the race below listens for it.
@@ -966,7 +995,7 @@ export class BrowserRuntimeClient {
         type: 'worker.init',
         payload: { ...this.initPayload, ...once, forceReinit: true },
       })
-      await Promise.race([this.waitForReady(), refused])
+      await Promise.race([refused, this.waitForReady()])
     } finally {
       unsubscribe()
     }

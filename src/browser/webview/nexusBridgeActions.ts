@@ -23,7 +23,11 @@ import {
   type DesktopAlert,
   type NotificationSink,
 } from '../../notifications/desktopNotify'
+import { answerWithin } from '../../utils/answerWithin'
 import { randomUuid } from '../../utils/randomUuid'
+
+/** A check of a connection that has not answered by then ends as a timeout: the page checks one at a time. */
+export const CHECK_ANSWER_MS = 60_000
 
 function createRequestId(): string {
   return randomUuid()
@@ -329,7 +333,8 @@ export function providerAuthList(transport: BrowserBridgeTransport) {
  * (api_key, base_url) combined over the stored config for THIS probe only — no
  * pref writes. On success the caller persists via the worker `providers.upsert`.
  * `keyProviderId` names a saved record whose stored key the host uses when
- * `updates.api_key` is empty (the key never reaches the WebUI).
+ * `updates.api_key` is empty (the key never reaches the WebUI). No answer
+ * within `CHECK_ANSWER_MS` is a `network_timeout`.
  */
 export function providerAuthVerify(
   transport: BrowserBridgeTransport,
@@ -337,13 +342,14 @@ export function providerAuthVerify(
   updates: Record<string, unknown>,
   keyProviderId?: string,
 ) {
-  return requestHostBridge(
+  const answer: Promise<BrowserBridgeResult<'providerAuth', 'verify'>> = requestHostBridge(
     transport,
     createBridgeRoute('providerAuth', 'verify'),
     keyProviderId
       ? { providerId, updates, keyProviderId }
       : { providerId, updates },
   )
+  return answerWithin(answer, CHECK_ANSWER_MS, { success: false, errorCode: 'network_timeout' })
 }
 
 export function providerAuthReset(

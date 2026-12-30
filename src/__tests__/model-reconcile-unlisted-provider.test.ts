@@ -1,7 +1,8 @@
 /**
  * A session's model at start and at the catalog reconcile (F-12, F-27): a saved model whose
- * provider the catalog does not list yet stays the session's model; a saved
- * model whose provider the catalog lists as disabled falls through.
+ * provider the catalog does not list yet, or lists as not usable now, stays the
+ * session's model; one whose plugin is gone falls through, and so does a
+ * sub-agent's, which was given another to use instead.
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { BrowserLlmCatalog, BrowserLlmSelection } from '../browser/bridge/browserBridgeProtocol'
@@ -95,27 +96,47 @@ describe('reconciling a saved model against the catalog', () => {
     }))
   })
 
-  it('starts a session elsewhere when the catalog at hand lists its saved provider as disabled', () => {
-    const catalog = {
-      providers: [provider('mod.acme.zen', false, ['m-1']), provider('vendor.k1', true, ['m-2'])],
-    } as unknown as BrowserLlmCatalog
-    const { controller } = rig(catalog)
-    const immediate = controller.resolveImmediateSelection(
-      {} as AgentRuntimeWorkerInitPayload, { llmSelection: SAVED }, catalog)
-    expect(immediate).toEqual(expect.objectContaining({
-      kind: 'commit',
-      viaCatalog: true,
-      selection: expect.objectContaining({ providerId: 'vendor.k1', modelId: 'm-2' }),
-    }))
+  const FALLBACK = { modelFallbackSelection: { providerId: 'vendor.k1', modelId: 'm-2' } }
+  const without = (saved: Record<string, unknown> = {}) => ({
+    providers: [{ ...provider('mod.acme.zen', false, ['m-1']), ...saved }, provider('vendor.k1', true, ['m-2'])],
+  }) as unknown as BrowserLlmCatalog
+
+  it('keeps a saved model whose provider is signed out, offline or still loading', async () => {
+    const catalog = without()
+    const { controller, runtime, updateSessionMetadata, setModelSelection } = rig(catalog)
+    expect(controller.resolveImmediateSelection({} as AgentRuntimeWorkerInitPayload, { llmSelection: SAVED }, catalog))
+      .toEqual(expect.objectContaining({ kind: 'commit', viaCatalog: false, selection: expect.objectContaining(SAVED) }))
+    await controller.fetchAndReconcileCatalog({} as AgentRuntimeWorkerInitPayload)
+    expect(setModelSelection).not.toHaveBeenCalled()
+    expect(updateSessionMetadata).not.toHaveBeenCalled()
+    expect(runtime.options.userSpecifiedProviderId).toBe(SAVED.providerId)
   })
 
-  it('moves off a saved model whose provider the catalog lists as disabled', async () => {
-    const { controller, runtime, setModelSelection } = rig({
-      providers: [provider('mod.acme.zen', false, ['m-1']), provider('vendor.k1', true, ['m-2'])],
-    } as unknown as BrowserLlmCatalog)
-    await controller.fetchAndReconcileCatalog({} as AgentRuntimeWorkerInitPayload)
+  it.each([
+    ['whose plugin is gone', { mod: { state: 'plugin-missing' } }, {}],
+    ['that a router manages', { mod: { state: 'ready', managedBy: 'mod.router.main' } }, {}],
+    ['of a sub-agent, which has another to use', {}, { isSubAgent: true }],
+    ['of a child session, which has another to use', {}, FALLBACK],
+  ])('moves off a saved model %s', async (_case, saved, payload) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const catalog = without(saved)
+    const { controller, runtime, setModelSelection } = rig(catalog)
+    expect(controller.resolveImmediateSelection(payload as AgentRuntimeWorkerInitPayload, { llmSelection: SAVED }, catalog))
+      .toEqual(expect.objectContaining({ viaCatalog: true, selection: expect.objectContaining({ providerId: 'vendor.k1' }) }))
+    await controller.fetchAndReconcileCatalog(payload as AgentRuntimeWorkerInitPayload)
     expect(setModelSelection).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'vendor.k1', model: 'm-2' }))
     expect(runtime.options.userSpecifiedProviderId).toBe('vendor.k1')
+    warn.mockRestore()
+  })
+
+  it('moves a new session off a requested model whose provider is signed out, once the catalog is in', async () => {
+    const { controller, setModelSelection } = rig(without())
+    const requested = { userSpecifiedProviderId: SAVED.providerId, userSpecifiedModel: SAVED.modelId } as AgentRuntimeWorkerInitPayload
+    // Started with no catalog and nothing saved; the start itself saves the requested model.
+    expect(controller.resolveImmediateSelection(requested, undefined, null))
+      .toMatchObject({ selection: { providerId: SAVED.providerId, modelId: SAVED.modelId } })
+    await controller.fetchAndReconcileCatalog(requested)
+    expect(setModelSelection).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'vendor.k1', model: 'm-2' }))
   })
 
   it('keeps a model selected while the catalog fetch is in flight', async () => {

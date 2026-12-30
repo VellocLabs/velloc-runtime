@@ -11,8 +11,8 @@ import type { AgentRuntimeState } from '../runtime/AgentRuntimeState'
 import type { AgentRuntimeWorkerInitPayload } from './workerProtocol'
 import type { BrowserSessionMetadata } from '../../sessions/sessionStore'
 import {
-  getProviderById,
   isSelectionEnabled,
+  keepsSavedModel,
   resolveSelection,
   areSelectionsEqual,
   areSelectionsFullyEqual,
@@ -26,6 +26,10 @@ import { publishHostModelCatalog } from '../../config/hostModelCatalog'
 import { publishCatalogModelPool } from '../../config/nexusModelConfig/providerModelPool'
 import { publishHostProviderIcons } from '../../config/hostProviderIcons'
 import { withSuccessorModel } from '../../config/nexusModelConfig/retiredModels'
+
+/** A sub-agent's or child session's model, picked by the session that started it. */
+const isDelegated = (payload: AgentRuntimeWorkerInitPayload): boolean =>
+  payload.isSubAgent === true || payload.modelFallbackSelection !== undefined
 
 export type AgentModelSnapshot = {
   modelCatalog: BrowserLlmCatalog | null
@@ -102,6 +106,8 @@ export class AgentModelController {
   /** One-shot latch for `warnIfTierFallbackEngaged` — both resolution passes
    *  (Phase-1 immediate + Phase-2 reconcile) call it for the same spawn. */
   private tierFallbackWarned = false
+  /** The session had no saved model when it started: the one found saved later is the requested one. */
+  private startedUnsaved = false
   /** THIS scope's runtime, pinned at install (mirrors the
    *  permissions/transcript/recovery bindRuntime pattern). `host.getRuntime()`
    *  is worker-live: on a stale (superseded) scope's controller it returns
@@ -191,6 +197,7 @@ export class AgentModelController {
     this.catalogLoadEnded = false
     this.hasEngineSelection = false
     this.tierFallbackWarned = false
+    this.startedUnsaved = false
     // Deliberately KEEP `boundRuntime`: reset runs on scope
     // disposal, and a cleared bind would make this stale controller's late
     // async continuations fall back to the worker-live getter — i.e. the
@@ -210,16 +217,11 @@ export class AgentModelController {
   ): ImmediateSelection | null {
     const persistedSelection = metadata?.llmSelection ?? null
     const requestedSelection = requestedSelectionOf(payload)
+    this.startedUnsaved = !persistedSelection
 
-    // A session's saved model whose provider the catalog does not list yet (a
-    // provider mod still registering) is kept as saved, like the no-catalog
-    // case below: only a provider the catalog lists as disabled falls through.
-    const persistedUnlisted =
-      !!catalog &&
-      !!persistedSelection &&
-      !getProviderById(catalog, persistedSelection.providerId)
-
-    if (catalog && !persistedUnlisted) {
+    // A saved model whose provider cannot be used right now is kept as saved,
+    // like the no-catalog case below.
+    if (catalog && !keepsSavedModel(catalog, persistedSelection, isDelegated(payload))) {
       const resolved = resolveSelection(catalog, {
         requestedSelection,
         requestedModelId: payload.userSpecifiedProviderId
@@ -239,7 +241,7 @@ export class AgentModelController {
       }
     }
 
-    // No catalog yet (or the saved provider is not in it) — apply persisted or requested as-is, a retired model
+    // No catalog yet (or it has no use for the saved provider now) — apply persisted or requested as-is, a retired model
     // id replaced by its successor's. The engine only needs {providerId,
     // modelId} strings to route requests; the catalog is for the picker UI.
     if (persistedSelection) {
@@ -398,9 +400,8 @@ export class AgentModelController {
 
     // Reconcile: with the catalog now in hand, see if the resolved
     // selection differs from what Phase 1 applied. Common case is
-    // identity → no-op. Rare case: the persisted provider was
-    // disabled in settings since last boot → fall through to a
-    // different enabled model.
+    // identity → no-op. Rare case: the persisted model or its plugin is
+    // gone since last boot → fall through to a different enabled model.
     const metadata = await runtime.conversationStore.getSessionMetadata?.()
     const persistedSelection = metadata?.llmSelection ?? null
     const requestedSelection = requestedSelectionOf(payload)
@@ -418,22 +419,18 @@ export class AgentModelController {
       currentProviderId && currentModelId
         ? { providerId: currentProviderId, modelId: currentModelId }
         : null
-    // A session's saved model whose provider the catalog does not list yet
-    // (a provider mod still registering) is kept, not replaced: only a
-    // provider the catalog lists as disabled falls through.
-    const keptUnlisted =
-      !!persistedSelection &&
-      !getProviderById(this.catalog, persistedSelection.providerId) &&
+    const keptSaved =
+      keepsSavedModel(this.catalog, persistedSelection, isDelegated(payload) || this.startedUnsaved) &&
       areSelectionsEqual(persistedSelection, current)
     // A selection that landed while the catalog fetch was in flight (a
     // picker choice) is enabled in the catalog and stands; reconcile only
     // replaces one the catalog disables.
     const currentEnabled =
       !!current && !!this.catalog && isSelectionEnabled(this.catalog, current)
-    if (resolved && !keptUnlisted && !currentEnabled) {
+    if (resolved && !keptSaved && !currentEnabled) {
       this.warnIfTierFallbackEngaged(payload, requestedSelection, resolved)
     }
-    if (resolved && !keptUnlisted && !currentEnabled && !areSelectionsEqual(resolved, current)) {
+    if (resolved && !keptSaved && !currentEnabled && !areSelectionsEqual(resolved, current)) {
       await this.applySelection(
         mergeRequestedTier(resolved, requestedSelection),
       )

@@ -716,6 +716,7 @@ export const de: Messages = {
   'sessionSetup.folder.chat': "Nur chatten, ohne Ordner",
   'sessionSetup.folder.failed': "Dieser Ordner konnte nicht verwendet werden. Wähle einen anderen.",
   'sessionSetup.refused.folder': "Deine Nachricht bleibt erhalten. Wähle einen Ordner, um sie zu senden.",
+  'sessionSetup.refused.folderFixed': "Deine Nachricht bleibt erhalten. Diese Sitzung hat keinen Ordner. Mach in einer anderen Sitzung weiter.",
   'sessionSetup.startedTitle': 'Vor deiner nächsten Nachricht',
   'sessionSetup.intro.folder': 'Ein Modell brauchst du immer, einen Ordner nur zum Programmieren. Du kannst schon tippen: Deine Nachricht bleibt erhalten.',
   'sessionSetup.intro.model': 'Du brauchst ein Modell. Du kannst schon tippen: Deine Nachricht bleibt erhalten.',

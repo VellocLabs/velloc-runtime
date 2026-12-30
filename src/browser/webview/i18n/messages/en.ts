@@ -744,6 +744,7 @@ export const en = {
   'sessionSetup.folder.chat': "Just chat instead",
   'sessionSetup.folder.failed': "That folder could not be used. Choose another one.",
   'sessionSetup.refused.folder': "Your message is kept. Choose a folder to send it.",
+  'sessionSetup.refused.folderFixed': "Your message is kept. This session has no folder; go on in another session.",
   'sessionSetup.startedTitle': 'Before your next message',
   'sessionSetup.intro.folder': 'A model is needed for everything; a folder only for coding. You can type first: your message is kept.',
   'sessionSetup.intro.model': 'A model is needed. You can type first: your message is kept.',

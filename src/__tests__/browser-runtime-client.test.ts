@@ -2620,6 +2620,61 @@ describe('BrowserRuntimeClient never executes host calls for the runtime', () =>
   })
 })
 
+describe('a folder the session could not re-open in', () => {
+  type Say = (message: Record<string, unknown>) => void
+  const open = async (refuse: (emit: (code: string) => void, say: Say) => void) => {
+    const fake = createFakeWorkerTransport()
+    const roots: unknown[] = []
+    const listeners: Array<(message: AgentWorkerOutboundMessage) => void> = []
+    const { postMessage, addMessageListener } = fake.transport
+    fake.transport.addMessageListener = listener => {
+      listeners.push(listener)
+      return addMessageListener.call(fake.transport, listener)
+    }
+    fake.transport.postMessage = async message => {
+      if (message.type === 'worker.init') {
+        roots.push(message.payload.projectRoot)
+        if (message.payload.projectRoot === '/work/bad') {
+          const say: Say = sent => listeners.forEach(listener => listener(sent as never))
+          refuse(code => say({ type: 'worker.error', payload: { code, message: code } }), say)
+          return
+        }
+      }
+      return postMessage.call(fake.transport, message)
+    }
+    const client = new BrowserRuntimeClient({
+      createWorkerTransport: () => fake.transport,
+      hostBridgeTransport: { request: async request => ({ id: request.id, route: request.route, ok: true, result: {} as never }) },
+      initPayload: { cwd: '/workspace', sessionId: 's1', projectRoot: '/work/a' },
+    })
+    await client.start()
+    await expect(client.reinitWithProjectRoot('/work/bad')).rejects.toThrow()
+    return { client, roots }
+  }
+
+  it('leaves it running where it was when the runtime turned the change down', async () => {
+    const { client, roots } = await open(emit => emit('worker_reinit_not_allowed'))
+    expect(client.getState()).toMatchObject({ status: 'ready', lastError: null, snapshot: { initialized: true } })
+    expect(roots).toEqual(['/work/a', '/work/bad'])
+  })
+
+  it('keeps what another window did meanwhile', async () => {
+    const started = { ...createSnapshot(), messageCount: 3 }
+    const { client } = await open((emit, say) => {
+      say({ type: 'worker.state', payload: started })
+      emit('worker_reinit_not_allowed')
+    })
+    expect(client.getState()).toMatchObject({ status: 'ready', lastError: null })
+    expect(client.getState().snapshot).not.toBeNull()
+  })
+
+  it('re-opens it in the folder before when the new one failed', async () => {
+    const { client, roots } = await open(emit => emit('init_failed'))
+    expect(client.getState()).toMatchObject({ status: 'ready', lastError: null, snapshot: { initialized: true } })
+    expect(roots).toEqual(['/work/a', '/work/bad', '/work/a'])
+  })
+})
+
 describe('BrowserRuntimeClient and the last choice of a type (F-9)', () => {
   it('sends the launch flag on the first open only, and re-inits a reused session from the last choice', async () => {
     const fake = createFakeWorkerTransport()

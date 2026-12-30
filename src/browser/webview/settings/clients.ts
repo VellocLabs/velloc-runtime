@@ -5,6 +5,7 @@
  */
 
 import { createBridgeRoute } from '../../bridge/browserBridgeProtocol'
+import { answerWithin } from '../../../utils/answerWithin'
 import type { BrowserBridgeResult } from '../../bridge/browserBridgeProtocol'
 import type {
   ModelTierSlot,
@@ -577,15 +578,20 @@ export function providersSetActive(
   return bridge.request(createBridgeRoute('providers', 'setActive'), { id })
 }
 
+/** Above the longest check: a plugin's own from a cold start, then the core probe and the listing. */
+export const RUNTIME_CHECK_ANSWER_MS = 150_000
+
 /**
  * Probe a runtime-only provider's STORED key in the runtime (the host's
- * `providerAuth.verify` has no such provider). Writes nothing.
+ * `providerAuth.verify` has no such provider). Writes nothing. No answer within
+ * `RUNTIME_CHECK_ANSWER_MS` is a `network_timeout`.
  */
 export function providersVerify(
   bridge: NexusSettingsBridge,
   id: string,
 ): Promise<BrowserBridgeResult<'providers', 'verify'>> {
-  return bridge.request(createBridgeRoute('providers', 'verify'), { id })
+  const answer: Promise<BrowserBridgeResult<'providers', 'verify'>> = bridge.request(createBridgeRoute('providers', 'verify'), { id })
+  return answerWithin(answer, RUNTIME_CHECK_ANSWER_MS, { ok: false, errorCode: 'network_timeout', message: 'the check did not answer' })
 }
 
 /** A provider's model families with their versions, for "Add models"
