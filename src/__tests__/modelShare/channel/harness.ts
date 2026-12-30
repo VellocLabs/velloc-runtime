@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 
 import { vi } from 'vitest'
 
+import type { DeviceKey } from '../../../browser/deviceKey/deviceKey'
 import type { SocketSurface } from '../../../browser/runtimeTransport/webSocketTransport'
 import { openConsumerChannelWith } from '../../../browser/modelShare/channel/consumerChannel'
 import {
@@ -13,6 +14,7 @@ import {
   type PeerSecret,
   type SharerChannelInit,
 } from '../../../browser/modelShare/channel'
+import { newDeviceKey } from '../../deviceKey/memoryKeys'
 
 export type Side = 'consumer' | 'sharer'
 export type Wired = string | Uint8Array
@@ -183,25 +185,21 @@ export const hexBytes = (hex: string): Uint8Array =>
 
 export const text = (value: string): Uint8Array => new TextEncoder().encode(value)
 
-const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' } as const
-
 export type Party = {
-  longTerm: CryptoKeyPair
+  sharer: DeviceKey
   fingerprint: Uint8Array
-  device: CryptoKeyPair
+  consumer: DeviceKey
   credentialId: Uint8Array
   inviteId: Uint8Array
   redeemCode: Uint8Array
 }
 
 export async function makeParty(): Promise<Party> {
-  const longTerm = await crypto.subtle.generateKey(ECDSA, false, ['sign', 'verify'])
-  const device = await crypto.subtle.generateKey(ECDSA, false, ['sign', 'verify'])
-  const publicRaw = await crypto.subtle.exportKey('raw', longTerm.publicKey)
+  const sharer = await newDeviceKey()
   return {
-    longTerm,
-    fingerprint: new Uint8Array(await crypto.subtle.digest('SHA-256', publicRaw)),
-    device,
+    sharer,
+    fingerprint: new Uint8Array(await crypto.subtle.digest('SHA-256', sharer.publicKey as BufferSource)),
+    consumer: await newDeviceKey(),
     credentialId: fill(16, 3),
     inviteId: fill(16, 77),
     redeemCode: fill(16, 150),
@@ -213,15 +211,15 @@ export function lookupFor(party: Party): SharerChannelInit['lookup'] {
     const known = mode === 0 ? party.credentialId : party.inviteId
     if (id.byteLength !== known.byteLength || !id.every((byte, index) => byte === known[index])) return null
     return mode === 0
-      ? { kind: 'deviceKey', publicKey: party.device.publicKey }
+      ? { kind: 'deviceKey', publicKey: party.consumer.publicKey }
       : { kind: 'redeemCode', code: party.redeemCode }
   }
 }
 
 export function identityOf(party: Party, kind: 'credential' | 'redeem'): ConsumerIdentity {
   return kind === 'credential'
-    ? { kind, credentialId: party.credentialId, deviceKey: party.device.privateKey }
-    : { kind, inviteId: party.inviteId, redeemCode: party.redeemCode }
+    ? { kind, key: party.consumer, credentialId: party.credentialId }
+    : { kind, key: party.consumer, inviteId: party.inviteId, redeemCode: party.redeemCode }
 }
 
 export type Session = {
@@ -231,7 +229,7 @@ export type Session = {
   consumerSeen: Recorder
   sharerSeen: Recorder
   consumerHandshake: Promise<void>
-  sharerHandshake: Promise<{ mode: number; id: Uint8Array }>
+  sharerHandshake: Promise<{ mode: number; id: Uint8Array; publicKey: Uint8Array }>
 }
 
 export type SessionSetup = {
@@ -240,7 +238,7 @@ export type SessionSetup = {
   tamper?: Tamper
   identity?: ConsumerIdentity
   fingerprint?: Uint8Array
-  sharerKey?: CryptoKeyPair
+  sharerKey?: DeviceKey
   lookup?: SharerChannelInit['lookup']
 }
 
@@ -250,7 +248,7 @@ export function startSession(party: Party, setup: SessionSetup = {}): Session {
   link.tamper = setup.tamper ?? null
   const sharer = acceptSharerChannel(link.sharer.surface, {
     ...setup.options,
-    longTermKey: setup.sharerKey ?? party.longTerm,
+    key: setup.sharerKey ?? party.sharer,
     lookup: setup.lookup ?? lookupFor(party),
   })
   const consumer = openConsumerChannel(link.consumer.surface, {
@@ -276,8 +274,8 @@ export async function openSession(party: Party, setup: SessionSetup = {}): Promi
 }
 
 export type ChannelVectors = {
-  sharerLongTerm: { privateJwk: JsonWebKey; publicRaw: string; fingerprint: string }
-  deviceKey: { privateJwk: JsonWebKey; publicJwk: JsonWebKey }
+  sharerKey: { privateJwk: JsonWebKey; publicRaw: string; fingerprint: string }
+  consumerKey: { privateJwk: JsonWebKey; publicRaw: string }
   consumerEphemeral: { privateJwk: JsonWebKey; publicJwk: JsonWebKey }
   sharerEphemeral: { privateJwk: JsonWebKey; publicJwk: JsonWebKey }
   consumerNonce: string
@@ -289,9 +287,15 @@ export type ChannelVectors = {
     clientHello: string
     serverHello: string
     clientFinish: string
+    t0: string
     t1: string
     t2: string
+    t3: string
+    sharerSignature: string
+    consumerSignature: string
     sharedSecret: string
+    handshakeKeyConsumerToSharer: string
+    handshakeKeySharerToConsumer: string
     keyConsumerToSharer: string
     keySharerToConsumer: string
   }>
@@ -308,7 +312,7 @@ export type ChannelVectors = {
 
 export const vectors: ChannelVectors = JSON.parse(
   readFileSync(
-    fileURLToPath(new URL('../../../browser/modelShare/channel/vectors/channel-v1.json', import.meta.url)),
+    fileURLToPath(new URL('../../../browser/modelShare/channel/vectors/channel-v2.json', import.meta.url)),
     'utf8',
   ),
 )
@@ -339,8 +343,14 @@ export async function scriptedConsumer(options: ChannelOptions = {}): Promise<{
     link.consumer.surface,
     {
       ...options,
-      identity: { kind: 'redeem', inviteId: hexBytes(recorded.id), redeemCode: hexBytes(vectors.redeemCode) },
-      sharerFingerprint: hexBytes(vectors.sharerLongTerm.fingerprint),
+      identity: {
+        kind: 'redeem',
+        // Signatures differ each time, so the recorded one is given back.
+        key: { publicKey: hexBytes(vectors.consumerKey.publicRaw), sign: async () => hexBytes(recorded.consumerSignature) },
+        inviteId: hexBytes(recorded.id),
+        redeemCode: hexBytes(vectors.redeemCode),
+      },
+      sharerFingerprint: hexBytes(vectors.sharerKey.fingerprint),
     },
     { ephemeralKeyPair: await ephemeralFromVectors('consumerEphemeral'), nonce: hexBytes(vectors.consumerNonce) },
   )

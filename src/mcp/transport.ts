@@ -3,6 +3,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { WebSocketClientTransport } from '@modelcontextprotocol/sdk/client/websocket.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
+import { holdsAccountPlaceholder } from '../browser/bridge/hostPlaceholders'
 import { buildAuthHeaders, getStoredTokens } from './auth'
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
 import type { MCPServerConfig } from './types'
@@ -22,6 +23,9 @@ export async function createTransport(
   options: CreateTransportOptions,
 ): Promise<Transport> {
   const { cwd, serverName, config } = options
+  if ([config.url, ...Object.values(config.headers ?? {})].some(holdsAccountPlaceholder)) {
+    throw new Error('an MCP server cannot be sent a secret of the account')
+  }
   const tokens = await getStoredTokens(cwd, serverName, options.fs)
   const mergedHeaders: Record<string, string> = {
     ...(config.headers ?? {}),

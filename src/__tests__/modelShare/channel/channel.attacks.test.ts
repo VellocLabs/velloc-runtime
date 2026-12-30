@@ -1,6 +1,20 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { makeParty, openSession, quiet, startSession, until, type Party, type Session, type Wired } from './harness'
+import { signedMessage } from '../../../browser/deviceKey/deviceKey'
+import { acceptSharerChannel } from '../../../browser/modelShare/channel'
+import {
+  MODE_CREDENTIAL,
+  MODE_REDEEM,
+  decodeServerHello,
+  deriveHandshakeKeys,
+  encodeClientHello,
+  exportPublicKey,
+  generateEphemeralKeyPair,
+  openPart,
+  sharedSecret,
+  transcriptHash,
+} from '../../../browser/modelShare/channel/handshake'
+import { Link, lookupFor, makeParty, openSession, quiet, startSession, until, type Party, type Session, type Wired } from './harness'
 
 let party: Party
 let other: Party
@@ -31,7 +45,7 @@ const flipped = (message: Wired, at: number): Uint8Array => {
 
 describe('someone in the middle of the handshake', () => {
   it('cannot answer in the sharer\u2019s place with a key of their own', async () => {
-    const session = startSession(party, { sharerKey: other.longTerm })
+    const session = startSession(party, { sharerKey: other.sharer })
     await until(() => expect(session.consumerSeen.closes).toHaveLength(1))
     expect(session.consumerSeen.closes[0]).toEqual({ code: 4410, reason: '', wasClean: false })
     expect(session.consumerSeen.opens).toBe(0)
@@ -48,8 +62,9 @@ describe('someone in the middle of the handshake', () => {
 
   it.each([
     ['the consumer\u2019s ephemeral key', 'consumer', 0, 4 + 16 + 10],
-    ['the sharer\u2019s long-term key', 'sharer', 0, 1 + 10],
-    ['the sharer\u2019s ephemeral key', 'sharer', 0, 1 + 65 + 10],
+    ['the sharer\u2019s ephemeral key', 'sharer', 0, 1 + 10],
+    ['the sharer\u2019s sealed key', 'sharer', 0, 98 + 10],
+    ['the sharer\u2019s sealed signature', 'sharer', 0, 98 + 65 + 10],
   ] as const)('cannot swap %s', async (_name, side, index, at) => {
     const session = startSession(party, {
       tamper: (from, message, n) => [from === side && n === index ? flipped(message, at) : message],
@@ -59,7 +74,7 @@ describe('someone in the middle of the handshake', () => {
   })
 
   it('cannot change any byte of the hello', async () => {
-    const length = 4 + 16 + 65 + 32 + 2
+    const length = 4 + 16 + 65 + 32
     const positions = new Set([1, 2, 3, length - 2, length - 1])
     for (let at = 0; at < length; at += 5) positions.add(at)
     for (const at of positions) {
@@ -71,7 +86,7 @@ describe('someone in the middle of the handshake', () => {
   })
 
   it('cannot change any byte of the answer', async () => {
-    for (let at = 0; at < 227; at += 9) {
+    for (let at = 0; at < 243; at += 9) {
       const session = startSession(party, {
         tamper: (from, message, n) => [from === 'sharer' && n === 0 ? flipped(message, at) : message],
       })
@@ -81,8 +96,8 @@ describe('someone in the middle of the handshake', () => {
   })
 
   it.each(['credential', 'redeem'] as const)('cannot change any byte of the %s proof', async kind => {
-    const length = kind === 'credential' ? 65 : 33
-    for (let at = 0; at < length; at += 4) {
+    const length = kind === 'credential' ? 81 : 178
+    for (let at = 0; at < length; at += 6) {
       const session = startSession(party, {
         kind,
         tamper: (from, message, n) => [from === 'consumer' && n === 1 ? flipped(message, at) : message],
@@ -132,10 +147,56 @@ describe('someone in the middle of the handshake', () => {
   })
 
   it('cannot use a proof with the wrong secret', async () => {
-    const wrongKey = startSession(party, { identity: { kind: 'credential', credentialId: party.credentialId, deviceKey: other.device.privateKey } })
+    const wrongKey = startSession(party, { identity: { kind: 'credential', credentialId: party.credentialId, key: other.consumer } })
     await expectRefused(wrongKey)
-    const wrongCode = startSession(party, { identity: { kind: 'redeem', inviteId: party.inviteId, redeemCode: other.fingerprint.slice(0, 16) } })
+    const wrongCode = startSession(party, { identity: { kind: 'redeem', key: party.consumer, inviteId: party.inviteId, redeemCode: other.fingerprint.slice(0, 16) } })
     await expectRefused(wrongCode)
+  })
+
+  it('cannot take a place for somebody else\u2019s key, though they hold the invite', async () => {
+    const { publicKey } = party.consumer
+    for (const sign of [other.consumer.sign, async () => new Uint8Array(64)]) {
+      const session = startSession(party, {
+        identity: { kind: 'redeem', key: { publicKey, sign }, inviteId: party.inviteId, redeemCode: party.redeemCode },
+      })
+      await expectRefused(session)
+      expect(session.sharerSeen.closes[0].code).toBe(4410)
+    }
+  })
+
+  it('cannot use what a key signed for something else', async () => {
+    const { publicKey, sign } = party.consumer
+    for (const purpose of ['share-sharer-v2', 'share-bill-v2'] as const) {
+      const session = startSession(party, {
+        identity: { kind: 'credential', credentialId: party.credentialId, key: { publicKey, sign: (_purpose, message) => sign(purpose, message) } },
+      })
+      await expectRefused(session)
+    }
+  })
+
+  it.each([MODE_CREDENTIAL, MODE_REDEEM] as const)('learns nothing about the sharer by dialling without an invite (mode %i)', async mode => {
+    const link = new Link()
+    acceptSharerChannel(link.sharer.surface, { key: party.sharer, lookup: lookupFor(party) }).handshake.catch(() => undefined)
+    const own = await generateEphemeralKeyPair()
+    const hello = encodeClientHello({
+      mode, id: mode === MODE_CREDENTIAL ? party.credentialId : party.inviteId,
+      ephemeralPublic: await exportPublicKey(own.publicKey), nonce: new Uint8Array(32),
+    })
+    link.inject('sharer', hello)
+    await until(() => expect(link.sent.sharer).toHaveLength(1))
+    const answer = decodeServerHello(link.sent.sharer[0] as Uint8Array)!
+    const secret = await sharedSecret(own.privateKey, answer.ephemeralPublic)
+    const before = await transcriptHash(hello, answer.open)
+    const opens = async (fingerprint: Uint8Array): Promise<boolean> =>
+      (await openPart((await deriveHandshakeKeys(secret, before, fingerprint)).sharerToConsumer, answer.sealed)) !== null
+    expect(await opens(new Uint8Array(32))).toBe(false)
+    expect(await opens(other.fingerprint)).toBe(false)
+    expect(await opens(party.fingerprint)).toBe(true)
+  })
+
+  it('has a signature that says what it is for', () => {
+    expect(new TextDecoder().decode(signedMessage('share-consumer-v2', Uint8Array.of(65)))).toBe('velloc-share-consumer-v2\nA')
+    expect(new TextDecoder().decode(signedMessage('share-sharer-v2', Uint8Array.of(65)))).toBe('velloc-share-sharer-v2\nA')
   })
 })
 
@@ -186,11 +247,11 @@ describe('an id the sharer does not know', () => {
       tamper: (from, message, n) => [from === 'consumer' && n === 1 ? flipped(message, 5) : message],
     })
     await expectRefused(wrong)
-    const proofLength = kind === 'credential' ? 65 : 33
+    const proofLength = kind === 'credential' ? 81 : 178
     // The answer is given, and the refusal comes only after the proof, in both cases.
     expect(unknown.link.events).toEqual([
-      'consumer sent 119',
-      'sharer sent 227',
+      'consumer sent 117',
+      'sharer sent 243',
       `consumer sent ${proofLength}`,
       'sharer closed 4410',
     ])
@@ -217,13 +278,13 @@ describe('an id the sharer does not know', () => {
       },
     })
     await expectRefused(session)
-    expect(session.link.events).toEqual(['consumer sent 119', 'sharer sent 227', 'consumer sent 65', 'sharer closed 4410'])
+    expect(session.link.events).toEqual(['consumer sent 117', 'sharer sent 243', 'consumer sent 81', 'sharer closed 4410'])
   })
 
   it('is what a secret of the wrong kind amounts to', async () => {
     const session = startSession(party, {
       kind: 'redeem',
-      lookup: () => ({ kind: 'deviceKey', publicKey: party.device.publicKey }),
+      lookup: () => ({ kind: 'deviceKey', publicKey: party.consumer.publicKey }),
     })
     await expectRefused(session)
   })

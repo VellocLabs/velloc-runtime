@@ -20,7 +20,7 @@ const share = (patch = {}): string => {
 let seeds = 0
 /** Someone joins the share; answers their id. */
 const joinTo = (id: string, name = 'Mia'): string => {
-  const joined = redeemPlace(state, at(NOW), id, { deviceKey: deviceKeyText((seeds += 1)), name })
+  const joined = redeemPlace(state, at(NOW), id, deviceKeyText((seeds += 1)), { name })
   if (!joined.value.ok) throw new Error(joined.value.refusal)
   state = joined.state
   return joined.value.credential.id
@@ -48,8 +48,8 @@ describe('the people list', () => {
     const code = 'A'.repeat(43)
     const team = share({ places: 4, asks: ['device'] })
     const add = (name: string, device: string) => {
-      const joined = redeemPlace(state, at(NOW), team, {
-        deviceKey: deviceKeyText((seeds += 1)), name, device: { code: device, source: 'tpm' },
+      const joined = redeemPlace(state, at(NOW), team, deviceKeyText((seeds += 1)), {
+        name, device: { code: device, source: 'tpm' },
       })
       if (!joined.value.ok) throw new Error(joined.value.refusal)
       state = joined.state
@@ -231,7 +231,7 @@ it('holds no secret of a share or a person', () => {
   share({ label: 'Kim' })
   const text = JSON.stringify(look())
   const secrets = [
-    state.hostToken, state.longTermKey.d,
+    state.hostToken,
     ...state.invites.flatMap(row => [row.redeemCode, row.knock]),
     ...state.credentials.flatMap(row => [row.knock!, row.deviceKey!]),
   ]

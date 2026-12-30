@@ -63,7 +63,7 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
     credential: id => pair.state.credentials.find(row => row.id === id),
     apply: async step => { pair.state = step(pair.state) },
     keep: async step => { pair.state = step(pair.state) },
-    fingerprint: async () => mint(32),
+    fingerprint: mint(32),
     models: sourceOf(facts()),
     send: () => pair.provider.via,
     record: () => void (pair.rows += 1),

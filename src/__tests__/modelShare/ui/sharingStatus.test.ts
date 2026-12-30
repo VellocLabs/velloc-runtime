@@ -27,9 +27,9 @@ describe('the status line', () => {
     expect(status({ shares: [share({ paused: true }), share({ id: 's2' })] }).kind).toBe('idle')
   })
 
-  it('says first that what is stored cannot be read', () => {
+  it('says first what stands in the way of sharing at all', () => {
     for (const state of [{ on: false }, { phase: 'failed' as const }]) {
-      expect(status({}, { ...state, unreadable: true, sharing: null })).toMatchObject({ kind: 'unreadable', tone: 'error' })
+      expect(status({}, { ...state, problem: 'other_key', sharing: null })).toMatchObject({ kind: 'problem', tone: 'error', spoken: 'problem:other_key' })
     }
   })
 

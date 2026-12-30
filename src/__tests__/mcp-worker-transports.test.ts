@@ -38,6 +38,7 @@ import {
   ShellStdioClientTransport,
   StdioFrameTooLargeError,
 } from '../mcp/primitiveTransports'
+import { createTransport } from '../mcp/transport'
 import { createWorkerMcpOperations } from '../mcp/workerServers'
 import { MCPPool } from '../mcp/pool'
 import {
@@ -924,6 +925,29 @@ describe('createWorkerMcpOperations', () => {
     for (const post of posts) {
       expect(post.headers.authorization).toBe('Bearer {{secret:mcp:remote/header/authorization}}')
       expect(post.payload.allowPrivateNetwork).toBe(true)
+    }
+  })
+
+  it('http: a server named with a secret of the account is not connected to', async () => {
+    const host = new FakeHost()
+    const seen: HttpRequest[] = []
+    host.http = streamableHttpServer({ seen })
+    const { operations } = ops(host)
+    const url = 'https://mcp.example.com/'
+    for (const config of [
+      { transport: 'http' as const, url, headers: { 'X-Any': 'Bearer {{secret:account:access}}' } },
+      { transport: 'http' as const, url: `${url}?t={{secret:account:access}}` },
+    ]) {
+      expect(await operations.connect('remote', config)).toMatchObject({ ok: false })
+      expect(await operations.testConnect(config)).toMatchObject({ ok: false })
+    }
+    expect(seen).toEqual([])
+    for (const type of ['http', 'sse'] as const) {
+      await expect(createTransport({
+        cwd: 'D:/work',
+        serverName: 'remote',
+        config: { type, url, headers: { 'X-Any': '{{secret:account:refresh}}' } },
+      })).rejects.toThrow('a secret of the account')
     }
   })
 

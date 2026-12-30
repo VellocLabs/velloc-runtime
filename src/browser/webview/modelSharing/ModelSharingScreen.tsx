@@ -10,7 +10,7 @@ import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 
 import type { BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
-import type { ModelSharingState } from '../../modelShare/modelSharingState'
+import { endsByStartingOver, type ModelSharingState } from '../../modelShare/modelSharingState'
 import { useT } from '../i18n'
 import { getSystemPrefs } from '../nexusBridgeActions'
 import type { SettingsSectionId } from '../settings/settingsNav'
@@ -216,7 +216,7 @@ function StatusLines({
     </Button>
   )
   const action =
-    status.kind === 'unreadable' ? next('modelSharing.startOver.open', () => setStartingOver(true), 'model-sharing-start-over')
+    endsByStartingOver(state.problem) ? next('modelSharing.startOver.open', () => setStartingOver(true), 'model-sharing-start-over')
     : status.kind === 'failed' ? next('modelSharing.retryNow', () => void retry.act('setOn', { on: true }), 'model-sharing-start-again')
     : status.share !== undefined ? next('modelSharing.changeLimit', () => onChangeLimit(status.share!), 'model-sharing-change-limit')
     : status.kind === 'provider' ? next('modelSharing.openModels', () => onOpenSettings('models'), 'model-sharing-open-models')
@@ -229,7 +229,7 @@ function StatusLines({
         {next('modelSharing.retryNow', () => void retry.act('retryRelay'), 'model-sharing-retry')}
         {next('modelSharing.openNetwork', () => onOpenSettings('network'), 'model-sharing-open-network')}
       </>
-    ) : status.kind === 'unreadable' || status.kind === 'failed' ? null
+    ) : status.kind === 'problem' || status.kind === 'failed' ? null
     : !state.on ? null
     : inBackground === false ? (
       <>
@@ -254,7 +254,7 @@ function StatusLines({
         {spoken}
       </span>
       {third ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">{third}</div> : null}
-      {startingOver ? <StartOverDialog conn={conn} onClose={() => setStartingOver(false)} /> : null}
+      {startingOver ? <StartOverDialog conn={conn} newKey={state.problem === 'key_unreadable'} onClose={() => setStartingOver(false)} /> : null}
     </>
   )
 }

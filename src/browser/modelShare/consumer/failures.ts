@@ -19,6 +19,10 @@ const KIND_OF: Record<Exclude<SharedFailure, 'context_too_long'>, SharedFailureK
   sharer_offline: 'sharer_offline',
   version_mismatch: 'version_mismatch',
   version_differs: 'version_mismatch',
+  client_outdated: 'client_outdated',
+  key_locked: 'key_unusable',
+  key_unreadable: 'key_unusable',
+  key_replaced: 'key_unusable',
   allowance_used: 'allowance_used_up',
   paused: 'paused',
   revoked: 'stopped',
@@ -77,7 +81,11 @@ export function failureEvent(failure: SharedFailure, facts: FailureFacts): Error
 export function statusOfFailure(failure: SharedFailure): SharedProviderStatus | null {
   switch (failure) {
     case 'relay_unreachable':
-      return 'relay_unreachable'
+    case 'client_outdated':
+    case 'key_locked':
+    case 'key_unreadable':
+    case 'key_replaced':
+      return failure
     case 'sharer_offline':
       return 'offline'
     case 'version_mismatch':

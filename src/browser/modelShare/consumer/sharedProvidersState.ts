@@ -11,6 +11,15 @@ import type { DisputeReason } from './billBook'
 import type { SharedProviderRecord, SharedProviderStatus } from './sharedProviders'
 import type { LinkWay } from './sharerConnection'
 
+/**
+ * Why this computer has nothing to prove itself with now; `key_locked` also
+ * stands for a key nothing is known of, `key_replaced` for a place that was
+ * taken with another key than the one it has.
+ */
+export const KEY_FAILURES = ['client_outdated', 'key_locked', 'key_unreadable', 'key_replaced'] as const
+export type KeyFailure = (typeof KEY_FAILURES)[number]
+export const isKeyFailure = (value: unknown): value is KeyFailure => KEY_FAILURES.some(known => known === value)
+
 export const SHARED_PROVIDERS_CAPABILITY = 'sharedProviders'
 export const SHARED_PROVIDERS_TOPIC = 'sharedProviders/state'
 export const SHARED_PROVIDERS_EVENT = 'state'
@@ -101,7 +110,7 @@ export function viewOf(record: SharedProviderRecord, checking: boolean, way: Lin
 export const needsAgreement = (asks: readonly ShareAsk[]): boolean => asks.some(ask => ask !== 'system')
 
 /** Why an invite cannot be used here, as far as this device can tell by itself. */
-export type InviteProblem = InviteFailure | 'own_invite' | 'already_added' | 'past_deadline'
+export type InviteProblem = InviteFailure | 'own_invite' | 'already_added' | 'past_deadline' | KeyFailure
 
 export type InvitePreview =
   | { ok: false; problem: InviteProblem; providerId?: string; sharerName?: string; useBy?: number }

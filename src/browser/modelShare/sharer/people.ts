@@ -90,14 +90,12 @@ function withInvite(state: ShareState, id: string, patch: Partial<ShareInvite>):
   return { ...state, invites: state.invites.map(invite => (invite.id === id ? { ...invite, ...patch } : invite)) }
 }
 
-/** Invites made to give `credentialId` another computer stop answering. */
-function withoutReplacements(state: ShareState, credentialId: string): ShareState {
-  if (!state.invites.some(invite => invite.forCredential === credentialId && !invite.cancelled)) return state
-  return {
-    ...state,
-    invites: state.invites.map(invite =>
-      invite.forCredential === credentialId ? { ...invite, cancelled: true } : invite),
-  }
+/** Invites made to give `credentialId` another computer stop answering; with `keepUsed` only those nobody redeemed. */
+function withoutReplacements(state: ShareState, credentialId: string, keepUsed = false): ShareState {
+  const isOver = (invite: ShareInvite): boolean =>
+    invite.forCredential === credentialId && !invite.cancelled && !(keepUsed && invite.used > 0)
+  if (!state.invites.some(isOver)) return state
+  return { ...state, invites: state.invites.map(invite => (isOver(invite) ? { ...invite, cancelled: true } : invite)) }
 }
 
 // ---- shares and their links ----------------------------------------------------
@@ -186,7 +184,7 @@ export function changeShare(state: ShareState, ctx: ShareContext, id: string, ed
   // The date in force may have passed; only a new one has to be ahead.
   if (!isDraft({ ...share, ...share.rules, ...changed, sharingEnds: sharingEnds ?? 0 }, ctx.now) || places < share.used) return refused('bad_value')
   const mine = state.credentials.filter(credential => credential.share === id)
-  const relink = places > share.places && mine.some(credential => credential.status === 'revoked' || credential.paused)
+  const relink = places > share.places && mine.some(credential => credential.status === 'revoked' || credential.paused || (credential.status === 'left' && credential.hidden))
   const next: ShareState = {
     ...state,
     invites: state.invites.map(invite => {
@@ -303,13 +301,18 @@ function freeName(state: ShareState, name: string): string {
 }
 
 /**
- * Redeems one place. The same computer redeeming the same invite again gets
- * its own credential back and takes no further place, also when none is left.
+ * Redeems one place for the computer that proved to have `deviceKey`. The same
+ * computer redeeming the same invite again gets its own credential back and
+ * takes no further place, also when none is left. Who left is let in again
+ * that way, with the bill and the allowance they had. Who was revoked, or left
+ * and was taken off the list, is not let in by the link they knew; with one
+ * made since, they join like anybody else.
  */
 export function redeemPlace(
   state: ShareState,
   ctx: ShareContext,
   inviteId: string,
+  deviceKey: string,
   request: RedeemRequest,
 ): { state: ShareState; value: Redeemed } {
   const refuse = (refusal: ShareRefusal) => ({ state, value: { ok: false as const, refusal } })
@@ -318,21 +321,26 @@ export function redeemPlace(
 
   const asks = rulesOf(state, invite)?.asks ?? []
   const info = readShareInfo(request, asks)
-  const own = state.credentials.find(
-    credential => credential.inviteId === inviteId && credential.deviceKey === request.deviceKey,
-  )
-  if (own) {
-    if (hasEnded(own)) return refuse('revoked')
-    return { state, value: { ok: true, credential: own } }
-  }
-  if (invite.used >= invite.places) return refuse('no_places_left')
+  const mine = state.credentials.filter(credential => credential.inviteId === inviteId && credential.deviceKey === deviceKey)
+  const own = mine.find(credential => !hasEnded(credential))
+    ?? mine.find(({ status, hidden }) => status === 'left' && !hidden)
+    ?? mine.find(({ joinedBy }) => joinedBy === invite.knock)
+  const isBack = own?.status === 'left' && !own.hidden
+  if (own && !isBack) return hasEnded(own) ? refuse('revoked') : { state, value: { ok: true, credential: own } }
+  if (!own && invite.used >= invite.places) return refuse('no_places_left')
   if (rulesOf(state, invite)?.paused !== false) return refuse('paused')
 
   // Also for an invite given out before the share asked for this: it does not say so.
   if (!isComplete(info, asks)) return refuse('info_needed')
 
   const device = {
-    deviceKey: request.deviceKey, knock: ctx.random(16), inviteId, redeemedAt: ctx.now, info, infoTakenBack: false,
+    deviceKey, knock: ctx.random(16), inviteId, joinedBy: invite.knock, redeemedAt: ctx.now, info, infoTakenBack: false,
+  }
+  if (own) {
+    const credential: ShareCredential = { ...own, ...device, ownName: request.name ?? own.ownName, status: 'active', endedAt: 0, isNew: true }
+    const next = withCredential(state, own.id, credential)
+    // The share may be full without them by now.
+    return withinLimit(state, next, own.share, ctx.now) ? { state: next, value: { ok: true, credential } } : refuse('no_places_left')
   }
   const taken = withInvite(state, inviteId, { used: invite.used + 1 })
 
@@ -389,7 +397,7 @@ export function redeemPlace(
 // ---- people ------------------------------------------------------------------
 
 function end(state: ShareState, now: number, credentialId: string, status: 'revoked' | 'left'): ShareState {
-  return withCredential(withoutReplacements(state, credentialId), credentialId, { status, endedAt: now })
+  return withCredential(withoutReplacements(state, credentialId, status === 'left'), credentialId, { status, endedAt: now })
 }
 
 /**
@@ -403,11 +411,14 @@ function withoutKnownLink(state: ShareState, ctx: ShareContext, { share }: Share
   return invite && invite.used < invite.places ? withInvite(state, share, freshSecrets(ctx)) : state
 }
 
-/** Revoking someone who has ended only withdraws an invite made to bring them back. */
+/** Someone who left still knows the link. Otherwise, revoking who has ended only withdraws an invite made to bring them back. */
 export function revoke(state: ShareState, ctx: ShareContext, credentialId: string): Change {
   const credential = credentialOf(state, credentialId)
   if (!credential) return refused('not_found')
-  if (hasEnded(credential)) return done(withoutReplacements(state, credentialId))
+  if (hasEnded(credential)) {
+    const next = withoutReplacements(state, credentialId)
+    return done(credential.status === 'left' && !credential.hidden ? withoutKnownLink(next, ctx, credential) : next)
+  }
   return done(withoutKnownLink(end(state, ctx.now, credentialId, 'revoked'), ctx, credential))
 }
 

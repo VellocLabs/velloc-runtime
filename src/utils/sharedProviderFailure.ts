@@ -6,6 +6,10 @@
 export const SHARED_FAILURE_KINDS = [
   'sharer_offline',
   'version_mismatch',
+  /** This client keeps no key that says which computer this is. */
+  'client_outdated',
+  /** That key cannot be opened now, or here any more. */
+  'key_unusable',
   'allowance_used_up',
   'paused',
   'stopped',

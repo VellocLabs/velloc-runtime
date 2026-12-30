@@ -1,5 +1,6 @@
 import type { AgentBridgeActionMap } from './agent'
 import type { AlarmsBridgeActionMap } from './alarms'
+import type { DeviceKeyBridgeActionMap } from './deviceKey'
 import type { WebWindowBridgeActionMap } from './webWindow'
 import type { PageScriptBridgeActionMap } from './pageScript'
 import type { BrowserViewBridgeActionMap } from './browserView'
@@ -92,6 +93,9 @@ export type NativeCapabilityMap =
     // Persisted wall-clock alarms + the alarms.onAlarm event; a fire with no
     // runtime connected is queued and boots one. See ./alarms.ts.
     alarms: AlarmsBridgeActionMap
+    // The key pair that says which computer this is (F-47); runtime-only,
+    // manifest-gated, in no route table. See ./deviceKey.ts.
+    deviceKey: DeviceKeyBridgeActionMap
     // Single-web windows owned by this connection (F-29). See ./webWindow.ts.
     webWindow: WebWindowBridgeActionMap
     // Script channels to a window above or a tab in this Nexus window (F-29).
@@ -146,6 +150,7 @@ export const NATIVE_CAPABILITY_DECLARATION_DIRS: Readonly<
   Record<NativeCapability, string | null>
 > = {
   alarms: 'alarms',
+  deviceKey: 'device_key',
   appInfo: 'app_info',
   webWindow: 'web_window',
   pageScript: 'page_script',

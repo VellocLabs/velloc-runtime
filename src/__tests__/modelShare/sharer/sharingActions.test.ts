@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HALF_ACTIONS } from '../../../browser/modelShare/modelShareGate'
 import { redeemPlace, type Change, type ShareContext } from '../../../browser/modelShare/sharer/people'
 import { readInvite } from '../../../browser/modelShare/invite/inviteCode'
-import { importShareKey } from '../../../browser/modelShare/sharer/shareStore'
 import type { ModelSource } from '../../../browser/modelShare/sharer/sharedModels'
 import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { createSharingActions } from '../../../browser/modelShare/sharer/sharingActions'
@@ -24,7 +23,6 @@ beforeEach(async () => {
   log = []
   models = sourceOf(facts())
   retryRelay.mockClear()
-  const { publicKey } = await importShareKey(state.longTermKey)
   const run = createSharingActions({
     state: () => state,
     change: async <T>(step: (state: ShareState, ctx: ShareContext) => Change<T>) => {
@@ -35,7 +33,7 @@ beforeEach(async () => {
     models,
     offered: () => [],
     refresh: async () => undefined,
-    longTermPublic: publicKey,
+    fingerprint: state.keyFingerprint,
     copy,
     retryRelay,
     usage: async from => {
@@ -51,7 +49,7 @@ const LARGE = { providerId: 'acme', modelId: 'acme-large-2031', highestTier: nul
 const share = (patch = {}) => act('createShare', { sharerName: 'Sam', models: [LARGE], ...draft({ label: 'Dana' }), ...patch })
 const join = async (patch = {}): Promise<string> => {
   const { inviteId } = await share(patch)
-  const joined = redeemPlace(state, at(NOW), inviteId as string, { deviceKey: deviceKeyText(state.credentials.length + 1), name: 'Mia' })
+  const joined = redeemPlace(state, at(NOW), inviteId as string, deviceKeyText(state.credentials.length + 1), { name: 'Mia' })
   if (!joined.value.ok) throw new Error(joined.value.refusal)
   state = joined.state
   return joined.value.credential.id

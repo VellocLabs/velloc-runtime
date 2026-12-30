@@ -10,7 +10,9 @@ import type { SocketSurface } from '../../runtimeTransport'
 import { withModelProviders } from '../../../models/drivers/driverTransport'
 import { attachRequestLogBridge, readRequestLog, recordRequest } from '../../../models/usage/requestLogWriter'
 import { openDirect, stunFor } from '../direct/directSocket'
+import { DeviceKeyError, type DeviceKeys } from '../../deviceKey/deviceKey'
 import { stateFilesOver } from '../stateFiles'
+import { thisComputersKeys } from '../thisComputersKeys'
 import { createModelSource } from './modelSource'
 import { createRelayLink, type RelayLinkState } from './relayLink'
 import type { ModelSource } from './sharedModels'
@@ -29,8 +31,9 @@ export const MODEL_SHARING_UNREADABLE_FILE = 'model-sharing.unreadable'
 export const shareFilesOver = (context: () => RuntimeContext): ShareFiles =>
   stateFilesOver(context, MODEL_SHARING_FILE, MODEL_SHARING_UNREADABLE_FILE)
 
-/** A new sharer in the place of a stored one that cannot be read; no half may be running. */
-export const startSharingOver = (context: () => RuntimeContext): Promise<void> => ShareStore.startOver(shareFilesOver(context))
+/** A new sharer in the place of a stored one that cannot be used; no half may be running. */
+export const startSharingOver = (context: () => RuntimeContext, keys: DeviceKeys = thisComputersKeys): Promise<void> =>
+  ShareStore.startOver(shareFilesOver(context), keys)
 
 /** The runtime's own model path over the host's current bridge; null while there is none. */
 function modelPath(context: () => RuntimeContext): () => BrowserBridgeTransport | null {
@@ -89,12 +92,26 @@ export async function rebuildTotals(
   return totals
 }
 
+/**
+ * Whether the key with this fingerprint is gone or cannot be used, as the host
+ * tells it. That nothing can be learnt, as while the host is away, does not count.
+ */
+export const isKeyLost = (keys: Pick<DeviceKeys, 'current'>, fingerprint: string): Promise<boolean> =>
+  keys.current().then(
+    key => key?.fingerprint !== fingerprint,
+    (error: unknown) => error instanceof DeviceKeyError && error.code !== 'key_unavailable',
+  )
+
 export type SharerHalfDeps = {
   runtimeVersion: string
+  /** This computer's key; the host's unless said otherwise. */
+  keys?: DeviceKeys
   log?(message: string): void
   /** Absent: nobody can connect. */
   relay?: { base: string; createSocket(url: string): SocketSurface }
   models?: ModelSource
+  /** This computer's key can no longer be used, or is another one: a new start says which. */
+  onKeyLost?(): void
   /** What `view` answers is not what it answered before. */
   onView?(): void
 }
@@ -110,7 +127,8 @@ export type SharerHalf = SharingHub & {
 
 export async function startSharerHalf(context: () => RuntimeContext, deps: SharerHalfDeps): Promise<SharerHalf> {
   const log = deps.log ?? (() => {})
-  const store = await ShareStore.open(shareFilesOver(context))
+  const keys = deps.keys ?? thisComputersKeys
+  const store = await ShareStore.open(shareFilesOver(context), keys)
   const send = modelPath(context)
   const hostPort = () => context().webUiBridge?.directBridge
   const costs = async (from: number, to: number) => {
@@ -154,6 +172,9 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
         },
       })
     : null
+  const checkKey = async (): Promise<void> => {
+    if ((await isKeyLost(keys, store.key.fingerprint)) && !stopped) deps.onKeyLost?.()
+  }
   const running = createSharingHub({
     store,
     runtimeVersion: deps.runtimeVersion,
@@ -163,6 +184,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     ...(deps.relay ? { answerDirect: offer => openDirect(stunFor(deps.relay!.base), offer) } : {}),
     onKnocks: hashes => relay?.setKnocks(hashes),
     onChanged: () => changed(),
+    onSignFailed: () => void checkKey(),
     log,
   })
   hub = running
@@ -203,7 +225,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
       models,
       offered: running.offered,
       refresh: running.refreshModels,
-      longTermPublic: store.longTermKey.publicKey,
+      fingerprint: store.key.fingerprint,
       copy: text => copyThrough(send(), text),
       retryRelay: () => relay?.retry(),
       usage: async from => {

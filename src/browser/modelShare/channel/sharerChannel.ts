@@ -1,34 +1,41 @@
 /**
  * Contract: the sharer's side of the model sharing channel (F-47). Wraps one
  * paired leg, proves the sharer to the consumer, and reports which credential
- * or invite the consumer proved. The caller applies its limits to that id.
+ * or invite the consumer proved and which key. The caller applies its limits
+ * to that id.
  *
  * Security: an id the lookup does not know is answered like a known one and
  * refused only after the consumer's proof arrived, with the same close code
- * as a wrong proof, so the two cannot be told apart from outside. The
- * long-term key is used only to sign this handshake and is never stored,
- * exported or logged here.
+ * as a wrong proof, so the two cannot be told apart from outside. At a redeem
+ * both the invite's code and the key the consumer names have to be proven. The
+ * sharer's key signs where it is kept and is never stored, exported or logged
+ * here.
  */
 import type { SocketSurface } from '../../runtimeTransport/webSocketTransport'
+import { isSignedWith, type DeviceKey } from '../../deviceKey/deviceKey'
 import { concatBytes } from '../bytes'
 import {
   CHANNEL_VERSION,
-  MODE_CREDENTIAL,
+  MODE_REDEEM,
   clientHelloVersion,
   decodeClientFinish,
   decodeClientHello,
+  decodeConsumerProof,
+  deriveHandshakeKeys,
   deriveRecordKeys,
-  encodeServerHelloUnsigned,
+  encodeServerHelloOpen,
+  encodeSharerProof,
   exportPublicKey,
   generateEphemeralKeyPair,
-  importVerifyKey,
+  openPart,
+  provesCode,
+  sealPart,
+  sha256,
   sharedSecret,
-  signTranscript,
   transcriptHash,
-  verifyRedeemProof,
-  verifyTranscript,
   type ChannelMode,
   type ClientHello,
+  type TwoKeys,
 } from './handshake'
 import {
   CLOSE_HANDSHAKE_FAILED,
@@ -39,21 +46,21 @@ import {
   type HandshakeDriver,
 } from './secureSocket'
 
-/** What the sharer checks a consumer's proof against. */
-export type PeerSecret = { kind: 'deviceKey'; publicKey: CryptoKey } | { kind: 'redeemCode'; code: Uint8Array }
+/** What the sharer checks a consumer's proof against. `publicKey`: the raw point. */
+export type PeerSecret = { kind: 'deviceKey'; publicKey: Uint8Array } | { kind: 'redeemCode'; code: Uint8Array }
 
 export type SharerChannelInit = ChannelOptions & {
-  /** ECDSA P-256; the public half must be exportable. */
-  longTermKey: CryptoKeyPair
+  key: Pick<DeviceKey, 'publicKey' | 'sign'>
   /**
    * The secret for a credential id (mode 0) or an invite id (mode 1), or null
-   * when there is none: unknown, cancelled, full or past its use-by time. A
-   * lookup that throws counts as null.
+   * when there is none: unknown, cancelled or past its use-by time. A lookup
+   * that throws counts as null.
    */
   lookup(mode: ChannelMode, id: Uint8Array): Promise<PeerSecret | null> | PeerSecret | null
 }
 
-export type ProvenPeer = { mode: ChannelMode; id: Uint8Array }
+/** `publicKey`: the consumer's, which signed this handshake. */
+export type ProvenPeer = { mode: ChannelMode; id: Uint8Array; publicKey: Uint8Array }
 
 export type SharerChannel = { socket: SocketSurface; handshake: Promise<ProvenPeer> }
 
@@ -62,24 +69,32 @@ export function acceptSharerChannel(socket: SocketSurface, init: SharerChannelIn
     hello: ClientHello
     secret: PeerSecret | null
     transcript: Uint8Array
-    ephemeralPrivate: CryptoKey
-    /** Stand-ins checked in place of a secret there is none of, so every proof costs the same. */
-    decoyKey: CryptoKey
+    finishKey: Uint8Array
+    recordKeys: TwoKeys
+    /** Stands in for a code there is none of, so every proof costs the same. */
     decoyCode: Uint8Array
   } | null = null
   let proven: ProvenPeer | null = null
   let disposed = false
 
-  const proofHolds = async (proof: Uint8Array): Promise<boolean> => {
-    const { hello, secret, transcript, decoyKey, decoyCode } = pending!
-    if (hello.mode === MODE_CREDENTIAL) {
-      const known = secret?.kind === 'deviceKey'
-      const holds = await verifyTranscript(known ? secret.publicKey : decoyKey, proof, transcript)
-      return known && holds
+  /** The key the consumer proved to have, or null when any part of the proof does not hold. */
+  const provenKey = async (sealed: Uint8Array): Promise<Uint8Array | null> => {
+    const { hello, secret, transcript, finishKey, decoyCode } = pending!
+    const opened = await openPart(finishKey, sealed)
+    const proof = opened && decodeConsumerProof(opened, hello.mode)
+    if (!proof) return null
+    if (proof.mode === MODE_REDEEM) {
+      const known = secret?.kind === 'redeemCode'
+      const signed = await transcriptHash(transcript, proof.publicKey)
+      const hasCode = await provesCode(known ? secret.code : decoyCode, proof.codeProof, signed)
+      const hasKey = await isSignedWith(proof.publicKey, 'share-consumer-v2', proof.signature, signed)
+      return known && hasCode && hasKey ? proof.publicKey : null
     }
-    const known = secret?.kind === 'redeemCode'
-    const holds = await verifyRedeemProof(known ? secret.code : decoyCode, proof, transcript)
-    return known && holds
+    const known = secret?.kind === 'deviceKey'
+    const publicKey = known ? secret.publicKey : init.key.publicKey
+    const signed = await transcriptHash(transcript, publicKey)
+    const hasKey = await isSignedWith(publicKey, 'share-consumer-v2', proof.signature, signed)
+    return known && hasKey ? publicKey : null
   }
 
   const secretFor = async (hello: ClientHello): Promise<PeerSecret | null> => {
@@ -101,37 +116,39 @@ export function acceptSharerChannel(socket: SocketSurface, init: SharerChannelIn
         if (version !== null && version !== CHANNEL_VERSION) throw new ChannelFailure(CLOSE_VERSION_UNSUPPORTED)
         const hello = decodeClientHello(message)
         if (!hello) throw new ChannelFailure(CLOSE_HANDSHAKE_FAILED)
-        const secret = await secretFor(hello)
+        const peerSecret = await secretFor(hello)
         const ephemeral = await generateEphemeralKeyPair()
-        const longTermPublic = await exportPublicKey(init.longTermKey.publicKey)
-        const unsigned = encodeServerHelloUnsigned(
-          longTermPublic,
+        const open = encodeServerHelloOpen(
           await exportPublicKey(ephemeral.publicKey),
           crypto.getRandomValues(new Uint8Array(32)),
         )
-        const signature = await signTranscript(init.longTermKey.privateKey, await transcriptHash(message, unsigned))
-        const answer = concatBytes(unsigned, signature)
+        const secret = await sharedSecret(ephemeral.privateKey, hello.ephemeralPublic)
+        const { publicKey } = init.key
+        const sealing = await deriveHandshakeKeys(secret, await transcriptHash(message, open), await sha256(publicKey))
+        const signature = await init.key.sign('share-sharer-v2', await transcriptHash(message, open, publicKey))
+        const sealed = await sealPart(sealing.sharerToConsumer, encodeSharerProof({ publicKey, signature }))
+        const transcript = await transcriptHash(message, open, publicKey, signature)
         const awaiting = {
           hello,
-          secret,
-          transcript: await transcriptHash(message, answer),
-          ephemeralPrivate: ephemeral.privateKey,
-          decoyKey: await importVerifyKey(longTermPublic),
+          secret: peerSecret,
+          transcript,
+          finishKey: sealing.consumerToSharer,
+          recordKeys: await deriveRecordKeys(secret, transcript),
           decoyCode: crypto.getRandomValues(new Uint8Array(16)),
         }
+        secret.fill(0)
         // A channel that closed meanwhile keeps nothing of the handshake.
         if (disposed) return null
         pending = awaiting
-        send(answer)
+        send(concatBytes(open, sealed))
         return null
       }
-      const proof = decodeClientFinish(message, pending.hello.mode)
-      if (!proof || !(await proofHolds(proof))) throw new ChannelFailure(CLOSE_HANDSHAKE_FAILED)
-      const secret = await sharedSecret(pending.ephemeralPrivate, pending.hello.ephemeralPublic)
-      const keys = await deriveRecordKeys(secret, pending.transcript)
-      secret.fill(0)
-      proven = { mode: pending.hello.mode, id: pending.hello.id }
-      return { send: keys.sharerToConsumer, receive: keys.consumerToSharer }
+      const { hello, recordKeys } = pending
+      const sealed = decodeClientFinish(message, hello.mode)
+      const publicKey = sealed && (await provenKey(sealed))
+      if (!publicKey) throw new ChannelFailure(CLOSE_HANDSHAKE_FAILED)
+      proven = { mode: hello.mode, id: hello.id, publicKey }
+      return { send: recordKeys.sharerToConsumer, receive: recordKeys.consumerToSharer }
     },
   }
 

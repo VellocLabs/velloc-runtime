@@ -6,6 +6,7 @@
  * - `mcpAuth.cancel` / `mcpAuth.signOut` at `manager`.
  * The flow itself, every host call and every token stay in the runtime.
  */
+import { holdsHostPlaceholder } from '../../browser/bridge/hostPlaceholders'
 import type { ScopeMode } from '../../browser/runtimeProtocol'
 
 export const MCP_AUTH_CAPABILITY = 'mcpAuth'
@@ -75,6 +76,7 @@ function isBoundedString(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= max
 }
 
+/** Security: a field that holds a host placeholder is refused, so the host fills no stored secret in for a server. */
 export function isMcpAuthSignInPayload(value: unknown): value is McpAuthSignInPayload {
   if (!isPlainObject(value) || !onlyKeys(value, ['url', 'clientId', 'clientSecret', 'windowTitle'])) return false
   if (!isBoundedString(value.url, MAX_URL_CHARS)) return false
@@ -84,6 +86,7 @@ export function isMcpAuthSignInPayload(value: unknown): value is McpAuthSignInPa
     if (!isBoundedString(value.clientSecret, MAX_CLIENT_FIELD_CHARS)) return false
     if (value.clientId === undefined) return false
   }
+  if ([value.url, value.clientId, value.clientSecret].some(field => typeof field === 'string' && holdsHostPlaceholder(field))) return false
   return true
 }
 

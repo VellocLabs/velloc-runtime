@@ -18,6 +18,7 @@ describe('channel handshake', () => {
     await session.consumerHandshake
     expect(proven.mode).toBe(kind === 'credential' ? 0 : 1)
     expect(proven.id).toEqual(kind === 'credential' ? party.credentialId : party.inviteId)
+    expect(proven.publicKey).toEqual(party.consumer.publicKey)
     expect(session.consumer.readyState).toBe(1)
     expect(session.sharer.readyState).toBe(1)
     expect(session.consumerSeen.opens).toBe(1)
@@ -50,6 +51,18 @@ describe('channel handshake', () => {
     expect(session.link.sent.consumer.every(message => typeof message !== 'string')).toBe(true)
   })
 
+  it.each(['credential', 'redeem'] as const)('shows neither computer\u2019s key on the path of a %s handshake', async kind => {
+    const session = await openSession(party, { kind })
+    const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex')
+    const onPath = [...session.link.sent.consumer, ...session.link.sent.sharer].map(message => hex(message as Uint8Array)).join('|')
+    expect(onPath).toContain(hex(kind === 'credential' ? party.credentialId : party.inviteId))
+    for (const { publicKey } of [party.sharer, party.consumer]) {
+      expect(onPath).not.toContain(hex(publicKey.slice(1, 33)))
+      expect(onPath).not.toContain(hex(publicKey.slice(33)))
+    }
+    expect(onPath).not.toContain(hex(party.fingerprint))
+  })
+
   it('refuses to send before it is open', () => {
     const session = startSession(party)
     expect(() => session.consumer.send('early')).toThrow()
@@ -69,12 +82,12 @@ describe('channel handshake', () => {
     expect(session.consumerSeen.opens).toBe(0)
   })
 
-  it('answers a hello of another version with the version code', async () => {
+  it.each([1, 3])('answers a hello of version %i with the version code', async version => {
     const session = startSession(party, {
       tamper: (from, message, index) => {
         if (from !== 'consumer' || index !== 0) return [message]
         const changed = (message as Uint8Array).slice()
-        changed[1] = 2
+        changed[1] = version
         return [changed]
       },
     })

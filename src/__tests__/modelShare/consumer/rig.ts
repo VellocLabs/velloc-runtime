@@ -1,6 +1,4 @@
 import { base64UrlEncode } from '../../../browser/modelShare/base64url'
-import { sha256 } from '../../../browser/modelShare/channel/handshake'
-import { createDeviceKeys, memoryDeviceKeyRecords } from '../../../browser/modelShare/consumer/deviceKeys'
 import { SharedProviderStore } from '../../../browser/modelShare/consumer/sharedProviders'
 import { createSharedProvidersService, type SharedProvidersPorts } from '../../../browser/modelShare/consumer/sharedProvidersService'
 import { createShare, type ShareDraft } from '../../../browser/modelShare/sharer/people'
@@ -10,6 +8,7 @@ import type { ShareInvite } from '../../../browser/modelShare/sharer/shareState'
 import { SHARE_REQUEST_LIMITS, type ShareRequestLimits } from '../../../browser/modelShare/sharer/shareRequests'
 import { ShareStore } from '../../../browser/modelShare/sharer/shareStore'
 import type { SocketSurface } from '../../../browser/runtimeTransport'
+import { memoryDeviceKeys, type MemoryDeviceKeys } from '../../deviceKey/memoryKeys'
 import { Link } from '../channel/harness'
 import { NOW, draft, facts, fakeProvider, memoryFiles, sharedModel, sourceOf, type FakeProvider, type MemoryFiles } from '../sharer/fixtures'
 
@@ -100,7 +99,7 @@ export type SharerRig = {
 export async function sharerRig(limits: Partial<ShareRequestLimits> = {}, answerDirect?: SharingHubDeps['answerDirect'], enforceBills?: boolean, model: Parameters<typeof facts>[0] = {}): Promise<SharerRig> {
   const clock = { ms: NOW * 1000 }
   const provider = fakeProvider()
-  const store = await ShareStore.open(memoryFiles())
+  const store = await ShareStore.open(memoryFiles(), memoryDeviceKeys())
   await store.change(state => ({ state: { ...state, sharerName: 'Sam' }, value: null }))
   const hub = createSharingHub({
     store,
@@ -114,18 +113,18 @@ export async function sharerRig(limits: Partial<ShareRequestLimits> = {}, answer
     ...(enforceBills !== undefined ? { enforceBills } : {}),
     requestLimits: { ...SHARE_REQUEST_LIMITS, waitMs: 50, gatherMs: 1, relayedPartMs: 1, ...limits },
   })
-  const publicKey = store.longTermKey.publicKey
+  const { fingerprint } = store.key
   return {
     hub,
     store,
     provider,
     clock,
-    fingerprint: base64UrlEncode(await sha256(new Uint8Array(await crypto.subtle.exportKey('raw', publicKey)))),
+    fingerprint,
     relay: fakeRelay(() => hub),
     async invite(patch = {}) {
       const made = await hub.change((state, ctx) => createShare(state, ctx, draft(patch), [sharedModel({ row: MODEL_ROW })]))
       if (!made.ok) throw new Error(made.reason)
-      return { row: made.value, link: (await inviteLinks(hub.state(), made.value, [], made.value.rules!.asks, publicKey)).link }
+      return { row: made.value, link: (await inviteLinks(hub.state(), made.value, [], made.value.rules!.asks, fingerprint)).link }
     },
     dispose: async () => void (await hub.dispose()),
   }
@@ -136,7 +135,8 @@ export type ConsumerRig = {
   store: SharedProviderStore
   files: MemoryFiles
   entries: Map<string, string>
-  keyRecords: ReturnType<typeof memoryDeviceKeyRecords>
+  /** This person's computer. */
+  keys: MemoryDeviceKeys
 }
 
 /** The person who uses it, with settings that are a map. */
@@ -144,20 +144,19 @@ export async function consumerRig(sharer: SharerRig, patch: Partial<SharedProvid
   const files = memoryFiles()
   const store = await SharedProviderStore.open(files)
   const entries = new Map<string, string>()
-  const keyRecords = memoryDeviceKeyRecords()
+  const keys = memoryDeviceKeys()
   const service = createSharedProvidersService({
     store,
-    keys: createDeviceKeys(keyRecords),
+    keys,
     relay: { base: RELAY_BASE, createSocket: url => sharer.relay.createSocket(url) },
     entries: () => entries,
     writeEntry: async (id, name) => void entries.set(id, name),
-    ownFingerprint: async () => null,
     onChange: () => undefined,
     now: () => sharer.clock.ms,
     timeouts: { openMs: 1000, pairMs: 1000, replyMs: 1000 },
     ...patch,
   })
-  return { service, store, files, entries, keyRecords }
+  return { service, store, files, entries, keys }
 }
 
 /** Adds the sharer's provider and returns its id. */

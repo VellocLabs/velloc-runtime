@@ -1,4 +1,5 @@
 export * from './core'
+export * from './deviceKey'
 export * from './agent'
 export * from './alarms'
 export * from './appInfo'

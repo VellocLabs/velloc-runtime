@@ -7,7 +7,7 @@ import { __setUiChannelForTest } from '../../branding/updateChannels'
 import {
   HALF_ACTIONS, MODEL_SHARE_RELAY, createModelShareGate, registerModelShareGate, relayBaseFrom, type ModelShareGateDeps,
 } from '../../browser/modelShare/modelShareGate'
-import { MODEL_SHARING_FILE, shareFilesOver, startSharerHalf, startSharingOver } from '../../browser/modelShare/sharer/sharerHalf'
+import { MODEL_SHARING_FILE, isKeyLost, shareFilesOver, startSharerHalf, startSharingOver } from '../../browser/modelShare/sharer/sharerHalf'
 import { addCost } from '../../browser/modelShare/sharer/spending'
 import { CapabilityRegistry, TopicBroker } from '../../browser/runtimeHub'
 import type { RuntimeContext } from '../../browser/runtimeHub/types'
@@ -15,8 +15,11 @@ import { MODEL_SHARING_TOPIC } from '../../browser/modelShare/modelSharingState'
 import type { SharerView } from '../../browser/modelShare/sharer/sharerView'
 import { normalizeSettings } from '../../settings/settingsNormalize'
 import { makeRig } from '../_helpers/runtimeHubRig'
+import { memoryDeviceKeys, newDeviceKey } from '../deviceKey/memoryKeys'
 import { credential, freshState, shared, sourceOf } from './sharer/fixtures'
 import { SRC, staticClosure, staticImportPath, stripComments } from '../_helpers/staticImportGraph'
+
+const keys = memoryDeviceKeys()
 
 beforeEach(() => __setUiChannelForTest('beta'))
 afterEach(() => __setUiChannelForTest(null))
@@ -68,6 +71,38 @@ describe('when the sharer\u2019s half runs', () => {
     expect(gate.status()).toEqual({ on: false, phase: 'off' })
     await gate.boot()
     expect(gate.status()).toEqual({ on: true, phase: 'running' })
+  })
+})
+
+describe('a key that is lost while sharing runs', () => {
+  it('is told from a host that is away', async () => {
+    const computer = memoryDeviceKeys(await newDeviceKey())
+    const { fingerprint } = computer.key!
+    const lost = [await isKeyLost(computer, fingerprint)]
+    for (const problem of ['key_unavailable', 'key_locked', 'key_unreadable'] as const) {
+      computer.problem = problem
+      lost.push(await isKeyLost(computer, fingerprint))
+    }
+    computer.problem = null
+    computer.key = null
+    lost.push(await isKeyLost(computer, fingerprint))
+    expect(lost).toEqual([false, false, true, true, true])
+  })
+
+  it('ends the running half, and the new start says why', async () => {
+    const half = { dispose: vi.fn(async () => undefined) }
+    let lose!: () => void
+    const start = vi.fn<ModelShareGateDeps['start']>(async (_serving, _changed, lost) => {
+      lose = lost
+      return half
+    })
+    const { gate } = rig(true, { start })
+    await gate.boot()
+    start.mockRejectedValueOnce(Object.assign(new Error('locked'), { code: 'key_locked' }))
+    lose()
+    await gate.settled()
+    expect(half.dispose).toHaveBeenCalledTimes(1)
+    expect(gate.state()).toMatchObject({ on: true, phase: 'failed', problem: 'key_locked' })
   })
 })
 
@@ -129,14 +164,25 @@ describe('the switch', () => {
     const startOver = vi.fn(async () => { broken = false })
     const { gate, half } = rig(true, { start, startOver })
     await gate.boot()
-    expect(gate.state()).toMatchObject({ on: true, phase: 'failed', unreadable: true, sharing: null })
+    expect(gate.state()).toMatchObject({ on: true, phase: 'failed', problem: 'state_unreadable', sharing: null })
     await gate.setOn(true)
     await gate.settled()
     expect(startOver).not.toHaveBeenCalled()
-    expect(await gate.startOver()).toMatchObject({ phase: 'running', unreadable: false })
+    expect(await gate.startOver()).toMatchObject({ phase: 'running', problem: null })
     await expect(gate.startOver()).rejects.toMatchObject({ code: 'conflict' })
     expect(startOver).toHaveBeenCalledTimes(1)
   })
+
+  it.each([['other_key', true], ['key_unreadable', true], ['key_locked', false], ['client_outdated', false], ['key_unavailable', null]] as const)(
+    'passes on the problem %s, and starts over only where that helps', async (code, helps) => {
+      const startOver = vi.fn(async () => undefined)
+      const { gate } = rig(true, { start: async () => { throw Object.assign(new Error('odd'), { code }) }, startOver })
+      await gate.boot()
+      expect(gate.state()).toMatchObject({ phase: 'failed', problem: helps === null ? null : code })
+      if (helps) await gate.startOver()
+      else await expect(gate.startOver()).rejects.toMatchObject({ code: 'conflict' })
+      expect(startOver).toHaveBeenCalledTimes(helps ? 1 : 0)
+    })
 
   it('starts again only after the last half has written its state', async () => {
     let wrote!: () => void
@@ -283,7 +329,7 @@ describe('what a window sees', () => {
     await hub.client.hello()
     await hub.client.request('topics.subscribe', { topics: [{ topic: MODEL_SHARING_TOPIC }] })
     const [first] = await hub.client.eventsFor(MODEL_SHARING_TOPIC, 1)
-    expect(first!.payload).toEqual({ on: false, phase: 'off', noticeRead: false, unreadable: false, sharing: null })
+    expect(first!.payload).toEqual({ on: false, phase: 'off', noticeRead: false, problem: null, sharing: null })
     await hub.client.request('modelSharing.setOn', { on: false, noticeRead: true })
     const events = await hub.client.eventsFor(MODEL_SHARING_TOPIC, 2)
     expect(events.at(-1)!.payload).toMatchObject({ on: false, noticeRead: true })
@@ -339,11 +385,11 @@ describe('the stored file', () => {
   it('lives in the runtime\u2019s folder under the home, which is made when missing', async () => {
     const { disk, dirs, inPlace, context } = hostFiles()
     expect(await shareFilesOver(context).read()).toBeNull()
-    const first = await startSharerHalf(context, { runtimeVersion: 't' })
+    const first = await startSharerHalf(context, { runtimeVersion: 't', keys })
     await first.dispose()
     expect(dirs.size).toBe(1)
     expect([...disk.keys()]).toEqual([expect.stringMatching(new RegExp(`\\.velloc.*${MODEL_SHARING_FILE.replace('.', '\\.')}$`))])
-    const second = await startSharerHalf(context, { runtimeVersion: 't' })
+    const second = await startSharerHalf(context, { runtimeVersion: 't', keys })
     await second.dispose()
     expect(second.state()).toEqual(first.state())
     // Written over in place, half a file could be left.
@@ -352,27 +398,27 @@ describe('the stored file', () => {
 
   it('is kept beside a new one when it cannot be read', async () => {
     const { disk, context } = hostFiles()
-    await (await startSharerHalf(context, { runtimeVersion: 't' })).dispose()
+    await (await startSharerHalf(context, { runtimeVersion: 't', keys })).dispose()
     const [name] = [...disk.keys()]
     const odd = new TextEncoder().encode('{ odd')
     disk.set(name!, odd)
-    await expect(startSharerHalf(context, { runtimeVersion: 't' })).rejects.toMatchObject({ code: 'state_unreadable' })
+    await expect(startSharerHalf(context, { runtimeVersion: 't', keys })).rejects.toMatchObject({ code: 'state_unreadable' })
     expect(disk.get(name!)).toBe(odd)
-    await startSharingOver(context)
+    await startSharingOver(context, keys)
     const kept = [...disk].filter(([path]) => /model-sharing\.unreadable-\d+\.json$/.test(path))
     expect(kept.map(([, bytes]) => bytes)).toEqual([odd])
-    await (await startSharerHalf(context, { runtimeVersion: 't' })).dispose()
+    await (await startSharerHalf(context, { runtimeVersion: 't', keys })).dispose()
   })
 
   it('keeps a lost record of the day\u2019s costs missing while the usage log cannot be read', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     try {
       const files = hostFiles()
-      await (await startSharerHalf(files.context, { runtimeVersion: 't' })).dispose()
+      await (await startSharerHalf(files.context, { runtimeVersion: 't', keys })).dispose()
       const [name] = [...files.disk.keys()]
-      files.disk.set(name!, new TextEncoder().encode(JSON.stringify({ ...(await freshState()), spending: null })))
+      files.disk.set(name!, new TextEncoder().encode(JSON.stringify({ ...(await freshState({ keyFingerprint: (await keys.obtain()).fingerprint })), spending: null })))
       const log = vi.fn()
-      const starting = startSharerHalf(files.context, { runtimeVersion: 't', log })
+      const starting = startSharerHalf(files.context, { runtimeVersion: 't', keys, log })
       await vi.advanceTimersByTimeAsync(6_000)
       const half = await starting
       expect(half.state().spending).toBeNull()
@@ -392,7 +438,7 @@ describe('the stored file', () => {
     let bridged = true
     const context = () => ({ ...files.context(), ...(bridged ? { webUiBridge: { directBridge: bridge } } : {}) }) as unknown as RuntimeContext
     const bridge = { request: write }
-    const half = await startSharerHalf(context, { runtimeVersion: 't', models: sourceOf() })
+    const half = await startSharerHalf(context, { runtimeVersion: 't', keys, models: sourceOf() })
     write.mockReset()
     write.mockResolvedValueOnce({ ok: true, result: { ok: true } })
     expect(await half.act('copyText', { text: 'a link' })).toEqual({ ok: true, copied: true })
@@ -412,14 +458,14 @@ describe('the stored file', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: new Date(2031, 4, 6, 23, 0) })
     try {
       const files = hostFiles()
-      await (await startSharerHalf(files.context, { runtimeVersion: 't' })).dispose()
-      const made = shared(await freshState())
+      await (await startSharerHalf(files.context, { runtimeVersion: 't', keys })).dispose()
+      const made = shared(await freshState({ keyFingerprint: (await keys.obtain()).fingerprint }))
       const person = credential(made.value.id)
       const used = addCost({ ...made.state, credentials: [person] }, Date.now(), `invite:${person.id}`, 500)
       files.disk.set([...files.disk.keys()][0]!, new TextEncoder().encode(JSON.stringify(used)))
       const seen: string[] = []
       const half = await startSharerHalf(files.context, {
-        runtimeVersion: 't', onView: () => seen.push(`${half.view().shares[0]!.label} ${half.view().roster[0]!.usedToday}`),
+        runtimeVersion: 't', keys, onView: () => seen.push(`${half.view().shares[0]!.label} ${half.view().roster[0]!.usedToday}`),
       })
       const { id, label } = half.view().shares[0]!
       await vi.advanceTimersByTimeAsync(60)

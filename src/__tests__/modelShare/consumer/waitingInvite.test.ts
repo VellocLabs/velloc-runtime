@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { BrowserBridgeTransport } from '../../../browser/bridge/browserBridgeProtocol'
-import { followShareInvites, waitingInvite } from '../../../browser/modelShare/waitingInvite'
+import { followShareInvites, readyShareHost, waitingInvite } from '../../../browser/modelShare/waitingInvite'
 
 const LISTED = { capabilities: [], primitives: ['appInfo.takeShareInvite'] }
 const settled = () => new Promise(resolve => setTimeout(resolve, 0))
@@ -41,6 +41,32 @@ const follow = (transport: BrowserBridgeTransport | null, manifest: typeof LISTE
 afterEach(() => {
   follow(null)
   if (waitingInvite.id !== null) waitingInvite.take(waitingInvite.id)
+})
+
+describe('the host a part of sharing waits for', () => {
+  it('is given once it said what it can do, and at once from then on', async () => {
+    const host = port()
+    follow(host.transport, null)
+    let given = false
+    const waiting = readyShareHost(60_000).then(found => { given = true; return found })
+    await settled()
+    expect(given).toBe(false)
+    follow(host.transport)
+    expect((await waiting)?.manifest()).toBe(LISTED)
+    expect((await readyShareHost(60_000))?.transport()).toBe(host.transport)
+  })
+
+  it('is not waited for for ever', async () => {
+    vi.useFakeTimers()
+    try {
+      follow(null, null)
+      const waiting = readyShareHost(10_000)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect((await waiting)?.manifest()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('an invite link opened on this computer', () => {

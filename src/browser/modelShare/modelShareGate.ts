@@ -12,9 +12,9 @@
  * still show and change what is stored. `modelSharing/state` tells every local
  * window of each change.
  *
- * What is stored may turn out to be unreadable. Nothing is put in its place
- * until the person asks for it with `startOver`: everyone they share with
- * loses access by it.
+ * What is stored, or this computer's key, may turn out to be unusable. Nothing
+ * is put in its place until the person asks for it with `startOver`: everyone
+ * they share with loses access by it.
  */
 import { currentUiChannel } from '../../branding/updateChannels'
 import { scopeAllows, type CapabilityRegistry } from '../runtimeHub/CapabilityRegistry'
@@ -26,10 +26,12 @@ import {
   MODEL_SHARING_CAPABILITY,
   MODEL_SHARING_EVENT,
   MODEL_SHARING_TOPIC,
-  UNREADABLE_STATE,
+  SHARING_PROBLEMS,
+  endsByStartingOver,
   type ModelSharePhase,
   type ModelShareStatus,
   type ModelSharingState,
+  type SharingProblem,
 } from './modelSharingState'
 import type { SharerView } from './sharer/sharerView'
 
@@ -66,9 +68,9 @@ export type ModelShareGateDeps = {
   /** Whether the person has read what sharing means for them. */
   readNotice?(): Promise<boolean>
   writeNotice?(): Promise<void>
-  /** Loads and starts the half; without `serving` nobody can connect to it. `changed`: its view did. */
-  start(serving: boolean, changed: () => void): Promise<ModelShareHalf>
-  /** Puts a new state in the place of one that cannot be read. */
+  /** Loads and starts the half; without `serving` nobody can connect to it. `changed`: its view did. `lost`: it cannot go on, and a new start says why. */
+  start(serving: boolean, changed: () => void, lost: () => void): Promise<ModelShareHalf>
+  /** Puts a new state in the place of one that cannot be used. */
   startOver?(): Promise<void>
   /** `state` is not what it was. */
   onState?(): void
@@ -82,7 +84,7 @@ export type ModelShareGate = {
   /** Loads the half when sharing is off. */
   show(): Promise<ModelSharingState>
   state(): ModelSharingState
-  /** Begins anew when what is stored cannot be read; rejects when it can. */
+  /** Begins anew when that ends the problem; rejects otherwise. */
   startOver(): Promise<ModelSharingState>
   /** Hands one action to the running half; rejects while none runs. */
   act(action: string, payload: unknown): Promise<unknown>
@@ -105,7 +107,7 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
   /** The half stopped last has written its state; the next one reads it only then. */
   let written: Promise<void> = Promise.resolve()
   let phase: ModelSharePhase = 'off'
-  let unreadable = false
+  let problem: SharingProblem | null = null
   let work: Promise<void> = Promise.resolve()
   let writes: Promise<unknown> = Promise.resolve()
   let disposed = false
@@ -145,15 +147,16 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
       if (mode === null || half) return
       try {
         await written
-        const started = await deps.start(mode === 'serving', tell)
+        const started = await deps.start(mode === 'serving', tell, startAgain)
         // Switched meanwhile: the step that follows starts the right one.
         if (wanted() !== mode) return end(started)
         half = started
         serves = mode === 'serving'
-        unreadable = false
+        problem = null
         settle()
       } catch (error) {
-        unreadable = (error as { code?: unknown } | null)?.code === UNREADABLE_STATE
+        const code = (error as { code?: unknown } | null)?.code
+        problem = SHARING_PROBLEMS.find(known => known === code) ?? null
         phase = wanted() === 'serving' ? 'failed' : 'off'
         log(`[modelShare] sharing did not start: ${String(error)}`)
       }
@@ -161,7 +164,12 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
     })
     return work
   }
-  const state = (): ModelSharingState => ({ ...status(), noticeRead, unreadable, sharing: half?.view?.() ?? null })
+  function startAgain(): void {
+    if (!half) return
+    stop()
+    void reconcile()
+  }
+  const state = (): ModelSharingState => ({ ...status(), noticeRead, problem, sharing: half?.view?.() ?? null })
 
   return {
     status,
@@ -212,9 +220,9 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
     },
     async startOver() {
       const started = work.then(async () => {
-        if (!unreadable) throw wireError('conflict', 'what is stored of model sharing can be read')
+        if (!endsByStartingOver(problem)) throw wireError('conflict', 'nothing here ends by starting over')
         await deps.startOver?.()
-        unreadable = false
+        problem = null
       })
       work = started.catch(() => undefined)
       await started
@@ -248,11 +256,12 @@ export function registerModelShareGate(
   const gate = createModelShareGate({
     ...deps,
     onState: () => broker.publish(MODEL_SHARING_TOPIC, gate.state(), { type: MODEL_SHARING_EVENT }),
-    start: async (serving, changed) => {
+    start: async (serving, changed, lost) => {
       const { startSharerHalf } = await import('./sharer/sharerHalf')
       return startSharerHalf(() => deps.context(), {
         runtimeVersion: deps.runtimeVersion,
         onView: changed,
+        onKeyLost: lost,
         ...(serving && deps.createSocket
           ? { relay: { base: relayBaseFrom(await deps.relayOverride?.()), createSocket: deps.createSocket } }
           : {}),

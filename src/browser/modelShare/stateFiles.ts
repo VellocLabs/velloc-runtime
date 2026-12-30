@@ -7,7 +7,7 @@ import { RUNTIME_DIR_NAME } from '../../branding/runtimeDir'
 import { joinRuntimePath } from '../../utils/runtimePaths'
 import { callHostFs, hostOf, resolveHostHome } from '../runtimeHub/hostFs'
 import type { RuntimeContext } from '../runtimeHub/types'
-import { UNREADABLE_STATE } from './modelSharingState'
+import type { SharingProblem } from './modelSharingState'
 
 export type StateFiles = {
   /** The stored bytes, or null when there is no file. Rejects when that cannot be told. */
@@ -18,9 +18,11 @@ export type StateFiles = {
   setAside(bytes: Uint8Array): Promise<void>
 }
 
-/** What is stored is there and cannot be understood. */
-export class UnreadableStateError extends Error {
-  readonly code = UNREADABLE_STATE
+/** What is stored is there and cannot be understood, or used with the key this computer has. */
+export class UnusableStateError extends Error {
+  constructor(readonly code: Extract<SharingProblem, 'state_unreadable' | 'other_key'>) {
+    super(`the stored state of model sharing cannot be used: ${code}`)
+  }
 }
 
 /** `unreadableName`: what the copies' names begin with. */

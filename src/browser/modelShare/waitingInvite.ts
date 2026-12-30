@@ -69,6 +69,24 @@ let shareHost: ShareInviteHost | null = null
 /** The host as `followShareInvites` was last given it. */
 export const currentShareHost = (): ShareInviteHost | null => shareHost
 
+/** Told once the host is there with its manifest. */
+const awaitingHost = new Set<() => void>()
+const isReady = (host: ShareInviteHost | null): boolean => !!host?.manifest() && !!host.transport()
+
+/** The host once it is there with its manifest, or as it is after `waitMs`: a runtime that starts has neither at first. */
+export function readyShareHost(waitMs: number): Promise<ShareInviteHost | null> {
+  if (isReady(shareHost)) return Promise.resolve(shareHost)
+  return new Promise(resolve => {
+    const done = (): void => {
+      clearTimeout(timer)
+      awaitingHost.delete(done)
+      resolve(shareHost)
+    }
+    const timer = setTimeout(done, waitMs)
+    awaitingHost.add(done)
+  })
+}
+
 /** The host port that is followed, and how to stop. */
 let followed: { transport: BrowserBridgeTransport; stop: () => void } | null = null
 
@@ -79,6 +97,7 @@ let followed: { transport: BrowserBridgeTransport; stop: () => void } | null = n
  */
 export function followShareInvites(host: ShareInviteHost): void {
   shareHost = host
+  if (isReady(host)) for (const done of [...awaitingHost]) done()
   const manifest = host.manifest()
   const transport = manifest?.primitives?.includes(TAKE_SHARE_INVITE_PRIMITIVE) ? host.transport() : null
   if ((followed?.transport ?? null) === transport) return

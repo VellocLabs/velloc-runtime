@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { createDeviceKeys } from '../../../browser/modelShare/consumer/deviceKeys'
 import { viewOf } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import { deleteShare, invitedBy, replaceDevice, revoke } from '../../../browser/modelShare/sharer/people'
 import { inviteLinks } from '../../../browser/modelShare/sharer/sharingActions'
 import { quiet, until } from '../channel/harness'
 import { DAY, setPaused, storedJson } from '../sharer/fixtures'
+import { memoryDeviceKeys } from '../../deviceKey/memoryKeys'
 import { MODEL_ROW, RELAY_BASE, addShared, consumerRig, sharerRig, type ConsumerRig, type SharerRig } from './rig'
 
 let sharer: SharerRig
@@ -170,7 +170,7 @@ describe('adding a provider from an invite', () => {
       it('by the next start', async () => {
         const { rig, deleted } = await takenBackWhileAway()
         rig.service.dispose()
-        const next = await consumerRig(sharer, { store: rig.store, keys: createDeviceKeys(rig.keyRecords) })
+        const next = await consumerRig(sharer, { store: rig.store, keys: rig.keys })
         await deleted()
         next.service.dispose()
       })
@@ -209,8 +209,7 @@ describe('adding a provider from an invite', () => {
     const text = JSON.stringify(storedJson(consumer.files))
     expect(text).not.toContain(row.redeemCode)
     expect(text).not.toMatch(/"d"|private/i)
-    const pair = (await consumer.keyRecords.get(only().deviceKeyId!)) as CryptoKeyPair
-    expect(pair.privateKey.extractable).toBe(false)
+    expect(only().deviceKey).toBe(consumer.keys.key!.publicText)
   })
 
   it('shows what an invite says before anything is sent', async () => {
@@ -256,7 +255,7 @@ describe('adding a provider from an invite', () => {
 
   it('refuses this person\u2019s own invite and one that is already added', async () => {
     const { link } = await sharer.invite()
-    const own = await consumerRig(sharer, { ownFingerprint: async () => sharer.fingerprint })
+    const own = await consumerRig(sharer, { keys: memoryDeviceKeys(sharer.store.key) })
     expect(await own.service.add(link)).toEqual({ ok: false, refusal: 'own_invite' })
     const first = await consumer.service.add(link)
     expect(first.ok).toBe(true)
@@ -295,10 +294,10 @@ describe('a sharer who is not there', () => {
     const added = await consumer.service.add(link)
     expect(added).toMatchObject({ ok: true, status: 'waiting' })
     expect(only().waiting).toEqual({ redeemCode: row.redeemCode, useBy: row.useBy, several: false })
-    const key = only().deviceKeyId
+    expect(only().deviceKey).toBeNull()
     sharer.relay.sharerThere = true
     expect(await consumer.service.check(only().id)).toEqual({ status: 'online' })
-    expect(only()).toMatchObject({ waiting: null, deviceKeyId: key })
+    expect(only()).toMatchObject({ waiting: null, deviceKey: consumer.keys.key!.publicText })
   })
 
   it.each([[1, false], [3, true]])('knows whether the waiting invite of %i is for several people, whoever gave a name', async (places, several) => {
@@ -362,7 +361,7 @@ describe('a sharer who is not there', () => {
     if (!made.ok) throw new Error(made.reason)
     expect(made.value).toMatchObject({ id: row.id })
     expect(made.value.knock).not.toBe(row.knock)
-    const again = await inviteLinks(sharer.hub.state(), made.value, [], [], sharer.store.longTermKey.publicKey)
+    const again = await inviteLinks(sharer.hub.state(), made.value, [], [], sharer.fingerprint)
     sharer.relay.sharerThere = saving = true
     expect(await shaky.service.add(again.link, 'Ada')).toMatchObject({ ok: true })
     expect(sharer.relay.knocks).toContain(made.value.knock)
@@ -403,7 +402,7 @@ describe('a sharer who is not there', () => {
   it('is told from a relay that cannot be reached, and deletes nothing', async () => {
     const id = await addShared(sharer, consumer)
     consumer.service.dispose()
-    const fresh = await consumerRig(sharer, { store: consumer.store, entries: () => consumer.entries, keys: createDeviceKeys(consumer.keyRecords) })
+    const fresh = await consumerRig(sharer, { store: consumer.store, entries: () => consumer.entries, keys: consumer.keys })
     sharer.relay.sharerThere = false
     expect(await fresh.service.check(id)).toEqual({ status: 'offline' })
     sharer.relay.up = false
@@ -429,7 +428,7 @@ describe('what the sharer changes', () => {
     const id = await addShared(sharer, consumer)
     const { knock } = sharer.hub.state().credentials[0]!
     consumer.service.dispose()
-    const fresh = await consumerRig(sharer, { store: consumer.store, entries: () => consumer.entries, keys: createDeviceKeys(consumer.keyRecords) })
+    const fresh = await consumerRig(sharer, { store: consumer.store, entries: () => consumer.entries, keys: consumer.keys })
     sharer.relay.paused.add(knock!)
     sharer.relay.sharerThere = false
     expect(await fresh.service.check(id)).toEqual({ status: 'paused' })
@@ -454,7 +453,7 @@ describe('a new invite for a provider', () => {
     const id = await addShared(sharer, consumer)
     const made = await sharer.hub.change((state, ctx) => replaceDevice(state, ctx, only().credentialId!))
     if (!made.ok) throw new Error(made.reason)
-    const { link } = await inviteLinks(sharer.hub.state(), made.value, [], [], sharer.store.longTermKey.publicKey)
+    const { link } = await inviteLinks(sharer.hub.state(), made.value, [], [], sharer.fingerprint)
     expect(await consumer.service.replaceInvite(id, link)).toEqual({ ok: true, id, status: 'online' })
     expect(only()).toMatchObject({ id, inviteId: made.value.id })
   })
@@ -479,14 +478,71 @@ describe('a new invite for a provider', () => {
   })
 })
 
-describe('removing a provider', () => {
-  it('forgets the place and its key at once and tells the sharer', async () => {
+describe('this computer\u2019s key', () => {
+  it('is the same at every sharer, and at every place of one', async () => {
+    const other = await sharerRig()
+    const elsewhere = await consumerRig(other, { store: consumer.store, entries: () => consumer.entries, keys: consumer.keys })
+    await addShared(sharer, consumer)
+    await addShared(sharer, consumer)
+    await addShared(other, elsewhere)
+    const { publicText } = consumer.keys.key!
+    const known = [...sharer.hub.state().credentials, ...other.hub.state().credentials].map(({ deviceKey }) => deviceKey)
+    expect(known).toEqual([publicText, publicText, publicText])
+    elsewhere.service.dispose()
+    await other.dispose()
+  })
+
+  it.each(['client_outdated', 'key_locked', 'key_unreadable'] as const)('that has the problem %s is said before anything is sent', async problem => {
+    const { link } = await sharer.invite()
+    consumer.keys.problem = problem
+    expect(await consumer.service.preview(link)).toMatchObject({ ok: false, problem })
+    expect(await consumer.service.add(link)).toEqual({ ok: false, refusal: problem })
+    expect(sharer.relay.urls).toEqual([])
+    expect(consumer.store.all()).toEqual([])
+  })
+
+  it('that cannot be used for a while ends nothing', async () => {
     const id = await addShared(sharer, consumer)
-    const { deviceKeyId } = only()
+    consumer.service.dispose()
+    const fresh = await consumerRig(sharer, { store: consumer.store, entries: () => consumer.entries, keys: consumer.keys })
+    consumer.keys.problem = 'key_unavailable'
+    expect(await fresh.service.check(id)).toEqual({ status: 'key_locked' })
+    consumer.keys.problem = null
+    expect(await fresh.service.check(id)).toEqual({ status: 'online' })
+    fresh.service.dispose()
+  })
+
+  it('that was replaced leaves a place only a new invite brings back, the same link with a free place too', async () => {
+    const { link } = await sharer.invite({ places: 2 })
+    const added = await consumer.service.add(link, 'Ada')
+    if (!added.ok) throw new Error(added.refusal)
+    consumer.service.dispose()
+    const fresh = await consumerRig(sharer, { store: consumer.store, entries: () => consumer.entries })
+    expect(await fresh.service.check(added.id)).toEqual({ status: 'key_replaced' })
+    expect(await fresh.service.replaceInvite(added.id, link, 'Ada')).toEqual({ ok: true, id: added.id, status: 'online' })
+    expect(only().deviceKey).toBe(fresh.keys.key!.publicText)
+    fresh.service.dispose()
+  })
+})
+
+describe('removing a provider', () => {
+  it('gets the place back when the same link is opened again, even at once', async () => {
+    const { link } = await sharer.invite()
+    const added = await consumer.service.add(link)
+    if (!added.ok) throw new Error(added.refusal)
+    const place = only().credentialId
+    consumer.entries.delete(added.id)
+    await consumer.service.removed(added.id)
+    expect(await consumer.service.add(link)).toMatchObject({ ok: true, status: 'online' })
+    expect(only().credentialId).toBe(place)
+    expect(sharer.hub.state().credentials.map(({ status }) => status)).toEqual(['active'])
+  })
+
+  it('forgets the place at once and tells the sharer', async () => {
+    const id = await addShared(sharer, consumer)
     consumer.entries.delete(id)
     await consumer.service.removed(id)
     expect(consumer.store.all()).toEqual([])
-    expect(await consumer.keyRecords.get(deviceKeyId!)).toBeUndefined()
     await until(() => expect(sharer.hub.state().credentials[0]!.status).toBe('left'))
   })
 

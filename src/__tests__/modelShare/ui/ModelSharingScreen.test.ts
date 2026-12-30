@@ -163,16 +163,23 @@ describe('the status line', () => {
     expect(changes(conn)).toEqual([['setOn', { on: true }]])
   })
 
-  it('starts over only after a yes when what is stored cannot be read', async () => {
-    const { conn } = await open({}, {}, { phase: 'failed', unreadable: true, sharing: null })
+  it.each([['state_unreadable', false], ['other_key', false], ['key_unreadable', true]] as const)('starts over only after a yes with %s', async (problem, newKey) => {
+    const { conn } = await open({}, {}, { phase: 'failed', problem, sharing: null })
     await press('model-sharing-start-over')
     expect(changes(conn)).toEqual([])
     expect(screen.getByTestId('model-sharing-start-over-dialog').textContent).toContain('Everyone needs a new invite')
+    expect(screen.getByTestId('model-sharing-start-over-dialog').textContent?.includes('also gets a new key')).toBe(newKey)
     await press('model-sharing-start-over-dialog-confirm')
     expect(changes(conn)).toEqual([['startOver', {}]])
     await waitFor(() => expect(screen.queryByTestId('model-sharing-start-over-dialog')).toBeNull())
   })
 
+
+  it.each([['key_locked', 'password store is locked'], ['client_outdated', 'needs a newer version']] as const)('says what helps with %s, and offers nothing that does not', async (problem, said) => {
+    await open({}, {}, { phase: 'failed', problem, sharing: null })
+    expect(screen.getByTestId('model-sharing-screen').textContent).toContain(said)
+    for (const id of ['model-sharing-start-over', 'model-sharing-start-again']) expect(screen.queryByTestId(id)).toBeNull()
+  })
 
   it('opens the share that reached its limit, to raise it', async () => {
     const { conn } = await open({ attention: [{ kind: 'limit', id: 's1', label: 'Friends' }], shares: [share({ limitReached: true })] })

@@ -48,13 +48,16 @@ export function DeleteShareDialog({ share, conn, onClose }: DialogProps & { shar
   )
 }
 
-/** For when what is stored of sharing cannot be read. */
-export function StartOverDialog({ conn, onClose }: DialogProps) {
+/**
+ * For when what is stored of sharing, or this computer's key, cannot be used.
+ * `newKey`: this computer gets another key by it, so its places at others go too.
+ */
+export function StartOverDialog({ conn, newKey, onClose }: DialogProps & { newKey: boolean }) {
   const t = useT()
   return (
     <ConfirmDialog
       title={t('modelSharing.startOver.title')}
-      body={[t('modelSharing.startOver.body')]}
+      body={[t('modelSharing.startOver.body'), ...(newKey ? [t('modelSharing.startOver.bodyNewKey')] : [])]}
       confirm={t('modelSharing.startOver.confirm')}
       action="startOver"
       conn={conn}

@@ -24,8 +24,6 @@ export const CLOSED_BILLS_MAX = 20
 const TIME_MAX = 2 ** 40
 const COST_MAX = Number.MAX_SAFE_INTEGER / 1024
 
-export type ShareKeyJwk = { kty: 'EC'; crv: 'P-256'; x: string; y: string; d: string }
-
 /** The last two have ended and never come back by themselves. */
 export type CredentialStatus = 'active' | 'revoked' | 'left'
 
@@ -35,6 +33,8 @@ export type ShareCredential = {
   kind: 'invite'
   /** The invite it was last redeemed from. */
   inviteId: string
+  /** The knock value of the link they joined by; a link that was replaced has another. */
+  joinedBy: string
   name: string
   /** The person typed the name themselves and the sharer has not changed it. */
   nameTyped: boolean
@@ -136,7 +136,8 @@ export type ShareInvite = {
 export type ShareState = {
   /** 32 random bytes; their hash names this sharer's room at the relay. */
   hostToken: string
-  longTermKey: ShareKeyJwk
+  /** Of this computer's key, which every invite and place here was made with; base64url. */
+  keyFingerprint: string
   sharerName: string
   /** People's computers may connect to this one directly, where each sees the other's address. */
   direct: boolean
@@ -146,7 +147,7 @@ export type ShareState = {
   credentials: readonly ShareCredential[]
 }
 
-export type ShareIdentity = Pick<ShareState, 'hostToken' | 'longTermKey'>
+export type ShareIdentity = Pick<ShareState, 'hostToken' | 'keyFingerprint'>
 
 export function emptyShareState(identity: ShareIdentity): ShareState {
   return {
@@ -178,19 +179,12 @@ const isTier = (value: unknown): value is ShareTier =>
 const DAY = /^\d{4}-\d\d-\d\d$/
 const STATUSES: readonly unknown[] = ['active', 'revoked', 'left']
 
-function readKey(raw: unknown): ShareKeyJwk | null {
-  if (!isDict(raw) || raw.kty !== 'EC' || raw.crv !== 'P-256') return null
-  const { x, y, d } = raw
-  if (!isFixedBytes(x, 32) || !isFixedBytes(y, 32) || !isFixedBytes(d, 32)) return null
-  return { kty: 'EC', crv: 'P-256', x, y, d }
-}
-
 /** `isBillKept`: false for a file written while bills counted for something else; the running bill then begins anew. */
 export function readCredential(raw: unknown, isBillKept = true): ShareCredential | null {
   if (!isDict(raw) || raw.kind !== 'invite') return null
   const ledger = isBillKept ? readLedger(raw.ledger) : null
-  const { id, inviteId, share, name, tier, dailyAllowance, status, paused, sharingEnds, joinedAt, endedAt, deviceKey, knock } = raw
-  if (!isId(id) || !isId(inviteId) || !isId(share) || !isDisplayText(name, SHARE_NAME_MAX) || !isTier(tier)) return null
+  const { id, inviteId, joinedBy, share, name, tier, dailyAllowance, status, paused, sharingEnds, joinedAt, endedAt, deviceKey, knock } = raw
+  if (!isId(id) || !isId(inviteId) || !isId(joinedBy) || !isId(share) || !isDisplayText(name, SHARE_NAME_MAX) || !isTier(tier)) return null
   if (!isInt(dailyAllowance, 0, DAILY_ALLOWANCE_MAX) || !STATUSES.includes(status) || typeof paused !== 'boolean') return null
   if (!isTime(sharingEnds) || !isTime(joinedAt) || !isTime(endedAt)) return null
   // Without it they would have the share's, which can be more than the sharer left them.
@@ -203,7 +197,7 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
   const ended = known !== 'active'
   if (ended !== endedAt > 0) return null
   return {
-    id, kind: 'invite', inviteId, share, name, tier, dailyAllowance, ownAllowance, status: known, paused, sharingEnds, joinedAt, endedAt,
+    id, kind: 'invite', inviteId, joinedBy, share, name, tier, dailyAllowance, ownAllowance, status: known, paused, sharingEnds, joinedAt, endedAt,
     // What the list shows and no access depends on; absent in a file written before there was a list.
     nameTyped: raw.nameTyped === true,
     ownName: isDisplayText(raw.ownName, SHARE_NAME_MAX) ? raw.ownName : null,
@@ -299,15 +293,14 @@ function readRows<T>(raw: unknown, idOf: (row: T) => string, readOne: (row: unkn
 /** The state in `raw`, or null when this sharer's own identity cannot be read from it. */
 export function readShareState(raw: unknown): ShareState | null {
   if (!isDict(raw)) return null
-  const longTermKey = readKey(raw.longTermKey)
-  const { hostToken } = raw
-  if (!longTermKey || !isFixedBytes(hostToken, 32)) return null
+  const { hostToken, keyFingerprint } = raw
+  if (!isFixedBytes(keyFingerprint, 32) || !isFixedBytes(hostToken, 32)) return null
   const invites = readRows(raw.invites, invite => invite.id, readInviteRow)
   const shares = new Set(invites.flatMap(invite => (invite.rules ? [invite.id] : [])))
   const isBillKept = (raw.billsEnforced === true) === BILLS_ENFORCED
   return {
     hostToken,
-    longTermKey,
+    keyFingerprint,
     sharerName: isDisplayText(raw.sharerName, SHARE_NAME_MAX) ? raw.sharerName : '',
     direct: raw.direct !== false,
     spending: readSpending(raw.spending),

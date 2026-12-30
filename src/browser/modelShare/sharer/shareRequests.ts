@@ -122,7 +122,7 @@ export type ShareRequestPorts = {
   /** The same for a change that nobody else sees. */
   keep(step: (state: ShareState) => ShareState): Promise<void>
   /** The fingerprint of this sharer's key, base64url. */
-  fingerprint(): Promise<string>
+  readonly fingerprint: string
   models: ModelSource
   /** The path this person's own model requests take, or null while the host is away. */
   send(): BrowserBridgeTransport | null

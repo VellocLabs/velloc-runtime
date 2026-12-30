@@ -40,6 +40,12 @@ describe('evaluateWriteTarget — sensitive paths (write tools)', () => {
     ).toBe('sensitive-path')
   })
 
+  it('Write to the client\'s own key and local state → sensitive-path', () => {
+    for (const file of ['custom_browser/device_key.json', 'Local State']) {
+      expect(evaluateWriteTarget('Write', { file_path: `C:/Users/me/AppData/Local/Velloc/User Data/${file}` }, base())).toBe('sensitive-path')
+    }
+  })
+
   it('READING .git / settings is NOT sensitive (write-only check)', () => {
     expect(evaluateWriteTarget('Read', { file_path: '.git/config' }, base())).toBeNull()
     expect(

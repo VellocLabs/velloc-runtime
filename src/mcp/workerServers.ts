@@ -11,6 +11,7 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProtocol'
 import { createBridgeRoute } from '../browser/bridge/browserBridgeProtocol'
 import { hostFacts } from '../browser/bridge/hostFacts'
+import { holdsAccountPlaceholder } from '../browser/bridge/hostPlaceholders'
 import { createNativePrimitives } from '../browser/bridge/nativePrimitives'
 import { cleanMcpInstructions } from './instructions'
 import {
@@ -235,6 +236,9 @@ export function createWorkerMcpOperations(
     }
     if (kind === 'http') {
       if (!config.url) throw new Error('http transport requires a `url`')
+      if ([config.url, ...Object.values(config.headers ?? {})].some(holdsAccountPlaceholder)) {
+        throw new Error('an MCP server cannot be sent a secret of the account')
+      }
       return new HttpTransport(new URL(config.url), {
         fetch: createPrimitiveFetch(primitives.network, { allowPrivateNetwork }),
         requestInit: { headers: { ...(config.headers ?? {}) } },

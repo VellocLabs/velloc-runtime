@@ -20,6 +20,7 @@ import { SYS_PING_ROUTE, type RouteKey } from '../../runtimeProtocol'
 import { createWebSocketTransport, type SocketSurface } from '../../runtimeTransport'
 import { RELAY_BEAT_MS, askRelay, watchRelay } from '../relayBeat'
 import { base64UrlDecode } from '../base64url'
+import type { DeviceKey } from '../../deviceKey/deviceKey'
 import { ChannelFailure, openConsumerChannel } from '../channel'
 import { MODEL_SHARE_DIRECT_ACTION, MODEL_SHARE_OFFER_TOPIC, modelShareReplyTopic, type ModelShareOffer } from '../wire'
 import { readOffer } from './offerReader'
@@ -27,7 +28,7 @@ import { LinkError, failureOfClose, type LinkFailure } from './relayDial'
 
 export type SharerIdentity = {
   credentialId: string
-  deviceKey: CryptoKey
+  key: DeviceKey
   sharerFingerprint: string
   clientId: string
 }
@@ -149,7 +150,7 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       identity: {
         kind: 'credential',
         credentialId: base64UrlDecode(identity.credentialId)!,
-        deviceKey: identity.deviceKey,
+        key: identity.key,
       },
       sharerFingerprint: base64UrlDecode(identity.sharerFingerprint)!,
     })

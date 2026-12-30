@@ -3,7 +3,7 @@
  * Everything but `waiting` is what the last check found, so it is said with how
  * long ago that was. Times are unix seconds, but for the view's own `…At`.
  */
-import type { AddOutcome, InvitePreview, InviteRefusal, SharedProviderView } from '../../modelShare/consumer/sharedProvidersState'
+import { isKeyFailure, type AddOutcome, type InvitePreview, type InviteRefusal, type KeyFailure, type SharedProviderView } from '../../modelShare/consumer/sharedProvidersState'
 import type { TranslateFn } from '../i18n/translate'
 import { ago, day, exactMoney } from '../modelSharing/sharingFormat'
 
@@ -30,6 +30,11 @@ export function rowStatus(view: SharedProviderView, { t, locale, now }: Words): 
     case 'relay_unreachable':
     case 'version_mismatch':
       return quiet(t('settings.models.shared.offlineChecked', { when }))
+    case 'client_outdated':
+    case 'key_locked':
+    case 'key_unreadable':
+    case 'key_replaced':
+      return { tone: 'warn', text: t('settings.models.shared.unusable') }
     default:
       return { tone: 'warn', text: t('settings.models.shared.ended') }
   }
@@ -37,7 +42,21 @@ export function rowStatus(view: SharedProviderView, { t, locale, now }: Words): 
 
 /** Whether the models on offer still say something: not before the place is taken, nor once it is gone. */
 export const showsModels = (view: SharedProviderView): boolean =>
-  !['waiting', 'stopped', 'ended', 'invite_used', 'invite_invalid', 'invite_lapsed'].includes(view.status)
+  !['waiting', 'stopped', 'ended', 'key_replaced', 'invite_used', 'invite_invalid', 'invite_lapsed'].includes(view.status)
+
+/** What this computer lacks to prove itself to anybody. */
+function keyText(problem: KeyFailure, name: string, t: TranslateFn): string {
+  switch (problem) {
+    case 'client_outdated':
+      return t('settings.models.shared.clientOutdated')
+    case 'key_locked':
+      return t('settings.models.shared.keyLocked')
+    case 'key_unreadable':
+      return t('settings.models.shared.keyUnreadable', { screen: t('modelSharing.title'), button: t('modelSharing.startOver.open') })
+    case 'key_replaced':
+      return t('settings.models.shared.keyReplaced', { name })
+  }
+}
 
 /** What is left of today, as far as the last check knows; null when it says nothing about now. */
 export function rowAllowance(view: SharedProviderView, { t, now }: Words): string | null {
@@ -73,6 +92,12 @@ export function stateCard(view: SharedProviderView, { t, locale, now }: Words): 
       return quiet(t('settings.models.shared.versionMismatch', { name }))
     case 'relay_unreachable':
       return quiet(t('settings.models.shared.relayUnreachable'))
+    case 'client_outdated':
+    case 'key_locked':
+    case 'key_unreadable':
+      return { tone: 'warn', text: keyText(view.status, name, t), replace: false }
+    case 'key_replaced':
+      return over(keyText(view.status, name, t))
     case 'ended':
       return {
         tone: 'warn',
@@ -145,6 +170,7 @@ export function inviteProblem(
   { t, locale, now }: Words,
 ): string {
   const { problem, sharerName: name = '', useBy } = preview
+  if (isKeyFailure(problem)) return keyText(problem, name, t)
   switch (problem) {
     case 'incomplete':
       return t('settings.models.shared.inviteIncomplete')
@@ -167,6 +193,7 @@ export function refusalText(
   { name, severalPlaces }: { name: string; severalPlaces: boolean },
   { t }: Words,
 ): string {
+  if (isKeyFailure(refusal)) return keyText(refusal, name, t)
   switch (refusal) {
     case 'no_places_left':
       return t(severalPlaces ? 'settings.models.shared.inviteNoPlaces' : 'settings.models.shared.inviteAlreadyUsed', { name })
@@ -189,7 +216,7 @@ export function refusalText(
   }
 }
 
-/** Whether the same invite may work later: the way to the sharer failed, or the sharer is away, paused or yet to update. */
+/** Whether the same invite may work later: the way to the sharer failed, the sharer is away, paused or yet to update, or this computer's key cannot be used yet. */
 export const mayWorkLater = (refusal: InviteRefusal): boolean =>
   refusal === 'relay_unreachable' || refusal === 'sharer_offline' || refusal === 'paused' || refusal === 'name_needed' ||
-  refusal === 'version_mismatch'
+  refusal === 'version_mismatch' || refusal === 'client_outdated' || refusal === 'key_locked'

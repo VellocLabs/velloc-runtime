@@ -12,6 +12,7 @@ const DETAIL_KEYS: readonly MessageKey[] = [
   'sharedInvite.privacyAccount',
   'sharedInvite.privacyLimits',
   'sharedInvite.privacyRelay',
+  'settings.models.shared.trustKey',
 ]
 
 /** A fold at the panel's text size. */

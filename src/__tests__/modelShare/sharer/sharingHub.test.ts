@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { DeviceKey } from '../../../browser/deviceKey/deviceKey'
 import { base64UrlDecode, base64UrlEncode } from '../../../browser/modelShare/base64url'
 import { openConsumerChannel, type ConsumerIdentity } from '../../../browser/modelShare/channel'
 import { sha256 } from '../../../browser/modelShare/channel/handshake'
@@ -22,6 +23,7 @@ import { CLOSE_SHARE_REFUSED, readRedeemReply, type RedeemReply } from '../../..
 import { HOST_PROXY_TABLE, LEGACY_WEBUI_CAPABILITIES } from '../../../browser/runtimeHub'
 import type { EvtFrame, Frame, HelloFrame, ResFrame, WelcomeFrame } from '../../../browser/runtimeProtocol'
 import { createWebSocketTransport, type SocketSurface } from '../../../browser/runtimeTransport'
+import { memoryDeviceKeys, newDeviceKey, type MemoryDeviceKeys } from '../../deviceKey/memoryKeys'
 import { Link, quiet, record, until, type Recorder } from '../channel/harness'
 import {
   DAY, NOW, draft, facts, fakeProvider, memoryFiles, midnightAfter, mint, must, setPaused, sharedModel, sourceOf, textDelta, usageDelta, type FakeProvider, type MemoryFiles,
@@ -42,12 +44,14 @@ vi.mock('../../../browser/modelShare/channel', async importOriginal => {
 })
 
 let files: MemoryFiles
+let keys: MemoryDeviceKeys
 let store: ShareStore
 let hub: SharingHub
 let fingerprint: Uint8Array
 let clock: number
 let knocks: KnockHashes[]
 let provider: FakeProvider
+let unsigned: number
 let directs: Link[]
 let models: ModelSource
 const DESCRIPTION = 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n'
@@ -59,6 +63,7 @@ const start = (): SharingHub => {
     now: () => clock,
     onKnocks: hashes => knocks.push(hashes),
     redeemTimeoutMs: 200,
+    onSignFailed: () => { unsigned += 1 },
     models,
     send: () => provider.via,
     record: () => undefined,
@@ -76,26 +81,21 @@ const start = (): SharingHub => {
 beforeEach(async () => {
   clock = NOW * 1000
   knocks = []
+  unsigned = 0
   directs = []
   models = sourceOf(facts())
   provider = fakeProvider()
   files = memoryFiles()
-  store = await ShareStore.open(files)
+  keys = memoryDeviceKeys()
+  store = await ShareStore.open(files, keys)
   await store.change(state => ({ state: { ...state, sharerName: 'Sam' }, value: null }))
-  fingerprint = await sha256(new Uint8Array(await crypto.subtle.exportKey('raw', store.longTermKey.publicKey)))
+  fingerprint = base64UrlDecode(store.key.fingerprint)!
   hub = start()
 })
 afterEach(() => {
   channelSeam.onAccepted = null
   return hub.dispose()
 })
-
-const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' } as const
-type Device = { keys: CryptoKeyPair; publicText: string }
-const newDevice = async (): Promise<Device> => {
-  const keys = await crypto.subtle.generateKey(ECDSA, false, ['sign', 'verify'])
-  return { keys, publicText: base64UrlEncode(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey))) }
-}
 
 type Dialled = { link: Link; socket: SocketSurface; seen: Recorder; handshake: Promise<void> }
 const dial = (identity: ConsumerIdentity): Dialled => {
@@ -113,22 +113,22 @@ const invite = async (patch: Partial<ShareDraft> = {}, models: SharedModel[] = [
   return made.value
 }
 
-const redeemIdentity = (row: ShareInvite): ConsumerIdentity => ({
-  kind: 'redeem', inviteId: base64UrlDecode(row.id)!, redeemCode: base64UrlDecode(row.redeemCode)!,
+const redeemIdentity = (row: ShareInvite, key: DeviceKey): ConsumerIdentity => ({
+  kind: 'redeem', key, inviteId: base64UrlDecode(row.id)!, redeemCode: base64UrlDecode(row.redeemCode)!,
 })
 
-const redeem = async (row: ShareInvite, device: Device, name?: string): Promise<RedeemReply> => {
-  const dialled = dial(redeemIdentity(row))
+const redeem = async (row: ShareInvite, device: DeviceKey, name?: string): Promise<RedeemReply> => {
+  const dialled = dial(redeemIdentity(row, device))
   await dialled.handshake
-  dialled.socket.send(JSON.stringify({ deviceKey: device.publicText, ...(name ? { name } : {}) }))
+  dialled.socket.send(JSON.stringify(name ? { name } : {}))
   await until(() => expect(dialled.seen.closes).toHaveLength(1))
   expect(dialled.seen.closes[0]).toMatchObject({ code: 1000, wasClean: true })
   return readRedeemReply(dialled.seen.messages[0])!
 }
 
-type Person = { id: string; device: Device; row: ShareInvite }
+type Person = { id: string; device: DeviceKey; row: ShareInvite }
 const joinTo = async (row: ShareInvite): Promise<Person> => {
-  const device = await newDevice()
+  const device = await newDeviceKey()
   const reply = await redeem(row, device, 'Ada')
   if (!reply.ok) throw new Error(reply.refusal)
   return { id: reply.credentialId, device, row }
@@ -142,7 +142,7 @@ type Client = Dialled & {
   replies(): EvtFrame[]
 }
 const connect = (person: Person, hello: Partial<HelloFrame> = {}): Client => {
-  const dialled = dial({ kind: 'credential', credentialId: base64UrlDecode(person.id)!, deviceKey: person.device.keys.privateKey })
+  const dialled = dial({ kind: 'credential', credentialId: base64UrlDecode(person.id)!, key: person.device })
   const transport = createWebSocketTransport(dialled.socket)
   const frames: Frame[] = []
   transport.onFrame(frame => frames.push(frame))
@@ -197,24 +197,74 @@ describe('redeeming over a connection', () => {
   it('answers a repeat from the same computer with the same credential', async () => {
     const person = await join()
     expect(await redeem(person.row, person.device)).toMatchObject({ ok: true, credentialId: person.id })
-    expect(await redeem(person.row, await newDevice())).toEqual({ ok: false, refusal: 'no_places_left' })
+    expect(await redeem(person.row, await newDeviceKey())).toEqual({ ok: false, refusal: 'no_places_left' })
   })
 
-  it('refuses something that is not a request, and a key that is not on the curve', async () => {
-    const row = await invite({ places: 2 })
-    const notAKey = { keys: (await newDevice()).keys, publicText: base64UrlEncode(new Uint8Array(65).fill(4)) }
-    expect(await redeem(row, notAKey, 'A')).toEqual({ ok: false, refusal: 'invite_invalid' })
-    expect(await redeem(row, { ...notAKey, publicText: 'x' }, 'A')).toEqual({ ok: false, refusal: 'invite_invalid' })
+  it('refuses something that is not a request', async () => {
+    const dialled = dial(redeemIdentity(await invite(), await newDeviceKey()))
+    await dialled.handshake
+    dialled.socket.send('[]')
+    await until(() => expect(dialled.seen.closes).toHaveLength(1))
+    expect(readRedeemReply(dialled.seen.messages[0])).toEqual({ ok: false, refusal: 'invite_invalid' })
     expect(hub.state().credentials).toEqual([])
+  })
+
+  it('gives the place to the key that was proven, whatever the request says', async () => {
+    const [mine, theirs] = [await newDeviceKey(), await newDeviceKey()]
+    const dialled = dial(redeemIdentity(await invite(), mine))
+    await dialled.handshake
+    dialled.socket.send(JSON.stringify({ deviceKey: theirs.publicText }))
+    await until(() => expect(dialled.seen.closes).toHaveLength(1))
+    expect(hub.state().credentials.map(({ deviceKey }) => deviceKey)).toEqual([mine.publicText])
+  })
+
+  it('says nothing about the invite, and gives nothing back, to who names a key that is not theirs', async () => {
+    const person = await join()
+    const { publicKey, publicText, fingerprint: of } = person.device
+    const stolen: DeviceKey = { publicKey, publicText, fingerprint: of, sign: (await newDeviceKey()).sign }
+    const dialled = dial(redeemIdentity(person.row, stolen))
+    dialled.handshake.then(() => dialled.socket.send('{}'), () => undefined)
+    await turnedAway(dialled)
+    expect(dialled.seen.messages).toEqual([])
+  })
+
+  it('lets in again who left, with the same link', async () => {
+    const person = await join()
+    await (await ready(person)).request('modelShare.leave')
+    await until(() => expect(hub.state().credentials[0]!.status).toBe('left'))
+    expect(await redeem(person.row, person.device)).toMatchObject({ ok: true, credentialId: person.id })
+    await ready(person)
+    expect(hub.connected()).toEqual([person.id])
+  })
+
+  it('ends the old connection of who redeems again, so a late "leave" on it cannot end the place', async () => {
+    const person = await join()
+    const old = await ready(person)
+    files.writeMs = 30
+    const again = redeem(person.row, person.device)
+    await until(() => expect(old.seen.closes).toMatchObject([{ code: 1000, wasClean: true }]))
+    expect(await again).toMatchObject({ ok: true, credentialId: person.id })
+    expect(hub.state().credentials[0]!.status).toBe('active')
+    expect(hub.connected()).toEqual([])
+    await ready(person)
+  })
+
+  it('tells when its key does not sign, and lets nobody in', async () => {
+    const row = await invite()
+    vi.spyOn(store.key, 'sign').mockRejectedValue(new Error('gone'))
+    const dialled = dial(redeemIdentity(row, await newDeviceKey()))
+    dialled.handshake.catch(() => undefined)
+    await turnedAway(dialled)
+    expect(unsigned).toBe(1)
   })
 
   it('gives no answer when the place could not be saved, and the credential on the next try', async () => {
     const row = await invite()
-    const device = await newDevice()
+    const device = await newDeviceKey()
     files.failing = true
-    const dialled = dial(redeemIdentity(row))
+    const dialled = dial(redeemIdentity(row, device))
     await dialled.handshake
-    dialled.socket.send(JSON.stringify({ deviceKey: device.publicText }))
+    dialled.socket.send('{}')
     await until(() => expect(dialled.seen.closes).toHaveLength(1))
     expect(dialled.seen.messages).toEqual([])
     files.failing = false
@@ -223,7 +273,7 @@ describe('redeeming over a connection', () => {
   })
 
   it('does not wait for ever for the request', async () => {
-    const dialled = dial(redeemIdentity(await invite()))
+    const dialled = dial(redeemIdentity(await invite(), await newDeviceKey()))
     await dialled.handshake
     await until(() => expect(dialled.seen.closes).toHaveLength(1))
   })
@@ -231,10 +281,10 @@ describe('redeeming over a connection', () => {
   it('does not let someone in with a link that was replaced after they had proven it', async () => {
     const row = await invite({ places: 2 })
     const first = await joinTo(row)
-    const dialled = dial(redeemIdentity(row))
+    const dialled = dial(redeemIdentity(row, await newDeviceKey()))
     await dialled.handshake
     await hub.change((state, ctx) => revoke(state, ctx, first.id))
-    dialled.socket.send(JSON.stringify({ deviceKey: (await newDevice()).publicText, name: 'Eve' }))
+    dialled.socket.send(JSON.stringify({ name: 'Eve' }))
     await until(() => expect(dialled.seen.closes).toHaveLength(1))
     expect(readRedeemReply(dialled.seen.messages[0])).toEqual({ ok: false, refusal: 'invite_invalid' })
     expect(hub.state().credentials).toHaveLength(1)
@@ -243,7 +293,7 @@ describe('redeeming over a connection', () => {
   it('does not answer the link of a deleted share', async () => {
     const row = await invite()
     await hub.change((state, ctx) => deleteShare(state, ctx.now, row.id))
-    await turnedAway(dial(redeemIdentity(row)))
+    await turnedAway(dial(redeemIdentity(row, await newDeviceKey())))
   })
 })
 
@@ -295,7 +345,7 @@ describe('what a consumer can reach', () => {
 
   it('does not learn whether an id exists', async () => {
     const person = await join()
-    const stranger = await newDevice()
+    const stranger = await newDeviceKey()
     const wrongKey = connect({ ...person, device: stranger })
     const unknown = connect({ ...person, id: base64UrlEncode(new Uint8Array(16)), device: stranger })
     for (const client of [wrongKey, unknown]) await turnedAway(client)
@@ -305,7 +355,7 @@ describe('what a consumer can reach', () => {
 
   it('may connect only so many times a minute, and strangers who know the id use up none of them', async () => {
     const person = await join()
-    const stranger = await newDevice()
+    const stranger = await newDeviceKey()
     for (let index = 0; index < 11; index += 1) await turnedAway(connect({ ...person, device: stranger }))
     for (let index = 0; index < 10; index += 1) expect((await ready(person)).welcome.kind).toBe('welcome')
     const late = connect(person)
@@ -317,9 +367,9 @@ describe('what a consumer can reach', () => {
 
   it('may use one link many times a minute, as many people can have it', async () => {
     const row = await invite({ places: 2 })
-    const device = await newDevice()
+    const device = await newDeviceKey()
     for (let index = 0; index < 60; index += 1) expect((await redeem(row, device, 'Ada')).ok).toBe(true)
-    const late = dial(redeemIdentity(row))
+    const late = dial(redeemIdentity(row, await newDeviceKey()))
     await until(() => expect(late.seen.closes).toHaveLength(1))
     expect(late.seen.messages).toEqual([])
   }, 30_000)
@@ -381,7 +431,7 @@ describe('the offer', () => {
     const person = await join()
     await hub.change((state, ctx) => changePerson(state, ctx, person.id, { allowance: 100_000, addForToday: 50_000 }))
     await hub.dispose()
-    store = await ShareStore.open(files)
+    store = await ShareStore.open(files, keys)
     hub = start()
     const client = await ready(person)
     await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
@@ -501,7 +551,7 @@ describe('taking access away', () => {
     await closedWith(client, 'revoked')
     await turnedAway(connect(person))
     if (!made.ok) throw new Error(made.reason)
-    const device = await newDevice()
+    const device = await newDeviceKey()
     expect(await redeem(made.value, device)).toMatchObject({ ok: true, credentialId: person.id })
     expect((await ready({ ...person, device })).welcome.kind).toBe('welcome')
   })
@@ -530,7 +580,7 @@ describe('taking access away', () => {
   it('closes everyone when sharing is turned off, those in their handshake too', async () => {
     const person = await join()
     const client = await ready(person)
-    const redeeming = dial(redeemIdentity(await invite()))
+    const redeeming = dial(redeemIdentity(await invite(), await newDeviceKey()))
     await redeeming.handshake
     hub.dispose()
     for (const one of [client, redeeming]) await until(() => expect(one.seen.closes).toHaveLength(1))
@@ -735,7 +785,7 @@ describe('a direct connection', () => {
   }
   const prove = (link: Link, person: Person) => {
     const channel = openConsumerChannel(link.consumer.surface, {
-      identity: { kind: 'credential', credentialId: base64UrlDecode(person.id)!, deviceKey: person.device.keys.privateKey },
+      identity: { kind: 'credential', credentialId: base64UrlDecode(person.id)!, key: person.device },
       sharerFingerprint: fingerprint,
     })
     channel.handshake.catch(() => undefined)

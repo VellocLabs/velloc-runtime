@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import type { DriverStreamEvent } from '../../../models/drivers/driverTypes'
 import { openDirect, reachDirectly } from '../../../browser/modelShare/direct/directSocket'
-import { createDeviceKeys } from '../../../browser/modelShare/consumer/deviceKeys'
 import { revoke } from '../../../browser/modelShare/sharer/people'
 import { classifyProviderConnectivityIssue, ProviderApiError } from '../../../utils/providerConnectivity'
 import { quiet, until } from '../channel/harness'
@@ -317,12 +316,12 @@ describe('a direct connection that is held', () => {
     await until(() => expect(sharer.hub.connected()).toEqual([]))
     let back = (): void => undefined
     let page = false
-    const { store, entries, keyRecords } = consumer
+    const { store, entries, keys } = consumer
     consumer = {
       ...(await consumerRig(sharer, {
         store,
         entries: () => entries,
-        keys: createDeviceKeys(keyRecords),
+        keys,
         openDirect: () => (page ? reachDirectly(RELAY_BASE, net.open) : null),
         timeouts: { openMs: 1000, pairMs: 1000, replyMs: 1000, keep: { soon: 5, steps: [60_000] } },
         onWayBack: heard => {

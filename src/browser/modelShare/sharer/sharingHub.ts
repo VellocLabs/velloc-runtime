@@ -18,12 +18,13 @@ import { TopicBroker } from '../../runtimeHub/TopicBroker'
 import type { RuntimeContext, TopicProvider } from '../../runtimeHub/types'
 import { wireError } from '../../runtimeProtocol'
 import { createWebSocketTransport, type SocketSurface } from '../../runtimeTransport'
+import type { DeviceKey } from '../../deviceKey/deviceKey'
 import { base64UrlDecode, base64UrlEncode } from '../base64url'
 import { watchRelay } from '../relayBeat'
 import type { DirectConnection } from '../direct/directSocket'
 import { isDescription } from '../direct/peerWire'
 import { MODE_REDEEM, acceptSharerChannel, type ChannelMode, type PeerSecret } from '../channel'
-import { exportPublicKey, importVerifyKey, sha256 } from '../channel/handshake'
+import { sha256 } from '../channel/handshake'
 import {
   CLOSE_SHARE_REFUSED,
   MODEL_SHARE_CAPABILITY,
@@ -97,6 +98,8 @@ export type SharingHubDeps = {
   /** Answers a direct connection somebody asks for; null when this runtime cannot hold one. */
   answerDirect?(offer: string): Pick<DirectConnection, 'socket' | 'description'> | null
   redeemTimeoutMs?: number
+  /** This computer's key did not sign, so somebody could not connect. */
+  onSignFailed?(): void
   /** Something `sharerView` shows may have changed. */
   onChanged?(): void
 }
@@ -277,7 +280,9 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         throw wireError('unknown_route', `modelShare has no action '${request.route.act}'`)
       }
       try {
-        await store.change(state => ({ state: leave(state, nowSeconds(), peer), value: null }))
+        // A connection that was ended for a new place of the same person has no say in that place.
+        const isOn = () => legsOf(peer).some(leg => leg.handle.info()?.connectionId === request.conn.connectionId)
+        await store.change(state => ({ state: isOn() ? leave(state, nowSeconds(), peer) : state, value: null }))
       } finally {
         // After the answer, which goes out as soon as this handler is done.
         setTimeout(() => legsOf(peer).forEach(leg => leg.socket.close(CLOSE_NORMAL)), 0)
@@ -339,7 +344,6 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     changed()
   }
 
-  let fingerprint: Promise<string> | undefined
   const providerAnswered = (provider: RefusingProvider, refused: boolean): void => {
     if (refusing.has(provider.id) === refused) return
     if (refused) refusing.set(provider.id, provider)
@@ -352,7 +356,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     credential: credentialOf,
     apply: step => store.change(state => ({ state: step(state), value: undefined })),
     keep: step => store.keep(step),
-    fingerprint: () => (fingerprint ??= exportPublicKey(store.longTermKey.publicKey).then(sha256).then(base64UrlEncode)),
+    fingerprint: store.key.fingerprint,
     models: deps.models,
     send: deps.send,
     record: deps.record,
@@ -445,19 +449,23 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     return false
   }
 
-  /** `code`: the redeem code that was proven. */
-  const redeemOn = (socket: SocketSurface, inviteId: string, code: string | null): void => {
+  /** `code` and `deviceKey`: the redeem code and the key that were proven. */
+  const redeemOn = (socket: SocketSurface, inviteId: string, code: string | null, deviceKey: string): void => {
     const timer = setTimeout(() => socket.close(CLOSE_NORMAL), deps.redeemTimeoutMs ?? REDEEM_TIMEOUT_MS)
     const redeem = async (data: unknown): Promise<RedeemReply> => {
       const request = readRedeemRequest(data)
-      if (!request) return { ok: false, refusal: 'invite_invalid' }
-      const isKey = await importVerifyKey(base64UrlDecode(request.deviceKey)!).then(() => true, () => false)
-      if (!isKey || disposed) return { ok: false, refusal: 'invite_invalid' }
+      if (!request || disposed) return { ok: false, refusal: 'invite_invalid' }
+      // Who redeems again holds no place on their side: a "leave" still under way on an old connection must not end this one.
+      for (const leg of Array.from(legs)) {
+        if (leg.deviceKey !== deviceKey || credentialOf(leg.id)?.inviteId !== inviteId) continue
+        legs.delete(leg)
+        leg.socket.close(CLOSE_NORMAL)
+      }
       const redeemed = await store.change(state => {
         // The link may have been replaced since.
         const isCurrent = state.invites.some(invite => invite.id === inviteId && invite.redeemCode === code)
         return isCurrent
-          ? redeemPlace(state, context(), inviteId, request)
+          ? redeemPlace(state, context(), inviteId, deviceKey, request)
           : { state, value: { ok: false as const, refusal: 'invite_invalid' as const } }
       })
       if (!redeemed.ok) return redeemed
@@ -483,7 +491,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     socket.addEventListener('close', () => clearTimeout(timer))
   }
 
-  const serve = (socket: SocketSurface, id: string, provenKey: string | null, way: LegWay): void => {
+  const serve = (socket: SocketSurface, id: string, provenKey: string, way: LegWay): void => {
     const credential = credentialOf(id)
     // The state may have changed while the handshake ran.
     if (!credential || credential.deviceKey === null || credential.deviceKey !== provenKey) {
@@ -512,17 +520,24 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     })
   }
 
+  const key: DeviceKey = {
+    ...store.key,
+    sign: (purpose, message) => store.key.sign(purpose, message).catch((error: unknown) => {
+      log(`[modelShare] this computer's key did not sign: ${String(error)}`)
+      deps.onSignFailed?.()
+      throw error
+    }),
+  }
+
   /** `only`: the person a direct connection was made for; nobody else is let in on it. */
   const acceptLeg = (under: SocketSurface, only?: string): void => {
     if (disposed) {
       under.close(CLOSE_NORMAL)
       return
     }
-    /** The device key the proof was checked against. */
-    let checkedKey: string | null = null
-    /** The same of an invite's code. */
+    /** The redeem code the proof was checked against. */
     let checkedCode: string | null = null
-    const lookup = async (mode: ChannelMode, rawId: Uint8Array): Promise<PeerSecret | null> => {
+    const lookup = (mode: ChannelMode, rawId: Uint8Array): PeerSecret | null => {
       const id = base64UrlEncode(rawId)
       const now = nowSeconds()
       if (only !== undefined && (mode === MODE_REDEEM || id !== only)) return null
@@ -534,10 +549,9 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       }
       const credential = credentialOf(id)
       if (!credential || !isAnswered(credential, now)) return null
-      checkedKey = credential.deviceKey
-      return { kind: 'deviceKey', publicKey: await importVerifyKey(base64UrlDecode(checkedKey!)!) }
+      return { kind: 'deviceKey', publicKey: base64UrlDecode(credential.deviceKey!)! }
     }
-    const { socket, handshake } = acceptSharerChannel(under, { longTermKey: store.longTermKey, lookup })
+    const { socket, handshake } = acceptSharerChannel(under, { key, lookup })
     sockets.add(socket)
     socket.addEventListener('close', () => sockets.delete(socket))
     if (only === undefined) {
@@ -553,8 +567,9 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         const id = base64UrlEncode(peer.id)
         const isInvite = peer.mode === MODE_REDEEM
         if (tooMany(id, CONNECTIONS_PER_MINUTE[isInvite ? 'invite' : 'credential'])) return socket.close(CLOSE_NORMAL)
-        if (isInvite) redeemOn(socket, id, checkedCode)
-        else serve(socket, id, checkedKey, only === undefined ? 'relay' : 'direct')
+        const deviceKey = base64UrlEncode(peer.publicKey)
+        if (isInvite) redeemOn(socket, id, checkedCode, deviceKey)
+        else serve(socket, id, deviceKey, only === undefined ? 'relay' : 'direct')
       },
       () => undefined,
     )

@@ -2,12 +2,13 @@
  * Contract: the one sentence that says how sharing stands, most pressing first
  * (F-47). The screen's status line and the top bar's button both show it.
  */
-import type { ModelSharingState } from '../../modelShare/modelSharingState'
+import type { ModelSharingState, SharingProblem } from '../../modelShare/modelSharingState'
 import type { SharerAttention } from '../../modelShare/sharer/sharerView'
+import type { MessageKey } from '../i18n/messages/en'
 import type { TranslateFn } from '../i18n/translate'
 
 export type SharingStatusKind =
-  | 'unreadable' | 'off' | 'failed' | 'starting' | 'relay' | 'limit' | 'provider' | 'serving' | 'noShares' | 'allPaused' | 'idle'
+  | 'problem' | 'off' | 'failed' | 'starting' | 'relay' | 'limit' | 'provider' | 'serving' | 'noShares' | 'allPaused' | 'idle'
 
 export type SharingStatus = {
   kind: SharingStatusKind
@@ -20,14 +21,22 @@ export type SharingStatus = {
 }
 
 const TONES: Record<SharingStatusKind, SharingStatus['tone']> = {
-  unreadable: 'error', off: 'quiet', failed: 'error', starting: 'quiet', relay: 'error', limit: 'warning',
+  problem: 'error', off: 'quiet', failed: 'error', starting: 'quiet', relay: 'error', limit: 'warning',
   provider: 'on', serving: 'on', noShares: 'on', allPaused: 'quiet', idle: 'on',
+}
+
+const PROBLEM_TEXTS: Record<SharingProblem, MessageKey> = {
+  state_unreadable: 'modelSharing.statusUnreadable',
+  other_key: 'modelSharing.statusOtherKey',
+  key_unreadable: 'modelSharing.statusKeyUnreadable',
+  key_locked: 'modelSharing.statusKeyLocked',
+  client_outdated: 'modelSharing.statusClientOutdated',
 }
 
 export function sharingStatus(state: ModelSharingState, t: TranslateFn): SharingStatus {
   const said = (kind: SharingStatusKind, text: string, about = ''): SharingStatus => ({ kind, tone: TONES[kind], text, spoken: `${kind}:${about}` })
   const { sharing } = state
-  if (state.unreadable) return said('unreadable', t('modelSharing.statusUnreadable'))
+  if (state.problem) return said('problem', t(PROBLEM_TEXTS[state.problem]), state.problem)
   if (!state.on) return said('off', t('modelSharing.statusOffKept'))
   if (state.phase === 'failed') return said('failed', t('modelSharing.statusFailed'))
   if (state.phase !== 'running' || !sharing) return said('starting', t('modelSharing.statusStarting'))

@@ -4,6 +4,7 @@ import type { SharedModelExchange } from '../../../models/drivers/sharedModelStr
 import type { DriverStreamEvent } from '../../../models/drivers/driverTypes'
 import { failureEvent, type SharedFailure } from '../../../browser/modelShare/consumer/failures'
 import { RELAY_BEAT_MS } from '../../../browser/modelShare/relayBeat'
+import { KEY_FAILURES } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import { SHARE_REFUSALS, SHARE_STREAM_FAILURES } from '../../../browser/modelShare/wire'
 import { TopicBroker } from '../../../browser/runtimeHub/TopicBroker'
 import { revoke } from '../../../browser/modelShare/sharer/people'
@@ -523,7 +524,7 @@ it('keeps the connection of other conversations when a cancel is not answered in
 
 describe('every way a request can fail', () => {
   const failures = [
-    ...SHARE_REFUSALS, ...SHARE_STREAM_FAILURES, 'relay_unreachable', 'sharer_offline', 'version_mismatch', 'direct_lost',
+    ...SHARE_REFUSALS, ...SHARE_STREAM_FAILURES, 'relay_unreachable', 'sharer_offline', 'version_mismatch', 'direct_lost', ...KEY_FAILURES,
   ] as SharedFailure[]
   const issueOf = (failure: SharedFailure) => {
     const { message, httpStatus, verdict } = failureEvent(failure, { sharer: 'Sam_429 quota exceeded', offer: null })

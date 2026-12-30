@@ -33,7 +33,8 @@ export type SharingActionPorts = {
   offered(share: string): readonly ModelShareOfferRow[]
   /** Reads the shared models' facts again after one was changed. */
   refresh(): Promise<void>
-  longTermPublic: CryptoKey
+  /** Of this sharer's key, base64url. */
+  fingerprint: string
   /** Puts text on the computer's clipboard; false when that could not be done. */
   copy(text: string): Promise<boolean>
   /** Dials the relay again now. */
@@ -94,14 +95,13 @@ export async function inviteLinks(
   invite: ShareInvite,
   models: readonly ModelShareOfferRow[],
   asks: readonly ShareAsk[],
-  longTermPublic: CryptoKey,
+  fingerprint: string,
 ): Promise<InviteLinks> {
-  const publicKey = new Uint8Array(await crypto.subtle.exportKey('raw', longTermPublic))
   return writeInvite({
     room: await sha256(base64UrlDecode(state.hostToken)!),
     inviteId: base64UrlDecode(invite.id)!,
     knock: base64UrlDecode(invite.knock)!,
-    sharerFingerprint: await sha256(publicKey),
+    sharerFingerprint: base64UrlDecode(fingerprint)!,
     redeemCode: base64UrlDecode(invite.redeemCode)!,
     snapshot: {
       sharerName: state.sharerName,
@@ -148,7 +148,7 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
       ok: true,
       inviteId: invite.id,
       useBy: invite.useBy,
-      ...(await inviteLinks(state, own === null ? invite : { ...invite, dailyAllowance: own }, ports.offered(share), shareOf(state, share)?.asks ?? [], ports.longTermPublic)),
+      ...(await inviteLinks(state, own === null ? invite : { ...invite, dailyAllowance: own }, ports.offered(share), shareOf(state, share)?.asks ?? [], ports.fingerprint)),
     }
   }
   const seconds = (): number => Math.floor(ports.now() / 1000)

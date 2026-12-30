@@ -2,10 +2,11 @@
  * Contract: redeems one place of an invite over a connection of its own
  * (F-47): one request, one reply, and the connection is over. Rejects with a
  * `LinkError` when no reply came. The place may have been taken then; asking
- * again with the same device key lands on it and takes no other.
+ * again with the same key lands on it and takes no other.
  */
 import type { SocketSurface } from '../../runtimeTransport'
 import { base64UrlDecode } from '../base64url'
+import type { DeviceKey } from '../../deviceKey/deviceKey'
 import { ChannelFailure, openConsumerChannel } from '../channel'
 import { readRedeemReply, type RedeemReply, type RedeemRequest } from '../wire'
 import { LinkError, failureOfClose } from './relayDial'
@@ -14,6 +15,8 @@ import { LinkError, failureOfClose } from './relayDial'
 const REPLY_TIMEOUT_MS = 20_000
 
 export type RedeemOptions = {
+  /** The place becomes this computer's. */
+  key: DeviceKey
   inviteId: string
   redeemCode: string
   sharerFingerprint: string
@@ -25,6 +28,7 @@ export async function redeemOver(under: SocketSurface, options: RedeemOptions): 
   const { socket, handshake } = openConsumerChannel(under, {
     identity: {
       kind: 'redeem',
+      key: options.key,
       inviteId: base64UrlDecode(options.inviteId)!,
       redeemCode: base64UrlDecode(options.redeemCode)!,
     },

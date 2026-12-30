@@ -12,7 +12,7 @@ import { SettingsBridgeContext, type NexusSettingsBridge } from '../../../browse
 import { AddSharedProvider } from '../../../browser/webview/sharedProviders/AddSharedProvider'
 import { SharedProviderPage } from '../../../browser/webview/sharedProviders/SharedProviderPage'
 import { createTranslate } from '../../../browser/webview/i18n/translate'
-import { endsSoon, mayWorkLater } from '../../../browser/webview/sharedProviders/sharedTexts'
+import { endsSoon, mayWorkLater, rowStatus } from '../../../browser/webview/sharedProviders/sharedTexts'
 import { SharedOfflineMark, SharedRowFacts, SharedRowStatus } from '../../../browser/webview/sharedProviders/SharedRow'
 import { DAY, DOLLAR, NOW, SHARED_ID, fakeConnection, sharedProvider, show, type FakeConnection } from './rig'
 
@@ -39,6 +39,10 @@ const problem = () => screen.queryByTestId('shared-invite-problem')?.textContent
 
 it('lets an invite be tried again once the other side may have changed', () => {
   expect((['version_mismatch', 'sharer_offline', 'other_sharer'] as const).map(refusal => mayWorkLater(refusal))).toEqual([true, true, false])
+})
+
+it('keeps an invite that this computer may accept after an update or once its key opens', () => {
+  expect((['client_outdated', 'key_locked', 'key_unreadable', 'key_replaced'] as const).map(refusal => mayWorkLater(refusal))).toEqual([true, true, false, false])
 })
 
 describe('adding what somebody shares', () => {
@@ -102,7 +106,8 @@ describe('adding what somebody shares', () => {
     await press('shared-trust-open')
     const minutes = Math.ceil(REQUEST_BASES_LIMITS.idleMs / 60_000)
     expect(privacy.textContent).toContain(`about ${minutes} minutes at most`)
-    expect(privacy.querySelectorAll('li')).toHaveLength(5)
+    expect(privacy.querySelectorAll('li')).toHaveLength(6)
+    expect(privacy.textContent).toContain('uses the same key with everyone who shares models with you')
     expect(field('shared-add-confirm').getAttribute('aria-describedby')).toBe(screen.getByTestId('shared-add-missing').id)
     expect(field('shared-add-confirm').disabled).toBe(true)
     await act(async () => { fireEvent.submit(screen.getByTestId('shared-add-confirm').closest('form')!) })
@@ -318,6 +323,10 @@ describe('the page of a shared provider', () => {
     [{ status: 'waiting', redeemBy: NOW + DAY, allowance: null, models: [], checkedAt: null }, 'Waiting for Sam.', false],
     [{ status: 'relay_unreachable' }, "Can't reach the relay.", false],
     [{ status: 'version_mismatch' }, 'is a different version.', false],
+    [{ status: 'client_outdated' }, 'need a newer version', false],
+    [{ status: 'key_locked' }, "can't use its key right now", false],
+    [{ status: 'key_unreadable' }, 'can no longer be opened', false],
+    [{ status: 'key_replaced' }, 'your place with Sam is gone', true],
     [{ status: 'ended' }, 'Sharing ended', false],
     [{ status: 'stopped' }, 'Sam stopped sharing with you.', true],
     [{ status: 'invite_used' }, 'This invite was already used.', true],
@@ -328,6 +337,10 @@ describe('the page of a shared provider', () => {
     await open(sharedProvider(patch))
     expect(state()).toContain(said)
     expect(screen.getByTestId('shared-state').contains(screen.getByTestId('shared-replace'))).toBe(replace)
+  })
+
+  it.each(['client_outdated', 'key_locked', 'key_unreadable', 'key_replaced'] as const)('does not say in the list that the sharing ended with %s', status => {
+    expect(rowStatus(sharedProvider({ status }), { t: createTranslate('en'), locale: 'en', now: NOW })).toEqual({ tone: 'warn', text: 'Not usable now' })
   })
 
   it('counts the days to the end by the calendar', () => {

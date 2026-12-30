@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest'
+
+import type { BrowserBridgeTransport } from '../../browser/bridge/browserBridgeProtocol'
+import { hostDeviceKeys, isSignedWith, signedMessage, type DeviceKey, type DeviceKeyHost } from '../../browser/deviceKey/deviceKey'
+import { base64UrlDecode, base64UrlEncode } from '../../browser/modelShare/base64url'
+import { newDeviceKey } from './memoryKeys'
+
+const nameOf = ({ fingerprint, publicText }: DeviceKey) => ({ keyId: fingerprint, algorithm: 'ES256', publicKey: publicText })
+
+type State = 'none' | 'ready' | 'locked' | 'unreadable'
+const ACTIONS = ['get', 'create', 'sign', 'replace'].map(action => `deviceKey.${action}`)
+
+/** A client that keeps one key, and signs as the real one does. */
+async function client(state: State, primitives: readonly string[] = ACTIONS) {
+  const [first, second] = [await newDeviceKey(), await newDeviceKey()]
+  const calls: Array<{ action: string; payload: unknown }> = []
+  const at = { state, key: first, algorithm: 'ES256', fails: null as string | null }
+  const answer = async (action: string, payload: Record<string, unknown>): Promise<unknown> => {
+    switch (action) {
+      case 'get':
+        return at.state === 'none' ? { state: 'none' } : { state: at.state, ...nameOf(at.key), algorithm: at.algorithm, protection: 'system' }
+      case 'sign':
+        return { signature: base64UrlEncode(await at.key.sign(payload.purpose as 'share-bill-v2', base64UrlDecode(payload.message as string)!)) }
+      case 'replace':
+        at.key = second
+      // falls through
+      default:
+        at.state = 'ready'
+        return { ...nameOf(at.key), protection: 'system' }
+    }
+  }
+  const transport = {
+    request: async (envelope: { route: { capability: string; action: string }; payload: Record<string, unknown> }) => {
+      const { action } = envelope.route
+      calls.push({ action, payload: envelope.payload })
+      if (at.fails) return { ok: false, error: { code: at.fails, message: 'x' } }
+      return { ok: true, result: await answer(action, envelope.payload) }
+    },
+  } as unknown as BrowserBridgeTransport
+  const host: DeviceKeyHost = {
+    transport: () => transport,
+    manifest: () => ({ capabilities: primitives.length > 0 ? ['deviceKey'] : [], primitives: [...primitives] }) as never,
+    createRequestId: () => 'r',
+  }
+  return { at, first, second, calls, keys: hostDeviceKeys(() => host) }
+}
+const actions = (calls: Array<{ action: string }>): string[] => calls.map(({ action }) => action)
+
+describe('this computer\u2019s key', () => {
+  it('is none until one is wanted, and then the same', async () => {
+    const { keys, first, calls } = await client('none')
+    expect(await keys.current()).toBeNull()
+    expect(actions(calls)).toEqual(['get'])
+    expect((await keys.obtain()).publicText).toBe(first.publicText)
+    expect(await keys.obtain()).toMatchObject({ publicText: first.publicText, fingerprint: first.fingerprint })
+    expect(actions(calls).filter(action => action === 'create')).toHaveLength(1)
+  })
+
+  it('signs for one purpose, over the message as it is', async () => {
+    const { keys, first, calls } = await client('ready')
+    const message = new TextEncoder().encode('what is said')
+    const signature = await (await keys.obtain()).sign('share-bill-v2', message)
+    expect(calls.at(-1)).toMatchObject({
+      action: 'sign', payload: { keyId: first.fingerprint, purpose: 'share-bill-v2', message: base64UrlEncode(message) },
+    })
+    expect(await isSignedWith(first.publicKey, 'share-bill-v2', signature, message)).toBe(true)
+    expect(await isSignedWith(first.publicKey, 'share-bill-trial-v2', signature, message)).toBe(false)
+    expect(await isSignedWith((await newDeviceKey()).publicKey, 'share-bill-v2', signature, message)).toBe(false)
+    expect(await isSignedWith(new Uint8Array(65), 'share-bill-v2', signature, message)).toBe(false)
+  })
+
+  it('puts what it is for before what it signs', () => {
+    const [bill, trial] = (['share-bill-v2', 'share-bill-trial-v2'] as const).map(purpose =>
+      new TextDecoder().decode(signedMessage(purpose, new TextEncoder().encode('m'))))
+    expect([bill, trial]).toEqual(['velloc-share-bill-v2\nm', 'velloc-share-bill-trial-v2\nm'])
+  })
+
+  it('of an algorithm that is not known here is not used', async () => {
+    const { keys, at } = await client('ready')
+    at.algorithm = 'ML-DSA-44'
+    await expect(keys.obtain()).rejects.toMatchObject({ code: 'key_unavailable' })
+  })
+
+  it.each([['locked', 'key_locked'], ['unreadable', 'key_unreadable']] as const)('that is %s is not replaced by asking for it', async (state, code) => {
+    const { keys, calls } = await client(state)
+    await expect(keys.current()).rejects.toMatchObject({ code })
+    await expect(keys.obtain()).rejects.toMatchObject({ code })
+    expect(actions(calls)).toEqual(['get', 'get'])
+  })
+
+  it('is another one only by renewing one that cannot be opened', async () => {
+    const broken = await client('unreadable')
+    expect((await broken.keys.renew()).publicText).toBe(broken.second.publicText)
+    expect(broken.calls.at(-1)).toMatchObject({ action: 'replace', payload: { keyId: broken.first.fingerprint } })
+    const whole = await client('ready')
+    expect((await whole.keys.renew()).publicText).toBe(whole.first.publicText)
+    expect(actions(whole.calls)).not.toContain('replace')
+  })
+
+  it('needs a client that keeps one, and never becomes a key of the page', async () => {
+    const { keys, calls } = await client('ready', [])
+    await expect(keys.obtain()).rejects.toMatchObject({ code: 'client_outdated' })
+    expect(calls).toEqual([])
+  })
+
+  it.each([
+    ['LOCKED_KEY', 'key_locked'], ['UNREADABLE_KEY', 'key_unreadable'],
+    ['SECRET_STORE_UNAVAILABLE', 'key_unavailable'], ['OTHER_KEY', 'key_unavailable'],
+  ])('reads the client\u2019s %s as %s', async (fails, code) => {
+    const { keys, at } = await client('ready')
+    at.fails = fails
+    await expect(keys.current()).rejects.toMatchObject({ code })
+  })
+
+  it('says nothing for good while the client is not there', async () => {
+    await expect(hostDeviceKeys(() => null).current()).rejects.toMatchObject({ code: 'key_unavailable' })
+  })
+})

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { BrowserBridgeTransport } from '../../../browser/bridge/browserBridgeProtocol'
 import { startConsumerHalf } from '../../../browser/modelShare/consumer/consumerHalf'
-import { createDeviceKeys, memoryDeviceKeyRecords } from '../../../browser/modelShare/consumer/deviceKeys'
 import type { AddOutcome } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import type { SharedProvidersHalf } from '../../../browser/modelShare/sharedProvidersGate'
 import { getProviderDefinition } from '../../../config/nexusModelConfig/providers'
@@ -19,6 +18,7 @@ import { classifyEndpoint } from '../../../models/endpoints/endpointTrust'
 import { runtimePeerInstances } from '../../../mods/provider/nouns/providerPeersNoun'
 import { normalizeSettings } from '../../../settings/settingsNormalize'
 import { resolveProviderTrust } from '../../../settings/providerTrust'
+import { memoryDeviceKeys } from '../../deviceKey/memoryKeys'
 import { until } from '../channel/harness'
 import { memoryFiles, setPaused, textDelta, usageDelta, type MemoryFiles } from '../sharer/fixtures'
 import { MODEL_ROW, RELAY_BASE, sharerRig, type SharerRig } from './rig'
@@ -26,7 +26,7 @@ import { MODEL_ROW, RELAY_BASE, sharerRig, type SharerRig } from './rig'
 let sharer: SharerRig
 let half: SharedProvidersHalf
 let files: MemoryFiles
-const keys = createDeviceKeys(memoryDeviceKeyRecords())
+const keys = memoryDeviceKeys()
 const publish = vi.fn()
 
 const start = () =>
@@ -34,7 +34,6 @@ const start = () =>
     relay: { base: RELAY_BASE, createSocket: url => sharer.relay.createSocket(url) },
     publish,
     files,
-    sharerFiles: { read: async () => null },
     keys,
     now: () => sharer.clock.ms,
   })

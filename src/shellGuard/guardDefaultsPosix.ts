@@ -240,6 +240,7 @@ const NEVER_BELOW_HOME = [
   '.android/adbkey', '.android/adbkey.pub', '.android/debug.keystore', '.terraformrc', '.terraform.d/credentials.tfrc.json',
   '.config/composer/auth.json', '.config/composer/config.json', '.config/gcloud/credentials.db', '.config/gh', '.bazelrc',
   '.local/share/keyrings', '.pki', '.mozilla', '.config/chromium', '.config/google-chrome', '.velloc/settings.json',
+  '.config/velloc/custom_browser/device_key.json', '.config/velloc/Local State',
   // Read by a shell when it starts.
   '.bashrc', '.bash_profile', '.bash_login', '.bash_logout', '.bash_aliases', '.profile', '.zshrc', '.zshenv', '.zprofile',
   '.zlogin', '.config/fish', '.config/environment.d', '.pam_environment', '.xprofile', '.xsessionrc', '.nvm/nvm.sh',

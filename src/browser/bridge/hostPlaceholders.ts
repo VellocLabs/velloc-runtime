@@ -7,6 +7,9 @@
  */
 const HOST_PLACEHOLDERS = ['{{secret:', '{{oauth:'] as const
 
+/** True when `value` names a secret of the account, which only the runtime's own requests to the account service may. */
+export const holdsAccountPlaceholder = (value: string): boolean => value.includes('{{secret:account:')
+
 /** True when `value` carries a host placeholder. */
 export function holdsHostPlaceholder(value: string): boolean {
   return HOST_PLACEHOLDERS.some(mark => value.includes(mark))

@@ -74,6 +74,11 @@ describe('mcpAuth capability', () => {
     expect(isMcpAuthSignInPayload({ url: URL_, clientSecret: 's' })).toBe(false)
     expect(isMcpAuthSignInPayload({ url: 42 })).toBe(false)
     expect(isMcpAuthSignInPayload({ url: URL_, extra: 1 })).toBe(false)
+    for (const mark of ['{{secret:account:refresh}}', '{{secret:mcp:other/header/authorization}}', '{{oauth:access_token}}']) {
+      expect(isMcpAuthSignInPayload({ url: `${URL_}?t=${mark}` })).toBe(false)
+      expect(isMcpAuthSignInPayload({ url: URL_, clientId: mark })).toBe(false)
+      expect(isMcpAuthSignInPayload({ url: URL_, clientId: 'id', clientSecret: `x${mark}` })).toBe(false)
+    }
     expect(isMcpAuthSignInPayload({ url: 'x'.repeat(5000) })).toBe(false)
     expect(isMcpAuthSignInPayload({ url: URL_, windowTitle: 'Sign in to notion' })).toBe(true)
     expect(isMcpAuthSignInPayload({ url: URL_, windowTitle: '' })).toBe(false)

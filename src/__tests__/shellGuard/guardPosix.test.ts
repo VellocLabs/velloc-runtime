@@ -146,7 +146,7 @@ describe('the folder an ask offers', () => {
 
   it('is left out when it is too wide', () => {
     for (const folder of ['/home/max', '/home', '/srv', '/mnt/d', '/media/max/usb', '/usr/share/x', '/etc', '/home/other', '/home/max/.config',
-      '/home/max/.local/share', '/home/max/.ssh', '/home/max/.local/bin', '/home/max//.ssh', '/srv/./a', 'rel']) {
+      '/home/max/.local/share', '/home/max/.ssh', '/home/max/.local/bin', '/home/max//.ssh', '/home/max/.config/velloc', '/home/max/.config/velloc/custom_browser', '/srv/./a', 'rel']) {
       expect(isGuardFolderTooWide(folder, LINUX), folder).toBe(true)
     }
     for (const folder of ['/srv/app', '/home/max/work', '/mnt/d/work', '/home/max/.config/myapp', '/opt/app']) {

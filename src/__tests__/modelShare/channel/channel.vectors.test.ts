@@ -4,64 +4,90 @@ import { inflateRaw } from '../../../browser/modelShare/channel/compression'
 import {
   decodeClientFinish,
   decodeClientHello,
+  decodeConsumerProof,
   decodeServerHello,
+  decodeSharerProof,
+  deriveHandshakeKeys,
   deriveRecordKeys,
   encodeClientFinish,
   encodeClientHello,
-  importVerifyKey,
-  redeemProof,
+  encodeConsumerProof,
+  encodeServerHelloOpen,
+  encodeSharerProof,
+  openPart,
+  proveCode,
+  provesCode,
+  sealPart,
   sha256,
   sharedSecret,
   transcriptHash,
-  verifyTranscript,
 } from '../../../browser/modelShare/channel/handshake'
+import { isSignedWith } from '../../../browser/deviceKey/deviceKey'
 import { FLAG_COMPRESSED, createRecordOpener, createRecordSealer } from '../../../browser/modelShare/channel/records'
+import { concatBytes } from '../../../browser/modelShare/bytes'
 import { ephemeralFromVectors, hexBytes, scriptedConsumer, until, vectors } from './harness'
 
-const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' } as const
+const sharerPublic = hexBytes(vectors.sharerKey.publicRaw)
+const consumerPublic = hexBytes(vectors.consumerKey.publicRaw)
 
 describe('channel vectors: the handshake', () => {
   it.each(vectors.handshakes.map(handshake => [handshake.mode, handshake] as const))('mode %s', async (_mode, recorded) => {
     const helloBytes = hexBytes(recorded.clientHello)
-    const answerBytes = hexBytes(recorded.serverHello)
-
-    const hello = decodeClientHello(helloBytes)
+    const hello = decodeClientHello(helloBytes)!
     expect(hello).toEqual({
       mode: recorded.mode,
       id: hexBytes(recorded.id),
       ephemeralPublic: new Uint8Array(await crypto.subtle.exportKey('raw', (await ephemeralFromVectors('consumerEphemeral')).publicKey)),
       nonce: hexBytes(vectors.consumerNonce),
     })
-    expect(encodeClientHello(hello!)).toEqual(helloBytes)
+    expect(encodeClientHello(hello)).toEqual(helloBytes)
 
+    const answerBytes = hexBytes(recorded.serverHello)
     const answer = decodeServerHello(answerBytes)!
-    expect(answer.longTermPublic).toEqual(hexBytes(vectors.sharerLongTerm.publicRaw))
     expect(answer.nonce).toEqual(hexBytes(vectors.sharerNonce))
-    expect(await sha256(answer.longTermPublic)).toEqual(hexBytes(vectors.sharerLongTerm.fingerprint))
+    expect(concatBytes(encodeServerHelloOpen(answer.ephemeralPublic, answer.nonce), answer.sealed)).toEqual(answerBytes)
 
-    const signed = await transcriptHash(helloBytes, answer.unsigned)
+    const secret = await sharedSecret((await ephemeralFromVectors('consumerEphemeral')).privateKey, answer.ephemeralPublic)
+    expect(secret).toEqual(hexBytes(recorded.sharedSecret))
+    expect(await sharedSecret((await ephemeralFromVectors('sharerEphemeral')).privateKey, hello.ephemeralPublic)).toEqual(secret)
+
+    const before = await transcriptHash(helloBytes, answer.open)
+    expect(before).toEqual(hexBytes(recorded.t0))
+    const sealing = await deriveHandshakeKeys(secret, before, hexBytes(vectors.sharerKey.fingerprint))
+    expect(sealing).toEqual({
+      consumerToSharer: hexBytes(recorded.handshakeKeyConsumerToSharer),
+      sharerToConsumer: hexBytes(recorded.handshakeKeySharerToConsumer),
+    })
+
+    const sharerProof = { publicKey: sharerPublic, signature: hexBytes(recorded.sharerSignature) }
+    expect(decodeSharerProof((await openPart(sealing.sharerToConsumer, answer.sealed))!)).toEqual(sharerProof)
+    expect(await sealPart(sealing.sharerToConsumer, encodeSharerProof(sharerProof))).toEqual(answer.sealed)
+    expect(await sha256(sharerPublic)).toEqual(hexBytes(vectors.sharerKey.fingerprint))
+    const signed = await transcriptHash(helloBytes, answer.open, sharerPublic)
     expect(signed).toEqual(hexBytes(recorded.t1))
-    expect(await verifyTranscript(await importVerifyKey(answer.longTermPublic), answer.signature, signed)).toBe(true)
+    expect(await isSignedWith(sharerPublic, 'share-sharer-v2', sharerProof.signature, signed)).toBe(true)
 
-    const transcript = await transcriptHash(helloBytes, answerBytes)
+    const transcript = await transcriptHash(helloBytes, answer.open, sharerPublic, sharerProof.signature)
     expect(transcript).toEqual(hexBytes(recorded.t2))
-
-    const consumerSide = await sharedSecret((await ephemeralFromVectors('consumerEphemeral')).privateKey, answer.ephemeralPublic)
-    const sharerSide = await sharedSecret((await ephemeralFromVectors('sharerEphemeral')).privateKey, hello!.ephemeralPublic)
-    expect(consumerSide).toEqual(hexBytes(recorded.sharedSecret))
-    expect(sharerSide).toEqual(consumerSide)
-    expect(await deriveRecordKeys(consumerSide, transcript)).toEqual({
+    expect(await deriveRecordKeys(secret, transcript)).toEqual({
       consumerToSharer: hexBytes(recorded.keyConsumerToSharer),
       sharerToConsumer: hexBytes(recorded.keySharerToConsumer),
     })
 
-    const proof = decodeClientFinish(hexBytes(recorded.clientFinish), recorded.mode)!
-    if (recorded.mode === 1) {
-      const made = await redeemProof(hexBytes(vectors.redeemCode), transcript)
-      expect(encodeClientFinish(made)).toEqual(hexBytes(recorded.clientFinish))
-    } else {
-      const deviceKey = await crypto.subtle.importKey('jwk', vectors.deviceKey.publicJwk, ECDSA, false, ['verify'])
-      expect(await verifyTranscript(deviceKey, proof, transcript)).toBe(true)
+    const own = await transcriptHash(transcript, consumerPublic)
+    expect(own).toEqual(hexBytes(recorded.t3))
+    const finish = hexBytes(recorded.clientFinish)
+    const sealed = decodeClientFinish(finish, recorded.mode)!
+    expect(encodeClientFinish(sealed)).toEqual(finish)
+    const proof = decodeConsumerProof((await openPart(sealing.consumerToSharer, sealed))!, recorded.mode)!
+    expect(await sealPart(sealing.consumerToSharer, encodeConsumerProof(proof))).toEqual(sealed)
+    expect(proof.signature).toEqual(hexBytes(recorded.consumerSignature))
+    expect(await isSignedWith(consumerPublic, 'share-consumer-v2', proof.signature, own)).toBe(true)
+    if (proof.mode === 1) {
+      const code = hexBytes(vectors.redeemCode)
+      expect(proof.publicKey).toEqual(consumerPublic)
+      expect(proof.codeProof).toEqual(await proveCode(code, own))
+      expect(await provesCode(code, proof.codeProof, own)).toBe(true)
     }
   })
 })

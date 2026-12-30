@@ -21,6 +21,7 @@ import type { ModelShareChunk, ModelShareReplyPart, ModelShareStreamStartReply }
 import { routeTermsOf } from '../../../models/drivers/routeTerms'
 import { isExemptFromMasking } from '../../../models/masking/maskingExemption'
 import type { RequestLogRow } from '../../../models/usage/requestLogStore'
+import { newDeviceKey } from '../../deviceKey/memoryKeys'
 import { quiet, until } from '../channel/harness'
 
 const FAST: ShareRequestLimits = { ...SHARE_REQUEST_LIMITS, waitMs: 60, gatherMs: 5 }
@@ -66,7 +67,7 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
       await made.saved
     },
     keep: async step => { made.state = step(made.state) },
-    fingerprint: async () => mint(32),
+    fingerprint: mint(32),
     models: { ...models(facts(options.model)), ...options.source },
     send: () => (made.away ? null : provider.via),
     record: row => made.rows.push(row),
@@ -721,8 +722,7 @@ describe('a signature that comes by itself', () => {
       await expect(world.requests.sign(world.ada, odd)).rejects.toMatchObject({ code: 'bad_payload' })
     }
     const { created } = world.state.credentials[0]!.ledger!
-    const { privateKey } = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
-    const forged = await signBill(privateKey, { consumer: mint(65), sharer: mint(32) }, created, { seq: 1, micros: 1 }, NOW)
+    const forged = await signBill(await newDeviceKey(), { consumer: mint(65), sharer: mint(32), place: world.ada.credentialId }, created, { seq: 1, micros: 1 }, NOW)
     expect(await world.requests.sign(world.ada, { signed: forged })).toBeNull()
     expect(world.state.credentials[0]!.ledger).toMatchObject({ signed: null, lines: [{ seq: 1 }] })
   })

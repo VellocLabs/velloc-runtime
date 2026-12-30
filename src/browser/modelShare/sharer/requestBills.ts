@@ -32,7 +32,7 @@ export function createRequestBills(
 
   const check = async (credentialId: string, bill: SignedBill): Promise<void> => {
     const consumer = ports.credential(credentialId)?.deviceKey
-    if (!consumer || !(await isSignedBy({ consumer, sharer: await ports.fingerprint() }, bill, enforced))) return
+    if (!consumer || !(await isSignedBy({ consumer, sharer: ports.fingerprint, place: credentialId }, bill, enforced))) return
     // Another computer may have taken the place while that was checked.
     if (ports.credential(credentialId)?.deviceKey !== consumer) return
     const { ledger } = ports.credential(credentialId)!

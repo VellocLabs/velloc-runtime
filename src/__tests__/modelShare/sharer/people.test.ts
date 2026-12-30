@@ -35,7 +35,7 @@ beforeEach(async () => {
 })
 
 const join = (state: ShareState, id: string, seed: number, name: string | null = `P${seed}`, now = NOW) => {
-  const redeemed = redeemPlace(state, at(now), id, { deviceKey: deviceKeyText(seed), ...(name === null ? {} : { name }) })
+  const redeemed = redeemPlace(state, at(now), id, deviceKeyText(seed), { ...(name === null ? {} : { name }) })
   if (!redeemed.value.ok) throw new Error(redeemed.value.refusal)
   return { state: redeemed.state, person: redeemed.value.credential }
 }
@@ -66,7 +66,7 @@ describe('redeeming', () => {
     let { state } = made
     for (const seed of [1, 2]) state = join(state, made.value.id, seed).state
     expect(state.credentials.map(({ name }) => name)).toEqual(['P1', 'P2'])
-    const late = redeemPlace(state, at(NOW), made.value.id, { deviceKey: deviceKeyText(3), name: 'P3' })
+    const late = redeemPlace(state, at(NOW), made.value.id, deviceKeyText(3), { name: 'P3' })
     expect(late.value).toEqual({ ok: false, refusal: 'no_places_left' })
     expect(late.state).toBe(state)
   })
@@ -74,7 +74,7 @@ describe('redeeming', () => {
   it('gives the same computer its own credential back, also when no place is left or the share is paused', () => {
     const { state, share, person } = withPerson(empty)
     for (const from of [state, must(pauseShare(state, share.id, true)).state]) {
-      const again = redeemPlace(from, at(NOW + 5), share.id, { deviceKey: deviceKeyText(1) })
+      const again = redeemPlace(from, at(NOW + 5), share.id, deviceKeyText(1), {})
       expect(again.state).toBe(from)
       expect(again.value).toEqual({ ok: true, credential: person })
     }
@@ -84,7 +84,7 @@ describe('redeeming', () => {
     const one = shared(empty, { label: 'Dana' })
     expect(join(one.state, one.value.id, 1, null).person.name).toBe('Dana')
     const two = shared(empty, { places: 2 })
-    const result = redeemPlace(two.state, at(NOW), two.value.id, { deviceKey: deviceKeyText(1) })
+    const result = redeemPlace(two.state, at(NOW), two.value.id, deviceKeyText(1), {})
     expect(result.value).toEqual({ ok: false, refusal: 'name_needed' })
     expect(result.state).toBe(two.state)
   })
@@ -95,34 +95,89 @@ describe('redeeming', () => {
     expect(person.isNew).toBe(true)
   })
 
-  it('does not let a stopped computer take another place, or give its place back', () => {
-    const { state, share, person } = withPerson(empty, 1, { places: 2 })
+  it('does not let a stopped computer back by the link it knew, or give its place back', () => {
+    const { state, share, person } = withPerson(empty, 1, { places: 1 })
     const stopped = must(revoke(state, at(NOW), person.id)).state
-    const again = redeemPlace(stopped, at(NOW), share.id, { deviceKey: deviceKeyText(1), name: 'P1' })
+    const again = redeemPlace(stopped, at(NOW), share.id, deviceKeyText(1), { name: 'P1' })
     expect(again.value).toEqual({ ok: false, refusal: 'revoked' })
     expect(stopped.invites[0]!.used).toBe(1)
   })
 
+  it('gives who left their place back by the same link, with their bill and what the sharer set for them', () => {
+    const { state, share, person } = withPerson(empty, 1, { places: 2 })
+    const set = must(changePerson(state, at(NOW), person.id, { paused: true, allowance: 5_000 })).state
+    const ledger = { created: NOW * 1000, signed: null, lines: [] }
+    const owing = { ...set, credentials: set.credentials.map(row => ({ ...row, ledger, isNew: false })) }
+    const left = leave(owing, NOW + 1, person.id)
+    expect(personIn(left, person.id)).toMatchObject({ status: 'left', endedAt: NOW + 1 })
+    const back = redeemPlace(left, at(NOW + 9), share.id, deviceKeyText(1), { name: 'Mia' })
+    expect(back.value).toMatchObject({ ok: true, credential: { id: person.id } })
+    expect(personIn(back.state, person.id)).toMatchObject({
+      status: 'active', endedAt: 0, ownName: 'Mia', name: person.name, ledger, paused: true, ownAllowance: 5_000, isNew: true, redeemedAt: NOW + 9,
+    })
+    expect(personIn(back.state, person.id).knock).not.toBe(person.knock)
+    expect(shareIn(back.state, share.id).used).toBe(1)
+  })
+
+  it('lets nobody back who left and was stopped or taken off the list since, or who has another key', () => {
+    const { state, share, person } = withPerson(empty, 1, { places: 1 })
+    const left = leave(state, NOW, person.id)
+    const taken = must(removePerson(left, at(NOW), person.id)).state
+    expect(redeemPlace(taken, at(NOW), share.id, deviceKeyText(1), {}).value).toEqual({ ok: false, refusal: 'revoked' })
+    expect(redeemPlace(left, at(NOW), share.id, deviceKeyText(2), {}).value).toEqual({ ok: false, refusal: 'no_places_left' })
+  })
+
+  it('changes the link when who left is taken off the list, since they know it, and when places are added to a full share', () => {
+    const open = withPerson(empty, 1, { places: 2 })
+    const gone = must(removePerson(leave(open.state, NOW, open.person.id), at(NOW), open.person.id)).state
+    expect(shareIn(gone, open.share.id).redeemCode).not.toBe(open.share.redeemCode)
+    expect(shareIn(gone, open.share.id).knock).not.toBe(open.share.knock)
+
+    const full = withPerson(empty, 1, { places: 1 })
+    const removed = must(removePerson(leave(full.state, NOW, full.person.id), at(NOW), full.person.id)).state
+    expect(shareIn(removed, full.share.id).redeemCode).toBe(full.share.redeemCode)
+    expect(shareIn(must(changeShare(removed, at(NOW), full.share.id, { places: 2 })).state, full.share.id).redeemCode).not.toBe(full.share.redeemCode)
+  })
+
+  it('lets who was taken off the list join again by a link made since, at a place of its own', () => {
+    for (const before of [(state: ShareState) => state, (state: ShareState, id: string) => leave(state, NOW, id)]) {
+      const { state, share, person } = withPerson(empty, 1, { places: 3 })
+      const removed = must(removePerson(before(state, person.id), at(NOW), person.id)).state
+      const again = redeemPlace(removed, at(NOW), share.id, deviceKeyText(1), { name: 'Mia' })
+      expect(again.value).toMatchObject({ ok: true, credential: { status: 'active', hidden: false, ledger: null } })
+      const id = again.value.ok ? again.value.credential.id : ''
+      expect(id).not.toBe(person.id)
+      expect(personIn(again.state, person.id)).toMatchObject({ hidden: true })
+      expect(redeemPlace(again.state, at(NOW), share.id, deviceKeyText(1), { name: 'Mia' }).value).toMatchObject({ ok: true, credential: { id } })
+    }
+  })
+
+  it('does not let who left back into a paused share', () => {
+    const { state, share, person } = withPerson(empty)
+    const paused = must(pauseShare(leave(state, NOW, person.id), share.id, true)).state
+    expect(redeemPlace(paused, at(NOW), share.id, deviceKeyText(1), {}).value).toEqual({ ok: false, refusal: 'paused' })
+  })
+
   it('refuses an unknown, a deleted and a lapsed one the same way', () => {
     const made = shared(empty)
-    const request = { deviceKey: deviceKeyText(1) }
+    const key = deviceKeyText(1)
     const invalid = { ok: false, refusal: 'invite_invalid' }
-    expect(redeemPlace(empty, at(NOW), made.value.id, request).value).toEqual(invalid)
+    expect(redeemPlace(empty, at(NOW), made.value.id, key, {}).value).toEqual(invalid)
     const deleted = must(deleteShare(made.state, NOW, made.value.id)).state
-    expect(redeemPlace(deleted, at(NOW), made.value.id, request).value).toEqual(invalid)
+    expect(redeemPlace(deleted, at(NOW), made.value.id, key, {}).value).toEqual(invalid)
     const last = NOW + INVITE_USE_BY_SECONDS
-    expect(redeemPlace(made.state, at(last + 1), made.value.id, request).value).toEqual(invalid)
-    expect(redeemPlace(made.state, at(last), made.value.id, request).value.ok).toBe(true)
+    expect(redeemPlace(made.state, at(last + 1), made.value.id, key, {}).value).toEqual(invalid)
+    expect(redeemPlace(made.state, at(last), made.value.id, key, {}).value.ok).toBe(true)
   })
 
   it('says that a paused share is paused, and takes no place', () => {
     const made = shared(empty)
     const paused = must(pauseShare(made.state, made.value.id, true)).state
-    const request = { deviceKey: deviceKeyText(1), name: 'Mia' }
-    const refused = redeemPlace(paused, at(NOW), made.value.id, request)
+    const request = { name: 'Mia' }
+    const refused = redeemPlace(paused, at(NOW), made.value.id, deviceKeyText(1), request)
     expect(refused).toEqual({ state: paused, value: { ok: false, refusal: 'paused' } })
     const again = must(pauseShare(paused, made.value.id, false)).state
-    expect(redeemPlace(again, at(NOW), made.value.id, request).value.ok).toBe(true)
+    expect(redeemPlace(again, at(NOW), made.value.id, deviceKeyText(1), request).value.ok).toBe(true)
   })
 })
 
@@ -352,7 +407,7 @@ describe('another computer for the same person', () => {
 
   it('begins a new bill and keeps what the old computer signed', () => {
     const { state, person } = withPerson(empty)
-    const signed = { created: NOW, seq: 2, micros: 20, at: NOW, consumer: deviceKeyText(1), sharer: 'S', signature: 'x' }
+    const signed = { created: NOW, seq: 2, micros: 20, at: NOW, consumer: deviceKeyText(1), sharer: 'S', place: person.id, signature: 'x' }
     const used = { ...state, credentials: state.credentials.map(row => ({ ...row, ledger: { created: NOW, signed, lines: [] } })) }
     const replaced = must(replaceDevice(used, at(NOW), person.id)).state
     expect(personIn(replaced, person.id)).toMatchObject({ ledger: null, billLost: false, closedBills: [signed] })
@@ -386,7 +441,7 @@ describe('another computer for the same person', () => {
   it('waits while the share is paused, and needs one that has not ended', () => {
     const { state, share, person } = withPerson(empty, 1, { sharingEnds: NOW + DAY })
     const moved = must(replaceDevice(must(pauseShare(state, share.id, true)).state, at(NOW), person.id))
-    expect(redeemPlace(moved.state, at(NOW), moved.value.id, { deviceKey: deviceKeyText(2) }).value).toEqual({ ok: false, refusal: 'paused' })
+    expect(redeemPlace(moved.state, at(NOW), moved.value.id, deviceKeyText(2), {}).value).toEqual({ ok: false, refusal: 'paused' })
     expect(replaceDevice(state, at(NOW + DAY + 1), person.id)).toEqual({ ok: false, reason: 'wrong_state' })
   })
 })
@@ -540,14 +595,14 @@ describe('what the list keeps of a person', () => {
   it('is what they call themselves and their computer, also under a name the sharer gave', () => {
     const system = { os: 'Windows 11 Pro 10.0.26200', arch: 'x86_64' }
     const made = shared(empty, { asks: ['system'] })
-    const { state, value } = redeemPlace(made.state, at(NOW), made.value.id, { deviceKey: deviceKeyText(1), name: 'dana77', system })
+    const { state, value } = redeemPlace(made.state, at(NOW), made.value.id, deviceKeyText(1), { name: 'dana77', system })
     if (!value.ok) throw new Error(value.refusal)
     const named = must(rename(state, value.credential.id, 'Dana')).state
     expect(personIn(named, value.credential.id)).toMatchObject({ name: 'Dana', ownName: 'dana77', info: { system } })
     const moved = must(replaceDevice(named, at(NOW), value.credential.id))
     // The computer is another one; the person is the same.
     const other = { os: 'Ubuntu 26.04' }
-    const again = redeemPlace(moved.state, at(NOW), moved.value.id, { deviceKey: deviceKeyText(2), system: other })
+    const again = redeemPlace(moved.state, at(NOW), moved.value.id, deviceKeyText(2), { system: other })
     expect(personIn(again.state, value.credential.id)).toMatchObject({ name: 'Dana', ownName: 'dana77', info: { system: other } })
   })
 
@@ -555,7 +610,7 @@ describe('what the list keeps of a person', () => {
     const device = { code: 'A'.repeat(43), source: 'tpm' as const }
     const all = { system: { os: 'Ubuntu 26.04' }, device, country: 'NZ', ip: '203.0.113.7' }
     const redeem = (state: ShareState, invite: string, given: object, key = 1) =>
-      redeemPlace(state, at(NOW), invite, { deviceKey: deviceKeyText(key), name: 'Mia', ...given })
+      redeemPlace(state, at(NOW), invite, deviceKeyText(key), { name: 'Mia', ...given })
     const joined = (asks: readonly ShareAsk[]) => {
       const made = shared(empty, { places: 3, asks })
       const { state, value } = redeem(made.state, made.value.id, all)
@@ -610,12 +665,11 @@ describe('what the list keeps of a person', () => {
 })
 
 describe('taking someone off the list', () => {
-  it('ends what they may use at once, keeps their name, and does not let them in by the old link again', () => {
+  it('ends what they may use at once, keeps their name, and changes the link they knew', () => {
     const { state, share, person: { id } } = withPerson(empty, 1, { places: 2 })
     const hidden = must(removePerson(state, at(NOW), id)).state
     expect(personIn(hidden, id)).toMatchObject({ hidden: true, status: 'revoked', name: 'P1' })
     expect(shareIn(hidden, share.id).redeemCode).not.toBe(share.redeemCode)
-    expect(redeemPlace(hidden, at(NOW), share.id, { deviceKey: deviceKeyText(1), name: 'Mia' }).value).toEqual({ ok: false, refusal: 'revoked' })
     expect(changePerson(hidden, at(NOW), id, { paused: false })).toEqual(missing)
   })
 
@@ -627,7 +681,7 @@ describe('taking someone off the list', () => {
     const longer = must(changeShare(state, at(later), share.id, { sharingEnds: later + DAY })).state
     const invited = must(replaceDevice(must(revoke(longer, at(later), person.id)).state, at(later), person.id))
     const gone = must(removePerson(invited.state, at(later), person.id)).state
-    expect(redeemPlace(gone, at(later), invited.value.id, { deviceKey: deviceKeyText(2) }).value).toEqual({ ok: false, refusal: 'invite_invalid' })
+    expect(redeemPlace(gone, at(later), invited.value.id, deviceKeyText(2), {}).value).toEqual({ ok: false, refusal: 'invite_invalid' })
   })
 })
 

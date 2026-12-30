@@ -271,9 +271,8 @@ it('sums what people used since they joined from a log that answers for 90 days 
 
 it('a link reads back as the invite it was made for', async () => {
   const { state, value } = shared(await freshState(), { places: 3 })
-  const key = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
   const row = offerRow(rules(), sharedModel(), facts())
-  const links = await inviteLinks(state, value, Array.from({ length: 12 }, () => row), ['system', 'country'], key.publicKey)
+  const links = await inviteLinks(state, value, Array.from({ length: 12 }, () => row), ['system', 'country'], state.keyFingerprint)
   const back = await readInvite(links.link, NOW)
   expect(back).toMatchObject({ result: 'ok', expired: false, invite: { snapshot: { sharerName: 'Sam', modelCount: 12, places: 3, asks: ['system', 'country'] } } })
   expect(back.result === 'ok' && back.invite.snapshot.modelNames).toHaveLength(8)

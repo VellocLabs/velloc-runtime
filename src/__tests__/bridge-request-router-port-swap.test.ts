@@ -74,6 +74,25 @@ afterEach(() => {
   }
 })
 
+describe('what a session may ask of the host', () => {
+  it("a session's request for this computer's key is refused and never reaches the host", async () => {
+    const { router, responses } = setup()
+    const host = hostSide()
+    router.setHostPort(host.port)
+    for (const action of ['get', 'create', 'sign', 'replace']) {
+      router.routeRequest('s1', { id: `key-${action}`, route: { namespace: 'nexus', capability: 'deviceKey', action }, payload: {} })
+    }
+    router.routeRequest('s1', spawn('spawn-1'))
+
+    await expect.poll(() => host.requests.length).toBe(1)
+    expect(host.requests[0].id).toBe('spawn-1')
+    await expect.poll(() => responses().length).toBe(4)
+    for (const response of responses()) {
+      expect(response).toMatchObject({ ok: false, error: { code: 'bridge_transport_error' } })
+    }
+  })
+})
+
 describe('host port replaced while a call is pending', () => {
   it("a call pending on the window's port gets its reply after the runtime host page's port replaces it", async () => {
     const { router, responses } = setup()

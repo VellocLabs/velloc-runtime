@@ -1,31 +1,34 @@
 /**
  * Contract: the consumer's side of the model sharing channel (F-47). Wraps a
- * paired socket, proves this device to the sharer and gives back a socket
+ * paired socket, proves this computer to the sharer and gives back a socket
  * that carries the decrypted data.
  *
- * Security: the sharer is accepted only when its long-term key hashes to the
- * fingerprint held for it and it signed this handshake; a valid signature by
- * any other key is refused. Keys are passed in as CryptoKey objects and are
- * never stored, exported or logged here.
+ * Security: the sharer is accepted only when its key hashes to the fingerprint
+ * held for it and it signed this handshake; a valid signature by any other key
+ * is refused, and nothing of this computer's identity is sent before. The key
+ * signs where it is kept and is never stored, exported or logged here.
  */
 import type { SocketSurface } from '../../runtimeTransport/webSocketTransport'
+import { isSignedWith, type DeviceKey } from '../../deviceKey/deviceKey'
 import { sameBytes } from '../bytes'
 import {
   MODE_CREDENTIAL,
   MODE_REDEEM,
   decodeServerHello,
+  decodeSharerProof,
+  deriveHandshakeKeys,
   deriveRecordKeys,
   encodeClientFinish,
   encodeClientHello,
+  encodeConsumerProof,
   exportPublicKey,
   generateEphemeralKeyPair,
-  importVerifyKey,
-  redeemProof,
+  openPart,
+  proveCode,
+  sealPart,
   sha256,
   sharedSecret,
-  signTranscript,
   transcriptHash,
-  verifyTranscript,
 } from './handshake'
 import {
   CLOSE_HANDSHAKE_FAILED,
@@ -35,10 +38,11 @@ import {
   type HandshakeDriver,
 } from './secureSocket'
 
-/** What this device proves itself with: its own key, or the redeem code of an invite on first use. */
-export type ConsumerIdentity =
-  | { kind: 'credential'; credentialId: Uint8Array; deviceKey: CryptoKey }
+/** What this computer proves: that it is the one with `key`, and on first use that it holds the invite. */
+export type ConsumerIdentity = { key: Pick<DeviceKey, 'publicKey' | 'sign'> } & (
+  | { kind: 'credential'; credentialId: Uint8Array }
   | { kind: 'redeem'; inviteId: Uint8Array; redeemCode: Uint8Array }
+)
 
 /**
  * Fixed values in place of fresh ones.
@@ -50,7 +54,7 @@ export type HandshakeEntropy = { ephemeralKeyPair?: CryptoKeyPair; nonce?: Uint8
 
 export type ConsumerChannelInit = ChannelOptions & {
   identity: ConsumerIdentity
-  /** SHA-256 of the sharer's long-term public key, as the invite gave it. */
+  /** SHA-256 of the sharer's public key, as the invite gave it. */
   sharerFingerprint: Uint8Array
 }
 
@@ -94,23 +98,29 @@ export function openConsumerChannelWith(
     async receive(message, send) {
       const answer = decodeServerHello(message)
       if (!answer || !hello || !ephemeral) throw new ChannelFailure(CLOSE_HANDSHAKE_FAILED)
-      if (!sameBytes(await sha256(answer.longTermPublic), init.sharerFingerprint)) {
-        throw new ChannelFailure(CLOSE_HANDSHAKE_FAILED)
-      }
-      const sharerKey = await importVerifyKey(answer.longTermPublic)
-      const signed = await transcriptHash(hello, answer.unsigned)
-      if (!(await verifyTranscript(sharerKey, answer.signature, signed))) {
-        throw new ChannelFailure(CLOSE_HANDSHAKE_FAILED)
-      }
-      const transcript = await transcriptHash(hello, message)
       const secret = await sharedSecret(ephemeral.privateKey, answer.ephemeralPublic)
+      const sealing = await deriveHandshakeKeys(secret, await transcriptHash(hello, answer.open), init.sharerFingerprint)
+      const opened = await openPart(sealing.sharerToConsumer, answer.sealed)
+      const sharer = opened && decodeSharerProof(opened)
+      if (!sharer || !sameBytes(await sha256(sharer.publicKey), init.sharerFingerprint)) {
+        throw new ChannelFailure(CLOSE_HANDSHAKE_FAILED)
+      }
+      const signed = await transcriptHash(hello, answer.open, sharer.publicKey)
+      if (!(await isSignedWith(sharer.publicKey, 'share-sharer-v2', sharer.signature, signed))) {
+        throw new ChannelFailure(CLOSE_HANDSHAKE_FAILED)
+      }
+      const transcript = await transcriptHash(hello, answer.open, sharer.publicKey, sharer.signature)
       const keys = await deriveRecordKeys(secret, transcript)
       secret.fill(0)
-      const proof =
+      const { publicKey } = identity.key
+      const own = await transcriptHash(transcript, publicKey)
+      const signature = await identity.key.sign('share-consumer-v2', own)
+      const proof = encodeConsumerProof(
         identity.kind === 'credential'
-          ? await signTranscript(identity.deviceKey, transcript)
-          : await redeemProof(identity.redeemCode, transcript)
-      send(encodeClientFinish(proof))
+          ? { mode: MODE_CREDENTIAL, signature }
+          : { mode: MODE_REDEEM, publicKey, codeProof: await proveCode(identity.redeemCode, own), signature },
+      )
+      send(encodeClientFinish(await sealPart(sealing.consumerToSharer, proof)))
       return { send: keys.consumerToSharer, receive: keys.sharerToConsumer }
     },
   }

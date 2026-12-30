@@ -8,21 +8,22 @@
  * when it could not be saved, and the next change saves everything again.
  *
  * Security: a record holds the knock value and, until the invite is redeemed,
- * the redeem code. The device's private key is not in it (`deviceKeys.ts`).
+ * the redeem code. This computer's private key is not in it.
  */
 import { isSharedProviderId } from '../../../config/sharedProviderId'
 import { isDisplayText, readAsks, type ShareAsk } from '../invite/inviteBody'
 import type { StateFiles } from '../stateFiles'
-import { SHARE_NAME_MAX, isFixedBytes, type ModelShareOffer } from '../wire'
+import { SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, type ModelShareOffer } from '../wire'
 import { BILLS_ENFORCED } from '../bill/bill'
 import { readModelPrice, type ModelPrice } from '../bill/price'
 import { NEW_BOOK, readBook, type BillBook } from './billBook'
 import { readOffer } from './offerReader'
+import { KEY_FAILURES } from './sharedProvidersState'
 
 export const SHARED_PROVIDERS_FILE = 'shared-providers.json'
 /** What the name of a kept file that could not be read begins with. */
 export const SHARED_PROVIDERS_UNREADABLE_FILE = 'shared-providers.unreadable'
-const FILE_VERSION = 1
+const FILE_VERSION = 2
 
 /** What the last check found. `waiting`: the invite is not redeemed, because the sharer was not reached yet. */
 export const SHARED_PROVIDER_STATUSES = [
@@ -38,6 +39,7 @@ export const SHARED_PROVIDER_STATUSES = [
   'invite_used',
   'invite_invalid',
   'invite_lapsed',
+  ...KEY_FAILURES,
 ] as const
 export type SharedProviderStatus = (typeof SHARED_PROVIDER_STATUSES)[number]
 
@@ -60,10 +62,10 @@ export type SharedProviderRecord = {
   knock: string
   /** The invite this place is of. */
   inviteId: string
-  /** A random id for this sharer alone, so that no two of them can tell it is the same device. */
+  /** Random, for this sharer alone: names this runtime in the protocol and proves nothing. */
   clientId: string
-  /** The key in `deviceKeys.ts`; null until the first try to redeem. */
-  deviceKeyId: string | null
+  /** The public key the place was taken with, base64url; null until it is. */
+  deviceKey: string | null
   /** Exactly one of the two is set. */
   credentialId: string | null
   waiting: WaitingInvite | null
@@ -113,7 +115,6 @@ const TIME_MAX = 2 ** 40
 const isDict = (value: unknown): value is Dict => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isTime = (value: unknown): value is number =>
   Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= TIME_MAX * 1000
-const isKeyId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value)
 
 function readWaiting(raw: unknown): WaitingInvite | null {
   if (!isDict(raw) || !isFixedBytes(raw.redeemCode, 16)) return null
@@ -128,14 +129,14 @@ function readWaiting(raw: unknown): WaitingInvite | null {
 /** `isBillKept`: false for a file written while bills counted for something else; the bill then begins anew. */
 export function readSharedProvider(raw: unknown, isBillKept = true): SharedProviderRecord | null {
   if (!isDict(raw)) return null
-  const { id, room, sharerFingerprint, knock, inviteId, clientId, deviceKeyId, credentialId, sharerName } = raw
+  const { id, room, sharerFingerprint, knock, inviteId, clientId, deviceKey, credentialId, sharerName } = raw
   if (typeof id !== 'string' || !isSharedProviderId(id) || id.length > 100) return null
   if (!isFixedBytes(room, 32) || !isFixedBytes(sharerFingerprint, 32)) return null
   if (!isFixedBytes(knock, 16) || !isFixedBytes(inviteId, 16) || !isFixedBytes(clientId, 16)) return null
   if (!isDisplayText(sharerName, SHARE_NAME_MAX)) return null
-  if (deviceKeyId !== null && !isKeyId(deviceKeyId)) return null
+  if (credentialId === null ? deviceKey !== null : !isDeviceKeyText(deviceKey)) return null
   const waiting = readWaiting(raw.waiting)
-  if (credentialId === null ? !waiting : !(isFixedBytes(credentialId, 16) && raw.waiting === null && deviceKeyId !== null)) return null
+  if (credentialId === null ? !waiting : !(isFixedBytes(credentialId, 16) && raw.waiting === null)) return null
   const status = SHARED_PROVIDER_STATUSES.find(known => known === raw.status)
   if (!status) return null
   const offer = readOffer(raw.offer)
@@ -146,7 +147,7 @@ export function readSharedProvider(raw: unknown, isBillKept = true): SharedProvi
     knock,
     inviteId,
     clientId,
-    deviceKeyId,
+    deviceKey: deviceKey as string | null,
     credentialId: credentialId as string | null,
     waiting,
     sharerName,

@@ -12,10 +12,11 @@
 import type { SocketSurface } from '../../runtimeTransport'
 import { base64UrlDecode } from '../base64url'
 import { CLOSE_VERSION_UNSUPPORTED } from '../channel'
+import type { KeyFailure } from './sharedProvidersState'
 import { CLOSE_SHARE_REFUSED, isShareRefusal, type ShareRefusal } from '../wire'
 
 /** Why no usable connection came of it, or why one ended; a `ShareRefusal` is the sharer's own word. */
-export type LinkFailure = 'relay_unreachable' | 'sharer_offline' | 'version_mismatch' | ShareRefusal
+export type LinkFailure = 'relay_unreachable' | 'sharer_offline' | 'version_mismatch' | KeyFailure | ShareRefusal
 
 export class LinkError extends Error {
   constructor(readonly failure: LinkFailure) {

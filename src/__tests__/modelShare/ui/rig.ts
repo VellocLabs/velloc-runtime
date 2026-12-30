@@ -38,7 +38,7 @@ export const view = (patch: Partial<SharerView> = {}): SharerView => ({
 })
 
 export const sharing = (patch: Partial<ModelSharingState> = {}): ModelSharingState => ({
-  on: true, phase: 'running', unreadable: false, noticeRead: true, sharing: view(), ...patch,
+  on: true, phase: 'running', problem: null, noticeRead: true, sharing: view(), ...patch,
 })
 
 export const SHARED_ID = 'shared.0a1b2c3d4e5f'

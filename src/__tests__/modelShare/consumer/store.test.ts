@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import { NEW_BOOK } from '../../../browser/modelShare/consumer/billBook'
-import { createDeviceKeys, indexedDbDeviceKeyRecords, memoryDeviceKeyRecords } from '../../../browser/modelShare/consumer/deviceKeys'
 import { SharedProviderStore, readSharedProvider, type SharedProviderRecord } from '../../../browser/modelShare/consumer/sharedProviders'
 import { memoryFiles, mint, storedJson } from '../sharer/fixtures'
 import { base64UrlEncode } from '../../../browser/modelShare/base64url'
@@ -9,7 +8,7 @@ import type { ModelShareOffer } from '../../../browser/modelShare/wire'
 
 const record = (patch: Partial<SharedProviderRecord> = {}): SharedProviderRecord => ({
   id: 'shared.0a1b2c3d4e5f', room: base64UrlEncode(new Uint8Array(32).fill(1)), sharerFingerprint: base64UrlEncode(new Uint8Array(32).fill(2)),
-  knock: mint(16), inviteId: mint(16), clientId: mint(16), deviceKeyId: crypto.randomUUID(), credentialId: mint(16), waiting: null,
+  knock: mint(16), inviteId: mint(16), clientId: mint(16), deviceKey: mint(65), credentialId: mint(16), waiting: null,
   sharerName: 'Sam', offer: null, status: 'online', checkedAt: 5, onlineAt: null, usedAt: null, autoRunAccepted: false, direct: true, told: [], tellToForget: false, bills: NEW_BOOK, prices: {}, ...patch,
 })
 
@@ -24,7 +23,7 @@ describe('the stored providers', () => {
 
   it('drop a record that is not whole and keep the others', async () => {
     const good = record()
-    const files = memoryFiles({ version: 1, providers: [good, record({ room: 'x' }), record({ id: 'acme' }), null] })
+    const files = memoryFiles({ version: 2, providers: [good, record({ room: 'x' }), record({ id: 'acme' }), null] })
     expect((await SharedProviderStore.open(files)).all()).toEqual([good])
     expect(files.aside).toBeNull()
   })
@@ -68,15 +67,15 @@ describe('the stored providers', () => {
 
   it('hold either a place or a waiting invite', () => {
     const waiting = { redeemCode: mint(16), useBy: 1_800_000_000, several: false }
-    expect(readSharedProvider(record({ credentialId: null, waiting, deviceKeyId: null, status: 'waiting' }))).not.toBeNull()
+    expect(readSharedProvider(record({ credentialId: null, waiting, deviceKey: null, status: 'waiting' }))).not.toBeNull()
     expect(readSharedProvider(record({ waiting }))).toBeNull()
     const read = (more: object) => readSharedProvider({
-      ...record({ credentialId: null, status: 'waiting' }), waiting: { ...waiting, several: undefined, ...more },
+      ...record({ credentialId: null, deviceKey: null, status: 'waiting' }), waiting: { ...waiting, several: undefined, ...more },
     })?.waiting?.several
     // A file from before it was kept says it by the name.
     expect([read({}), read({ name: 'Ada' }), read({ name: 'Ada', several: false })]).toEqual([false, true, false])
     expect(readSharedProvider(record({ credentialId: null }))).toBeNull()
-    expect(readSharedProvider(record({ deviceKeyId: null }))).toBeNull()
+    expect(readSharedProvider(record({ deviceKey: null }))).toBeNull()
   })
 
   it('stay in effect when saving fails, and are saved with the next change', async () => {
@@ -98,66 +97,5 @@ describe('the stored providers', () => {
     await store.remove(row.id)
     await store.update(row.id, { status: 'offline' })
     expect(store.all()).toEqual([])
-  })
-})
-
-/** As much of IndexedDB as the key records use. */
-function fakeIndexedDb(): IDBFactory & { closeAbnormally(): void } {
-  const rows = new Map<string, unknown>()
-  const request = <T>(result: T, after?: () => void) => {
-    const made = { result } as Record<string, unknown> & { result: T }
-    queueMicrotask(() => {
-      ;(made.onupgradeneeded as (() => void) | undefined)?.()
-      ;(made.onsuccess as (() => void) | undefined)?.()
-      after?.()
-    })
-    return made
-  }
-  const database = {
-    closed: false,
-    onclose: undefined as (() => void) | undefined,
-    createObjectStore: () => undefined,
-    transaction: () => {
-      if (database.closed) throw new DOMException('closed', 'InvalidStateError')
-      const transaction: Record<string, unknown> = {}
-      const step = <T>(result: T) => request(result, () => (transaction.oncomplete as () => void)())
-      transaction.objectStore = () => ({
-        get: (id: string) => step(rows.get(id)),
-        put: (value: unknown, id: string) => step(rows.set(id, value) && undefined),
-        delete: (id: string) => step(rows.delete(id) && undefined),
-      })
-      return transaction
-    },
-  }
-  const open = () => {
-    database.closed = false
-    return request(database)
-  }
-  /** What the browser does after a disk error. */
-  const closeAbnormally = () => {
-    database.closed = true
-    database.onclose?.()
-  }
-  return Object.assign({ open } as unknown as IDBFactory, { closeAbnormally })
-}
-
-describe('device keys', () => {
-  it.each([['memory', memoryDeviceKeyRecords], ['IndexedDB', () => indexedDbDeviceKeyRecords(fakeIndexedDb())]])(
-    'in %s are kept, never readable, and gone once removed', async (_where, records) => {
-      const keys = createDeviceKeys(records())
-      const made = await keys.create()
-      expect(made.privateKey.extractable).toBe(false)
-      await expect(crypto.subtle.exportKey('jwk', made.privateKey)).rejects.toThrow()
-      expect(await keys.get(made.id)).toMatchObject({ id: made.id, publicText: made.publicText })
-      await keys.remove(made.id)
-      expect(await keys.get(made.id)).toBeNull()
-    })
-
-  it('are still there after the browser closed the database', async () => {
-    const factory = fakeIndexedDb()
-    const keys = createDeviceKeys(indexedDbDeviceKeyRecords(factory))
-    const made = await keys.create()
-    factory.closeAbnormally()
-    expect(await keys.get(made.id)).toMatchObject({ publicText: made.publicText })
   })
 })

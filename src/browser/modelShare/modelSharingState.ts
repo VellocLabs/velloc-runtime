@@ -9,8 +9,20 @@ export const MODEL_SHARING_CAPABILITY = 'modelSharing'
 export const MODEL_SHARING_TOPIC = 'modelSharing/state'
 export const MODEL_SHARING_EVENT = 'state'
 
-/** The `code` of the error a half does not start with when its stored state cannot be read. */
-export const UNREADABLE_STATE = 'state_unreadable'
+/**
+ * Why nobody can be let in and trying again does not help; the `code` of the
+ * error a half does not start with. `state_unreadable`: what is stored cannot
+ * be read. `other_key`: it was made with another key than this computer has
+ * now. `key_unreadable`: this computer's key cannot be opened here any more.
+ * `key_locked`: the system does not open it now. `client_outdated`: this client
+ * keeps no such key.
+ */
+export const SHARING_PROBLEMS = ['state_unreadable', 'other_key', 'key_unreadable', 'key_locked', 'client_outdated'] as const
+export type SharingProblem = (typeof SHARING_PROBLEMS)[number]
+
+/** Whether beginning anew helps. */
+export const endsByStartingOver = (problem: SharingProblem | null): boolean =>
+  problem === 'state_unreadable' || problem === 'other_key' || problem === 'key_unreadable'
 
 /** `failed`: the half could not be loaded or could not read its state. */
 export type ModelSharePhase = 'off' | 'starting' | 'running' | 'failed'
@@ -18,8 +30,8 @@ export type ModelShareStatus = { on: boolean; phase: ModelSharePhase }
 
 /** What `modelSharing/state` carries. */
 export type ModelSharingState = ModelShareStatus & {
-  /** What is stored of it cannot be read. Nothing can be shown or shared until the person starts over. */
-  unreadable: boolean
+  /** Nothing can be shown or shared until it is gone. */
+  problem: SharingProblem | null
   /** The person has read what sharing means for them. */
   noticeRead: boolean
   /** Null while the half is not loaded. With sharing off it is loaded once a window asks to see it. */

@@ -45,6 +45,8 @@ export const SENSITIVE_FILE_NAMES: ReadonlySet<string> = new Set([
   '.gemrc', '.condarc',
   // Credentials.
   '.netrc', '.pgpass', 'authorized_keys',
+  // The client's own: this computer's key, and the sealed account tokens with the key that seals them.
+  'device_key.json', 'local state',
   // Tools that read options or run commands when they start.
   '.curlrc', '.wgetrc', '.vimrc', '.exrc', '.tmux.conf', '.irbrc', '.pryrc',
   '.ripgreprc',

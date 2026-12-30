@@ -4,7 +4,6 @@ import { forgetHostFactsForTesting, rememberHostFacts } from '../../browser/brid
 import { getProductName } from '../../branding/productName'
 import { osText, shortSystemText, systemText, thisComputer } from '../../browser/modelShare/thisComputer'
 import { readRedeemRequest, readShareSystem } from '../../browser/modelShare/wire'
-import { deviceKeyText } from './sharer/fixtures'
 
 afterEach(() => {
   forgetHostFactsForTesting()
@@ -43,18 +42,17 @@ it.each<[unknown, object | null]>([
 })
 
 it('refuses no request for its system', () => {
-  const deviceKey = deviceKeyText(4)
-  expect(readRedeemRequest(JSON.stringify({ deviceKey, name: 'Ada', system: { os: 'Windows 11' } }))).toEqual({ deviceKey, name: 'Ada', system: { os: 'Windows 11' } })
-  expect(readRedeemRequest(JSON.stringify({ deviceKey, system: { os: '\u202E' } }))).toEqual({ deviceKey })
+  expect(readRedeemRequest(JSON.stringify({ name: 'Ada', system: { os: 'Windows 11' } }))).toEqual({ name: 'Ada', system: { os: 'Windows 11' } })
+  expect(readRedeemRequest(JSON.stringify({ system: { os: '\u202E' } }))).toEqual({})
   const device = { code: 'A'.repeat(43), source: 'tpm' }
-  expect(readRedeemRequest(JSON.stringify({ deviceKey, device: { ...device, more: 1 } }))).toEqual({ deviceKey, device })
+  expect(readRedeemRequest(JSON.stringify({ device: { ...device, more: 1 } }))).toEqual({ device })
   const where = { country: 'NZ', ip: '2001:db8::7' }
-  for (const told of [where, { country: 'XX' }]) expect(readRedeemRequest(JSON.stringify({ deviceKey, ...told }))).toEqual({ deviceKey, ...told })
+  for (const told of [where, { country: 'XX' }]) expect(readRedeemRequest(JSON.stringify(told))).toEqual(told)
   for (const bad of [{ country: 'nz' }, { country: 'T1' }, { ip: 'example' }, { ip: 'abcd' }, { ip: `1.${'1'.repeat(45)}` }]) {
-    expect(readRedeemRequest(JSON.stringify({ deviceKey, ...bad }))).toEqual({ deviceKey })
+    expect(readRedeemRequest(JSON.stringify(bad))).toEqual({})
   }
   for (const bad of [{ ...device, source: 'serial' }, { ...device, code: 'AAAA' }, 'tpm']) {
-    expect(readRedeemRequest(JSON.stringify({ deviceKey, device: bad }))).toEqual({ deviceKey })
+    expect(readRedeemRequest(JSON.stringify({ device: bad }))).toEqual({})
   }
 })
 

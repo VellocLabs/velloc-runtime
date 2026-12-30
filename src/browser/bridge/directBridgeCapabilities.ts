@@ -31,6 +31,8 @@ export const NEXUS_DIRECT_BRIDGE_CAPABILITIES: ReadonlySet<BrowserBridgeCapabili
     // persisted alarms. Both manifest-gated by their callers.
     'secrets',
     'alarms',
+    // This computer's key (F-47); manifest-gated, the runtime's own calls only.
+    'deviceKey',
     // Single-web windows (F-29); manifest-gated by its caller.
     'webWindow',
     // Script channels to those windows or to this window's tabs (F-29);
@@ -39,3 +41,10 @@ export const NEXUS_DIRECT_BRIDGE_CAPABILITIES: ReadonlySet<BrowserBridgeCapabili
     // Tab pictures for a paired device (F-24); manifest-gated by its caller.
     'browserView',
   ])
+
+/**
+ * Security: served on the direct port to the runtime's own calls and never to a
+ * session's request. Whoever can call `deviceKey.sign` is this computer (F-47).
+ */
+export const RUNTIME_ONLY_CAPABILITIES: ReadonlySet<BrowserBridgeCapability> =
+  new Set<BrowserBridgeCapability>(['deviceKey'])

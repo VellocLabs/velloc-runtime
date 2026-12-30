@@ -2,7 +2,7 @@
  * Contract: what the two sides of model sharing say to each other inside their
  * encrypted channel (F-47). Fields are only ever added.
  *
- * On a redeem connection the consumer sends one `RedeemRequest` as JSON text
+ * On a redeem connection, which has proven the consumer's key, the consumer sends one `RedeemRequest` as JSON text
  * and gets one `RedeemReply`; the sharer then closes. On a credential
  * connection both sides speak the runtime protocol, with the `modelShare.*`
  * actions and the `modelShare/offer` topic and nothing else. A connection the
@@ -136,9 +136,8 @@ type ToldInfo = { [Ask in ShareAsk]?: NonNullable<ShareInfo[Ask]> }
 export const toldOf = (info: ShareInfo): ToldInfo =>
   Object.fromEntries(Object.entries(info).filter(([, value]) => value !== null)) as ToldInfo
 
+/** Whose place it becomes is not in it: that is the key the connection proved. */
 export type RedeemRequest = {
-  /** The raw P-256 public key of the device, base64url. */
-  deviceKey: string
   /** What the person calls themselves; needed when the invite has several places. */
   name?: string
 } & ToldInfo
@@ -170,10 +169,9 @@ export function isDeviceKeyText(value: unknown): value is string {
 /** The request in `text`, or null when it is not one. A key this version does not know is ignored. */
 export function readRedeemRequest(text: unknown): RedeemRequest | null {
   const value = parseObject(text)
-  if (!value || !isDeviceKeyText(value.deviceKey)) return null
+  if (!value) return null
   if (value.name !== undefined && !isDisplayText(value.name, SHARE_NAME_MAX)) return null
   return {
-    deviceKey: value.deviceKey,
     ...(value.name !== undefined ? { name: value.name } : {}),
     ...toldOf(readShareInfo(value, SHARE_ASKS)),
   }

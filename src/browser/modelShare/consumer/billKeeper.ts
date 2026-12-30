@@ -10,7 +10,7 @@ import { mostInput } from '../bill/expected'
 import { MICROS_PER_UNIT, unsignedMax } from '../bill/price'
 import type { ModelShareChunk } from '../wire'
 import { acceptDisputed, begunAgain, takeStatement, withAsked, withoutAsked, type AgreedPrice, type BillBook } from './billBook'
-import type { DeviceKey } from './deviceKeys'
+import type { DeviceKey } from '../../deviceKey/deviceKey'
 import type { SharedProviderRecord } from './sharedProviders'
 
 /** A request goes without its signature rather than wait longer. */
@@ -20,6 +20,7 @@ const NO_LIMIT = 1_000_000_000
 export type BillKeeperPorts = {
   record(providerId: string): SharedProviderRecord | undefined
   save(providerId: string, bills: BillBook): void
+  /** The key the place of `record` was taken with; null when this computer has it no more. */
   key(record: SharedProviderRecord): Promise<DeviceKey | null>
   /** Unix seconds. */
   now(): number
@@ -62,15 +63,17 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
     const next = step(book)
     if (next !== book) ports.save(id, next)
   }
-  const partiesOf = (record: SharedProviderRecord, key: DeviceKey): BillParties =>
-    ({ consumer: key.publicText, sharer: record.sharerFingerprint })
+  /** Null while no place is taken. */
+  const partiesOf = ({ deviceKey, sharerFingerprint, credentialId }: SharedProviderRecord): BillParties | null =>
+    deviceKey === null || credentialId === null ? null : { consumer: deviceKey, sharer: sharerFingerprint, place: credentialId }
 
   const sign = async (id: string): Promise<SignedBill | undefined> => {
     const record = ports.record(id)
     if (!record || record.bills.total.seq === 0) return undefined
     const key = await ports.key(record)
+    const parties = partiesOf(record)
     const { created, total } = record.bills
-    return key && created !== null ? signBill(key.privateKey, partiesOf(record, key), created, total, ports.now(), enforce) : undefined
+    return key && parties && created !== null ? signBill(key, parties, created, total, ports.now(), enforce) : undefined
   }
 
   const priceOf = ({ prices }: SharedProviderRecord) => (row: string): AgreedPrice => prices[row]
@@ -79,8 +82,8 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
     const statement = readStatement(raw)
     const record = ports.record(id)
     if (!statement || !record) return
-    const key = statement.signed ? await ports.key(record) : null
-    const isOwn = statement.signed !== null && key !== null && (await isSignedBy(partiesOf(record, key), statement.signed, enforce))
+    const parties = partiesOf(record)
+    const isOwn = statement.signed !== null && parties !== null && (await isSignedBy(parties, statement.signed, enforce))
     const now = ports.record(id)
     // Another place meanwhile: this is about the last one.
     if (!now || now.credentialId !== record.credentialId) return

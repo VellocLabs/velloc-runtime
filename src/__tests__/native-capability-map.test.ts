@@ -15,6 +15,7 @@ import {
   type WorkerCapability,
 } from '../browser/bridge/protocol/core'
 import { NEXUS_DIRECT_BRIDGE_CAPABILITIES } from '../browser/bridge/directBridgeCapabilities'
+import { HOST_PROXY_TABLE } from '../browser/runtimeHub/hostProxyTable'
 import { LEGACY_WEBUI_CAPABILITIES } from '../browser/runtimeHub/legacyWebUiCapabilities'
 
 const sorted = (values: Iterable<string>): string[] => [...values].sort()
@@ -46,9 +47,13 @@ describe('NativeCapabilityMap / WorkerCapabilityMap', () => {
   })
 
   it('every native capability is routed over the direct C++ port, and nothing else is', () => {
-    // NEXUS_DIRECT_BRIDGE_CAPABILITIES mirrors the guest port's
-    // RegisterCapability(...) list. Native == that list exactly.
-    expect(sorted(NATIVE_CAPABILITIES)).toEqual(sorted(NEXUS_DIRECT_BRIDGE_CAPABILITIES))
+    // NEXUS_DIRECT_BRIDGE_CAPABILITIES mirrors the guest port's RegisterCapability(...) list.
+    expect(sorted([...NEXUS_DIRECT_BRIDGE_CAPABILITIES])).toEqual(sorted(NATIVE_CAPABILITIES))
+  })
+
+  it('the key that says which computer this is has no route in the hub', () => {
+    expect(Object.keys(HOST_PROXY_TABLE)).not.toContain('deviceKey')
+    expect(Object.keys(LEGACY_WEBUI_CAPABILITIES)).not.toContain('deviceKey')
   })
 
   it('the worker half is exactly what the SharedWorker adapters serve', () => {

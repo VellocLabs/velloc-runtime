@@ -12,6 +12,8 @@
 import type {
   BridgeAlarm,
   BridgeAlarmFire,
+  BridgeDeviceKey,
+  BridgeDeviceKeyState,
   BridgeEventEnvelope,
   BridgeFsIfMatch,
   BridgeFsOnChangePayload,
@@ -837,6 +839,26 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
     },
   }
 
+  /** This computer's key (F-47). The host refuses with `NO_KEY`, `OTHER_KEY`, `LOCKED_KEY`, `UNREADABLE_KEY` or `SECRET_STORE_UNAVAILABLE`. */
+  const deviceKey = {
+    async get(): Promise<BridgeDeviceKeyState> {
+      requireCapability('deviceKey')
+      return send('deviceKey', 'deviceKey', 'get', {})
+    },
+    async create(): Promise<BridgeDeviceKey> {
+      requireCapability('deviceKey')
+      return send('deviceKey', 'deviceKey', 'create', {})
+    },
+    async sign(keyId: string, purpose: string, message: string): Promise<string> {
+      requireCapability('deviceKey')
+      return (await send('deviceKey', 'deviceKey', 'sign', { keyId, purpose, message })).signature
+    },
+    async replace(keyId?: string): Promise<BridgeDeviceKey> {
+      requireCapability('deviceKey')
+      return send('deviceKey', 'deviceKey', 'replace', keyId === undefined ? {} : { keyId })
+    },
+  }
+
   const systemPrefs = {
     /** Replace the tray menu's providers and their usage. Needs the primitive listed:
      *  an older host has no such action. */
@@ -1124,5 +1146,5 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
     },
   }
 
-  return { fs, shell, network, secrets, alarms, model, webWindow, pageScript, appInfo, systemPrefs, ui }
+  return { fs, shell, network, secrets, alarms, model, webWindow, pageScript, appInfo, deviceKey, systemPrefs, ui }
 }

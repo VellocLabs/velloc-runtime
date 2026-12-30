@@ -3,14 +3,15 @@
  * handshake (F-47), as pure functions over bytes. Decoders return null for a
  * message of the wrong type, length or layout; nothing here touches a socket.
  *
- * Security: both transcript hashes cover every byte either side sent, so a
- * change to the version, mode, id, either ephemeral key, either nonce or the
- * sharer's long-term key changes the keys and the proofs.
+ * Security: each transcript hash covers every byte either side said before it,
+ * the sealed ones as they read when opened, so a change to the version, mode,
+ * id, an ephemeral key, a nonce or either computer's key changes the keys and
+ * the proofs. Neither computer's key is readable on the path.
  */
 import { concatBytes, source, utf8 } from '../bytes'
 
-export const CHANNEL_LABEL = utf8('velloc-share-channel-v1')
-export const CHANNEL_VERSION = 1
+export const CHANNEL_LABEL = utf8('velloc-share-channel-v2')
+export const CHANNEL_VERSION = 2
 
 export const TYPE_CLIENT_HELLO = 0x01
 export const TYPE_SERVER_HELLO = 0x02
@@ -24,10 +25,11 @@ const POINT_BYTES = 65
 const NONCE_BYTES = 32
 const SIGNATURE_BYTES = 64
 const MAC_BYTES = 32
-const SERVER_HELLO_UNSIGNED_BYTES = 1 + POINT_BYTES + POINT_BYTES + NONCE_BYTES
+const TAG_BYTES = 16
+const SERVER_HELLO_OPEN_BYTES = 1 + POINT_BYTES + NONCE_BYTES
+const SHARER_PROOF_BYTES = POINT_BYTES + SIGNATURE_BYTES
+const REDEEM_PROOF_BYTES = POINT_BYTES + MAC_BYTES + SIGNATURE_BYTES
 
-const ECDSA = { name: 'ECDSA', hash: 'SHA-256' } as const
-const P256_ECDSA = { name: 'ECDSA', namedCurve: 'P-256' } as const
 const P256_ECDH = { name: 'ECDH', namedCurve: 'P-256' } as const
 
 export type ClientHello = {
@@ -38,13 +40,20 @@ export type ClientHello = {
 }
 
 export type ServerHello = {
-  longTermPublic: Uint8Array
   ephemeralPublic: Uint8Array
   nonce: Uint8Array
-  signature: Uint8Array
-  /** The message without its signature, as the first transcript hash covers it. */
-  unsigned: Uint8Array
+  /** The part of the message that is not sealed, as the transcript covers it. */
+  open: Uint8Array
+  sealed: Uint8Array
 }
+
+/** What the sharer's sealed part holds. */
+export type SharerProof = { publicKey: Uint8Array; signature: Uint8Array }
+
+/** What the consumer's holds; the key and the code's proof only at a redeem. */
+export type ConsumerProof =
+  | { mode: typeof MODE_CREDENTIAL; signature: Uint8Array }
+  | { mode: typeof MODE_REDEEM; publicKey: Uint8Array; codeProof: Uint8Array; signature: Uint8Array }
 
 export function encodeClientHello(hello: ClientHello): Uint8Array {
   if (hello.id.byteLength < 1 || hello.id.byteLength > 32) throw new RangeError('id length')
@@ -56,7 +65,6 @@ export function encodeClientHello(hello: ClientHello): Uint8Array {
     hello.id,
     hello.ephemeralPublic,
     hello.nonce,
-    Uint8Array.of(0, 0),
   )
 }
 
@@ -71,57 +79,64 @@ export function decodeClientHello(bytes: Uint8Array): ClientHello | null {
   const idLength = bytes[3]
   if (mode !== MODE_CREDENTIAL && mode !== MODE_REDEEM) return null
   if (idLength < 1 || idLength > 32) return null
-  if (bytes.byteLength !== 4 + idLength + POINT_BYTES + NONCE_BYTES + 2) return null
+  if (bytes.byteLength !== 4 + idLength + POINT_BYTES + NONCE_BYTES) return null
   const idEnd = 4 + idLength
   const keyEnd = idEnd + POINT_BYTES
-  const nonceEnd = keyEnd + NONCE_BYTES
-  // The attestation is reserved: its length must be zero.
-  if (bytes[nonceEnd] !== 0 || bytes[nonceEnd + 1] !== 0) return null
   return {
     mode,
     id: bytes.slice(4, idEnd),
     ephemeralPublic: bytes.slice(idEnd, keyEnd),
-    nonce: bytes.slice(keyEnd, nonceEnd),
+    nonce: bytes.slice(keyEnd),
   }
 }
 
-export function encodeServerHelloUnsigned(
-  longTermPublic: Uint8Array,
-  ephemeralPublic: Uint8Array,
-  nonce: Uint8Array,
-): Uint8Array {
-  if (longTermPublic.byteLength !== POINT_BYTES || ephemeralPublic.byteLength !== POINT_BYTES) {
-    throw new RangeError('public key length')
+/** The part of a ServerHello that is not sealed; the sealed part follows it. */
+export function encodeServerHelloOpen(ephemeralPublic: Uint8Array, nonce: Uint8Array): Uint8Array {
+  if (ephemeralPublic.byteLength !== POINT_BYTES || nonce.byteLength !== NONCE_BYTES) {
+    throw new RangeError('hello field length')
   }
-  if (nonce.byteLength !== NONCE_BYTES) throw new RangeError('nonce length')
-  return concatBytes(Uint8Array.of(TYPE_SERVER_HELLO), longTermPublic, ephemeralPublic, nonce)
+  return concatBytes(Uint8Array.of(TYPE_SERVER_HELLO), ephemeralPublic, nonce)
 }
 
 export function decodeServerHello(bytes: Uint8Array): ServerHello | null {
-  if (bytes.byteLength !== SERVER_HELLO_UNSIGNED_BYTES + SIGNATURE_BYTES || bytes[0] !== TYPE_SERVER_HELLO) return null
+  if (bytes.byteLength !== SERVER_HELLO_OPEN_BYTES + SHARER_PROOF_BYTES + TAG_BYTES || bytes[0] !== TYPE_SERVER_HELLO) return null
   return {
-    longTermPublic: bytes.slice(1, 1 + POINT_BYTES),
-    ephemeralPublic: bytes.slice(1 + POINT_BYTES, 1 + 2 * POINT_BYTES),
-    nonce: bytes.slice(1 + 2 * POINT_BYTES, SERVER_HELLO_UNSIGNED_BYTES),
-    signature: bytes.slice(SERVER_HELLO_UNSIGNED_BYTES),
-    unsigned: bytes.slice(0, SERVER_HELLO_UNSIGNED_BYTES),
+    ephemeralPublic: bytes.slice(1, 1 + POINT_BYTES),
+    nonce: bytes.slice(1 + POINT_BYTES, SERVER_HELLO_OPEN_BYTES),
+    open: bytes.slice(0, SERVER_HELLO_OPEN_BYTES),
+    sealed: bytes.slice(SERVER_HELLO_OPEN_BYTES),
   }
 }
 
-export function encodeClientFinish(proof: Uint8Array): Uint8Array {
-  return concatBytes(Uint8Array.of(TYPE_CLIENT_FINISH), proof)
+export const encodeSharerProof = ({ publicKey, signature }: SharerProof): Uint8Array => concatBytes(publicKey, signature)
+
+export function decodeSharerProof(bytes: Uint8Array): SharerProof | null {
+  if (bytes.byteLength !== SHARER_PROOF_BYTES) return null
+  return { publicKey: bytes.slice(0, POINT_BYTES), signature: bytes.slice(POINT_BYTES) }
 }
 
-/** The proof a ClientFinish carries for `mode`, or null when its type or length is wrong. */
+export const encodeClientFinish = (sealed: Uint8Array): Uint8Array => concatBytes(Uint8Array.of(TYPE_CLIENT_FINISH), sealed)
+
+/** The sealed part of a ClientFinish for `mode`, or null when its type or length is wrong. */
 export function decodeClientFinish(bytes: Uint8Array, mode: ChannelMode): Uint8Array | null {
-  const proofBytes = mode === MODE_CREDENTIAL ? SIGNATURE_BYTES : MAC_BYTES
-  if (bytes.byteLength !== 1 + proofBytes || bytes[0] !== TYPE_CLIENT_FINISH) return null
+  const proofBytes = mode === MODE_CREDENTIAL ? SIGNATURE_BYTES : REDEEM_PROOF_BYTES
+  if (bytes.byteLength !== 1 + proofBytes + TAG_BYTES || bytes[0] !== TYPE_CLIENT_FINISH) return null
   return bytes.slice(1)
 }
 
-/** SHA-256 over the label and the handshake messages given, in order. */
-export async function transcriptHash(...messages: Uint8Array[]): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.digest('SHA-256', source(concatBytes(CHANNEL_LABEL, ...messages))))
+export const encodeConsumerProof = (proof: ConsumerProof): Uint8Array =>
+  proof.mode === MODE_CREDENTIAL ? proof.signature : concatBytes(proof.publicKey, proof.codeProof, proof.signature)
+
+export function decodeConsumerProof(bytes: Uint8Array, mode: ChannelMode): ConsumerProof | null {
+  if (mode === MODE_CREDENTIAL) return bytes.byteLength === SIGNATURE_BYTES ? { mode, signature: bytes.slice() } : null
+  if (bytes.byteLength !== REDEEM_PROOF_BYTES) return null
+  const macEnd = POINT_BYTES + MAC_BYTES
+  return { mode, publicKey: bytes.slice(0, POINT_BYTES), codeProof: bytes.slice(POINT_BYTES, macEnd), signature: bytes.slice(macEnd) }
+}
+
+/** SHA-256 over the label and the parts given, in order; every part after the hello has a fixed length. */
+export async function transcriptHash(...parts: Uint8Array[]): Promise<Uint8Array> {
+  return sha256(concatBytes(CHANNEL_LABEL, ...parts))
 }
 
 export async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
@@ -136,29 +151,16 @@ export async function exportPublicKey(key: CryptoKey): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.exportKey('raw', key))
 }
 
-/** Throws when `raw` is not a point on the curve. */
-export async function importVerifyKey(raw: Uint8Array): Promise<CryptoKey> {
-  return crypto.subtle.importKey('raw', source(raw), P256_ECDSA, false, ['verify'])
-}
-
-export async function signTranscript(key: CryptoKey, hash: Uint8Array): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.sign(ECDSA, key, source(hash)))
-}
-
-export async function verifyTranscript(key: CryptoKey, signature: Uint8Array, hash: Uint8Array): Promise<boolean> {
-  return crypto.subtle.verify(ECDSA, key, source(signature), source(hash))
-}
-
-async function redeemKey(redeemCode: Uint8Array, usage: 'sign' | 'verify'): Promise<CryptoKey> {
+async function codeKey(redeemCode: Uint8Array, usage: 'sign' | 'verify'): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', source(redeemCode), { name: 'HMAC', hash: 'SHA-256' }, false, [usage])
 }
 
-export async function redeemProof(redeemCode: Uint8Array, hash: Uint8Array): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.sign('HMAC', await redeemKey(redeemCode, 'sign'), source(hash)))
+export async function proveCode(redeemCode: Uint8Array, hash: Uint8Array): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.sign('HMAC', await codeKey(redeemCode, 'sign'), source(hash)))
 }
 
-export async function verifyRedeemProof(redeemCode: Uint8Array, proof: Uint8Array, hash: Uint8Array): Promise<boolean> {
-  return crypto.subtle.verify('HMAC', await redeemKey(redeemCode, 'verify'), source(proof), source(hash))
+export async function provesCode(redeemCode: Uint8Array, proof: Uint8Array, hash: Uint8Array): Promise<boolean> {
+  return crypto.subtle.verify('HMAC', await codeKey(redeemCode, 'verify'), source(proof), source(hash))
 }
 
 /** The 32-byte ECDH result. Throws when `peerPublic` is not a point on the curve. */
@@ -167,18 +169,43 @@ export async function sharedSecret(ownPrivate: CryptoKey, peerPublic: Uint8Array
   return new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: peer }, ownPrivate, 256))
 }
 
-export type RecordKeys = { consumerToSharer: Uint8Array; sharerToConsumer: Uint8Array }
+/** One AES-256-GCM key per direction. */
+export type TwoKeys = { consumerToSharer: Uint8Array; sharerToConsumer: Uint8Array }
 
-/** One AES-256-GCM key per direction, bound to the whole handshake through `transcript`. */
-export async function deriveRecordKeys(secret: Uint8Array, transcript: Uint8Array): Promise<RecordKeys> {
+async function deriveTwo(secret: Uint8Array, salt: Uint8Array, infoOf: (direction: 'c2s' | 's2c') => Uint8Array): Promise<TwoKeys> {
   const base = await crypto.subtle.importKey('raw', source(secret), 'HKDF', false, ['deriveBits'])
-  const derive = async (info: string): Promise<Uint8Array> =>
+  const derive = async (direction: 'c2s' | 's2c'): Promise<Uint8Array> =>
     new Uint8Array(
       await crypto.subtle.deriveBits(
-        { name: 'HKDF', hash: 'SHA-256', salt: source(transcript), info: source(utf8(info)) },
-        base,
-        256,
+        { name: 'HKDF', hash: 'SHA-256', salt: source(salt), info: source(infoOf(direction)) }, base, 256,
       ),
     )
   return { consumerToSharer: await derive('c2s'), sharerToConsumer: await derive('s2c') }
+}
+
+/**
+ * The keys of the two sealed handshake parts.
+ *
+ * Security: they need the sharer's fingerprint, which the invite gave to who
+ * may dial. Anyone else who dials the room cannot learn whose it is.
+ */
+export const deriveHandshakeKeys = (secret: Uint8Array, transcript: Uint8Array, sharerFingerprint: Uint8Array): Promise<TwoKeys> =>
+  deriveTwo(secret, transcript, direction => concatBytes(utf8(`hs ${direction}`), sharerFingerprint))
+
+/** The keys of the records, bound to the whole handshake through `transcript`. */
+export const deriveRecordKeys = (secret: Uint8Array, transcript: Uint8Array): Promise<TwoKeys> =>
+  deriveTwo(secret, transcript, utf8)
+
+/** Security: a key from `deriveHandshakeKeys` seals one message, so its nonce is fixed. */
+const SEAL = { name: 'AES-GCM', iv: source(new Uint8Array(12)), additionalData: source(CHANNEL_LABEL) } as const
+
+export async function sealPart(key: Uint8Array, part: Uint8Array): Promise<Uint8Array> {
+  const imported = await crypto.subtle.importKey('raw', source(key), 'AES-GCM', false, ['encrypt'])
+  return new Uint8Array(await crypto.subtle.encrypt(SEAL, imported, source(part)))
+}
+
+/** Null when it does not open. */
+export async function openPart(key: Uint8Array, sealed: Uint8Array): Promise<Uint8Array | null> {
+  const imported = await crypto.subtle.importKey('raw', source(key), 'AES-GCM', false, ['decrypt'])
+  return crypto.subtle.decrypt(SEAL, imported, source(sealed)).then(opened => new Uint8Array(opened), () => null)
 }

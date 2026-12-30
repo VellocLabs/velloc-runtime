@@ -3,7 +3,7 @@ import type { BridgeModelRequestPayload } from '../../../browser/bridge/protocol
 import { base64UrlEncode } from '../../../browser/modelShare/base64url'
 import { changePerson, createShare, type Change, type ShareContext, type ShareDraft } from '../../../browser/modelShare/sharer/people'
 import type { ModelSource, SharableModel } from '../../../browser/modelShare/sharer/sharedModels'
-import { createShareIdentity, type ShareFiles } from '../../../browser/modelShare/sharer/shareStore'
+import type { ShareFiles } from '../../../browser/modelShare/sharer/shareStore'
 import { DEFAULT_PRICE, dayEndOf } from '../../../browser/modelShare/sharer/spending'
 import { NO_SHARE_INFO } from '../../../browser/modelShare/wire'
 import { emptyShareState, type ShareCredential, type SharedModel, type ShareInvite, type ShareState } from '../../../browser/modelShare/sharer/shareState'
@@ -42,7 +42,7 @@ export const draft = (patch: Partial<ShareDraft> = {}): ShareDraft => ({
 })
 
 export async function freshState(patch: Partial<ShareState> = {}): Promise<ShareState> {
-  return { ...emptyShareState(await createShareIdentity()), sharerName: 'Sam', ...patch }
+  return { ...emptyShareState({ hostToken: mint(32), keyFingerprint: mint(32) }), sharerName: 'Sam', ...patch }
 }
 
 export function must<T>(change: Change<T>): { state: ShareState; value: T } {
@@ -64,7 +64,7 @@ export const rename = (state: ShareState, id: string, name: string): Change => c
 
 /** Someone who joined, and has no computer that a test connects with. */
 export const credential = (share: string, patch: Partial<ShareCredential> = {}): ShareCredential => ({
-  id: mint(16), kind: 'invite', inviteId: share, share, name: 'Ada', deviceKey: null, knock: null, tier: 'regular',
+  id: mint(16), kind: 'invite', inviteId: share, joinedBy: mint(16), share, name: 'Ada', deviceKey: null, knock: null, tier: 'regular',
   dailyAllowance: 30_000, ownAllowance: null, extra: null, total: 0, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0,
   nameTyped: false, ownName: null, info: NO_SHARE_INFO, infoTakenBack: false, isNew: false, redeemedAt: NOW, lastUsedAt: 0, hidden: false, ledger: null, billLost: false, closedBills: [], ...patch,
 })

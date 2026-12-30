@@ -373,6 +373,12 @@ describe('a folder too wide to offer (G27)', () => {
     expect(wide('\\\\srv\\share')).toBe(true)
   })
 
+  it('is the folder of the client\'s own keys', () => {
+    for (const folder of ['Velloc', 'Velloc\\User Data', 'Velloc\\User Data\\custom_browser']) {
+      expect(wide(`${HOME}\\AppData\\Local\\${folder}`), folder).toBe(true)
+    }
+  })
+
   it('is any other folder beside the profile, which is someone else\'s', () => {
     expect(wide('C:\\Users\\maxine')).toBe(true)
     expect(wide('C:\\Users\\Public')).toBe(true)

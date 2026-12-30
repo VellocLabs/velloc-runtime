@@ -1,14 +1,20 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
+import type { DeviceKey } from '../../../browser/deviceKey/deviceKey'
 import { ShareStore } from '../../../browser/modelShare/sharer/shareStore'
 import { readShareState, type ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { redeemPlace, revoke } from '../../../browser/modelShare/sharer/people'
+import { memoryDeviceKeys, newDeviceKey, type MemoryDeviceKeys } from '../../deviceKey/memoryKeys'
 import { NOW, at, deviceKeyText, freshState, memoryFiles, mint, must, shared, storedJson } from './fixtures'
 
+let key: DeviceKey
+let keys: MemoryDeviceKeys
 let full: ShareState
 beforeEach(async () => {
-  const made = shared(await freshState(), { windowLimit: 0 })
-  full = redeemPlace(made.state, at(NOW), made.value.id, { deviceKey: deviceKeyText(1) }).state
+  key ??= await newDeviceKey()
+  keys = memoryDeviceKeys(key)
+  const made = shared(await freshState({ keyFingerprint: key.fingerprint }), { windowLimit: 0 })
+  full = redeemPlace(made.state, at(NOW), made.value.id, deviceKeyText(1), {}).state
 })
 
 describe('reading the stored state', () => {
@@ -122,7 +128,7 @@ describe('reading the stored state', () => {
 
   it('reads nothing without this sharer\u2019s own identity', () => {
     expect(readShareState({ ...full, hostToken: 'x' })).toBeNull()
-    expect(readShareState({ ...full, longTermKey: { ...full.longTermKey, d: '' } })).toBeNull()
+    expect(readShareState({ ...full, keyFingerprint: 'AAAA' })).toBeNull()
     expect(readShareState([])).toBeNull()
   })
 })
@@ -130,36 +136,66 @@ describe('reading the stored state', () => {
 describe('the store', () => {
   it('makes an identity on first use, saves it, and finds it again', async () => {
     const files = memoryFiles()
-    const first = await ShareStore.open(files)
+    const first = await ShareStore.open(files, keys)
     expect(files.writes).toBe(1)
-    const second = await ShareStore.open(files)
+    const second = await ShareStore.open(files, keys)
     expect(second.state).toEqual(first.state)
     expect(files.writes).toBe(1)
-    expect(second.longTermKey.privateKey.extractable).toBe(false)
+    expect(second.key).toBe(key)
+    expect(first.state.keyFingerprint).toBe(key.fingerprint)
   })
 
   it.each([
     ['a file it cannot read', () => '{"half": '],
-    ['a key that is not one', () => ({ ...full, longTermKey: { ...full.longTermKey, x: full.longTermKey.y } })],
-  ])('does not open with %s, and leaves it as it is until told to start over', async (_what, stored) => {
+    ['a fingerprint that is not one', () => ({ ...full, keyFingerprint: 'x' })],
+    ['the invites of a computer with another key', () => ({ ...full, keyFingerprint: mint(32) }), 'other_key'],
+  ])('does not open with %s, and leaves it as it is until told to start over', async (_what, stored, code = 'state_unreadable') => {
     const files = memoryFiles(stored())
     const before = files.stored
-    await expect(ShareStore.open(files)).rejects.toMatchObject({ code: 'state_unreadable' })
+    await expect(ShareStore.open(files, keys)).rejects.toMatchObject({ code })
     expect([files.stored, files.writes, files.aside]).toEqual([before, 0, null])
-    await ShareStore.startOver(files)
+    await ShareStore.startOver(files, keys)
     expect(files.aside).toEqual(before)
-    expect((await ShareStore.open(files)).state.credentials).toEqual([])
+    expect((await ShareStore.open(files, keys)).state.credentials).toEqual([])
   })
 
-  it('does not start over from a file that can be read', async () => {
+  it('does not open without its key, and makes none in its place', async () => {
+    keys.key = null
     const files = memoryFiles(full)
-    await ShareStore.startOver(files)
+    await expect(ShareStore.open(files, keys)).rejects.toMatchObject({ code: 'other_key' })
+    expect([keys.key, files.writes]).toEqual([null, 0])
+  })
+
+  it.each(['key_unreadable', 'key_locked', 'client_outdated', 'key_unavailable'] as const)('says %s of the key, with a stored state, a damaged one and none', async problem => {
+    keys.problem = problem
+    for (const files of [memoryFiles(full), memoryFiles(), memoryFiles('{ damaged')]) {
+      await expect(ShareStore.open(files, keys)).rejects.toMatchObject({ code: problem })
+      expect([files.writes, files.aside]).toEqual([0, null])
+    }
+  })
+
+  it('starts over with another key only where the one it has cannot be opened any more', async () => {
+    const files = memoryFiles(full)
+    const before = files.stored
+    keys.problem = 'key_locked'
+    await expect(ShareStore.startOver(files, keys)).rejects.toMatchObject({ code: 'key_locked' })
+    expect(files.stored).toBe(before)
+    keys.problem = 'key_unreadable'
+    await ShareStore.startOver(files, keys)
+    expect(keys.key!.fingerprint).not.toBe(key.fingerprint)
+    expect(files.aside).toEqual(before)
+    expect((await ShareStore.open(files, keys)).state).toMatchObject({ keyFingerprint: keys.key!.fingerprint, credentials: [] })
+  })
+
+  it('does not start over from a file that can be used', async () => {
+    const files = memoryFiles(full)
+    await ShareStore.startOver(files, keys)
     expect([files.writes, files.aside]).toEqual([0, null])
   })
 
   it('drops the bills of the other way of billing', async () => {
     const files = memoryFiles(full)
-    const store = await ShareStore.open(files)
+    const store = await ShareStore.open(files, keys)
     const ledger = { created: NOW * 1000, signed: null, lines: [] }
     await store.change(state => ({ state: { ...state, credentials: state.credentials.map(row => ({ ...row, ledger })) }, value: null }))
     const stored = storedJson(files)
@@ -170,13 +206,13 @@ describe('the store', () => {
   it('does not start over when the disk cannot be read', async () => {
     const files = memoryFiles()
     files.read = async () => { throw new Error('host away') }
-    await expect(ShareStore.open(files)).rejects.toThrow('host away')
+    await expect(ShareStore.open(files, keys)).rejects.toThrow('host away')
     expect(files.writes).toBe(0)
   })
 
   it('makes a change hold at once and saves it with the next one when the disk refused', async () => {
     const files = memoryFiles(full)
-    const store = await ShareStore.open(files)
+    const store = await ShareStore.open(files, keys)
     const { id } = store.state.credentials[0]
     files.failing = true
     await expect(store.change(state => must(revoke(state, at(NOW), id)))).rejects.toThrow('disk full')
@@ -188,7 +224,7 @@ describe('the store', () => {
 
   it('flushes a change still being written, and tries once more what was not saved', async () => {
     const files = memoryFiles(full)
-    const store = await ShareStore.open(files)
+    const store = await ShareStore.open(files, keys)
     files.writeMs = 10
     const naming = store.change(state => ({ state: { ...state, sharerName: 'A' }, value: null }))
     await store.flush()
@@ -203,7 +239,7 @@ describe('the store', () => {
 
   it('writes nothing for a step that changes nothing, and the last state for several at once', async () => {
     const files = memoryFiles(full)
-    const store = await ShareStore.open(files)
+    const store = await ShareStore.open(files, keys)
     await store.change(state => ({ state, value: null }))
     expect(files.writes).toBe(0)
     await Promise.all(['A', 'B', 'C'].map(sharerName => store.change(state => ({ state: { ...state, sharerName }, value: null }))))

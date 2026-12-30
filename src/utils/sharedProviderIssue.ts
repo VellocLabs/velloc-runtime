@@ -12,6 +12,8 @@ const ISSUE_KIND: Record<SharedFailureKind, ProviderConnectivityIssueKind> = {
   sharer_offline: 'network',
   relay_unreachable: 'network',
   version_mismatch: 'configuration',
+  client_outdated: 'configuration',
+  key_unusable: 'configuration',
   stopped: 'configuration',
   ended: 'configuration',
   too_large: 'configuration',
@@ -40,7 +42,7 @@ export function sharedFailureIssue(failure: SharedProviderFailure): Omit<Provide
     titleKey: title,
     summaryKey: summary,
     retryable: RETRIED.includes(kind),
-    settingsRecommended: kind === 'stopped' || kind === 'bill_disputed',
+    settingsRecommended: kind === 'stopped' || kind === 'bill_disputed' || kind === 'key_unusable',
     scope: SCOPES[kind] ?? 'provider',
     ...(kind === 'allowance_used_up' && at !== undefined ? { resetsAt: at } : {}),
   }
@@ -64,6 +66,10 @@ export function sharedFailureCard({ kind, at, model }: SharedProviderFailure): S
       return card('sharerOffline', 'retry')
     case 'version_mismatch':
       return card('versionMismatch', 'retry')
+    case 'client_outdated':
+      return card('clientOutdated', 'choose_model')
+    case 'key_unusable':
+      return card('keyUnusable', 'open_settings')
     case 'allowance_used_up':
       return card('allowanceUsedUp', 'choose_model', at === undefined ? 'summaryNoTime' : 'summary')
     case 'paused':

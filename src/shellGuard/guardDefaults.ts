@@ -377,12 +377,14 @@ const NEVER_UNDER_PROFILE = [
   ...POWERSHELL_ITEMS.map(item => `Documents\\${item}`),
 ]
 
-/** Items under LOCALAPPDATA no default may cover (G30): folders on PATH. */
+/** Items under LOCALAPPDATA no default may cover (G30): folders on PATH, and the client's own keys. */
 const NEVER_UNDER_LOCAL = [
   'Volta\\bin',
   'pnpm\\pnpm.exe',
   'Microsoft\\dotnet\\dotnet.exe',
   'Microsoft\\WindowsApps',
+  'Velloc\\User Data\\custom_browser\\device_key.json',
+  'Velloc\\User Data\\Local State',
 ]
 
 /** Items under APPDATA no default may cover (G30). */

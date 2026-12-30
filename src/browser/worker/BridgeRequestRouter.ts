@@ -7,7 +7,7 @@ import type {
 import type {
   AgentWorkerInboundMessage,
 } from './workerProtocol'
-import { NEXUS_DIRECT_BRIDGE_CAPABILITIES } from '../bridge/directBridgeCapabilities'
+import { NEXUS_DIRECT_BRIDGE_CAPABILITIES, RUNTIME_ONLY_CAPABILITIES } from '../bridge/directBridgeCapabilities'
 import { isRenderCacheAppActiveEvent } from '../../renderCache/runtimeRenderCache'
 
 type BridgeRequestWorker = {
@@ -127,6 +127,7 @@ export class BridgeRequestRouter {
     const directTransport = this.directTransport
     if (
       directTransport &&
+      !RUNTIME_ONLY_CAPABILITIES.has(request.route.capability) &&
       NEXUS_DIRECT_BRIDGE_CAPABILITIES.has(request.route.capability)
     ) {
       this.routeDirectRequest(sessionId, request, directTransport)

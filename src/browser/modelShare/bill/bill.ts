@@ -7,11 +7,14 @@
  *
  * Security: the signature is over a fixed layout of bytes with a label of its
  * own, so nothing signed for the channel can pass for a bill, nor the other
- * way round. The bill names both sides and when it was created. Whatever comes from the other
- * side or from disk is built again from checked fields.
+ * way round. The bill names both sides, the place it is for and when it was
+ * created: a computer has the same key at every place, so without the place a
+ * bill of one would hold for another. Whatever comes from the other side or
+ * from disk is built again from checked fields.
  */
 import { base64UrlDecode, base64UrlEncode } from '../base64url'
-import { concatBytes, source, utf8 } from '../bytes'
+import { isSignedWith, type DeviceKey, type SigningPurpose } from '../../deviceKey/deviceKey'
+import { concatBytes } from '../bytes'
 import { costMicros, readPrice, type EffectivePrice, type TokenCounts } from './price'
 
 /**
@@ -21,8 +24,11 @@ import { costMicros, readPrice, type EffectivePrice, type TokenCounts } from './
 export const BILLS_ENFORCED = false
 
 /** Security: what is signed while bills stop nothing is signed unchecked, and never holds once they do. */
-const BILL_LABEL = { enforced: utf8('velloc-share-bill-v1'), trial: utf8('velloc-share-bill-trial-v1') }
-const ECDSA = { name: 'ECDSA', hash: 'SHA-256' } as const
+const purposeOf = (isEnforced: boolean): SigningPurpose => (isEnforced ? 'share-bill-v2' : 'share-bill-trial-v2')
+/** The kind of a bill between people who know each other: the place was taken with an invite. */
+const KIND_INVITE = Uint8Array.of(0)
+/** Names the ticket of a connection that somebody else vouched for; an invite has none. */
+const NO_TICKET = new Uint8Array(16)
 /** Lines one statement can hold; a sharer stops serving long before. */
 export const BILL_LINES_MAX = 400
 const PARTS_MAX = 64
@@ -43,8 +49,8 @@ export type BillLine = { seq: number; id: string; row: string; parts: readonly B
 export type BillTotal = { seq: number; micros: number }
 export const NO_TOTAL: BillTotal = { seq: 0, micros: 0 }
 
-/** The consumer's raw public key and the fingerprint of the sharer's, base64url. */
-export type BillParties = { consumer: string; sharer: string }
+/** The consumer's raw public key, the fingerprint of the sharer's and the id of the consumer's place there, base64url. */
+export type BillParties = { consumer: string; sharer: string; place: string }
 
 /** The bill as the consumer agreed to it. `created`: when the sharer made it, unix milliseconds. `at`: unix seconds. */
 export type SignedBill = BillParties & BillTotal & { created: number; at: number; signature: string }
@@ -65,31 +71,23 @@ function numbers(...values: number[]): Uint8Array {
   return bytes
 }
 
-/** Security: every field after the label has a fixed length. */
-const signedBytes = ({ consumer, sharer, created, seq, micros, at }: Omit<SignedBill, 'signature'>, isEnforced: boolean): Uint8Array =>
+/** Security: every field has a fixed length, 162 bytes together. */
+const signedBytes = ({ consumer, sharer, place, created, seq, micros, at }: Omit<SignedBill, 'signature'>): Uint8Array =>
   concatBytes(
-    BILL_LABEL[isEnforced ? 'enforced' : 'trial'], base64UrlDecode(consumer)!, base64UrlDecode(sharer)!, numbers(created, seq, micros, at),
+    KIND_INVITE, base64UrlDecode(consumer)!, base64UrlDecode(sharer)!, base64UrlDecode(place)!, NO_TICKET, numbers(created, seq, micros, at),
   )
 
 export async function signBill(
-  key: CryptoKey, { consumer, sharer }: BillParties, created: number, { seq, micros }: BillTotal, at: number, isEnforced = BILLS_ENFORCED,
+  key: Pick<DeviceKey, 'sign'>, { consumer, sharer, place }: BillParties, created: number, { seq, micros }: BillTotal, at: number, isEnforced = BILLS_ENFORCED,
 ): Promise<SignedBill> {
-  const bill = { consumer, sharer, created, seq, micros, at }
-  const signature = await crypto.subtle.sign(ECDSA, key, source(signedBytes(bill, isEnforced)))
-  return { ...bill, signature: base64UrlEncode(new Uint8Array(signature)) }
+  const bill = { consumer, sharer, place, created, seq, micros, at }
+  return { ...bill, signature: base64UrlEncode(await key.sign(purposeOf(isEnforced), signedBytes(bill))) }
 }
 
-/** Whether `bill` is between these two and the consumer signed exactly this, for what bills count for now. */
+/** Whether `bill` is between these two for this place and the consumer signed exactly this, for what bills count for now. */
 export async function isSignedBy(parties: BillParties, bill: SignedBill, isEnforced = BILLS_ENFORCED): Promise<boolean> {
-  if (bill.consumer !== parties.consumer || bill.sharer !== parties.sharer) return false
-  try {
-    const key = await crypto.subtle.importKey(
-      'raw', source(base64UrlDecode(parties.consumer)!), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'],
-    )
-    return await crypto.subtle.verify(ECDSA, key, source(base64UrlDecode(bill.signature)!), source(signedBytes(bill, isEnforced)))
-  } catch {
-    return false
-  }
+  if (bill.consumer !== parties.consumer || bill.sharer !== parties.sharer || bill.place !== parties.place) return false
+  return isSignedWith(base64UrlDecode(parties.consumer)!, purposeOf(isEnforced), base64UrlDecode(bill.signature)!, signedBytes(bill))
 }
 
 // ---- reading -------------------------------------------------------------------
@@ -137,9 +135,9 @@ export const readTotal = (raw: unknown): BillTotal | null =>
 export function readSignedBill(raw: unknown): SignedBill | null {
   const total = readTotal(raw)
   if (!total || total.seq === 0) return null
-  const { consumer, sharer, created, at, signature } = raw as Dict
-  if (!isBytes(consumer, 65) || !isBytes(sharer, 32) || !isBytes(signature, 64)) return null
-  return isCreated(created) && isCount(at) && at <= TIME_MAX ? { consumer, sharer, created, ...total, at, signature } : null
+  const { consumer, sharer, place, created, at, signature } = raw as Dict
+  if (!isBytes(consumer, 65) || !isBytes(sharer, 32) || !isBytes(place, 16) || !isBytes(signature, 64)) return null
+  return isCreated(created) && isCount(at) && at <= TIME_MAX ? { consumer, sharer, place, created, ...total, at, signature } : null
 }
 
 /** Lines that do not follow one another, or what was signed, make it none. */
