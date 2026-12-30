@@ -35,8 +35,11 @@ describe('the button in the top bar', () => {
     await show(within(null, bar()))
     expect(button()).toBeNull()
     cleanup()
-    await show(within(sourceOf(fakeConnection(sharing({ on: false }))), bar()))
-    expect(button()).toBeNull()
+    for (const shown of [false, true]) {
+      await show(within(sourceOf(fakeConnection(sharing({ on: false, phase: 'off', sharing: null })), shown), bar()))
+      expect(button()).toBeNull()
+      cleanup()
+    }
     cleanup()
     __setUiChannelForTest('stable')
     await show(within(sourceOf(conn), bar()))
@@ -122,8 +125,17 @@ describe('the switch in Settings', () => {
     expect(screen.getByRole('alert').textContent).toContain('Try again')
   })
 
-  it.each([true, false])('opens the screen from its button (on: %s)', async on => {
-    const source = sourceOf(fakeConnection(sharing({ on, phase: on ? 'running' : 'off' })))
+  it('has nothing but the switch while sharing is off', async () => {
+    const conn = fakeConnection(sharing())
+    await show(within(sourceOf(conn), group()))
+    expect(screen.queryByTestId('models-sharing-open')).not.toBeNull()
+    conn.publish(sharing({ on: false, phase: 'off', sharing: null }))
+    expect(screen.getAllByRole('switch')).toHaveLength(1)
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('opens the screen from its button', async () => {
+    const source = sourceOf(fakeConnection(sharing()))
     await show(within(source, group()))
     fireEvent.click(screen.getByTestId('models-sharing-open'))
     expect(source.open).toHaveBeenCalledTimes(1)

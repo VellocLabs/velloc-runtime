@@ -30,26 +30,24 @@ type Asking =
   | { kind: 'again' | 'edit' | 'remove'; person: PersonView }
   | { kind: 'delete'; share: ShareView }
 
-type ShareRun = { state: 'off' | 'ended' | 'paused' | 'limit' | 'unavailable' | 'using' | 'sharing'; text: string }
+type ShareRun = { state: 'ended' | 'paused' | 'limit' | 'unavailable' | 'using' | 'sharing'; text: string }
 
 /** How a share runs now, what stops it first. */
-function runOf(share: ShareView, on: boolean, using: boolean, now: number, locale: string, t: TranslateFn): ShareRun {
+function runOf(share: ShareView, using: boolean, now: number, locale: string, t: TranslateFn): ShareRun {
   if (share.ended) return { state: 'ended', text: t('modelSharing.people.statusEnded', { date: day(share.sharingEnds, now, locale) }) }
   if (share.paused) return { state: 'paused', text: t('modelSharing.people.statusPaused') }
   if (share.limitReached) return { state: 'limit', text: t('modelSharing.shares.statusLimit') }
-  if (!on) return { state: 'off', text: t('modelSharing.statusOffShort') }
   if (share.usable === 0) return { state: 'unavailable', text: t('modelSharing.shares.statusUnavailable') }
   return { state: using ? 'using' : 'sharing', text: t('modelSharing.shares.statusSharing') }
 }
 
 const RUN_DOTS: Record<ShareRun['state'], string> = {
-  off: 'bg-muted-foreground', ended: 'bg-muted-foreground', paused: 'bg-muted-foreground',
+  ended: 'bg-muted-foreground', paused: 'bg-muted-foreground',
   limit: 'bg-warning', unavailable: 'bg-warning', using: 'bg-success', sharing: 'bg-success',
 }
 
 export function SharedGroup({
   sharing,
-  on,
   conn,
   now,
   openShare,
@@ -58,7 +56,6 @@ export function SharedGroup({
   onOpenModels,
 }: {
   sharing: SharerView
-  on: boolean
   conn: ModelSharingConnection
   now: number
   openShare: OpenShare
@@ -151,7 +148,7 @@ export function SharedGroup({
       >
         <ShareRow
           share={share}
-          run={runOf(share, on, current.some(person => person.using), now, locale, t)}
+          run={runOf(share, current.some(person => person.using), now, locale, t)}
           now={now}
           copied={resultAt(id)}
           note={<CopyNote ok={resultAt(`menu-${id}`)} />}

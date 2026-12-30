@@ -34,6 +34,6 @@ export type ModelSharingState = ModelShareStatus & {
   problem: SharingProblem | null
   /** The person has read what sharing means for them. */
   noticeRead: boolean
-  /** Null while the half is not loaded. With sharing off it is loaded once a window asks to see it. */
+  /** Null while the half does not run, as with sharing off. */
   sharing: SharerView | null
 }

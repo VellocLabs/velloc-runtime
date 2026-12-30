@@ -629,11 +629,14 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     broker,
     acceptLeg: socket => acceptLeg(socket),
     state: () => store.state,
-    change: step =>
-      store.change(state => {
+    async change(step) {
+      // An action may still have been at work when sharing was turned off; the store may be another half's by now.
+      if (disposed) throw wireError('conflict', 'model sharing is not running')
+      return store.change(state => {
         const outcome = step(state, context())
         return { state: outcome.ok ? outcome.state : state, value: outcome }
-      }),
+      })
+    },
     takeSpot: takeSpotFor,
     endReply: endReplyOf,
     offered: share => {

@@ -8,9 +8,9 @@
  * worked. `setOn` resolves once the switch is saved, without waiting for the
  * half to start. Off beta nothing is read and the saved switch is kept.
  *
- * With sharing off, `show` loads a half nobody can connect to, so a window can
- * still show and change what is stored. `modelSharing/state` tells every local
- * window of each change.
+ * With sharing off no half is loaded, so nothing of what is stored is shown,
+ * and every action on it is refused, whichever window asks.
+ * `modelSharing/state` tells every local window of each change.
  *
  * What is stored, or this computer's key, may turn out to be unusable. Nothing
  * is put in its place until the person asks for it with `startOver`: everyone
@@ -68,8 +68,8 @@ export type ModelShareGateDeps = {
   /** Whether the person has read what sharing means for them. */
   readNotice?(): Promise<boolean>
   writeNotice?(): Promise<void>
-  /** Loads and starts the half; without `serving` nobody can connect to it. `changed`: its view did. `lost`: it cannot go on, and a new start says why. */
-  start(serving: boolean, changed: () => void, lost: () => void): Promise<ModelShareHalf>
+  /** Loads and starts the half. `changed`: its view did. `lost`: it cannot go on, and a new start says why. */
+  start(changed: () => void, lost: () => void): Promise<ModelShareHalf>
   /** Puts a new state in the place of one that cannot be used. */
   startOver?(): Promise<void>
   /** `state` is not what it was. */
@@ -81,12 +81,10 @@ export type ModelShareGate = {
   boot(): Promise<void>
   /** `noticeRead`: the person has read what sharing means for them, which is kept. */
   setOn(on: boolean, noticeRead?: boolean): Promise<ModelShareStatus>
-  /** Loads the half when sharing is off. */
-  show(): Promise<ModelSharingState>
   state(): ModelSharingState
   /** Begins anew when that ends the problem; rejects otherwise. */
   startOver(): Promise<ModelSharingState>
-  /** Hands one action to the running half; rejects while none runs. */
+  /** Hands one action to the running half; rejects while none runs, as while sharing is off. */
   act(action: string, payload: unknown): Promise<unknown>
   status(): ModelShareStatus
   /** Resolves when the half has started, stopped or failed as last asked. */
@@ -100,10 +98,6 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
   let on: boolean | null = null
   let noticeRead = false
   let half: ModelShareHalf | null = null
-  /** Whether people can connect to `half`. */
-  let serves = false
-  /** A window asked to see it; from then on it stays loaded. */
-  let shown = false
   /** The half stopped last has written its state; the next one reads it only then. */
   let written: Promise<void> = Promise.resolve()
   let phase: ModelSharePhase = 'off'
@@ -112,12 +106,7 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
   let writes: Promise<unknown> = Promise.resolve()
   let disposed = false
 
-  const wanted = (): 'serving' | 'still' | null => {
-    if (disposed || currentUiChannel() !== 'beta') return null
-    return on === true ? 'serving' : shown ? 'still' : null
-  }
-  /** `half` is not the one that is wanted. */
-  const outdated = (): boolean => half !== null && wanted() !== (serves ? 'serving' : 'still')
+  const wanted = (): boolean => !disposed && currentUiChannel() === 'beta' && on === true
   const tell = (): void => {
     if (!disposed) deps.onState?.()
   }
@@ -134,8 +123,11 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
   }
 
   const settle = (): void => {
-    if (outdated()) stop()
-    phase = wanted() !== 'serving' ? 'off' : half ? 'running' : 'starting'
+    if (!wanted()) {
+      stop()
+      // The next start finds out whether it is still there.
+      problem = null
+    } else phase = half ? 'running' : 'starting'
   }
   /** One step at a time, each looking at what is wanted when it runs, so quick switching ends in the last choice. */
   const reconcile = (): Promise<void> => {
@@ -143,21 +135,19 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
     tell()
     work = work.then(async () => {
       settle()
-      const mode = wanted()
-      if (mode === null || half) return
+      if (!wanted() || half) return
       try {
         await written
-        const started = await deps.start(mode === 'serving', tell, startAgain)
-        // Switched meanwhile: the step that follows starts the right one.
-        if (wanted() !== mode) return end(started)
+        const started = await deps.start(tell, startAgain)
+        // Turned off meanwhile.
+        if (!wanted()) return end(started)
         half = started
-        serves = mode === 'serving'
         problem = null
         settle()
       } catch (error) {
         const code = (error as { code?: unknown } | null)?.code
-        problem = SHARING_PROBLEMS.find(known => known === code) ?? null
-        phase = wanted() === 'serving' ? 'failed' : 'off'
+        problem = wanted() ? SHARING_PROBLEMS.find(known => known === code) ?? null : null
+        phase = wanted() ? 'failed' : 'off'
         log(`[modelShare] sharing did not start: ${String(error)}`)
       }
       tell()
@@ -189,16 +179,7 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
         on = saved[0]
         tell()
       }
-      // A window may have had the half loaded before the switch was read.
-      if (half ? outdated() : wanted() && phase !== 'starting') await reconcile()
-    },
-    async show() {
-      if (disposed || currentUiChannel() !== 'beta') {
-        throw wireError('conflict', 'model sharing is only available on the beta channel')
-      }
-      shown = true
-      if (!half) await reconcile()
-      return state()
+      if (!half && wanted() && phase !== 'starting') await reconcile()
     },
     setOn(next, notice = false) {
       if (next && currentUiChannel() !== 'beta') {
@@ -256,13 +237,13 @@ export function registerModelShareGate(
   const gate = createModelShareGate({
     ...deps,
     onState: () => broker.publish(MODEL_SHARING_TOPIC, gate.state(), { type: MODEL_SHARING_EVENT }),
-    start: async (serving, changed, lost) => {
+    start: async (changed, lost) => {
       const { startSharerHalf } = await import('./sharer/sharerHalf')
       return startSharerHalf(() => deps.context(), {
         runtimeVersion: deps.runtimeVersion,
         onView: changed,
         onKeyLost: lost,
-        ...(serving && deps.createSocket
+        ...(deps.createSocket
           ? { relay: { base: relayBaseFrom(await deps.relayOverride?.()), createSocket: deps.createSocket } }
           : {}),
         ...(deps.log ? { log: deps.log } : {}),
@@ -290,12 +271,13 @@ export function registerModelShareGate(
           return typeof on === 'boolean' && (noticeRead === undefined || typeof noticeRead === 'boolean')
         },
       },
+      // What the topic tells, for whoever does not subscribe.
       show: { scope: 'full' },
       startOver: { scope: 'full' },
       ...Object.fromEntries(HALF_ACTIONS.map(action => [action, { scope: 'full' as const }])),
     },
     handle: async request => {
-      if (request.route.act === 'show') return gate.show()
+      if (request.route.act === 'show') return gate.state()
       if (request.route.act === 'startOver') return gate.startOver()
       if (request.route.act !== 'setOn') return gate.act(request.route.act, request.payload)
       const { on, noticeRead } = request.payload as { on: boolean; noticeRead?: boolean }

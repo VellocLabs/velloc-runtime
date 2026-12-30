@@ -8,8 +8,8 @@ import { ModelSharingContext, useModelSharing, useSharingLinkUp, type ModelShari
 import { SettingsRow, SettingsSection } from "../../SettingsSubpageLayout";
 
 /**
- * Model sharing on the Models page (F-47): the switch, and the way to the
- * sharing screen, on or off. Turning it on leaves Settings for the screen. Renders nothing off the beta
+ * Model sharing on the Models page (F-47): the switch and, while it is on, the
+ * way to the sharing screen. Turning it on leaves Settings for the screen. Renders nothing off the beta
  * channel, for a remote client, or without the grant.
  */
 export function ModelSharingGroup() {
@@ -30,16 +30,18 @@ function Group({ source }: { source: ModelSharingSource }) {
         description={<span id={helpId}>{t(state.on ? "settings.models.sharing.helpOn" : "settings.models.sharing.helpOff")}</span>}
         control={
           <div className="flex items-center gap-3">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!linkUp}
-              title={linkUp ? undefined : t("settings.models.sharing.unavailable")}
-              onClick={source.open}
-              data-testid="models-sharing-open"
-            >
-              {t("settings.models.sharing.open")}
-            </Button>
+            {state.on ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!linkUp}
+                title={linkUp ? undefined : t("settings.models.sharing.unavailable")}
+                onClick={source.open}
+                data-testid="models-sharing-open"
+              >
+                {t("settings.models.sharing.open")}
+              </Button>
+            ) : null}
             <SharingSwitch
               state={state}
               conn={source.conn}

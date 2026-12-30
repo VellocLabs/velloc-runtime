@@ -92,7 +92,7 @@ describe('a key that is lost while sharing runs', () => {
   it('ends the running half, and the new start says why', async () => {
     const half = { dispose: vi.fn(async () => undefined) }
     let lose!: () => void
-    const start = vi.fn<ModelShareGateDeps['start']>(async (_serving, _changed, lost) => {
+    const start = vi.fn<ModelShareGateDeps['start']>(async (_changed, lost) => {
       lose = lost
       return half
     })
@@ -184,6 +184,19 @@ describe('the switch', () => {
       expect(startOver).toHaveBeenCalledTimes(helps ? 1 : 0)
     })
 
+  it('forgets a problem when turned off, and starts nothing over then', async () => {
+    const startOver = vi.fn(async () => undefined)
+    const { gate } = rig(true, { start: async () => { throw Object.assign(new Error('odd'), { code: 'other_key' }) }, startOver })
+    await gate.boot()
+    await gate.setOn(false)
+    expect(gate.state()).toMatchObject({ on: false, phase: 'off', problem: null })
+    await expect(gate.startOver()).rejects.toMatchObject({ code: 'conflict' })
+    expect(startOver).not.toHaveBeenCalled()
+    await gate.setOn(true)
+    await gate.settled()
+    expect(gate.state()).toMatchObject({ phase: 'failed', problem: 'other_key' })
+  })
+
   it('starts again only after the last half has written its state', async () => {
     let wrote!: () => void
     const { gate, half, deps } = rig(true)
@@ -248,6 +261,32 @@ describe('what the window asks of the running half', () => {
     expect(act).toHaveBeenCalledWith('listModels', null)
   })
 
+  it('is refused with sharing off, every action of it, whichever window asks, and nothing is loaded for it', async () => {
+    const hub = makeRig()
+    const gate = registerModelShareGate(hub.registry, hub.broker, {
+      readOn: async () => false, writeOn: async () => undefined, context: () => hub.context, runtimeVersion: 't',
+    })
+    await gate.boot()
+    await hub.client.hello()
+    for (const action of [...HALF_ACTIONS, 'startOver']) {
+      expect(await hub.client.request(`modelSharing.${action}`, {}), action).toMatchObject({ ok: false, error: { code: 'conflict' } })
+    }
+    expect(await hub.client.request('modelSharing.show', {})).toMatchObject({ ok: true, result: { on: false, sharing: null } })
+    gate.dispose()
+  })
+
+  it('is refused again once sharing was turned off, and works when it is back on', async () => {
+    const act = vi.fn(async () => 'answer')
+    const { gate } = rig(true, { start: async () => ({ dispose: async () => undefined, act }) })
+    await gate.boot()
+    await gate.setOn(false)
+    await expect(gate.act('createShare', {})).rejects.toMatchObject({ code: 'conflict' })
+    expect(act).not.toHaveBeenCalled()
+    await gate.setOn(true)
+    await gate.settled()
+    expect(await gate.act('createShare', {})).toBe('answer')
+  })
+
   it('needs the full scope, every action of it', () => {
     const registry = new CapabilityRegistry()
     registerModelShareGate(registry, new TopicBroker(), {
@@ -259,27 +298,13 @@ describe('what the window asks of the running half', () => {
 
 describe('what a window sees', () => {
   const view = (name: string) => ({ rules: { sharerName: name } }) as unknown as SharerView
-  const windowed = async (saved: boolean) => {
-    const starts: boolean[] = []
-    const ended: boolean[] = []
-    const gate = createModelShareGate({
-      readOn: async () => saved,
-      writeOn: async () => undefined,
-      start: async serving => {
-        starts.push(serving)
-        return { dispose: async () => void ended.push(serving), act: async action => action, view: () => view('Sam') }
-      },
-    })
-    return { gate, starts, ended }
-  }
-
   it('is each phase as it comes, and every change of the running half', async () => {
     const states: unknown[] = []
     const gate = createModelShareGate({
       readOn: async () => false,
       writeOn: async () => undefined,
       onState: () => states.push([gate.state().on, gate.state().phase, gate.state().sharing !== null]),
-      start: async (_serving, changed) => {
+      start: async changed => {
         setTimeout(changed, 0)
         return { dispose: async () => undefined, view: () => view('Sam') }
       },
@@ -289,36 +314,6 @@ describe('what a window sees', () => {
     await vi.waitFor(() => expect(states).toEqual([[true, 'starting', false], [true, 'running', true], [true, 'running', true]]))
     await gate.setOn(false)
     expect(states.at(-1)).toEqual([false, 'off', false])
-  })
-
-  it('is still there with sharing off once asked for, without anyone being able to connect', async () => {
-    const { gate, starts, ended } = await windowed(false)
-    await gate.boot()
-    expect([starts, gate.state().sharing]).toEqual([[], null])
-    expect(await gate.show()).toMatchObject({ on: false, phase: 'off', sharing: view('Sam') })
-    expect(await gate.act('setRules', {})).toBe('setRules')
-    await gate.setOn(true)
-    await gate.settled()
-    expect([starts, ended, gate.status()]).toEqual([[false, true], [false], { on: true, phase: 'running' }])
-    // Turned off from the screen, which stays open.
-    await gate.setOn(false)
-    await gate.settled()
-    expect(gate.state()).toMatchObject({ on: false, phase: 'off', sharing: view('Sam') })
-    expect([starts, ended]).toEqual([[false, true, false], [false, true]])
-  })
-
-  it('gives way to the half people connect to when the switch is read only afterwards', async () => {
-    const { gate, starts, ended } = await windowed(true)
-    await gate.show()
-    await gate.boot()
-    expect([starts, ended, gate.status()]).toEqual([[false, true], [false], { on: true, phase: 'running' }])
-  })
-
-  it('cannot be asked for off beta', async () => {
-    __setUiChannelForTest('stable')
-    const { gate, starts } = await windowed(true)
-    await expect(gate.show()).rejects.toMatchObject({ code: 'conflict' })
-    expect(starts).toEqual([])
   })
 
   it('reaches a window with the full scope, and no other', async () => {

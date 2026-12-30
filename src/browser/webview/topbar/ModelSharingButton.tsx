@@ -1,6 +1,6 @@
 /**
  * Contract: the top bar's way to the sharing screen (F-47): shown while sharing
- * is on, or while its screen is open. The badge counts the people using the
+ * is on. The badge counts the people using the
  * models now, or first what needs the person; its ground breathes.
  */
 import * as React from "react";
@@ -22,8 +22,7 @@ export type ModelSharingButtonState = SharingButtonLook & { source: ModelSharing
 export function useModelSharingButton(): ModelSharingButtonState | null {
   const t = useT();
   const source = React.useContext(ModelSharingContext);
-  const shown = source?.shown ?? false;
-  const look = useModelSharingPart(source?.conn, state => sharingButtonLook(state, shown, t));
+  const look = useModelSharingPart(source?.conn, state => sharingButtonLook(state, t));
   if (!source || !look) return null;
   return { ...look, source, toggle: source.shown ? source.close : source.open };
 }

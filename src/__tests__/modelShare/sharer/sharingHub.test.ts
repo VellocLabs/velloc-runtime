@@ -438,6 +438,14 @@ describe('the offer', () => {
     await until(() => expect(lastOffer(client)).toMatchObject({ dailyAllowance: 150_000 }))
   })
 
+  it('changes nothing for an action that was still at work when sharing was turned off', async () => {
+    const person = await join()
+    const before = hub.state()
+    await hub.dispose()
+    await expect(hub.change((state, ctx) => changePerson(state, ctx, person.id, { allowance: 100_000 }))).rejects.toMatchObject({ code: 'conflict' })
+    expect(store.state).toBe(before)
+  })
+
   it('adds up what two windows add at the same moment', async () => {
     const person = await join()
     const add = () => hub.change((state, ctx) => changePerson(state, ctx, person.id, { addForToday: 10_000 }))

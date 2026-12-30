@@ -36,8 +36,8 @@ const PROBLEM_TEXTS: Record<SharingProblem, MessageKey> = {
 export function sharingStatus(state: ModelSharingState, t: TranslateFn): SharingStatus {
   const said = (kind: SharingStatusKind, text: string, about = ''): SharingStatus => ({ kind, tone: TONES[kind], text, spoken: `${kind}:${about}` })
   const { sharing } = state
-  if (state.problem) return said('problem', t(PROBLEM_TEXTS[state.problem]), state.problem)
   if (!state.on) return said('off', t('modelSharing.statusOffKept'))
+  if (state.problem) return said('problem', t(PROBLEM_TEXTS[state.problem]), state.problem)
   if (state.phase === 'failed') return said('failed', t('modelSharing.statusFailed'))
   if (state.phase !== 'running' || !sharing) return said('starting', t('modelSharing.statusStarting'))
 
@@ -70,13 +70,8 @@ export type SharingButtonLook = {
   badge: { kind: 'attention' | 'using'; count: number } | null
 }
 
-export function sharingButtonLook(
-  state: ModelSharingState | null,
-  screenShown: boolean,
-  t: TranslateFn,
-): SharingButtonLook | null {
-  if (!state || (!state.on && !screenShown)) return null
-  if (!state.on) return { text: t('topbar.modelSharing.off'), badge: null }
+export function sharingButtonLook(state: ModelSharingState | null, t: TranslateFn): SharingButtonLook | null {
+  if (!state?.on) return null
   const attention = state.sharing?.attention.length ?? 0
   const people = state.sharing?.using.people ?? 0
   return {

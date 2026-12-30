@@ -50,7 +50,7 @@ async function open(patch: Partial<SharerView> = {}, answers: Record<string, unk
   return { conn, ...shown }
 }
 /** What was asked for, without the reads the screen makes by itself. */
-const changes = (conn: FakeConnection) => conn.asked.filter(([action]) => !['show', 'listModels', 'usage', 'markSeen', 'copyText'].includes(action))
+const changes = (conn: FakeConnection) => conn.asked.filter(([action]) => !['listModels', 'usage', 'markSeen', 'copyText'].includes(action))
 const press = (testId: string) => act(async () => { fireEvent.click(screen.getByTestId(testId)) })
 const pick = async (testId: string, option: string) => {
   fireEvent.pointerDown(screen.getByTestId(testId))
@@ -72,23 +72,12 @@ const endOfDayIn = (days: number): number => {
 }
 
 describe('opening and leaving the screen', () => {
-  it('asks the runtime to load its side, takes the focus, and marks people seen on the way out', async () => {
+  it('takes the focus, and marks people seen on the way out', async () => {
     const { conn, unmount } = await open()
-    expect(conn.asked.some(([action]) => action === 'show')).toBe(true)
     expect(document.activeElement?.textContent).toBe('Model sharing')
     expect(conn.asked.some(([action]) => action === 'markSeen')).toBe(false)
     unmount()
     expect(conn.asked.at(-1)![0]).toBe('markSeen')
-  })
-
-  it('asks again once the runtime is back, which has forgotten that someone looks', async () => {
-    const { conn } = await open()
-    const shows = () => conn.asked.filter(([action]) => action === 'show').length
-    expect(shows()).toBe(1)
-    conn.link('reconnecting')
-    expect(shows()).toBe(1)
-    conn.link('ready')
-    expect(shows()).toBe(2)
   })
 
   it('closes on Escape, unless a dialog took it', async () => {
@@ -101,16 +90,44 @@ describe('opening and leaving the screen', () => {
     expect(close).toHaveBeenCalledTimes(1)
   })
 
-  it('shows the links, the people and their figures while sharing is off too', async () => {
+  const OFF = { on: false, phase: 'off', sharing: null } as const
+
+  it('keeps only the title, the switch, one line and the way out while sharing is off', async () => {
     const parts = ['model-sharing-person-p1', 'model-sharing-share-s1', 'model-sharing-invite', 'model-sharing-settings', 'model-sharing-how']
-    const { conn } = await open({}, {}, { on: false, phase: 'off' })
-    expect(screen.getByTestId('model-sharing-status').dataset.kind).toBe('off')
+    const { conn } = await open()
     for (const part of parts) expect(screen.getByTestId(part)).toBeTruthy()
-    expect(screen.getByTestId('model-sharing-row-s1').dataset.run).toBe('off')
-    await fromMenu('s1', 'edit')
-    conn.publish(sharing({ sharing: view() }))
-    expect(screen.getByTestId('model-sharing-edit-dialog')).toBeTruthy()
-    expect(screen.getByTestId('model-sharing-row-s1').dataset.run).toBe('sharing')
+    screen.getByTestId('model-sharing-invite').focus()
+    conn.publish(sharing(OFF))
+    for (const part of parts) expect(screen.queryByTestId(part)).toBeNull()
+    expect(document.activeElement?.textContent).toBe('Model sharing')
+    const page = screen.getByTestId('model-sharing-screen')
+    expect([...page.querySelectorAll<HTMLElement>('button, a, input, [role="switch"]')].map(one => one.dataset.testid))
+      .toEqual(['model-sharing-switch', 'model-sharing-close'])
+    expect(screen.getByTestId('model-sharing-status').textContent).toContain('Model sharing is off.')
+    await press('model-sharing-switch')
+    expect(changes(conn)).toEqual([['setOn', { on: true, noticeRead: true }]])
+    conn.publish(sharing())
+    for (const part of parts) expect(screen.getByTestId(part)).toBeTruthy()
+  })
+
+  it('shows nothing of what is stored while off, also when the state still holds it', async () => {
+    await open({}, {}, { on: false, phase: 'off' })
+    expect(screen.queryByTestId('model-sharing-shares')).toBeNull()
+  })
+
+  it.each([
+    ['model-sharing-invite-dialog', {}, () => press('model-sharing-invite')],
+    ['model-sharing-edit-dialog', {}, () => fromMenu('s1', 'edit')],
+    ['model-sharing-start-over-dialog', { phase: 'failed', problem: 'other_key', sharing: null }, () => press('model-sharing-start-over')],
+    ['model-sharing-confirm-off', { sharing: view({ using: { people: 1, replying: 1, only: null } }) }, () => press('model-sharing-switch')],
+  ] as const)('closes %s when sharing is turned off elsewhere, for good', async (dialog, state, openIt) => {
+    const { conn } = await open({}, {}, state)
+    await openIt()
+    expect(screen.getByTestId(dialog)).toBeTruthy()
+    conn.publish(sharing(OFF))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    conn.publish(sharing(state))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
 

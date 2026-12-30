@@ -1,6 +1,7 @@
 /**
  * Contract: the sharing screen (F-47), in the conversation's place like the
- * Sessions page. It shows the links and the people also while sharing is off.
+ * Sessions page. While sharing is off it is the title with the switch and one
+ * line, so that a slip can be undone; it is reached only while sharing is on.
  */
 import { XIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
@@ -20,7 +21,7 @@ import { SharedGroup, type OpenShare } from './SharedGroup'
 import { sharingStatus, type SharingStatus } from './sharingStatus'
 import { MEANING_KEYS, MORE_MEANING_KEYS, SharingSwitch } from './SharingSwitch'
 import { RemovedUsage } from './UsageDetails'
-import { useModelSharing, useSharingAct, useSharingLinkUp, type ModelSharingConnection, type ModelSharingSource } from './useModelSharing'
+import { useModelSharing, useSharingAct, type ModelSharingConnection, type ModelSharingSource } from './useModelSharing'
 
 export type ModelSharingScreenProps = {
   source: ModelSharingSource
@@ -45,11 +46,13 @@ export function ModelSharingScreen({ source, transport, onOpenSettings, currentM
       conn.request('modelSharing.markSeen', {}).catch(() => {})
     }
   }, [conn])
-  const linkUp = useSharingLinkUp(conn)
+  const isOff = state?.on === false
   useEffect(() => {
-    // With sharing off, a runtime loads its side only for whoever looks at it, and one that started again has not been asked.
-    if (linkUp) conn.request('modelSharing.show', {}).catch(() => {})
-  }, [conn, linkUp])
+    if (!isOff) return
+    setOpenShare(null)
+    // What had the focus may be gone with the rest of the page.
+    if (document.activeElement === document.body) titleRef.current?.focus({ preventScroll: true })
+  }, [isOff])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     // A dialog or menu over the screen takes Escape for itself.
@@ -57,7 +60,7 @@ export function ModelSharingScreen({ source, transport, onOpenSettings, currentM
     event.preventDefault()
     close()
   }
-  const sharing = state?.sharing ?? null
+  const sharing = state?.on ? state.sharing : null
   return (
     <div
       role="region"
@@ -108,11 +111,10 @@ export function ModelSharingScreen({ source, transport, onOpenSettings, currentM
           ) : null}
         </div>
       </header>
-      {state && sharing ? (
+      {sharing ? (
         <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[30px] px-7 pt-[30px] pb-11">
           <SharedGroup
             sharing={sharing}
-            on={state.on}
             conn={conn}
             now={now}
             openShare={openShare}
@@ -204,6 +206,9 @@ function StatusLines({
   const t = useT()
   const retry = useSharingAct(conn)
   const [startingOver, setStartingOver] = useState(false)
+  useEffect(() => {
+    if (!state.on) setStartingOver(false)
+  }, [state.on])
   const inBackground = useRunsInBackground(transport)
   const status = sharingStatus(state, t)
   // Read out when how it stands changes, not at every request of the same person.

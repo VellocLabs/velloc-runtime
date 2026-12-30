@@ -3,7 +3,7 @@
  * sharing screen (F-47). The first time on, it says what sharing means and
  * waits for a yes; off while someone's reply runs, it asks too.
  */
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -44,6 +44,8 @@ export function SharingSwitch({
   const [people, setPeople] = useState(0)
   const switchRef = useRef<HTMLButtonElement>(null)
   const errorId = useId()
+  // Turned on or off elsewhere: there is nothing left to ask.
+  useEffect(() => setAsking(null), [state.on])
 
   const turn = async (on: boolean): Promise<void> => {
     setAsking(null)

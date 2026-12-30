@@ -28,13 +28,11 @@ describe('the status line', () => {
   })
 
   it('says first what stands in the way of sharing at all', () => {
-    for (const state of [{ on: false }, { phase: 'failed' as const }]) {
-      expect(status({}, { ...state, problem: 'other_key', sharing: null })).toMatchObject({ kind: 'problem', tone: 'error', spoken: 'problem:other_key' })
-    }
+    expect(status({}, { phase: 'failed', problem: 'other_key', sharing: null })).toMatchObject({ kind: 'problem', tone: 'error', spoken: 'problem:other_key' })
   })
 
   it('says off, failed and not connected yet before anything else', () => {
-    expect(status({ using: SERVING }, { on: false }).kind).toBe('off')
+    expect(status({ using: SERVING }, { on: false, problem: 'other_key' }).kind).toBe('off')
     expect(status({ attention: [LIMIT] }, { phase: 'failed' })).toMatchObject({ kind: 'failed', tone: 'error' })
     expect(sharingStatus(sharing({ phase: 'starting', sharing: null }), t).kind).toBe('starting')
     expect(status({ relay: 'connecting' }).kind).toBe('starting')
@@ -54,13 +52,12 @@ describe('the status line', () => {
 })
 
 describe('the button in the top bar', () => {
-  const look = (patch: Partial<SharerView>, state: Partial<ModelSharingState> = {}, shown = false) =>
-    sharingButtonLook(sharing({ sharing: view(patch), ...state }), shown, t)
+  const look = (patch: Partial<SharerView>, state: Partial<ModelSharingState> = {}) =>
+    sharingButtonLook(sharing({ sharing: view(patch), ...state }), t)
 
-  it('is there while sharing is on, or while the screen is open', () => {
-    expect(sharingButtonLook(null, true, t)).toBeNull()
+  it('is there only while sharing is on', () => {
+    expect(sharingButtonLook(null, t)).toBeNull()
     expect(look({}, { on: false })).toBeNull()
-    expect(look({ attention: [] }, { on: false }, true)).toEqual({ text: 'Model sharing is off.', badge: null })
     expect(look({})).toMatchObject({ badge: null })
   })
 
