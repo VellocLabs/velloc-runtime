@@ -34,13 +34,13 @@ export function AccountAvatar({ conn, name, account, big = false }: {
   big?: boolean
 }) {
   const url = usePicture(conn, account?.picture?.id)
-  const size = big ? 'size-10 text-[17px]' : 'size-6 text-xs'
+  const size = big ? 'size-10 text-[17px]' : 'size-5 text-[11px]'
   if (url) return <img src={url} alt="" className={cn('shrink-0 rounded-full object-cover', size)} data-testid="account-picture" />
   const initial = Array.from(name.trim())[0]?.toUpperCase()
   if (!initial) {
     return (
       <span aria-hidden className={cn('grid shrink-0 place-items-center rounded-full border-[1.5px] border-muted-foreground text-muted-foreground', size)}>
-        <UserRoundIcon className={big ? 'size-5' : 'size-3.5'} />
+        <UserRoundIcon className={big ? 'size-5' : 'size-3'} />
       </span>
     )
   }

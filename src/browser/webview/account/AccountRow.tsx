@@ -88,7 +88,7 @@ function Row({ source, state }: { source: AccountSource; state: AccountState }) 
   return (
     <Popover open={open && visible} onOpenChange={setOpen}>
       {/* It ends under the divider, which stands inside the resize handle; the peek has no handle. */}
-      <div ref={bar} className={cn('relative isolate -me-0.5 flex h-11 shrink-0 items-center border-t in-data-peek-from:me-0', !byKeys && NO_FRAME)} data-testid="account-row" data-signed-in={isIn}>
+      <div ref={bar} className={cn('relative isolate -me-0.5 flex h-[47px] shrink-0 items-center border-t in-data-peek-from:me-0', !byKeys && NO_FRAME)} data-testid="account-row" data-signed-in={isIn}>
         <PopoverTrigger asChild>
           <button
             ref={button}
@@ -101,9 +101,11 @@ function Row({ source, state }: { source: AccountSource; state: AccountState }) 
               <span className="min-w-0 truncate text-muted-foreground text-xs" title={t('account.finishing')}>{t('account.finishing')}</span>
             ) : (
               <>
-                <span className="min-w-0 truncate" title={name || undefined}>{name || t('account.signIn')}</span>
-                {extra ? <span className="min-w-0 shrink-[2] truncate text-muted-foreground">· {extra}</span> : null}
-                <ChevronDownIcon aria-hidden className={cn('ms-auto size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
+                <span className="flex min-w-0 items-baseline gap-1">
+                  <span className="min-w-0 truncate" title={name || undefined}>{name || t('account.signIn')}</span>
+                  {extra ? <span className="min-w-0 shrink-[2] truncate text-muted-foreground text-xs">· {extra}</span> : null}
+                </span>
+                <ChevronDownIcon aria-hidden className={cn('ms-auto size-[13px] shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
               </>
             )}
           </button>
