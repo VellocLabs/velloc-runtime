@@ -229,6 +229,28 @@ describe('staying signed in', () => {
     expect(service.seen.filter(one => one.endsWith('/renew'))).toHaveLength(1)
   })
 
+  it.each(['a sign-out', 'another renewal'])('keeps no access token of a renewal that crossed %s', async what => {
+    service.access.clear()
+    const { stored } = pc
+    const set = stored.set.bind(stored)
+    let late = ''
+    stored.set = (name, value) => {
+      if (name === 'access' && !late) {
+        late = value
+        stored.clear()
+        if (what !== 'a sign-out') {
+          service.refresh.set('of-the-other', service.devices[0].id)
+          set('refresh', 'of-the-other')
+        }
+      }
+      return set(name, value)
+    }
+    const answer = await pc.act('devices')
+    expect(late).not.toBe('')
+    if (what === 'a sign-out') expect([answer, stored.size]).toEqual([refused('signed_out'), 0])
+    else expect([answer.ok, stored.size, stored.get('access') === late]).toEqual([true, 2, false])
+  })
+
   it('asks again in a minute when the service was not reached', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     service.down = true
@@ -484,6 +506,21 @@ describe('each account has a key of its own here', () => {
     expect(keyIn('acc1')).toBe(now)
   })
 
+  it.each(['client_outdated', 'key_locked'] as const)('changes and gives up nothing while the keys cannot be named (%s)', async problem => {
+    await pc.signIn()
+    pc.service!.dispose()
+    const held = [...pc.slots.held.keys()]
+    pc.slots.unread = problem
+    await pc.start()
+    await pc.act('refresh')
+    expect(await pc.act('signIn', { provider: 'github' })).toEqual(refused(problem))
+    expect(await pc.act('renewKey')).toEqual(refused(problem))
+    expect([pc.slots.now, [...pc.slots.held.keys()], pc.stored.size]).toEqual(['acc1', held, 2])
+    pc.slots.unread = null
+    await pc.act('refresh')
+    expect(pc.state()).toMatchObject({ account: { id: 'acc1' }, notice: null })
+  })
+
   /** What is left when the runtime ends in the middle of a sign-in. */
   const cutOff = async (step: 'answer' | 'tokens' | 'switch'): Promise<string> => {
     await pc.slots.obtain('default')
@@ -555,6 +592,16 @@ describe('each account has a key of its own here', () => {
     expect([...pc.slots.held.keys()]).toEqual(['default'])
     expect([...pc.files.keys()].filter(name => name.startsWith(gone))).toEqual([])
     expect(pc.stored.size).toBe(0)
+  })
+
+  it('says that the session is over also when only its tokens tell of it', async () => {
+    await pc.signIn()
+    // Waits for what a sign-in still writes.
+    await pc.act('refresh')
+    pc.service!.dispose()
+    pc.files.clear()
+    await pc.start()
+    expect(pc.state()).toMatchObject({ account: null, notice: { kind: 'ended' } })
   })
 
   it('finishes a sign-out that was cut off after the key was switched', async () => {
@@ -673,6 +720,16 @@ describe('two profiles of one computer', () => {
     other.service!.keyChanged()
     await vi.waitFor(() => expect(other.state().account).toBeNull())
     expect(other.state().notice).toBeNull()
+  })
+
+  it('says of no session that it is over while the other one puts a key elsewhere', async () => {
+    const other = await started(undefined, pc)
+    const { fingerprint } = await pc.slots.obtain('default')
+    // The slot in use goes with its key until the blank one is put in use.
+    await pc.slots.rename('default', `aside-${fingerprint}`, fingerprint)
+    await other.act('refresh')
+    expect(other.state()).toMatchObject({ account: null, notice: null })
+    expect(pc.slots.now).toBe('default')
   })
 
   it('leaves a new sign-in alone when the one before is said to be over', async () => {

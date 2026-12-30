@@ -91,6 +91,33 @@ describe('what a session may ask of the host', () => {
       expect(response).toMatchObject({ ok: false, error: { code: 'bridge_transport_error' } })
     }
   })
+
+  it("nor for the account's secrets, its sign-in code or what is handed out for sharing, while its own go on", async () => {
+    const { router, responses } = setup()
+    const host = hostSide()
+    router.setHostPort(host.port)
+    let count = 0
+    const ask = (capability: string, action: string, payload: unknown) =>
+      router.routeRequest('s1', { id: `${count += 1}`, route: { namespace: 'nexus', capability, action }, payload })
+    const refused: Array<[string, string, unknown]> = [
+      ...['set', 'has', 'delete'].map((action): [string, string, unknown] => ['secrets', action, { name: 'account:refresh', value: 'x' }]),
+      ['secrets', 'listNames', { namespace: 'account' }],
+      ['network', 'httpRequest', { url: 'https://account.velloc.app/v1/account', accountSecrets: true }],
+      ['network', 'streamOpen', { url: 'https://account.velloc.app/v1/account', accountSecrets: true }],
+      ['appInfo', 'takeAccountLink', {}], ['appInfo', 'takeShareInvite', {}], ['appInfo', 'getDeviceCode', { audience: 'a' }],
+    ]
+    for (const [capability, action, payload] of refused) ask(capability, action, payload)
+    await expect.poll(() => responses().length).toBe(refused.length)
+    expect(responses().every(({ ok }) => !ok)).toBe(true)
+
+    ask('secrets', 'has', { name: 'mcp:account:refresh' })
+    ask('secrets', 'listNames', { namespace: 'mcp' })
+    ask('secrets', 'listNames', undefined)
+    ask('network', 'httpRequest', { url: 'https://example.com' })
+    ask('appInfo', 'getVersionInfo', {})
+    await expect.poll(() => host.requests.length).toBe(5)
+    expect(host.requests.map(({ id }) => Number(id) - refused.length)).toEqual([1, 2, 3, 4, 5])
+  })
 })
 
 describe('host port replaced while a call is pending', () => {

@@ -573,7 +573,14 @@ describe('GeneralSection under a scoped grant', () => {
     { cap: 'appearance', acts: ['getAppearance', 'resolveTheme', 'setUiLocale'] },
     { cap: 'appInfo', acts: ['getVersionInfo', 'getWebappUrl', 'setWebappUrl', 'relaunch'] },
     { cap: 'systemPrefs', acts: ['get', 'setLauncher', 'setBackgroundMode'] },
+    { cap: 'account', acts: ['signIn'] },
   ]
+
+  it.each([['manager', MANAGER, true], ['full', FULL, false]] as const)('locks only the Full name (%s)', async (_mode, adverts, locked) => {
+    renderSection(makeTransport().transport, queryFor([...adverts]))
+    expect((await screen.findByTestId('profile-full-name') as HTMLInputElement).disabled).toBe(locked)
+    expect((screen.getByTestId('profile-call-name') as HTMLInputElement).disabled).toBe(false)
+  })
 
   it('renders a full grant exactly as the provider-less desktop tree', async () => {
     const { transport, routes } = makeTransport()

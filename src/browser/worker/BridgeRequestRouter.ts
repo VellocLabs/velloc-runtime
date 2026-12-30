@@ -7,7 +7,7 @@ import type {
 import type {
   AgentWorkerInboundMessage,
 } from './workerProtocol'
-import { NEXUS_DIRECT_BRIDGE_CAPABILITIES, RUNTIME_ONLY_CAPABILITIES } from '../bridge/directBridgeCapabilities'
+import { NEXUS_DIRECT_BRIDGE_CAPABILITIES, isRuntimeOnlyRequest } from '../bridge/directBridgeCapabilities'
 import { isRenderCacheAppActiveEvent } from '../../renderCache/runtimeRenderCache'
 
 type BridgeRequestWorker = {
@@ -38,6 +38,7 @@ const HUB_HOST_EVENTS: readonly HostEventRoute[] = [
   ['browserView', 'onFrame'],
   ['browserView', 'onEnded'],
   ['appInfo', 'onShareInviteArrived'],
+  ['appInfo', 'onAccountLinkArrived'],
   ['deviceKey', 'onChanged'],
 ]
 
@@ -126,9 +127,10 @@ export class BridgeRequestRouter {
   routeRequest(sessionId: string, payload: unknown): void {
     const request = payload as BrowserBridgeRequest
     const directTransport = this.directTransport
+    const isRefused = isRuntimeOnlyRequest(request)
     if (
       directTransport &&
-      !RUNTIME_ONLY_CAPABILITIES.has(request.route.capability) &&
+      !isRefused &&
       NEXUS_DIRECT_BRIDGE_CAPABILITIES.has(request.route.capability)
     ) {
       this.routeDirectRequest(sessionId, request, directTransport)
@@ -142,9 +144,11 @@ export class BridgeRequestRouter {
       ok: false,
       error: {
         code: 'bridge_transport_error',
-        message: directTransport
-          ? `The host bridge port does not serve '${request.route.capability}'.`
-          : 'No host bridge port is attached.',
+        message: !directTransport
+          ? 'No host bridge port is attached.'
+          : isRefused
+            ? `The host bridge port does not serve this '${request.route.capability}.${request.route.action}' to a session.`
+            : `The host bridge port does not serve '${request.route.capability}'.`,
       },
     } as BrowserBridgeResponse)
   }

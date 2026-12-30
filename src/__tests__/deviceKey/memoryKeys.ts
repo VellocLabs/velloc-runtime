@@ -65,21 +65,27 @@ export type MemoryKeySlots = KeySlots & {
   now: string
   /** Why the key in a slot cannot be opened. */
   problems: Map<string, DeviceKeyProblem>
+  /** While set, the host cannot read the file of all keys, and names none. */
+  unread: DeviceKeyProblem | null
 }
 
 /** One computer's `KeySlots`, with the host's rules. */
 export function memoryKeySlots(): MemoryKeySlots {
   const held = new Map<string, DeviceKey>()
   const problems = new Map<string, DeviceKeyProblem>()
-  const named = (slot: string) => ({ slot, keyId: held.get(slot)?.fingerprint ?? null })
+  const named = (slot: string) => {
+    if (slots.unread) throw new DeviceKeyError(slots.unread)
+    return { slot, keyId: held.get(slot)?.fingerprint ?? null }
+  }
   const opened = (slot: string): DeviceKey | null => {
-    const problem = problems.get(slot)
+    const problem = slots.unread ?? problems.get(slot)
     if (problem) throw new DeviceKeyError(problem)
     return held.get(slot) ?? null
   }
   const slots: MemoryKeySlots = {
     held,
     problems,
+    unread: null,
     now: BLANK_SLOT,
     inUse: async () => named(slots.now),
     list: async () => [...new Set([...held.keys(), slots.now])].map(named),

@@ -54,6 +54,11 @@ it('binds a token to the service, and tells a changed, a locked and a lost one a
   expect(await tokens.stateOf('access')).toBe('locked')
   answers['secrets.has'] = { exists: true, problem: 'unreadable' }
   expect(await tokens.stateOf('access')).toBe('none')
+  asked.length = 0
+  answers['secrets.delete'] = { deleted: true }
+  await tokens.clear('access')
+  await tokens.clear()
+  expect(asked.map(([, { name }]) => name)).toEqual(['account:access', 'account:access', 'account:refresh'])
 })
 
 it('names the token in the request and never holds it', async () => {

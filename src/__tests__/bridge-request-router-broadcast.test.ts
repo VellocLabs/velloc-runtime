@@ -163,6 +163,7 @@ describe('BridgeRequestRouter broadcast host events', () => {
     host.postMessage(eventEnvelope('appInfo', 'onAppActiveChanged', { active: false }))
     host.postMessage(eventEnvelope('remoteAccess', 'onStatusChanged', { enabled: false }))
     host.postMessage(eventEnvelope('appInfo', 'onShareInviteArrived', {}))
+    host.postMessage(eventEnvelope('appInfo', 'onAccountLinkArrived', {}))
     host.postMessage(eventEnvelope('deviceKey', 'onChanged', { slot: 'default' }))
     host.postMessage(eventEnvelope('confinement', 'onWorkspaceProgress', { request_id: 'req-1', phase: 'preparing' }))
     await flush()

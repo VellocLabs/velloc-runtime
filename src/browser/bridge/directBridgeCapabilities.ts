@@ -1,4 +1,4 @@
-import type { BrowserBridgeCapability } from './browserBridgeProtocol'
+import type { BrowserBridgeCapability, BrowserBridgeRequest } from './browserBridgeProtocol'
 
 /**
  * Capabilities the SharedWorker routes over the host's DIRECT bridge port; mirrors
@@ -42,9 +42,22 @@ export const NEXUS_DIRECT_BRIDGE_CAPABILITIES: ReadonlySet<BrowserBridgeCapabili
     'browserView',
   ])
 
+/** What `appInfo` hands out for this person's sharing (F-47) and account (F-48). */
+const RUNTIME_ONLY_APP_INFO: ReadonlySet<string> = new Set(['takeAccountLink', 'takeShareInvite', 'getDeviceCode'])
+
 /**
  * Security: served on the direct port to the runtime's own calls and never to a
- * session's request. Whoever can call `deviceKey.sign` is this computer (F-47).
+ * session's request, which the host cannot tell apart on that port. Whoever can
+ * call `deviceKey.sign` is this computer (F-47); the `account:` secrets are the
+ * sign-in (F-48).
  */
-export const RUNTIME_ONLY_CAPABILITIES: ReadonlySet<BrowserBridgeCapability> =
-  new Set<BrowserBridgeCapability>(['deviceKey'])
+export function isRuntimeOnlyRequest({ route, payload }: Pick<BrowserBridgeRequest, 'route' | 'payload'>): boolean {
+  const sent = (typeof payload === 'object' && payload !== null ? payload : {}) as Record<string, unknown>
+  switch (route.capability) {
+    case 'deviceKey': return true
+    case 'secrets': return sent.namespace === 'account' || (typeof sent.name === 'string' && sent.name.startsWith('account:'))
+    case 'network': return sent.accountSecrets !== undefined
+    case 'appInfo': return RUNTIME_ONLY_APP_INFO.has(route.action)
+    default: return false
+  }
+}

@@ -215,12 +215,13 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
       if (JSON.stringify(stored) !== JSON.stringify(saved)) show(stored)
       return
     }
-    // The account's key without a session of it: that is over.
+    // The account's key without a session of it: that is over, or another profile is putting the key elsewhere.
+    const hadSession = saved !== null || stored !== null || hasTokens
     const paused = await ports.hasShares()
     if (!(await ports.slots.use(BLANK_SLOT, keyId))) return
     if (saved) show(null)
     await clean(stored)
-    say({ kind: 'ended', paused })
+    if (hadSession) say({ kind: 'ended', paused })
   }
   const lookNow = (): Promise<void> => inTurn(look)
 

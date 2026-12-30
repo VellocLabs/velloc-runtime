@@ -232,7 +232,10 @@ export function computer(service: FakeService, names: ProfileNames = { fullName:
           stored.set(name, value)
           return true
         },
-        async clear() { stored.clear() },
+        async clear(name) {
+          if (name) stored.delete(name)
+          else stored.clear()
+        },
       }
       const ports: AccountPorts = {
         origin: ORIGIN, slots: pc.slots, tokens,

@@ -47,3 +47,18 @@ it('deletes the folder of one key and the settings entries of what was shared wi
   await expect(dropKeyData(context, '..', 0)).rejects.toThrow('not the id of a key')
   expect(asked).toHaveLength(4)
 })
+
+it.each(['the entries', 'the first removal'])('deletes the folder at the end also when %s failed', async what => {
+  let removals = 0
+  const host = {
+    async request({ action }: { action: string }) {
+      const isRefused = what === 'the entries' ? action === 'exists' : action === 'rm' && removals === 0
+      if (action === 'rm') removals += 1
+      return isRefused ? { ok: false, error: { code: 'EACCES', message: 'refused' } } : { ok: true, result: false }
+    },
+  }
+  const dropped = dropKeyData(() => ({ homeDir: '/home/u', host }) as unknown as RuntimeContext, GONE, 0)
+  if (what === 'the entries') await expect(dropped).rejects.toThrow()
+  else await dropped
+  expect(removals).toBe(what === 'the entries' ? 1 : 2)
+})

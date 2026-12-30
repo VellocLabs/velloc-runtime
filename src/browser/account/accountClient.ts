@@ -12,7 +12,7 @@
 import type { DeviceKey, KeySlots } from '../deviceKey/deviceKey'
 import { utf8 } from '../modelShare/bytes'
 import {
-  newNonce, proofHeader, proofMessage, readRefusal, readRenewal, type Tokens,
+  newNonce, proofHeader, proofMessage, readRefusal, readRenewal, sha256Text, type Tokens,
 } from './accountProtocol'
 
 /**
@@ -39,7 +39,8 @@ export type TokenStore = {
   stateOf(name: TokenName): Promise<TokenState>
   /** With `replaces` false when another value than that one is stored by now. */
   set(name: TokenName, value: string, replaces?: string): Promise<boolean>
-  clear(): Promise<void>
+  /** Every one, or only that one. */
+  clear(name?: TokenName): Promise<void>
 }
 
 export type AccountClientPorts = {
@@ -161,6 +162,11 @@ export function createAccountClient(
     // Signed out, or renewed by another window of this person, meanwhile: what is stored now counts.
     if (!(await tokens.set('refresh', next.tokens.refreshToken, refresh))) return
     await tokens.set('access', next.tokens.accessToken)
+    // Signed out or renewed elsewhere between the two: nothing else would delete this one.
+    const kept = await tokens.stateOf('refresh')
+    if (kept === 'locked' || (kept !== 'none' && kept.hash === (await sha256Text(utf8(next.tokens.refreshToken))))) return
+    await tokens.clear('access')
+    throw new AccountError(kept === 'none' ? 'signed_out' : 'superseded')
   }
   const renewed = (from: Signer): Promise<void> => {
     renewing ??= renew(from).finally(() => { renewing = null })

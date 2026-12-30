@@ -1145,6 +1145,21 @@ describe('legacy WebUI capabilities on the new hub', () => {
     expect(missing.ok === false && missing.error.code).toBe('unknown_route')
   })
 
+  it('takes the Full name only from a full connection, and the rest of the profile from any that controls', async () => {
+    for (const scopeCeiling of ['control', 'manager', 'full'] as const) {
+      const handler = vi.fn(async (request: { id: string; route: unknown }) => ({ id: request.id, route: request.route, ok: true as const, result: {} }))
+      const { client, registry } = makeRig()
+      registerLegacyWebUiCapabilities(registry, { primeLegacyHandlers: () => {}, getHandler: () => handler as never })
+      await client.hello({ scopeCeiling })
+      for (const patch of [{ fullName: 'X' }, { fullName: null }, { callName: 'X', fullName: 'X' }]) {
+        const res = await client.request('profile.setField', { patch })
+        expect(res.ok ? 'done' : res.error.code, scopeCeiling).toBe(scopeCeiling === 'full' ? 'done' : 'forbidden_scope')
+      }
+      expect(handler).toHaveBeenCalledTimes(scopeCeiling === 'full' ? 3 : 0)
+      expect((await client.request('profile.setField', { patch: { callName: 'X', workRole: 'legal' } })).ok).toBe(true)
+    }
+  })
+
   /** The REAL memory adapter behind the hub, over an in-memory settings file
    *  that already names the owner's memory directory. */
   function memoryRig(scopeCeiling: 'observe' | 'control') {

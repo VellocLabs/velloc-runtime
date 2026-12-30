@@ -14,11 +14,12 @@ const ACTIONS = ['get', 'list', 'create', 'use', 'rename', 'remove', 'sign'].map
 async function client(state: State, primitives: readonly string[] = ACTIONS) {
   const [first, second] = [await newDeviceKey(), await newDeviceKey()]
   const calls: Array<{ action: string; payload: unknown }> = []
-  const at = { state, key: first, algorithm: 'ES256', fails: null as string | null }
+  const at = { state, key: first, algorithm: 'ES256', fails: null as string | null, unnamed: false, others: [] as unknown[] }
   const slot = { slot: 'default', inUse: true }
   const answer = async (action: string, payload: Record<string, unknown>): Promise<unknown> => {
     switch (action) {
       case 'get':
+        if (at.unnamed) return { ...slot, state: at.state }
         return at.state === 'none' ? { ...slot, state: 'none' } : { ...slot, state: at.state, ...nameOf(at.key), algorithm: at.algorithm, protection: 'system' }
       case 'sign':
         return { signature: base64UrlEncode(await at.key.sign(payload.purpose as 'share-bill-v2', base64UrlDecode(payload.message as string)!)) }
@@ -30,6 +31,7 @@ async function client(state: State, primitives: readonly string[] = ACTIONS) {
         at.state = 'ready'
         return { ...slot, state: 'ready', ...nameOf(at.key), protection: 'system' }
       case 'list':
+        if (at.unnamed) return { inUse: 'default', slots: [{ ...slot, state: at.state }, ...at.others] }
         return { inUse: 'default', slots: [{ ...slot, state: at.state, ...nameOf(at.key) }, { slot: 'acc1', inUse: false, state: 'unreadable' }] }
       case 'use':
       case 'rename':
@@ -115,6 +117,26 @@ describe('this computer\u2019s key', () => {
     const whole = await client('ready')
     expect((await whole.keys.renew()).publicText).toBe(whole.first.publicText)
     expect(actions(whole.calls)).not.toContain('remove')
+  })
+
+  it.each([['unreadable', 'client_outdated'], ['locked', 'key_locked']] as const)(
+    'is never given up, nor taken for none, when the host names no key (%s)', async (state, code) => {
+      const { at, keys, slots, calls } = await client(state)
+      at.unnamed = true
+      for (const step of [
+        keys.renew, keys.inUse, keys.current, keys.obtain, slots.inUse, slots.list, () => slots.key('acc1'), () => slots.obtain('acc1'),
+      ]) await expect(step()).rejects.toMatchObject({ code })
+      expect(new Set(actions(calls))).toEqual(new Set(['get', 'list']))
+    })
+
+  it('is given up alone when it is damaged and the others are not', async () => {
+    const { at, keys, slots, second, calls } = await client('unreadable')
+    at.unnamed = true
+    at.others = [{ slot: 'acc1', inUse: false, state: 'ready', ...nameOf(second) }]
+    await expect(keys.obtain()).rejects.toMatchObject({ code: 'key_unreadable' })
+    expect(await slots.list()).toEqual([{ slot: 'default', keyId: null }, { slot: 'acc1', keyId: second.fingerprint }])
+    await keys.renew()
+    expect(calls.filter(({ action }) => action === 'remove').map(({ payload }) => payload)).toEqual([{ slot: 'default' }])
   })
 
   it('needs a client that keeps one, and never becomes a key of the page', async () => {

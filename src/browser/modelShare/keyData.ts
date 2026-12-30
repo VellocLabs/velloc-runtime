@@ -32,14 +32,19 @@ export async function removeEntriesOfKey(context: () => RuntimeContext, keyId: s
 /** The halves of this key, in every profile, save once more when it is not in use any more. */
 const LAST_WRITES_MS = 6_000
 
-/** Its folder too. */
+/** Its folder too, also when the entries stay: nothing reads it again. Rejects with what failed last. */
 export async function dropKeyData(context: () => RuntimeContext, keyId: string, waitMs = LAST_WRITES_MS): Promise<void> {
+  // Security: the id becomes part of the path that is deleted; this rejects anything else.
+  stateFilesOver(context, keyId, SHARED_PROVIDERS_FILE, SHARED_PROVIDERS_UNREADABLE_FILE)
   const isDone = await removeEntriesOfKey(context, keyId).then(() => true, () => false)
   const path = joinRuntimePath(await resolveHostHome(context()), RUNTIME_DIR_NAME, KEY_FOLDERS, keyId)
   const remove = () => callHostFs(hostOf(context()), 'rm', { path, recursive: true, force: true })
   // At once, since nothing would do it after a stop, and once more after the last writes. The folder tells which entries they are.
-  if (isDone) await remove()
+  if (isDone) await remove().catch(() => undefined)
   await new Promise(resolve => setTimeout(resolve, waitMs))
-  if (!isDone) await removeEntriesOfKey(context, keyId)
-  await remove()
+  try {
+    if (!isDone) await removeEntriesOfKey(context, keyId)
+  } finally {
+    await remove()
+  }
 }

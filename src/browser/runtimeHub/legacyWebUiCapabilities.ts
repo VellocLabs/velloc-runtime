@@ -27,7 +27,8 @@ export const LEGACY_WEBUI_CAPABILITIES = {
   // default model for new sessions — a pick any client may make, as it may
   // pick a session's model (`session.setModelSelection` is `control` too).
   agent: { snapshot: 'observe', setField: 'control', setModel: 'control' },
-  // The user's identity and their own agent instructions.
+  // The user's identity and their own agent instructions. The Full name in it is
+  // refused below `full` (`refuseFullName`).
   profile: { snapshot: 'observe', setField: 'control' },
   // What the first screen remembers. No secret, no host path.
   gettingStarted: { snapshot: 'observe', setField: 'control' },
@@ -216,6 +217,18 @@ export async function bindImportedProjectRoot(
   return { ...(payload as object), result: bound }
 }
 
+/**
+ * Security: the Full name is the name of the person's account and of their invites (F-48), which only
+ * their own desktop changes. Below `full` a `profile.setField` that carries it is `forbidden_scope`.
+ */
+function refuseFullName(payload: unknown, conn: ConnectionInfo): void {
+  if (conn.scope.mode === 'full') return
+  const patch = (payload as { patch?: unknown } | null)?.patch
+  if (typeof patch === 'object' && patch !== null && 'fullName' in patch) {
+    throw wireError('forbidden_scope', 'profile.setField: the Full name is changed on the desktop')
+  }
+}
+
 /** One `CapabilityDefinition` per legacy capability. */
 export function legacyWebUiCapabilityDefinitions(deps: LegacyWebUiDeps): CapabilityDefinition[] {
   const known = deps.knownProjectRoots ?? (async () => [])
@@ -238,6 +251,7 @@ export function legacyWebUiCapabilityDefinitions(deps: LegacyWebUiDeps): Capabil
           capability: cap,
           action: request.route.act,
         } as BrowserBridgeRoute
+        if (cap === 'profile' && request.route.act === 'setField') refuseFullName(request.payload, request.conn)
         const payload =
           cap === 'sessionImport' && request.route.act === 'writeSession'
             ? await bindImportedProjectRoot(request.payload, request.conn, known)

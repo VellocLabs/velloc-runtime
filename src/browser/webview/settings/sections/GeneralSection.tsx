@@ -114,6 +114,7 @@ function TextField({
   value,
   placeholder,
   testId,
+  disabled,
   onCommit,
 }: {
   id: string;
@@ -124,6 +125,7 @@ function TextField({
   value: string;
   placeholder?: string;
   testId?: string;
+  disabled?: boolean;
   onCommit: (next: string) => void;
 }) {
   const [draft, setDraft] = React.useState(value);
@@ -144,6 +146,7 @@ function TextField({
         title={hint}
         value={draft}
         placeholder={placeholder}
+        disabled={disabled}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={(e) => {
           const next = e.currentTarget.value.trim();
@@ -189,6 +192,8 @@ export function GeneralSection({
     capabilities.can("appearance", "getAppearance") &&
     capabilities.can("appearance", "setUiLocale");
   const canRelaunch = capabilities.can("appInfo", "relaunch");
+  // The runtime takes the Full name only from whoever may act for the account.
+  const canRename = capabilities.can("account", "signIn");
   // One mount-time read seeds BOTH appearance-derived groups on this page:
   // the Appearance section takes the whole snapshot as a prop, the Language
   // row below reads its `locale`. Two separate reads would double the bridge
@@ -350,6 +355,7 @@ export function GeneralSection({
                 value={values.fullName}
                 placeholder={t("settings.general.fullNamePlaceholder")}
                 testId="profile-full-name"
+                disabled={!canRename}
                 onCommit={(next) => void commit({ fullName: next || null })}
               />
 

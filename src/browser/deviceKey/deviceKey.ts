@@ -36,7 +36,8 @@ const POINT_BYTES = 65
 const SIGNATURE_BYTES = 64
 
 /**
- * `client_outdated`: this client keeps no such key. `key_locked`: the system's
+ * `client_outdated`: this client keeps no such key, or cannot read any of those
+ * that are here, which a later one may have written. `key_locked`: the system's
  * key store does not open it now. `key_unreadable`: it cannot be opened on this
  * computer again. `key_unavailable`: nothing is known of it; asking again may help.
  */
@@ -73,10 +74,10 @@ export type DeviceKeys = {
 /** The slot of the key that belongs to no account. */
 export const BLANK_SLOT = 'default'
 
-/** `keyId`: the fingerprint of the key in it; null when it is empty or the host cannot tell. */
+/** `keyId`: the fingerprint of the key in it; null when it is empty, or damaged so that no key can be told. */
 export type KeySlot = { slot: string; keyId: string | null }
 
-/** Every key of this computer by its slot. A slot that is not there is an empty one. */
+/** Every key of this computer by its slot. A slot that is not there is an empty one. Rejects while the host cannot read them. */
 export type KeySlots = {
   inUse(): Promise<KeySlot>
   list(): Promise<KeySlot[]>
@@ -92,8 +93,8 @@ export type KeySlots = {
   /** Gives the key `keyId` in `slot` the name `to`. False, and nothing is changed, when it is not there or `to` has a key. */
   rename(slot: string, to: string, keyId: string): Promise<boolean>
   /**
-   * Destroys the key `keyId` in `slot` for good; null: one the host cannot tell. A slot in use stays in use. False, and
-   * nothing is changed, when another key is there.
+   * Destroys the key `keyId` in `slot` for good; null: a damaged one that cannot be told. A slot in use stays in use.
+   * False, and nothing is changed, when another key is there.
    */
   remove(slot: string, keyId: string | null): Promise<boolean>
 }
@@ -134,6 +135,21 @@ function problemOf(error: unknown): DeviceKeyError {
   return new DeviceKeyError(code === 'UNREADABLE_KEY' ? 'key_unreadable' : 'key_unavailable')
 }
 
+const isUnnamed = (found: BridgeDeviceKeyState): boolean => found.state !== 'none' && !found.keyId
+
+/**
+ * Rejects when `slots`, which are all, are what the host answers for a file that it cannot read as a whole, or when a
+ * locked key is not told.
+ * Security: giving up a key then would give up every one of this computer, which a later client may still open. A
+ * damaged key alone in the blank slot looks the same, and is kept too.
+ */
+function assertRead(slots: BridgeDeviceKeyState[]): void {
+  if (slots.some(slot => slot.state === 'locked' && isUnnamed(slot))) throw new DeviceKeyError('key_locked')
+  if (slots.length === 1 && slots[0].slot === BLANK_SLOT && slots[0].state === 'unreadable' && isUnnamed(slots[0])) {
+    throw new DeviceKeyError('client_outdated')
+  }
+}
+
 type HostNow = () => DeviceKeyHost | null | Promise<DeviceKeyHost | null>
 
 /** Every call asks the host in use at that moment. */
@@ -153,6 +169,12 @@ function keyCalls(host: HostNow) {
       throw problemOf(error)
     }
   }
+  /** What is in `slot`, else in the one in use. Rejects while the host cannot read the keys, or tell a locked one. */
+  const look = async (calls: Awaited<ReturnType<typeof reach>>, slot?: string): Promise<BridgeDeviceKeyState> => {
+    const found = await calls.get(slot)
+    if (isUnnamed(found)) assertRead((await calls.list()).slots)
+    return found
+  }
   /** A key of an algorithm that is not known here cannot be used. */
   const named = async ({ keyId, algorithm, publicKey: publicText }: BridgeDeviceKeyName, slot?: string): Promise<DeviceKey> => {
     const publicKey = algorithm === ALGORITHM ? base64UrlDecode(publicText) : null
@@ -170,7 +192,7 @@ function keyCalls(host: HostNow) {
   }
   /** The key in `slot`, else the one in use. */
   const keyIn = (slot?: string): Promise<DeviceKey | null> => asked(async calls => {
-    const found = await calls.get(slot)
+    const found = await look(calls, slot)
     switch (found.state) {
       case 'ready': return named(found, slot)
       case 'none': return null
@@ -180,23 +202,23 @@ function keyCalls(host: HostNow) {
     }
   })
   const obtain = async (slot?: string): Promise<DeviceKey> => (await keyIn(slot)) ?? asked(async calls => named(await calls.create(slot), slot))
-  return { asked, named, keyIn, obtain }
+  return { asked, look, named, keyIn, obtain }
 }
 
 /** The key in use of those that the host of `host()` keeps. */
 export function hostDeviceKeys(host: HostNow): DeviceKeys {
-  const { asked, named, keyIn, obtain } = keyCalls(host)
+  const { asked, look, named, keyIn, obtain } = keyCalls(host)
   return {
     inUse: () => asked(async calls => {
-      const found = await calls.get()
+      const found = await look(calls)
       if (found.state === 'none') return null
-      if (found.keyId !== undefined) return found.keyId
-      throw new DeviceKeyError(found.state === 'locked' ? 'key_locked' : 'key_unreadable')
+      if (found.keyId) return found.keyId
+      throw new DeviceKeyError('key_unreadable')
     }),
     current: () => keyIn(),
     obtain: () => obtain(),
     renew: () => asked(async calls => {
-      const found = await calls.get()
+      const found = await look(calls)
       if (found.state === 'unreadable') await calls.remove(found.slot, found.keyId)
       return named(await calls.create())
     }),
@@ -207,15 +229,19 @@ const CHANGED = new Set(['OTHER_KEY', 'SLOT_TAKEN', 'NO_SLOT', 'NO_KEY'])
 
 /** Every key that the host of `host()` keeps. */
 export function hostKeySlots(host: HostNow): KeySlots {
-  const { asked, keyIn, obtain } = keyCalls(host)
+  const { asked, look, keyIn, obtain } = keyCalls(host)
   const slotOf = (found: BridgeDeviceKeyState): KeySlot => ({ slot: found.slot, keyId: ('keyId' in found && found.keyId) || null })
   const unlessChanged = (step: Promise<unknown>): Promise<boolean> => step.then(() => true, (error: unknown) => {
     if (error instanceof NativePrimitiveError && CHANGED.has(error.code)) return false
     throw error
   })
   return {
-    inUse: () => asked(async calls => slotOf(await calls.get())),
-    list: () => asked(async calls => (await calls.list()).slots.map(slotOf)),
+    inUse: () => asked(async calls => slotOf(await look(calls))),
+    list: () => asked(async calls => {
+      const { slots } = await calls.list()
+      assertRead(slots)
+      return slots.map(slotOf)
+    }),
     key: keyIn,
     obtain,
     use: (slot, from) => asked(calls => unlessChanged(calls.use(slot, from))),

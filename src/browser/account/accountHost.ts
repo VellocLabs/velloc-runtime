@@ -65,9 +65,8 @@ export function hostTokens(origin: string): TokenStore {
         throw code === 'SECRET_STORE_UNAVAILABLE' ? new AccountError('locked') : error
       }
     },
-    async clear() {
-      await call(({ secrets }) => secrets.delete(secretName('access')))
-      await call(({ secrets }) => secrets.delete(secretName('refresh')))
+    async clear(name) {
+      for (const one of name ? [name] : (['access', 'refresh'] as const)) await call(({ secrets }) => secrets.delete(secretName(one)))
     },
   }
 }
