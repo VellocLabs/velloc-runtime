@@ -65,6 +65,16 @@ const fromMenu = async (id: string, action: string) => {
   await act(async () => { fireEvent.click(found) })
 }
 
+/** What a menu offers, in order; it is closed again. */
+const menuTexts = async (id: string): Promise<Array<string | null>> => {
+  fireEvent.pointerDown(screen.getByTestId(`model-sharing-menu-${id}`), { button: 0, ctrlKey: false })
+  const menu = await screen.findByRole('menu')
+  const texts = within(menu).getAllByRole('menuitem').map(item => item.textContent)
+  await act(async () => { fireEvent.keyDown(menu, { key: 'Escape' }) })
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+  return texts
+}
+
 /** The last second of the day that many days from now, on this computer's clock. */
 const endOfDayIn = (days: number): number => {
   const now = new Date()
@@ -231,7 +241,7 @@ describe('the people on the list', () => {
     })
     const state = (id: string) => screen.getByTestId(`model-sharing-person-${id}-state`).textContent
     expect(['busy', 'spent', 'idle', 'fresh', 'held', 'waiting', 'missed'].map(state)).toEqual([
-      'Using now', 'Allowance used up for today', 'Joined', 'New', 'Stopped', 'Invite not used yet', 'Invite was not used in time',
+      'Using now', 'Allowance used up for today', 'Joined', 'New', 'Paused', 'Invite not used yet', 'Invite was not used in time',
     ])
     expect(text('busy')).toContain('Today $1.00 / $3.00')
     expect(text('busy')).toContain('Total $19.40')
@@ -269,10 +279,11 @@ describe('the people on the list', () => {
   })
 
 
-  it('takes someone off the list only after a yes', async () => {
+  it('deletes someone only after a yes', async () => {
     const { conn } = await open()
     await fromMenu('p1', 'remove')
     expect(changes(conn)).toEqual([])
+    expect(screen.getByTestId('model-sharing-remove-dialog').textContent).toContain('Delete Dana?')
     await press('model-sharing-remove-dialog-confirm')
     expect(changes(conn)).toEqual([['removePerson', { id: 'p1' }]])
     await waitFor(() => expect(screen.queryByTestId('model-sharing-remove-dialog')).toBeNull())
@@ -282,6 +293,52 @@ describe('the people on the list', () => {
     await open({ shares: [share({ link })] })
     await fromMenu('p1', 'remove')
     expect(screen.getByTestId('model-sharing-remove-dialog').textContent!.includes('Friends')).toBe(isSaid)
+  })
+
+  it('has quick changes in the menu of a person, with Delete last', async () => {
+    const { conn } = await open({ roster: [person({ extraToday: 2 * DOLLAR })] })
+    expect(await menuTexts('p1')).toEqual(['Send a new invite link\u2026', 'Add $1.00 for today', 'Add $3.00 for today', 'Pause', 'Delete\u2026'])
+    for (const action of ['add-1', 'add-3', 'pause']) await fromMenu('p1', action)
+    await act(async () => conn.publish(sharing({ sharing: view({ roster: [person({ paused: true })] }) })))
+    expect(await menuTexts('p1')).toEqual(['Send a new invite link\u2026', 'Add $1.00 for today', 'Add $3.00 for today', 'Resume', 'Delete\u2026'])
+    await fromMenu('p1', 'resume')
+    expect(changes(conn)).toEqual([
+      ['changePerson', { id: 'p1', extraToday: 3 * DOLLAR }],
+      ['changePerson', { id: 'p1', extraToday: 5 * DOLLAR }],
+      ['changePerson', { id: 'p1', paused: true }],
+      ['changePerson', { id: 'p1', paused: false }],
+    ])
+  })
+
+  it('counts an addition that is not answered yet when more is added', async () => {
+    const { conn } = await open()
+    const answers: Array<() => void> = []
+    vi.spyOn(conn, 'request').mockImplementation((async (_route: string, payload: unknown) => {
+      conn.asked.push(['changePerson', payload])
+      await new Promise<void>(resolve => answers.push(resolve))
+      return { ok: true }
+    }) as never)
+    await fromMenu('p1', 'add-1')
+    await fromMenu('p1', 'add-1')
+    await act(async () => answers[0]!())
+    await waitFor(() => expect(answers).toHaveLength(2))
+    await act(async () => answers[1]!())
+    expect(changes(conn)).toEqual([
+      ['changePerson', { id: 'p1', extraToday: DOLLAR }],
+      ['changePerson', { id: 'p1', extraToday: 2 * DOLLAR }],
+    ])
+  })
+
+  it.each([
+    ['open', { ok: true }, true], ['full', { ok: true }, false], ['open', { ok: false, reason: 'wrong_state' }, false],
+  ] as const)('says after a pause from the menu that the link changed, until it is copied: %s, %o: %s', async (link, answer, isSaid) => {
+    const { conn } = await open({ shares: [share({ link })] }, { inviteLink: MADE })
+    conn.answers.changePerson = answer
+    await fromMenu('p1', 'pause')
+    const said = () => screen.queryByTestId('model-sharing-relinked-s1')?.textContent ?? ''
+    expect(said().includes('Friends has a new address now, because Dana')).toBe(isSaid)
+    await press('model-sharing-copy-s1')
+    expect(said()).toBe('')
   })
 
   describe('changing one of them', () => {
@@ -501,6 +558,7 @@ describe('the people on the list', () => {
     expect(screen.queryByTestId('model-sharing-person-p1')).toBeNull()
     await press('model-sharing-ended-s1')
     expect(text('p1')).toContain('Stopped')
+    expect(await menuTexts('p1')).toEqual(['Send a new invite link\u2026', 'Delete'])
     await fromMenu('p1', 'remove')
     expect(changes(conn)).toEqual([['removePerson', { id: 'p1' }]])
   })
@@ -871,11 +929,14 @@ describe('the shares', () => {
   })
 
 
-  it('pause and go on with one press, and are deleted only after a yes', async () => {
+  it('pause from the menu and go on with a button, and are deleted only after a yes', async () => {
     const { conn } = await open()
-    await press('model-sharing-pause-s1')
+    expect(screen.queryByTestId('model-sharing-resume-s1')).toBeNull()
+    expect((await menuTexts('s1')).slice(-2)).toEqual(['Pause', 'Delete\u2026'])
+    await fromMenu('s1', 'pause')
     await act(async () => conn.publish(sharing({ sharing: view({ shares: [share({ paused: true })] }) })))
-    await press('model-sharing-pause-s1')
+    expect(await menuTexts('s1')).not.toContain('Pause')
+    await press('model-sharing-resume-s1')
     await fromMenu('s1', 'delete')
     expect(changes(conn)).toEqual([['pauseShare', { id: 's1', paused: true }], ['pauseShare', { id: 's1', paused: false }]])
     await press('model-sharing-delete-dialog-confirm')

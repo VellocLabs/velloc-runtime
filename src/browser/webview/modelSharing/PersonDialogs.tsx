@@ -23,7 +23,7 @@ export function RemoveDialog({ person, share, conn, onClose }: DialogProps & { p
         ...(hasLeft ? [] : [t('modelSharing.remove.body', { name })]),
         ...(relinked !== null ? [t(hasLeft ? 'modelSharing.shares.newAddress' : 'modelSharing.remove.newLink', { link: relinked, name })] : []),
       ]}
-      confirm={t('modelSharing.remove.confirm')}
+      confirm={t('modelSharing.shares.deleteConfirm')}
       action="removePerson"
       id={person.id}
       conn={conn}

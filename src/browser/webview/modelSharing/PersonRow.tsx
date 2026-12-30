@@ -41,7 +41,7 @@ function tagOf(person: PersonView, share: ShareView, now: number, locale: string
     const at = person.standing === 'expired' ? share.sharingEnds : person.endedAt
     return { text: t(OVER[person.standing], { date: day(at, now, locale) }), tone: 'quiet' }
   }
-  if (person.paused) return { text: t('modelSharing.people.statusStoppedNow'), tone: 'stopped' }
+  if (person.paused) return { text: t('modelSharing.people.statusPaused'), tone: 'stopped' }
   if (standing === 'invited') return { text: t('modelSharing.people.statusNotUsed'), tone: 'quiet' }
   if (standing === 'lapsed') return { text: t('modelSharing.people.statusNotUsedInTime'), tone: 'quiet' }
   if (person.using) return { text: t('modelSharing.people.statusActive'), tone: 'good' }

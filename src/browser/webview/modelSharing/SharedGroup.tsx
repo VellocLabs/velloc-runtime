@@ -3,12 +3,13 @@
  * link holds, how it runs, and what can be done about it and about each person.
  */
 import { BoxIcon, CalendarClockIcon, GaugeIcon, UsersIcon, WalletIcon, type LucideIcon } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 import { PEOPLE_LIMIT_MAX, SHARES_MAX } from '../../modelShare/sharer/limits'
+import type { PersonEdit } from '../../modelShare/sharer/people'
 import type { PersonView, SharerView, ShareView } from '../../modelShare/sharer/sharerView'
 import { useLocale, useT } from '../i18n'
 import type { TranslateFn } from '../i18n/translate'
@@ -21,7 +22,7 @@ import { isOver, PeopleHeader, PersonRow } from './PersonRow'
 import type { ListedProviders } from './ModelPicker'
 import { RowMenu, type MenuAction } from './RowMenu'
 import { ShareDialog } from './ShareDialog'
-import { day, money } from './sharingFormat'
+import { day, money, UNITS_PER_DOLLAR } from './sharingFormat'
 import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
 
 /** The share whose dialog is open: `new`, or the id of the one that is changed. */
@@ -30,6 +31,9 @@ export type OpenShare = 'new' | { id: string; extend?: boolean } | null
 type Asking =
   | { kind: 'again' | 'edit' | 'remove'; person: PersonView }
   | { kind: 'delete'; share: ShareView }
+
+/** What the menu of a person can add for today, in dollars. */
+const QUICK_ADDS = [1, 3]
 
 type ShareRun = { state: 'ended' | 'paused' | 'limit' | 'unavailable' | 'using' | 'sharing'; text: string }
 
@@ -73,6 +77,10 @@ export function SharedGroup({
   const [result, copy] = useCopyResult()
   /** The full shares whose link was copied here: they say that it lets nobody new in. */
   const [copiedFull, setCopiedFull] = useState<ReadonlySet<string>>(new Set())
+  /** By share: the person whose pause here gave its link a new address, until that is copied. */
+  const [relinkedBy, setRelinkedBy] = useState<Readonly<Record<string, string>>>({})
+  /** By person: all that is added for today once the requests still unanswered are done. */
+  const asked = useRef(new Map<string, number>())
   const { roster, shares } = sharing
 
   const noRoom = shares.length >= SHARES_MAX ? t('modelSharing.shares.atMax', { max: SHARES_MAX }) : null
@@ -89,10 +97,24 @@ export function SharedGroup({
   const copyShare = async ({ id, link }: ShareView, linkOnly = false): Promise<void> => {
     const ok = await copyInvite(linkOnly ? `menu-${id}` : id, id, linkOnly)
     if (ok && link === 'full') setCopiedFull(full => new Set(full).add(id))
+    if (ok) setRelinkedBy(({ [id]: _said, ...others }) => others)
+  }
+
+  const change = (id: string, edit: PersonEdit): Promise<object | null> => act('changePerson', { id, ...edit })
+  const addForToday = async ({ id, extraToday }: PersonView, units: number): Promise<void> => {
+    const whole = (asked.current.get(id) ?? extraToday) + units
+    asked.current.set(id, whole)
+    await change(id, { extraToday: whole })
+    if (asked.current.get(id) === whole) asked.current.delete(id)
+  }
+  const pausePerson = async ({ id, name }: PersonView, share: ShareView): Promise<void> => {
+    if ((await change(id, { paused: true })) && share.link === 'open') setRelinkedBy(said => ({ ...said, [share.id]: name }))
   }
 
   const actionsOf = (person: PersonView, share: ShareView): MenuAction[] => {
-    const { id, invite } = person
+    const { id, invite, paused, standing } = person
+    // Nothing is taken from someone it is over for already, but the link someone who left still knows changes.
+    const asks = standing !== 'revoked' && (standing !== 'left' || share.link === 'open')
     return [
       ...(invite ? [{ id: 'copy', label: t('modelSharing.people.copyInvite'), run: () => void copyInvite(id, invite.id, true) }] : []),
       {
@@ -105,12 +127,21 @@ export function SharedGroup({
             ? t('modelSharing.people.inviteAtMax', { max: PEOPLE_LIMIT_MAX })
             : null,
       },
+      ...(isOver(person) ? [] : [
+        ...QUICK_ADDS.map(dollars => ({
+          id: `add-${dollars}`,
+          label: t('modelSharing.people.addAmountToday', { amount: money(dollars * UNITS_PER_DOLLAR, locale) }),
+          run: () => void addForToday(person, dollars * UNITS_PER_DOLLAR),
+        })),
+        paused
+          ? { id: 'resume', label: t('modelSharing.people.resume'), run: () => void change(id, { paused: false }) }
+          : { id: 'pause', label: t('modelSharing.people.pause'), run: () => void pausePerson(person, share) },
+      ]),
       {
         id: 'remove',
-        label: t('modelSharing.people.removeFromList'),
+        label: t(asks ? 'modelSharing.shares.delete' : 'modelSharing.shares.deleteConfirm'),
         danger: true,
-        // Nothing is taken from someone it is over for already, but the link someone who left still knows changes.
-        run: () => (person.standing === 'revoked' || (person.standing === 'left' && share.link !== 'open') ? void act('removePerson', { id }) : setAsking({ kind: 'remove', person })),
+        run: () => (asks ? setAsking({ kind: 'remove', person }) : void act('removePerson', { id })),
       },
     ]
   }
@@ -156,10 +187,11 @@ export function SharedGroup({
           copied={resultAt(id)}
           note={<CopyNote ok={resultAt(`menu-${id}`)} />}
           fullSaid={share.link === 'full' && copiedFull.has(id)}
+          relinkedBy={relinkedBy[id] ?? null}
           onCopy={() => void copyShare(share)}
           onExtend={() => setOpenShare({ id, extend: true })}
           onRaise={() => setOpenShare({ id })}
-          onPause={() => void act('pauseShare', { id, paused: !paused })}
+          onResume={() => void act('pauseShare', { id, paused: false })}
           menu={
             <RowMenu
               label={t('modelSharing.people.actionsAria', { name: label })}
@@ -173,6 +205,7 @@ export function SharedGroup({
                   run: () => void act('restartShare', { id }),
                   blocked: share.spent.used === 0 ? t('modelSharing.shares.nothingUsed') : null,
                 },
+                ...(paused ? [] : [{ id: 'pause', label: t('modelSharing.people.pause'), run: () => void act('pauseShare', { id, paused: true }) }]),
                 { id: 'delete', label: t('modelSharing.shares.delete'), danger: true, run: () => setAsking({ kind: 'delete', share }) },
               ]}
             />
@@ -259,10 +292,11 @@ function ShareRow({
   copied,
   note,
   fullSaid,
+  relinkedBy,
   onCopy,
   onExtend,
   onRaise,
-  onPause,
+  onResume,
   menu,
 }: {
   share: ShareView
@@ -272,10 +306,12 @@ function ShareRow({
   copied: boolean | null
   note: ReactNode
   fullSaid: boolean
+  /** Who was paused, when the link got a new address by it. */
+  relinkedBy: string | null
   onCopy: () => void
   onExtend: () => void
   onRaise: () => void
-  onPause: () => void
+  onResume: () => void
   menu: ReactNode
 }) {
   const t = useT()
@@ -307,15 +343,17 @@ function ShareRow({
             data-testid={`model-sharing-copy-${id}`}
           />
         )}
-        <Button
-          variant="outline"
-          size="sm"
-          aria-label={t(paused ? 'modelSharing.shares.resumeAria' : 'modelSharing.shares.pauseAria', { name: label })}
-          onClick={onPause}
-          data-testid={`model-sharing-pause-${id}`}
-        >
-          {t(paused ? 'modelSharing.people.resume' : 'modelSharing.people.pause')}
-        </Button>
+        {paused ? (
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={t('modelSharing.shares.resumeAria', { name: label })}
+            onClick={onResume}
+            data-testid={`model-sharing-resume-${id}`}
+          >
+            {t('modelSharing.people.resume')}
+          </Button>
+        ) : null}
         {menu}
       </div>
       <div className="flex flex-wrap items-center gap-x-[22px] gap-y-1 px-3.5 py-2.5 text-muted-foreground text-xs">
@@ -342,6 +380,11 @@ function ShareRow({
           <Button variant="outline" size="xs" onClick={onRaise} data-testid={`model-sharing-raise-${id}`}>
             {t('modelSharing.shares.raise')}
           </Button>
+        </div>
+      ) : null}
+      {relinkedBy !== null ? (
+        <div role="status" className="px-3.5 py-2 text-sm text-warning" data-testid={`model-sharing-relinked-${id}`}>
+          {t('modelSharing.remove.linkChanged', { link: label, name: relinkedBy })}
         </div>
       ) : null}
     </div>
