@@ -19,7 +19,7 @@ import { removeEntriesOfKey } from '../keyData'
 import { stateFilesOver } from '../stateFiles'
 import { thisComputersKeys, thisComputersKeySlots } from '../thisComputersKeys'
 import { createModelSource } from './modelSource'
-import { modelUsers } from './modelUsers'
+import { modelUsers, type ModelUser } from './modelUsers'
 import { createRelayLink, type RelayLinkState } from './relayLink'
 import type { ModelSource } from './sharedModels'
 import { identityOf, type ShareState } from './shareState'
@@ -169,6 +169,8 @@ export type SharerHalf = Omit<SharingHub, 'dispose'> & {
   keyId: string
   act(action: string, payload: unknown): Promise<unknown>
   view(): SharerView
+  /** Who is using the models now, whether or not `onView` told of it: a reply that runs moves their `until`. */
+  users(): ModelUser[]
   relayState(): RelayLinkState
   nameChanged(fullName: string): void
   /** `goesOn`: a half with the same shares is to follow, so who uses them stays on record. */
@@ -259,6 +261,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     wayOf: running.wayOf,
     offered: share => running.offered(share).length,
   })
+  const replyingNow = (): ReadonlySet<string> => new Set(running.running().map(({ credentialId }) => credentialId))
   function keepInUse(inUse: readonly string[]): void {
     if (inUse.join() === store.state.inUse.join()) return
     void store.keep(state => ({ ...state, inUse })).catch(error => log(`[modelShare] saving which shares are in use failed: ${String(error)}`))
@@ -266,7 +269,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
   function tell(): void {
     telling = undefined
     const nowMs = Date.now()
-    const replying = new Set(running.running().map(reply => reply.credentialId))
+    const replying = replyingNow()
     if (replying.size > 0) {
       void store.keep(state => markReplying(state, Math.floor(nowMs / 1000), replying))
         .catch(error => log(`[modelShare] saving when the models were used failed: ${String(error)}`))
@@ -314,6 +317,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
       },
     }),
     view,
+    users: () => modelUsers(running.state(), replyingNow(), Date.now()),
     nameChanged: fullName => { void follow(fullName).then(changed, nameTrouble) },
     dispose(goesOn = false) {
       stopped = true

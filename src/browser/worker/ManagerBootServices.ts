@@ -58,6 +58,7 @@ import type {
 import type { RoutineCoordinator } from './RoutineCoordinator'
 import { followKeyInUse } from '../deviceKey/keyInUse'
 import { followAccountLinks } from '../account/accountLinks'
+import { followUsersHost } from '../modelShare/usersToHost'
 import { followShareInvites } from '../modelShare/waitingInvite'
 import { installRuntimeRenderCache } from '../../renderCache/runtimeRenderCache'
 import { readIdlePurgeEnabled } from '../../renderCache/idlePurgeFlag'
@@ -339,7 +340,7 @@ export class ManagerBootServices {
     }
   }
 
-  /** The invite links (F-47) and account links (F-48) opened on this computer, and which of its keys is in use (P-3). */
+  /** The invite links (F-47) and account links (F-48) opened on this computer, which of its keys is in use (P-3), and who uses its models (F-47). */
   private followLinksAndKey(): void {
     const host = {
       transport: () => this.host.getDirectBridgeTransport(),
@@ -349,6 +350,7 @@ export class ManagerBootServices {
     followShareInvites(host)
     followAccountLinks(host)
     followKeyInUse(host)
+    followUsersHost(host)
   }
 
   private installRenderCache(): void {

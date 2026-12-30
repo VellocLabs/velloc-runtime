@@ -19,7 +19,7 @@ import { configureRuntimeProviders, resetRuntimeProviders, setRuntimeProviderCon
 import { normalizeSettings } from '../../settings/settingsNormalize'
 import { makeRig } from '../_helpers/runtimeHubRig'
 import { memoryDeviceKeys, memoryKeySlots, newDeviceKey } from '../deviceKey/memoryKeys'
-import { credential, freshState, mint, shared, sourceOf } from './sharer/fixtures'
+import { credential, deviceKeyText, freshState, mint, shared, sourceOf } from './sharer/fixtures'
 import { dayOf } from '../../browser/modelShare/sharer/spending'
 import { SRC, staticClosure, staticImportPath, stripComments } from '../_helpers/staticImportGraph'
 
@@ -623,6 +623,19 @@ describe('the stored file', () => {
     await half.dispose()
   })
 
+  it('answers who is using the models, for as long as a reply of theirs runs', async () => {
+    const files = hostFiles()
+    await (await startSharerHalf(files.context, { runtimeVersion: 't', keys })).dispose()
+    const made = shared(await freshState({ keyFingerprint: (await keys.obtain()).fingerprint }))
+    const person = credential(made.value.id, { deviceKey: deviceKeyText(1), knock: mint(16), lastUsedAt: Math.floor(Date.now() / 1000) - 3600 })
+    files.disk.set([...files.disk.keys()][0]!, new TextEncoder().encode(JSON.stringify({ ...made.state, credentials: [person] })))
+    const half = await startSharerHalf(files.context, { runtimeVersion: 't', keys })
+    expect(half.users()).toEqual([])
+    expect(half.takeSpot(person.id, 'r1', 'Acme Large')).toBe(true)
+    expect(half.users().map(({ id }) => id)).toEqual([person.id])
+    await half.dispose()
+  })
+
   it('tells several changes at once, only a view that differs, the end of a day, and nothing once stopped', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: new Date(2031, 4, 6, 23, 0) })
     try {
@@ -665,13 +678,13 @@ describe('what is loaded at start', () => {
   const DIR = join(SRC, 'browser', 'modelShare')
   const GATE = join(DIR, 'modelShareGate.ts')
   const CONSUMER_GATE = join(DIR, 'sharedProvidersGate.ts')
-  const atStart = [GATE, CONSUMER_GATE, join(DIR, 'waitingInvite.ts'), join(DIR, 'direct', 'directPage.ts'), join(DIR, 'modelSharingState.ts'), join(DIR, 'consumer', 'sharedProvidersState.ts')]
+  const atStart = [GATE, CONSUMER_GATE, join(DIR, 'waitingInvite.ts'), join(DIR, 'usersToHost.ts'), join(DIR, 'direct', 'directPage.ts'), join(DIR, 'modelSharingState.ts'), join(DIR, 'consumer', 'sharedProvidersState.ts')]
   const others = (readdirSync(DIR, { recursive: true }) as string[])
     .filter(name => name.endsWith('.ts'))
     .map(name => join(DIR, name))
     .filter(file => !atStart.includes(file))
 
-  it('is the two gates, the waiting invite, the way to the page that connects directly and nothing else of model sharing', () => {
+  it('is the two gates, the waiting invite, what tells the host who uses the models, the way to the page that connects directly and nothing else of model sharing', () => {
     expect(others.length).toBeGreaterThan(10)
     for (const gate of [GATE, CONSUMER_GATE]) expect(staticClosure([RUNTIME]).has(gate)).toBe(true)
     for (const root of [RUNTIME, PAGE]) {

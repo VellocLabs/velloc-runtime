@@ -857,6 +857,11 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
       requirePrimitive('appInfo.getDeviceCode')
       return send('appInfo.getDeviceCode', 'appInfo', 'getDeviceCode', { audience })
     },
+    /** For each person who uses a model shared from here, how long they still count (F-47). */
+    async setSharedModelUsers(remainingMs: number[]): Promise<void> {
+      requireListed('appInfo.setSharedModelUsers')
+      await send('appInfo.setSharedModelUsers', 'appInfo', 'setSharedModelUsers', { remainingMs })
+    },
   }
 
   /**
