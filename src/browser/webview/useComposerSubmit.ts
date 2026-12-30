@@ -7,9 +7,15 @@ import { resolveForkSendPlan } from './forkSend'
 import { composerSendText, createPassageDraftStore, passageAsQuoted, serializePassagePrompt } from './capturedPassages'
 import { extractTextFromAppendMessage } from './assistantUiAdapter'
 import { engageConversationLockToBottom } from './conversationScrollLock'
-import { resolveComposerSendGate } from './composerSendGate'
+import { resolveComposerSendGate, type ComposerSendGateDecision } from './composerSendGate'
+import { noteInvite } from './connectModel'
+import type { SessionSetupStep } from './sessionSetup'
 import type { ComposerSendHold } from './composerSendHold'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
+
+/** The step of the session's setup a refused send lacks, if that is why it was refused. */
+const missingStep = ({ kind }: ComposerSendGateDecision): SessionSetupStep | null =>
+  kind === 'provider-missing' ? 'model' : kind === 'needs-project-folder' ? 'folder' : null
 
 /** The composer's quote-card store and its `onNew` submit handler: the send gate, fork sends and delivery. */
 export function useComposerSubmit({
@@ -26,11 +32,11 @@ export function useComposerSubmit({
   lockToBottomRef,
   nextDeliveryRef,
   findViewport,
-  setProviderPrompt,
   setRestoreComposerText,
   sendHold,
   confirmSend,
   giveBack,
+  onStepMissing,
 }: {
   state: AssistantUiThreadProps['state']
   readOnly: boolean
@@ -45,13 +51,14 @@ export function useComposerSubmit({
   lockToBottomRef: RefObject<boolean>
   nextDeliveryRef: RefObject<ComposerDelivery | undefined>
   findViewport: () => HTMLElement | null
-  setProviderPrompt: Dispatch<SetStateAction<string | null>>
   setRestoreComposerText: Dispatch<SetStateAction<string | null>>
   sendHold?: ComposerSendHold
   /** Asked before a message goes out; false hands it back to the composer. */
   confirmSend?: () => Promise<boolean>
   /** Puts a message into the composer, beside what was written since it was sent. */
   giveBack?: (text: string, files: readonly File[]) => void
+  /** A send was refused, and handed back whole, for want of this step of the session's setup. */
+  onStepMissing?: (step: SessionSetupStep) => void
 }) {
 
   // The composer's quote cards; one store per mounted thread (threads are
@@ -101,38 +108,43 @@ export function useComposerSubmit({
         passageStore.restore(takenPassages)
         setRestoreComposerText(text)
       }
-      if (confirmSend && !(await confirmSend())) {
+      const giveBackWhole = () => {
         passageStore.restore(takenPassages)
         giveBack?.(
           extractTextFromAppendMessage(message),
           (message.attachments ?? []).flatMap(({ file }) => (file instanceof File ? [file] : [])),
         )
-        return
       }
-      const decision = resolveComposerSendGate({
+      const gate = () => resolveComposerSendGate({
         snapshot: snapshotRef.current,
         activeSessionId,
         canAdoptDefault: onAdoptDefaultSelection != null,
       })
+      // A message that cannot go out yet raises no question about sending it.
+      if (!missingStep(gate()) && confirmSend && !(await confirmSend())) {
+        giveBackWhole()
+        return
+      }
+      const decision = gate()
+      const missing = missingStep(decision)
+      if (missing) {
+        giveBackWhole()
+        onStepMissing?.(missing)
+        return
+      }
       if (decision.kind !== 'send') {
         // `composer.send()` has ALREADY cleared the composer by the time we
         // run, so EVERY refusal has to hand the text back or the user's draft
         // is silently destroyed. Restoring here — once, for every non-send
         // outcome — is what makes that structural instead of something each
-        // new branch has to remember. (`provider-missing` is the exception:
-        // its dialog owns the restore and puts the text back on close, so
-        // restoring here too would clobber anything typed while it was open.)
-        if (decision.kind === 'provider-missing') {
-          passageStore.restore(takenPassages)
-          setProviderPrompt(extractTextFromAppendMessage(message))
-          return
-        }
+        // new branch has to remember.
         handBack(extractTextFromAppendMessage(message))
         if (decision.kind === 'adopt-default') {
           onAdoptDefaultSelection?.(decision.selection)
         }
         return
       }
+      noteInvite(null)
 
       // Ctrl/Cmd+Alt+Enter: the message goes into a forked copy of this
       // session, not into this one. Nothing to fork (an empty session) → it
@@ -192,6 +204,7 @@ export function useComposerSubmit({
       state.transcriptMessages,
       confirmSend,
       giveBack,
+      onStepMissing,
     ],
   )
 

@@ -204,7 +204,6 @@ import {
   createShellHandleOpenPluginSettings,
   createShellHandleOpenMcpServerSettings,
   createShellHandleOpenSettings,
-  createShellHandleLoadProviderMissingPrompt,
   createShellSettingsHostActions,
 } from './shellSettingsActions'
 import { SessionsBulkDeleteConfirm } from './SessionsBulkDelete'
@@ -225,6 +224,7 @@ import { useShellTaskPanes } from './useShellTaskPanes'
 import { useShellFilePanels } from './panes/useShellFilePanels'
 import { useShellPaneActions } from './layout/useShellPaneActions'
 import { useShellApps } from './apps/useShellApps'
+import { countUsedSessions } from './gettingStarted'
 import { useShellPaneLayout } from './layout/useShellPaneLayout'
 import { useShellSessionsPage } from './useShellSessionsPage'
 import { useShellModelSharing } from './useShellModelSharing'
@@ -1305,7 +1305,7 @@ export function MultiSessionShell({
     pickGlobalDefaultSelection, activeSelectionRef, topbarShownSelectionRef, sessions,
     activeSessionId, setModelSelection, setModelSelectionForSession,
     setAutoCompactWindowForSession, activeState, refreshModelCatalog, refreshProjectBranch,
-    configuredActiveCatalog, setProviderOrder, adoptDefaultAfterSettingsRef,
+    configuredActiveCatalog, setProviderOrder, adoptDefaultAfterSettingsRef, closeSettings,
   })
 
   const {
@@ -1439,10 +1439,10 @@ export function MultiSessionShell({
     projectDeleteTarget, setProjectDeleteTarget, sessionDeleteTarget, setSessionDeleteTarget,
     requestSessionDelete, deleteAndAwaitRemoval, handleLaunchInProject, handleAddProject,
     cliLaunchType, setCliLaunchType, handleLaunchThread, launchCliIn, pickCliFolder,
-    handleCopyProjectPath, handleRevealProjectFolder, pickHostFolder,
+    handleCopyProjectPath, handleRevealProjectFolder, pickHostFolder, handleChatInstead,
   } = useShellProjectActions({
     hostBridgeTransport, runtimeCapabilities, sessionRemovalWaitersRef, getSessionTemplateType,
-    openNewSession, rebindProjectFolder, updateSessionMetadata, sessionItemsRef,
+    openNewSession, rebindProjectFolder, updateSessionMeta, updateSessionMetadata, sessionItemsRef,
     handleDeleteThread,
   })
 
@@ -1464,11 +1464,6 @@ export function MultiSessionShell({
   const handleOpenSettings = useMemo(
     () => createShellHandleOpenSettings(setSettingsSection),
     [],
-  )
-
-  const handleLoadProviderMissingPrompt = useMemo(
-    () => createShellHandleLoadProviderMissingPrompt(hostBridgeTransport),
-    [hostBridgeTransport],
   )
 
   const settingsHostActions = useMemo(
@@ -1494,12 +1489,12 @@ export function MultiSessionShell({
     clearPlanApproval, rejectPlanApproval, sessionItems, handleArchiveThread, handleOpenBackgroundTasks, subAgentRowsForSession,
     handleStopBackgroundTask, handleOpenBackgroundTasksList, openSidePane, openFile,
     openTerminalInPanel, statFilePaths, openDiffInPanel, openSkillInPanel, focusSession,
-    handleDeleteThread, retitleSession, handlePendingQuestionsChange, openNewSession,
+    retitleSession, handlePendingQuestionsChange, openNewSession,
     handleOpenSettings, handleOpenPluginSettings, modPanesDocked, sessionCardsDocked,
     sessionCardsFit, sessionCardsPopoverOpen, closeSessionCardsPopover,
-    handleLoadProviderMissingPrompt, handleAdoptDefaultSelection, handleChooseModel, handleSessionSelectModel,
+    handleAdoptDefaultSelection, handleChooseModel, handleSessionSelectModel,
     handleSetAutoCompactWindow, loadContextPanelForSession, pickFolder: pickHostFolder, handleSelectProjectFolder, handleOpenProjectFolder,
-    handleRevealProjectFolder, sessionDraftBySessionId, composerInsert, handleComposerEdit,
+    handleChatInstead, handleRevealProjectFolder, sessionDraftBySessionId, composerInsert, handleComposerEdit,
     interceptComposerText,
   }
   const renderSessionThread = (sessionId: string, inPane: boolean): ReactNode =>
@@ -1569,7 +1564,7 @@ export function MultiSessionShell({
           conn={sharingSource.conn}
           arrived={sharingSource.arrival?.invite ?? null}
           catalog={displayCatalog}
-          onClose={sharingSource.adding.end}
+          onClose={sharingSource.adding.end} onAccepted={sharingSource.adding.leavePage}
         />
       </Suspense>
     ) : null}
@@ -1741,7 +1736,7 @@ export function MultiSessionShell({
           revealMcpServerRequest={mcpSettingsRequest}
           // Remote access reads `remote/state` and calls `remote.*` over
           // the page's one connection — never the host bridge directly (P-3).
-          runtimeConnection={runtimeConnection}
+          runtimeConnection={runtimeConnection} usedSessions={countUsedSessions(sessions)}
           // F-24: Remote access manages the DESKTOP's listener — never shown
           // on a remote client page, whatever its grant.
           remoteClient={remoteHost !== undefined}

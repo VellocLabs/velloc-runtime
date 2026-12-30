@@ -21,6 +21,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { SessionSetupContext } from "@/browser/webview/sessionSetup";
+import { cn } from "@/lib/utils";
 import { useComposerRuntime } from "@assistant-ui/react";
 import { useT } from "@/browser/webview/i18n";
 import { getWorkspaceStore, useWorkspaceState } from "@/browser/webview/workspaceStore";
@@ -240,6 +242,10 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
 export const CurrentProjectFolderChip: FC = () => {
   const t = useT();
   const controls = useContext(ProjectFolderContext);
+  const setupView = useContext(SessionSetupContext)?.view;
+  const inSetup = setupView !== undefined && setupView !== "notice";
+  /** It names the step the setup asks for. */
+  const asksHere = inSetup && controls?.needsProjectFolder === true;
   // Two items act on the HOST machine: "Show in Explorer" opens its file
   // manager (`ui.revealProjectFolder`) and "Open folder…" its native folder
   // picker (`ui.pickProjectFolder`), both `full`. A remote client gets no
@@ -504,7 +510,12 @@ export const CurrentProjectFolderChip: FC = () => {
         data-locked={controls.locked ? "true" : undefined}
         data-needs-folder={controls.needsProjectFolder ? "true" : undefined}
         title={chosen.folders.join("\n") || displayProjectRoot}
-        className="aui-project-folder-chip flex h-6 max-w-full items-center gap-1 rounded-lg px-2 font-medium text-foreground text-body transition-colors hover:bg-highlight hover:text-foreground"
+        className={cn(
+          "aui-project-folder-chip flex h-6 max-w-full items-center gap-1 rounded-lg px-2 font-medium text-foreground text-body transition-colors hover:bg-highlight hover:text-foreground",
+          // Over the setup steps or the suggestions it is a button among buttons.
+          inSetup && "relative -start-2 h-7 gap-1.5 border bg-background px-[9px]",
+          asksHere && "border-setup-hot-text text-setup-hot-text hover:text-setup-hot-text",
+        )}
       >
         {usesEnvironment ? (
           <BoxIcon className="size-3.5 shrink-0" data-testid="place-icon-environment" aria-hidden="true" />
@@ -512,7 +523,7 @@ export const CurrentProjectFolderChip: FC = () => {
           <FolderIcon className="size-3.5 shrink-0" data-testid="place-icon-folder" aria-hidden="true" />
         )}
         <span className="max-w-40 truncate">{label}</span>
-        <ChevronDownIcon className="size-3 shrink-0" aria-hidden="true" />
+        {!asksHere && <ChevronDownIcon className="size-3 shrink-0" aria-hidden="true" />}
       </button>
       {open && !controls.locked && (
         <SessionPlaceMenu

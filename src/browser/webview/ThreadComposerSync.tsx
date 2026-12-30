@@ -42,8 +42,7 @@ export function ComposerDraftSync({
  * adopt-default path: by the time `onNew` runs the runtime has already
  * cleared the composer, and the composer runtime is only reachable via hook
  * from INSIDE the AssistantRuntimeProvider tree — hence this render-nothing
- * child instead of a direct call (same pattern as ProviderMissingDialog's
- * restore-on-close).
+ * child instead of a direct call.
  */
 export function ComposerTextRestore({
   text,

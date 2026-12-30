@@ -10,24 +10,24 @@
 # README.md → "Welcome page".
 greeting: What can I help you build?
 suggestions:
-  - title: Build a feature
-    description: Implement a new feature in this project.
-    prompt: Help me build a new feature in this project. First understand the relevant code and architecture, then propose an implementation plan, make the changes, and verify that they work.
-  - title: Fix a bug
-    description: Find the root cause and implement a reliable fix.
-    prompt: Investigate this bug, identify the root cause, implement the smallest reliable fix, and verify it with appropriate tests or checks.
   - title: Understand this codebase
-    description: Explore the architecture, modules, and important flows.
+    description: Explore the architecture and the important flows.
     prompt: Help me understand this codebase. Identify the main components, important entry points, data flow, and the parts I should read first.
+  - title: Fix a bug
+    description: Find the root cause and fix it.
+    prompt: Investigate this bug, identify the root cause, implement the smallest reliable fix, and verify it with appropriate tests or checks.
+  - title: Build a feature
+    description: Implement something new in this project.
+    prompt: Help me build a new feature in this project. First understand the relevant code and architecture, then propose an implementation plan, make the changes, and verify that they work.
+  - title: Add or improve tests
+    description: Cover the important edge cases.
+    prompt: Review the current behavior and tests, identify important gaps and edge cases, then add or improve tests to cover them.
   - title: Review code
     description: Find bugs, risks, and opportunities to improve.
     prompt: Review this code for correctness, bugs, regressions, security risks, performance issues, and maintainability. Prioritize the most important findings.
   - title: Refactor code
     description: Improve structure without changing behavior.
     prompt: Refactor this code to make it simpler, clearer, and easier to maintain while preserving existing behavior. Explain the main changes and verify that nothing breaks.
-  - title: Add or improve tests
-    description: Increase coverage and catch important edge cases.
-    prompt: Review the current behavior and tests, identify important gaps and edge cases, then add or improve tests to cover them.
 ---
 
 # Code welcome

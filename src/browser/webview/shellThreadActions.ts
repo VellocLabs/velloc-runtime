@@ -230,9 +230,9 @@ export function createShellPickHostFolder(hostBridgeTransport: BrowserBridgeTran
 
 export function createShellHandleOpenProjectFolder(
   hostBridgeTransport: BrowserBridgeTransport,
-  handleSelectProjectFolder: (sessionId: string, path: string) => void,
+  handleSelectProjectFolder: (sessionId: string, path: string) => Promise<boolean>,
 ) {
-  return async (sessionId: string) => {
+  return async (sessionId: string): Promise<boolean | undefined> => {
     let result: Awaited<ReturnType<typeof pickProjectFolder>>
     try {
       result = await pickProjectFolder(hostBridgeTransport)
@@ -241,7 +241,30 @@ export function createShellHandleOpenProjectFolder(
       return
     }
     if (result.canceled || !result.path) return
-    handleSelectProjectFolder(sessionId, result.path)
+    return handleSelectProjectFolder(sessionId, result.path)
+  }
+}
+
+/**
+ * Opens a Chat session, which needs no folder. A `draft` goes into the composer
+ * of a session of its own, so it never meets what an earlier one holds.
+ */
+export function createShellHandleChatInstead(
+  openNewSession: (templateType?: string, projectRoot?: string, options?: { alwaysNew?: boolean }) => string,
+  updateSessionMeta: (sessionId: string, meta: SessionMetaUpdate) => void,
+  updateSessionMetadata: (
+    sessionId: string, metadata: Partial<BrowserSessionMetadata>, options?: { start?: boolean },
+  ) => Promise<void>,
+) {
+  const saveDraft = createShellHandleComposerEdit(
+    updateSessionMeta,
+    (sessionId, metadata) => updateSessionMetadata(sessionId, metadata, { start: true }),
+  )
+  return (draft: string) => {
+    const hasDraft = draft.trim() !== ''
+    const sessionId = openNewSession('chat', undefined, { alwaysNew: hasDraft })
+    markLastChoiceLaunch(sessionId)
+    if (hasDraft) saveDraft(sessionId, draft, Date.now())
   }
 }
 /** The template a new project opens in: adding a project starts a session of it there. */

@@ -5,6 +5,7 @@
 
 import { handleAgentBridgeRequest } from '../../bridge/adapter/agentBridgeAdapter'
 import { handleProfileBridgeRequest } from '../../bridge/adapter/profileBridgeAdapter'
+import { handleGettingStartedBridgeRequest } from '../../bridge/adapter/gettingStartedBridgeAdapter'
 import { handleMemoryBridgeRequest } from '../../bridge/adapter/memoryBridgeAdapter'
 import { handleSessionModelsBridgeRequest } from '../../bridge/adapter/sessionModelsBridgeAdapter'
 import { handleFeaturesBridgeRequest } from '../../bridge/adapter/featuresBridgeAdapter'
@@ -251,6 +252,19 @@ export function initBuiltinWebUiBridgeHandlers(): void {
       },
     })
   })
+
+  // ---- gettingStarted -------------------------------------------------
+  // What the first screen remembers; every window and client follows `gettingStarted.changed`.
+  registerWebUiBridgeHandler('gettingStarted', async (request, ctx) =>
+    handleGettingStartedBridgeRequest(request, {
+      homeDir: await resolveSettingsRoot(ctx, ctx.directBridge),
+      fs: ctx.fs,
+      broadcastChanged: payload =>
+        ctx.broadcastEvent(
+          { namespace: 'nexus', capability: 'gettingStarted', action: 'changed' } as never,
+          payload as unknown as Record<string, unknown>,
+        ),
+    }))
 
   // ---- memory ---------------------------------------------------------
   // Persists the auto-memory toggles (`autoMemoryDirectory` is refused), broadcasts `memory.changed`

@@ -15,6 +15,7 @@ vi.mock('../browser/webview/projectsStorage', async importOriginal => ({
 const { WorkspaceStore, resetWorkspaceStoreForTests } = await import('../browser/webview/workspaceStore')
 const {
   createShellCanStartInNewProject,
+  createShellHandleChatInstead,
   createShellHandleAddProject,
   createShellHandleLaunchThread,
   createShellStartInNewProject,
@@ -22,6 +23,29 @@ const {
 } = await import('../browser/webview/shellThreadActions')
 
 const transport = {} as never
+
+describe('a chat instead of a folder', () => {
+  it('moves the draft to a session of its own, which it also starts so the draft is kept', () => {
+    const openNewSession = vi.fn(() => 'chat-1')
+    const saveLocal = vi.fn()
+    const persist = vi.fn(async () => {})
+    createShellHandleChatInstead(openNewSession, saveLocal, persist)('fix the login page')
+    expect(openNewSession).toHaveBeenCalledWith('chat', undefined, { alwaysNew: true })
+    const draft = expect.objectContaining({ composerDraft: 'fix the login page' })
+    expect(saveLocal).toHaveBeenCalledWith('chat-1', draft)
+    expect(persist).toHaveBeenCalledWith('chat-1', draft, { start: true })
+  })
+
+  it('without a draft may reuse an empty chat, and leaves its composer alone', () => {
+    const openNewSession = vi.fn(() => 'chat-1')
+    const saveLocal = vi.fn()
+    const persist = vi.fn(async () => {})
+    createShellHandleChatInstead(openNewSession, saveLocal, persist)('  ')
+    expect(openNewSession).toHaveBeenCalledWith('chat', undefined, { alwaysNew: false })
+    expect(saveLocal).not.toHaveBeenCalled()
+    expect(persist).not.toHaveBeenCalled()
+  })
+})
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 
 describe('template start flow', () => {

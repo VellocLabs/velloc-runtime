@@ -1,12 +1,7 @@
 // @vitest-environment happy-dom
-import { createElement, type ReactNode } from 'react'
+import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import {
-  AssistantRuntimeProvider,
-  useExternalStoreRuntime,
-  type ThreadMessageLike,
-} from '@assistant-ui/react'
 
 import {
   Dialog,
@@ -21,10 +16,7 @@ import { EditableField } from '../browser/webview/settings/EditableField'
 import { McpSection } from '../browser/webview/settings/sections/McpSection'
 import { SettingsBridgeContext } from '../browser/webview/nexusSettingsBridge'
 import type { NexusSettingsBridge } from '../browser/webview/nexusSettingsBridge'
-import {
-  ProjectFolderDialog,
-  ProviderMissingDialog,
-} from '../browser/webview/ThreadDialogs'
+import { ProjectFolderDialog } from '../browser/webview/ThreadDialogs'
 import { ProjectDeleteDialog } from '../browser/webview/ProjectDeleteDialog'
 import { SessionDeleteDialog } from '../browser/webview/SessionDeleteDialog'
 
@@ -116,37 +108,14 @@ describe('registration points', () => {
  * mounting it must hold the gate and unmounting must release it.
  */
 describe('hand-rolled modals hold the gate while shown', () => {
-  /** ProviderMissingDialog restores the held draft through the composer. */
-  function WithRuntime({ children }: { children: ReactNode }) {
-    const runtime = useExternalStoreRuntime<ThreadMessageLike>({
-      messages: [],
-      convertMessage: m => m,
-      isRunning: false,
-      onNew: async () => {},
-    })
-    return createElement(AssistantRuntimeProvider, { runtime }, children)
-  }
-
   it.each([
-    [
-      'ProviderMissingDialog',
-      () =>
-        createElement(
-          WithRuntime,
-          null,
-          createElement(ProviderMissingDialog, {
-            pendingText: 'held message',
-            resources: null,
-            onClose: () => {},
-          }),
-        ),
-    ],
     [
       'ProjectFolderDialog',
       () =>
         createElement(ProjectFolderDialog, {
           onOpenFolder: async () => {},
           onCancel: () => {},
+          cancelLabel: 'Cancel',
         }),
     ],
     [

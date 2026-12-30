@@ -145,7 +145,7 @@ export function isProviderFormDirty(
  * Whether the form warrants an automatic verify+persist. Never for OAuth or an
  * unchanged form. Key-required providers need a typed or STORED key (the host fills
  * the stored key in); `save` persists only on a successful probe, so a half-typed
- * URL is never written. Local providers auto-connect on any base-URL edit.
+ * URL is never written. Local providers auto-connect on any base-URL edit but clearing it.
  */
 export function shouldAutoConnect(args: {
   form: NexusProviderConfig;
@@ -165,6 +165,8 @@ export function shouldAutoConnect(args: {
   if (isCustomProviderId(providerId)) {
     return (form.baseUrl ?? "").trim().length > 0;
   }
+  // A stored address being cleared is about to be typed anew.
+  if (saved?.baseUrl && !form.baseUrl?.trim()) return false;
   return true;
 }
 

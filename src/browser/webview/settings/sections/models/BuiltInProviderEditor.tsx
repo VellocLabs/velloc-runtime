@@ -37,6 +37,9 @@ export type BuiltInProviderEditorContext = {
   info: ProviderAuthProviderInfo;
   oauth: OAuthState;
   signIn: () => Promise<void>;
+  cancelSignIn: () => void;
+  /** Asks a provider on this computer again; undefined for any other. */
+  checkAgain: (() => void) | undefined;
   supportsBaseUrl: boolean;
   form: NexusProviderConfig;
   onBaseUrlChange: (baseUrl: string) => void;
@@ -61,7 +64,7 @@ export type BuiltInProviderEditorContext = {
 export function renderBuiltInProviderEditor(
   {
     selectedProvider, renderModEditor, isOAuth, oauthConnected, t, info, oauth,
-    signIn, supportsBaseUrl, form, onBaseUrlChange, selectedId,
+    signIn, cancelSignIn, checkAgain, supportsBaseUrl, form, onBaseUrlChange, selectedId,
     officialConnectionCheckbox, supportsApiKey, keyRowState, setKeyStoredFor,
     setForm, hasStoredKey, secretFields, saved, saveSecret, providerNote,
     bridge, status, reload, present, setResetOpen
@@ -85,20 +88,27 @@ export function renderBuiltInProviderEditor(
             ) : null}
           </div>
           {!oauthConnected ? (
-            <Button
-              size="sm"
-              className="self-start"
-              disabled={oauth.busy}
-              onClick={() => void signIn()}
-            >
-              {oauth.busy
-                ? t("settings.models.waitingSignIn")
-                : t("settings.models.signInWith", {
-                    provider:
-                      selectedProvider?.label ??
-                      t("settings.models.providerFallback"),
-                  })}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                data-testid="models-sign-in"
+                disabled={oauth.busy}
+                onClick={() => void signIn()}
+              >
+                {oauth.busy
+                  ? t("settings.models.waitingSignIn")
+                  : t("settings.models.signInWith", {
+                      provider:
+                        selectedProvider?.label ??
+                        t("settings.models.providerFallback"),
+                    })}
+              </Button>
+              {oauth.busy ? (
+                <Button size="sm" variant="outline" data-testid="models-sign-in-cancel" onClick={cancelSignIn}>
+                  {t("settings.models.mod.signIn.cancel")}
+                </Button>
+              ) : null}
+            </div>
           ) : null}
           {oauth.userCode ? (
             <div className="rounded-md border bg-muted/30 p-3 text-xs">
@@ -224,31 +234,38 @@ export function renderBuiltInProviderEditor(
         />
       ) : null}
 
-      {/* Status card. In the connected state the chip and the title say the
+      {/* Status card, once there is a state to tell. In the connected state the chip and the title say the
           same word ("Connected" twice, one under the other), so the title is
           dropped and the detail — "N models available" — moves up onto the
           chip's line. Keyed on the STATE, not on the two strings being equal:
           they are equal in all seven catalogs today, but that is a property of
           the translations, and a translator wording them differently would
           silently bring the duplicate back. */}
-      <div className="flex flex-col gap-1 rounded-md border bg-muted/30 p-3">
-        <div className="flex items-center gap-2">
-          <Badge variant={present.chipVariant} size="sm">
-            {present.chip}
-          </Badge>
-          {status === "ready" ? (
+      {status === "idle" && !checkAgain ? null : (
+        <div className="flex flex-col gap-1 rounded-md border bg-muted/30 p-3">
+          <div className="flex items-center gap-2">
+            <Badge variant={present.chipVariant} size="sm">
+              {present.chip}
+            </Badge>
+            {status === "ready" ? (
+              <span className="text-muted-foreground text-xs">{present.detail}</span>
+            ) : (
+              <span className="font-medium text-sm">{present.title}</span>
+            )}
+          </div>
+          {status === "ready" ? null : (
             <span className="text-muted-foreground text-xs">{present.detail}</span>
-          ) : (
-            <span className="font-medium text-sm">{present.title}</span>
           )}
+          {checkAgain && (status === "error" || status === "idle") ? (
+            <Button size="sm" variant="outline" className="mt-1 self-start" data-testid="models-check-again" onClick={checkAgain}>
+              {t("sessionSetup.model.check")}
+            </Button>
+          ) : null}
+          {status === "ready" && isRuntimeOnlyProvider(selectedId) ? (
+            <RuntimeProviderUsageLine providerId={selectedId} />
+          ) : null}
         </div>
-        {status === "ready" ? null : (
-          <span className="text-muted-foreground text-xs">{present.detail}</span>
-        )}
-        {status === "ready" && isRuntimeOnlyProvider(selectedId) ? (
-          <RuntimeProviderUsageLine providerId={selectedId} />
-        ) : null}
-      </div>
+      )}
 
       {/* No explicit Save button: edits auto-connect (verify + persist)
           once the form settles (see the debounce effect). Only the reset

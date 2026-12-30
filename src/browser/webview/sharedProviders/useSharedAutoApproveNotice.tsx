@@ -6,8 +6,6 @@
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
-import { currentUiChannel } from '@/branding/updateChannels'
-
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
@@ -78,7 +76,7 @@ export function useSharedAutoApproveNotice({ providerId, catalog, permissionMode
   /** Resolves false when the message is not to be sent. */
   const confirmSend = useCallback(async (): Promise<boolean> => {
     const concerned = (): boolean =>
-      latest.current.conn != null && currentUiChannel() === 'beta'
+      latest.current.conn != null
       && isSharedProviderId(latest.current.providerId) && UNASKED_MODES.has(latest.current.permissionMode ?? '')
     const agreed = (): boolean => accepted.current.has(latest.current.providerId ?? '')
     if (!concerned() || agreed()) return true

@@ -3,6 +3,7 @@ import type * as React from "react";
 import type { BrowserBridgeTransport } from "../../../../bridge/browserBridgeProtocol";
 import type { CustomModelDef, NexusProviderConfig } from "../../../../../settings/settingsTypes";
 import type { NexusSettingsBridge } from "../../../nexusSettingsBridge";
+import { noteProven } from "../../../connectModel";
 import type { TranslateFn } from "../../../i18n";
 import { providerAuthRefresh, providerAuthVerify } from "../../../nexusBridgeActions";
 import { providersSetActive, providersUpsert } from "../../clients";
@@ -213,6 +214,7 @@ export function createCustomProviderActions({
       // map; a fresh custom provider only reaches the quick picker once it
       // re-reads it.
       onProviderConnected?.();
+      noteProven(providerId, true);
     } finally {
       savingRef.current = false;
       setSaving(false);

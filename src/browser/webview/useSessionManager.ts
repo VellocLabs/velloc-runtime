@@ -182,9 +182,10 @@ export type SessionManagerState = {
   /**
    * Mint (or reuse) a session. `projectRoot` binds it to a real project folder
    * at creation — the path the sidebar's Projects node launches through, which
-   * is also what lets a `code` session skip the forced folder picker.
+   * is also what lets a `code` session start without asking for one.
+   * `alwaysNew` never reuses an empty session.
    */
-  openNewSession: (templateType?: string, projectRoot?: string) => string
+  openNewSession: (templateType?: string, projectRoot?: string, options?: { alwaysNew?: boolean }) => string
   getSessionTemplateType: (sessionId: string) => string | undefined
   getSessionProjectRoot: (sessionId: string) => string | undefined
   focusSession: (sessionId: string) => void
@@ -244,8 +245,8 @@ function createLocalSessionEntry(
     composerDraft: '',
     lastComposerEditAt: 0,
     ...(templateType ? { templateType } : {}),
-    // A folder set HERE is what makes a project-launched session skip the
-    // forced folder picker: `createSessionInitPayload` reads it back through
+    // A folder set HERE is what makes a project-launched session ask for
+    // none: `createSessionInitPayload` reads it back through
     // `getSessionProjectRoot` and names it in the open (an explicitly-bound
     // folder always wins, for any template type), so the runtime resolves a
     // real project root and `needsProjectFolder` is false.
@@ -600,6 +601,7 @@ export function useSessionManager(
   const openNewSession = useCallback((
     templateType?: string,
     projectRoot?: string,
+    options?: { alwaysNew?: boolean },
   ) => {
     // Defense-in-depth — see `normalizeTemplateType`: a miswired caller
     // (`onClick={openNewSession}`) would otherwise inject a React
@@ -616,7 +618,7 @@ export function useSessionManager(
     // `findReusableEmptySession` for the full rule. The active id comes from
     // the ref, not from state: this callback both reads and writes it, so a
     // second click in the same tick would read a stale value off state.
-    const existingEmpty = findReusableEmptySession(
+    const existingEmpty = options?.alwaysNew ? undefined : findReusableEmptySession(
       merged,
       safeTemplateType,
       safeProjectRoot,

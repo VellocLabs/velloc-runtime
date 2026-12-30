@@ -49,6 +49,8 @@ export type ThreadLauncher = {
    *  the session has a real title. Optional (→ the title; see
    *  `launcherDefaultTitle`). */
   defaultTitleKey?: MessageKey
+  /** i18n key of the small line under the title in the sidebar: what the type is for. */
+  subtitleKey?: MessageKey
   /** A plugin's launcher (`<plugin>:<key>`, F-25): its own text. `available`
    *  is false for a type no plugin in effect offers (a session's row only). */
   plugin?: {
@@ -125,6 +127,7 @@ interface BuiltinAffordance {
   type?: string
   titleKey: MessageKey
   defaultTitleKey: MessageKey
+  subtitleKey?: MessageKey
   testId: string
   fallbackIcon: IconComponent
 }
@@ -142,6 +145,7 @@ const BUILTIN_AFFORDANCES: Record<string, BuiltinAffordance> = {
     type: 'chat',
     titleKey: 'launcher.chat',
     defaultTitleKey: 'launcher.newChat',
+    subtitleKey: 'launcher.chatSubtitle',
     testId: 'launcher-chat',
     fallbackIcon: MessageCircleIcon,
   },
@@ -149,6 +153,7 @@ const BUILTIN_AFFORDANCES: Record<string, BuiltinAffordance> = {
     type: 'code',
     titleKey: 'launcher.code',
     defaultTitleKey: 'launcher.newCode',
+    subtitleKey: 'launcher.codeSubtitle',
     testId: 'launcher-code',
     fallbackIcon: CodeIcon,
   },
@@ -298,6 +303,7 @@ function bundledThreadLaunchers(): ThreadLauncher[] {
           type: builtin.type,
           titleKey: builtin.titleKey,
           defaultTitleKey: builtin.defaultTitleKey,
+          ...(builtin.subtitleKey ? { subtitleKey: builtin.subtitleKey } : {}),
           Icon: iconForType(meta.type, builtin.fallbackIcon),
           testId: builtin.testId,
           ...(meta.launcherHidden ? { launcherHidden: meta.launcherHidden } : {}),

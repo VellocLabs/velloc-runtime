@@ -56,7 +56,6 @@ describe('useComposerSubmit — a command the shell takes', () => {
         lockToBottomRef: { current: false },
         nextDeliveryRef: { current: undefined },
         findViewport: () => null,
-        setProviderPrompt: vi.fn(),
         setRestoreComposerText,
         ...asked,
       }),

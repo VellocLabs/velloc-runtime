@@ -98,13 +98,11 @@ import {
 } from './conversationScrollLock'
 import {
   createConfiguredModelCatalog,
-  isSelectionEnabled,
 } from './modelCatalog'
 import { sessionTimeBucket, sessionActivityTime } from './sessionTimeBucket'
 import { useComposerDraftSync } from './useComposerDraftSync'
 import { useSessionViewRestore } from './sessionView/useSessionViewRestore'
 import { ViewSessionContext } from './sessionView/viewPart'
-import { useProviderMissingPrompt } from './useProviderMissingPrompt'
 import { useT } from './i18n'
 import {
   getThreadLaunchers,
@@ -147,7 +145,8 @@ import {
   ThreadWelcome,
 } from '@/components/assistant-ui/thread'
 import { ComposerDraftSync, ComposerTextInsert, ComposerTextRestore } from './ThreadComposerSync'
-import { ForcedProjectFolderDialog, ProviderMissingDialog, WorkspaceProjectFolderDialog } from './ThreadDialogs'
+import { SessionSetupContext, useSessionSetup } from './sessionSetup'
+import { WorkspaceProjectFolderDialog } from './ThreadDialogs'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
 import { runtimeErrorText } from './runtimeErrorText'
 import { ThreadErrorBanner } from './ThreadErrorBanner'
@@ -266,7 +265,6 @@ export const AssistantUiThread = memo(function AssistantUiThread({
   onOpenDiffInPanel,
   onOpenSkillInPanel,
   onSwitchThread,
-  onDeleteThread,
   onRenameThread,
   onNewThread,
   openSettings,
@@ -276,7 +274,6 @@ export const AssistantUiThread = memo(function AssistantUiThread({
   sessionCardsPopoverOpen,
   onSessionCardsPopoverClose,
   runtimeConnection,
-  loadProviderMissingPrompt,
   onAdoptDefaultSelection,
   onChooseModel,
   onSelectSessionModel,
@@ -285,6 +282,7 @@ export const AssistantUiThread = memo(function AssistantUiThread({
   pickFolder,
   onSelectProjectFolder,
   onOpenProjectFolder,
+  onChatInstead,
   onRevealProjectFolder,
   onOpenExternalUrl,
   onOpenTerminalPane,
@@ -341,7 +339,6 @@ export const AssistantUiThread = memo(function AssistantUiThread({
       onOpenDiffInPanel={onOpenDiffInPanel}
       onOpenSkillInPanel={onOpenSkillInPanel}
       onSwitchThread={onSwitchThread}
-      onDeleteThread={onDeleteThread}
       onRenameThread={onRenameThread}
       onNewThread={onNewThread}
       openSettings={openSettings}
@@ -351,7 +348,6 @@ export const AssistantUiThread = memo(function AssistantUiThread({
       sessionCardsPopoverOpen={sessionCardsPopoverOpen}
       onSessionCardsPopoverClose={onSessionCardsPopoverClose}
       runtimeConnection={runtimeConnection}
-      loadProviderMissingPrompt={loadProviderMissingPrompt}
       onAdoptDefaultSelection={onAdoptDefaultSelection}
       onChooseModel={readOnly ? undefined : onChooseModel}
       onSelectSessionModel={readOnly ? undefined : onSelectSessionModel}
@@ -360,6 +356,7 @@ export const AssistantUiThread = memo(function AssistantUiThread({
       pickFolder={readOnly ? undefined : pickFolder}
       onSelectProjectFolder={onSelectProjectFolder}
       onOpenProjectFolder={onOpenProjectFolder}
+      onChatInstead={readOnly ? undefined : onChatInstead}
       onRevealProjectFolder={onRevealProjectFolder}
       onOpenExternalUrl={onOpenExternalUrl}
       onOpenTerminalPane={readOnly ? undefined : onOpenTerminalPane}
@@ -415,7 +412,6 @@ function InteractiveAssistantUiThread({
   onOpenDiffInPanel,
   onOpenSkillInPanel,
   onSwitchThread,
-  onDeleteThread,
   onRenameThread,
   onNewThread,
   openSettings,
@@ -425,7 +421,6 @@ function InteractiveAssistantUiThread({
   sessionCardsPopoverOpen,
   onSessionCardsPopoverClose,
   runtimeConnection,
-  loadProviderMissingPrompt,
   onAdoptDefaultSelection,
   onChooseModel,
   onSelectSessionModel,
@@ -434,6 +429,7 @@ function InteractiveAssistantUiThread({
   pickFolder,
   onSelectProjectFolder,
   onOpenProjectFolder,
+  onChatInstead,
   onRevealProjectFolder,
   onOpenExternalUrl,
   onOpenTerminalPane,
@@ -504,10 +500,9 @@ function InteractiveAssistantUiThread({
     onChooseModel,
     openSettings,
   })
-  const [providerPrompt, setProviderPrompt] = useState<string | null>(null)
   // Draft text to put back into the composer after a send was intercepted by
   // the adopt-default path in `onNew` (the runtime has already cleared the
-  // composer by then, same as the ProviderMissingDialog case).
+  // composer by then).
   const [restoreComposerText, setRestoreComposerText] = useState<string | null>(
     null,
   )
@@ -515,17 +510,8 @@ function InteractiveAssistantUiThread({
     () => setRestoreComposerText(null),
     [],
   )
-  const hasValidProvider =
-    state.snapshot !== null &&
-    isSelectionEnabled(configuredCatalog, state.snapshot.currentSelection)
-  const providerPromptResources = useProviderMissingPrompt(
-    loadProviderMissingPrompt,
-    state.snapshot,
-    hasValidProvider,
-  )
 
-  // The active session's template type → its per-type welcome page
-  // (`src/template/<type>/welcome.md`, rendered in the empty viewport).
+  // The active session's template type → its starting suggestions.
   const activeTemplateType = sessions?.find(
     (s) => s.sessionId === activeSessionId,
   )?.templateType
@@ -639,6 +625,20 @@ function InteractiveAssistantUiThread({
     state,
     activeSessionId: sendSessionId,
   })
+  const { setup: sessionSetup, refuseSend } = useSessionSetup({
+    snapshot: state.snapshot,
+    threadSessionId,
+    sessions,
+    isClosed: readOnly || !!onUnarchive,
+    isForeground: activeSessionId == null || state.snapshot?.sessionId === activeSessionId,
+    canAdoptDefault: onAdoptDefaultSelection != null,
+    openSettings,
+    runtimeConnection,
+    pickFolder,
+    onOpenProjectFolder,
+    onSelectProjectFolder,
+    onChatInstead,
+  })
   const giveBackRef = useRef<(text: string, files: readonly File[]) => void>(() => {})
   const giveBack = useCallback((text: string, files: readonly File[]) => giveBackRef.current(text, files), [])
   const {
@@ -658,11 +658,11 @@ function InteractiveAssistantUiThread({
     lockToBottomRef,
     nextDeliveryRef,
     findViewport,
-    setProviderPrompt,
     setRestoreComposerText,
     sendHold: composerSendHold,
     confirmSend,
     giveBack,
+    onStepMissing: refuseSend,
   })
 
   const messages = useThreadTranscriptMessages({
@@ -850,15 +850,10 @@ function InteractiveAssistantUiThread({
   giveBackRef.current = giveBackMessage
 
   const {
-    handleOpenSettings,
     errorMessage,
     errorDetail,
     errorKey,
-  } = useThreadErrorBanner({
-    state,
-    openSettings,
-    t,
-  })
+  } = useThreadErrorBanner({ state, t })
 
   // Compute if conversation is resumable using helper from sessionStorage
   const isResumable = useMemo(() => {
@@ -996,6 +991,7 @@ function InteractiveAssistantUiThread({
                     }
                   >
                   <ProjectFolderProvider value={folderControls}>
+                  <SessionSetupContext.Provider value={sessionSetup}>
                   <PlanPanelContext.Provider value={planPanelValue}>
                   <EnterPlanApprovalContext.Provider value={enterPlanApprovalValue}>
                   <PermissionAskContext.Provider value={permissionAskValue}>
@@ -1076,6 +1072,7 @@ function InteractiveAssistantUiThread({
                   </PermissionAskContext.Provider>
                   </EnterPlanApprovalContext.Provider>
                   </PlanPanelContext.Provider>
+                  </SessionSetupContext.Provider>
                   </ProjectFolderProvider>
                   </PermissionModeProvider>
                 </SnapshotBlocksComposerInputProvider>
@@ -1108,14 +1105,6 @@ function InteractiveAssistantUiThread({
               </AuiIf>
             )}
           </div>
-          {providerPrompt !== null && (
-            <ProviderMissingDialog
-              pendingText={providerPrompt}
-              resources={providerPromptResources}
-              onClose={() => setProviderPrompt(null)}
-              onOpenSettings={openSettings ? handleOpenSettings : undefined}
-            />
-          )}
           {composerInsert && <ComposerTextInsert insert={composerInsert} />}
           {restoreComposerText !== null && (
             <ComposerTextRestore
@@ -1123,14 +1112,6 @@ function InteractiveAssistantUiThread({
               onDone={clearRestoreComposerText}
             />
           )}
-          <ForcedProjectFolderDialog
-            snapshot={state.snapshot}
-            threadSessionId={threadSessionId}
-            activeSessionId={activeSessionId}
-            onOpenProjectFolder={onOpenProjectFolder}
-            onSelectProjectFolder={onSelectProjectFolder}
-            onDeleteThread={onDeleteThread}
-          />
           {continueInCodeCall && (
             <WorkspaceProjectFolderDialog
               onOpenFolder={() => finishContinueInCode({ pick: true })}

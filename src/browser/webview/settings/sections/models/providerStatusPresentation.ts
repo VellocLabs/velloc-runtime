@@ -26,18 +26,24 @@ export function providerStatusPresentation({
   modelCount,
   selectedId,
   verifyError,
+  isSigningIn,
+  localBaseUrl,
 }: {
   t: TranslateFn;
   modelCount: number;
   selectedId: string;
   verifyError: string | null;
+  /** What is waited for is the person, in the sign-in window. */
+  isSigningIn: boolean;
+  /** The address asked, for a provider that runs on this computer. */
+  localBaseUrl: string | undefined;
 }): Record<ProviderStatus, ProviderStatusPresentation> {
   return {
     verifying: {
       chip: t("settings.models.chipConnecting"),
       chipVariant: "info",
-      title: t("settings.models.titleConnecting"),
-      detail: t("settings.models.detailConnecting"),
+      title: t(isSigningIn ? "settings.models.waitingSignIn" : "settings.models.titleConnecting"),
+      detail: t(isSigningIn ? "settings.models.finishSignIn" : "settings.models.detailConnecting"),
     },
     ready: {
       chip: t("settings.models.chipConnected"),
@@ -63,7 +69,10 @@ export function providerStatusPresentation({
       chip: t("settings.models.chipFailed"),
       chipVariant: "destructive",
       title: t("settings.models.titleFailed"),
-      detail: mapErrorCode(t, verifyError),
+      // The host answers alike for a server that is off and one without a model.
+      detail: localBaseUrl
+        ? t("settings.models.errNoLocalModel", { url: localBaseUrl })
+        : mapErrorCode(t, verifyError),
     },
   };
 }

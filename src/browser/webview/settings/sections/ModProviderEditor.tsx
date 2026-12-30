@@ -56,6 +56,8 @@ import { mapErrorCode } from "../verifyErrorText";
 import { getProviderLoginStore, useProviderLogin } from "../../providerLoginStore";
 import { ModBaseUrlField } from "./ModBaseUrlField";
 import { ApiKeyLabel } from "./models/ApiKeyLabel";
+import { noteKeyRejected, noteProven } from "../../connectModel";
+import { isKeyRejection } from "./models/connectLanding";
 import { modelCountText } from "./models/providerStatusPresentation";
 import { MissingRequiredMark, OptionFieldControl, OptionRow, OptionRowList } from "./ModOptionRows";
 import { ModProviderStatusCard } from "./ModProviderStatusCard";
@@ -72,6 +74,9 @@ export function modProviderName(row: BrowserLlmProvider, locale: string | undefi
 }
 
 type MethodId = "apiKey" | "anonymous" | "login";
+
+/** A key being saved and checked, and the error code of the last check that failed. */
+type KeyCheck = { busy: boolean; failure: string | null };
 
 const METHOD_KEY = {
   apiKey: "settings.models.mod.methodApiKey",
@@ -98,6 +103,7 @@ export function ModProviderEditor({
   onChanged,
   peers = [],
   onConnectProvider,
+  onCheck,
 }: {
   provider: BrowserLlmProvider;
   /** The stored entry as the page sees it (a key as `hasApiKey`). */
@@ -109,6 +115,8 @@ export function ModProviderEditor({
   peers?: readonly RouterPeerRow[];
   /** A router with too few targets offers the page's way to set one up. */
   onConnectProvider?: () => void;
+  /** How the key check stands; called again with nothing going on when the editor closes. Stable. */
+  onCheck?: (check: KeyCheck) => void;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -131,6 +139,7 @@ export function ModProviderEditor({
       locale={locale}
       peers={peers}
       onConnectProvider={onConnectProvider}
+      onCheck={onCheck}
     />
   );
 }
@@ -195,6 +204,7 @@ function ReadyEditor({
   locale,
   peers,
   onConnectProvider,
+  onCheck,
 }: {
   provider: BrowserLlmProvider;
   saved: NexusProviderConfig | undefined;
@@ -205,6 +215,7 @@ function ReadyEditor({
   locale: string;
   peers: readonly RouterPeerRow[];
   onConnectProvider: (() => void) | undefined;
+  onCheck: ((check: KeyCheck) => void) | undefined;
 }) {
   const mod = provider.mod!;
   // A router owns no endpoint: no key, sign-in or base URL, nothing to verify.
@@ -269,6 +280,8 @@ function ReadyEditor({
 
   // The last key check of this editor, as an error code; null = none failed.
   const [verifyFailed, setVerifyFailed] = React.useState<string | null>(null);
+  // The person may go on elsewhere before the check answers.
+  const isLeft = React.useRef(false);
   /** Check the stored key. Resolves with the error code of a failure, else null. */
   const verifyKey = async (): Promise<string | null> => {
     let code: string | null = null;
@@ -279,8 +292,30 @@ function ReadyEditor({
       code = "system_unexpected";
     }
     setVerifyFailed(code);
+    if (isLeft.current && isKeyRejection(code)) noteKeyRejected(providerId);
+    // A first key the vendor turns down is taken out again; any other stays, unchecked.
+    if (isKeyRejection(code) && !saved?.lastVerification) {
+      // What else was entered with it stays.
+      await (saved || (mod.secrets ?? []).length > 0
+        ? providersUpsert(bridge, providerId, { ...modProviderConfig(stored), apiKey: "" })
+        : providersRemove(bridge, providerId));
+    }
     return code;
   };
+  const [saving, setSaving] = React.useState(false);
+  React.useEffect(() => {
+    onCheck?.({ busy: saving, failure: verifyFailed });
+  }, [onCheck, saving, verifyFailed]);
+  React.useEffect(() => () => onCheck?.({ busy: false, failure: null }), [onCheck]);
+  const isSaving = React.useRef(saving);
+  isSaving.current = saving;
+  React.useEffect(() => {
+    isLeft.current = false;
+    return () => {
+      isLeft.current = true;
+      if (isSaving.current) noteProven(providerId, false);
+    };
+  }, [providerId]);
 
   // Sign-in is the runtime's: the session and the signed-out mark are
   // published state, read here and answered only through actions.
@@ -561,13 +596,16 @@ function ReadyEditor({
         providerId={providerId}
         configId={configId}
         bridge={bridge}
-        onSaved={async () => {
+        onSaved={async (checked) => {
           await onChanged();
           await loadOptions();
+          // Last, and also when the form was left meanwhile.
+          if ((checked === undefined ? verifyFailed : checked) === null) noteProven(providerId, true);
         }}
         buildBase={(change) => modProviderConfig(stored, change)}
         saveSecret={saveSecret}
         verifyKey={verifyKey}
+        onBusy={setSaving}
         t={t}
       />
       {!router && baseUrlField && mod.defaultBaseUrl ? (
@@ -714,6 +752,7 @@ function ModProviderForm({
   buildBase,
   saveSecret,
   verifyKey,
+  onBusy,
   t,
 }: {
   /** The method in force takes prompts; null hides them. */
@@ -730,7 +769,8 @@ function ModProviderForm({
   providerId: string;
   configId: string | undefined;
   bridge: NexusSettingsBridge;
-  onSaved: () => Promise<void>;
+  /** `checked`: what the check of a new key said, an error code or null; absent when no key was new. */
+  onSaved: (checked?: string | null) => Promise<void>;
   buildBase: (change: {
     apiKey?: string;
     secrets?: Record<string, string>;
@@ -740,6 +780,8 @@ function ModProviderForm({
   saveSecret: (name: string, value: string) => Promise<void>;
   /** Check the stored key; the error code of a failure, else null. */
   verifyKey: () => Promise<string | null>;
+  /** A save with its key check runs. */
+  onBusy: (busy: boolean) => void;
   t: ReturnType<typeof useT>;
 }) {
   const [answers, setAnswers] = React.useState<Record<string, string>>({});
@@ -830,6 +872,7 @@ function ModProviderForm({
       return;
     }
     setBusy(true);
+    onBusy(true);
     setFailed(null);
     try {
       // The named credentials go first: the key's write is the one that
@@ -865,15 +908,15 @@ function ModProviderForm({
       setAnswers({});
       setSecretEdits({});
       setTouched(false);
-      // A new key is stored first, then checked (a failed check leaves it
-      // stored, as the gateways' do); the editor shows the failure.
-      const failedCode = writes.credentials?.apiKey !== undefined ? await verifyKey() : null;
-      setDone(failedCode === null);
-      await onSaved();
+      // A new key is stored first, then checked; the editor shows a failure.
+      const checked = writes.credentials?.apiKey !== undefined ? await verifyKey() : undefined;
+      setDone(checked === undefined || checked === null);
+      await onSaved(checked);
     } catch (error) {
       setFailed(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
+      onBusy(false);
     }
   };
 

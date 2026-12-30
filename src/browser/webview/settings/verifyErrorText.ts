@@ -21,6 +21,10 @@ export function mapErrorCode(
       return t("settings.models.errTimeout");
     case "discovery_no_models":
       return t("settings.models.errNoModels");
+    case "sign_in_not_started":
+      return t("settings.models.errSignInNotStarted");
+    case "sign_in_timeout":
+      return t("settings.models.mod.signIn.failedTimeout");
     default:
       return t("settings.models.errUnexpected");
   }

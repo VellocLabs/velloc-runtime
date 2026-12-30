@@ -862,6 +862,15 @@ export function updateProfileSettings(
   return updateProfileSettingsInSource('userSettings', { homeDir }, fs, updater)
 }
 
+/** Read-modify-write the `gettingStarted` section in `userSettings`. */
+export function updateGettingStartedSettings(
+  homeDir: string,
+  fs: RuntimeFs,
+  updater: (prev: NexusSettingsV1['gettingStarted']) => NexusSettingsV1['gettingStarted'],
+): Promise<NexusSettingsV1> {
+  return updateSectionInSource('userSettings', { homeDir }, fs, 'gettingStarted', updater)
+}
+
 /**
  * Read-modify-write the `mcp` section in any source. Mirrors the
  * `updateAgentSettingsInSource` shape so all section migrations look

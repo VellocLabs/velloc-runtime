@@ -53,7 +53,7 @@ async function openModels() {
   const start = vi.fn()
   await show(createElement(
     ModelSharingContext.Provider,
-    { value: { conn, shown: false, open: () => {}, close: () => {}, adding: { open: false, start, end: () => {} } } },
+    { value: { conn, shown: false, open: () => {}, close: () => {}, adding: { open: false, start, end: () => {}, leavePage: () => {} } } },
     createElement(SettingsBridgeContext.Provider, { value: bridge }, createElement(ModelsSection, { catalog, transport })),
   ))
   return { conn, asked, hostAsked, start }
@@ -106,11 +106,12 @@ describe('shared models in Settings', () => {
     expect(screen.getByTestId(`models-provider-row-${SHARED_ID}`)).toBeTruthy()
   })
 
-  it('cannot be added off beta', async () => {
+  it('are listed and offered in the menu on stable too', async () => {
     __setUiChannelForTest('stable')
     await openModels()
+    expect((await screen.findByTestId(`models-provider-row-${SHARED_ID}`)).textContent).toContain('62% left today')
     await openMenu()
-    expect(screen.queryByTestId('models-add-shared')).toBeNull()
+    expect(screen.getByTestId('models-add-group-more').contains(screen.getByTestId('models-add-shared'))).toBe(true)
   })
 })
 

@@ -9,6 +9,8 @@ import {
   createConfiguredModelCatalog,
   extractOnlineModelIds,
   healReplacesGlobalDefault,
+  isUnlisted,
+  selectionOutside,
   isSelectionEnabled,
 } from '../browser/webview/modelCatalog'
 import {
@@ -1958,5 +1960,19 @@ describe('healReplacesGlobalDefault', () => {
 
   it('has nothing to replace when the user never picked one', () => {
     expect(healReplacesGlobalDefault(catalog, null)).toBe(false)
+  })
+
+  it('a choice whose provider is not listed yet is told from one that cannot be used', () => {
+    expect(isUnlisted(catalog, { providerId: 'mod.late', modelId: 'm' })).toBe(true)
+    expect(isUnlisted(catalog, { providerId: 'provider-b', modelId: 'gone' })).toBe(false)
+    expect(isUnlisted(catalog, undefined)).toBe(false)
+  })
+
+  it('a provider whose key failed its check is left out of what a session starts on', () => {
+    const [a, b] = catalog.providers
+    const both = { providers: [a!, { ...b!, enabled: true }], defaultSelection: { providerId: 'provider-a', modelId: 'model-a' } } as BrowserLlmCatalog
+    expect(selectionOutside(both, [])).toEqual(both.defaultSelection)
+    expect(selectionOutside(both, ['provider-a'])).toMatchObject({ providerId: 'provider-b', modelId: 'model-b' })
+    expect(selectionOutside(both, ['provider-a', 'provider-b'])).toBeUndefined()
   })
 })

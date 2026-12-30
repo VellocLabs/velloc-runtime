@@ -25,7 +25,7 @@ export function createShellHandleOpenModelSharing(closeWindow: (() => void) | nu
 }
 
 /** The dialog that adds what another person shares; closing it lets go of the invite it showed. */
-export function createShellAddingShared(open: boolean, setOpen: (open: boolean) => void, letInviteGo: () => void) {
+export function createShellAddingShared(open: boolean, setOpen: (open: boolean) => void, letInviteGo: () => void, leavePage: () => void) {
   return {
     open,
     start: () => setOpen(true),
@@ -33,6 +33,7 @@ export function createShellAddingShared(open: boolean, setOpen: (open: boolean) 
       setOpen(false)
       letInviteGo()
     },
+    leavePage,
   }
 }
 
@@ -44,8 +45,9 @@ export function useShellModelSharing({
   const arrival = useArrivingInvite(conn && !remoteClient ? conn : null)
   const [addOpen, setAddOpen] = useState(false)
   const { close: letGo } = arrival
-  const adding = useMemo(() => createShellAddingShared(addOpen, setAddOpen, letGo), [addOpen, letGo])
   const closeWindow = settingsOpen ? closeSettings : customizeOpen ? closeCustomize : null
+  const leavePage = closeWindow ?? closePage
+  const adding = useMemo(() => createShellAddingShared(addOpen, setAddOpen, letGo, leavePage), [addOpen, letGo, leavePage])
   const mustClose = nothingToShow || closeWindow !== null
   useEffect(() => {
     if (mustClose) closePage()

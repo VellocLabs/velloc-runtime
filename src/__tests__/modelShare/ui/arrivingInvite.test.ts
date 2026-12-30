@@ -110,15 +110,12 @@ describe('an invite that arrives', () => {
     expect(shown()).toBe('closed')
   })
 
-  it('is refused aloud off beta', async () => {
+  it('is shown on stable too', async () => {
     __setUiChannelForTest('stable')
     const { conn } = await shell()
     conn.publishWaiting('1')
     await later(0)
-    expect(screen.getByRole('dialog').textContent).toContain('This invite needs the beta version of')
-    expect(document.activeElement).toBe(screen.getByTestId('shared-link-close'))
-    expect(actions(conn)).toEqual(['takeInvite'])
-    await act(async () => { fireEvent.click(screen.getByTestId('shared-link-close')) })
+    expect(shown()).toBe(CODE)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
@@ -133,15 +130,13 @@ describe('an invite that arrives', () => {
     expect(fromClipboard).toBe(true)
   })
 
-  it.each<[string, 'beta' | 'stable', unknown]>([
-    ['was added already', 'beta', { ok: false, problem: 'already_added', providerId: SHARED_ID }],
-    ['is this person\'s own', 'beta', { ok: false, problem: 'own_invite' }],
-    ['is over', 'beta', { ok: false, problem: 'past_deadline' }],
-    ['cannot be read', 'beta', { ok: false, problem: 'incomplete' }],
-    ['cannot be looked at', 'beta', new Error('chunk')],
-    ['needs the beta', 'stable', readable],
-  ])('is passed over in silence when it was on the clipboard and %s', async (_case, channel, preview) => {
-    __setUiChannelForTest(channel)
+  it.each<[string, unknown]>([
+    ['was added already', { ok: false, problem: 'already_added', providerId: SHARED_ID }],
+    ['is this person\'s own', { ok: false, problem: 'own_invite' }],
+    ['is over', { ok: false, problem: 'past_deadline' }],
+    ['cannot be read', { ok: false, problem: 'incomplete' }],
+    ['cannot be looked at', new Error('chunk')],
+  ])('is passed over in silence when it was on the clipboard and %s', async (_case, preview) => {
     const { conn } = await shell({ takeInvite: { code: CODE, fromClipboard: true }, preview })
     conn.publishWaiting('1')
     await later(0)

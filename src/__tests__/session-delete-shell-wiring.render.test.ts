@@ -284,48 +284,23 @@ describe('the sidebar delete, wired as the shell wires it', () => {
 // The source half: the shell must mount the pieces as rendered above.
 const shellSource = readFileSync(join(__dirname, '..', 'browser', 'webview', 'MultiSessionShell.tsx'), 'utf8')
 const shellFile = ts.createSourceFile('MultiSessionShell.tsx', shellSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-const threadSource = readFileSync(join(__dirname, '..', 'browser', 'webview', 'shellSessionThread.tsx'), 'utf8')
 const projectActionsSource = readFileSync(join(__dirname, '..', 'browser', 'webview', 'useShellProjectActions.ts'), 'utf8')
-const threadFile = ts.createSourceFile('shellSessionThread.tsx', threadSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
 
-/** Each JSX element named `tag` in `file`, with its attributes' source text by name. */
-function jsxElements(tag: string, file: ts.SourceFile = shellFile): Map<string, string>[] {
+/** Each JSX element named `tag` in the shell, with its attributes' source text by name. */
+function jsxElements(tag: string): Map<string, string>[] {
   const found: Map<string, string>[] = []
   const visit = (node: ts.Node) => {
     if (
       (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
-      node.tagName.getText(file) === tag
+      node.tagName.getText(shellFile) === tag
     ) {
       const attrs = new Map<string, string>()
       for (const attr of node.attributes.properties) {
         if (ts.isJsxAttribute(attr) && attr.initializer && ts.isJsxExpression(attr.initializer)) {
-          attrs.set(attr.name.getText(file), attr.initializer.expression?.getText(file) ?? '')
+          attrs.set(attr.name.getText(shellFile), attr.initializer.expression?.getText(shellFile) ?? '')
         }
       }
       found.push(attrs)
-    }
-    ts.forEachChild(node, visit)
-  }
-  visit(file)
-  return found
-}
-
-/** The source text the shell binds to `name` in its `sessionThreadInputs` literal. */
-function sessionThreadInput(name: string): string | undefined {
-  let found: string | undefined
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isVariableDeclaration(node) &&
-      node.name.getText(shellFile) === 'sessionThreadInputs' &&
-      node.initializer &&
-      ts.isObjectLiteralExpression(node.initializer)
-    ) {
-      for (const prop of node.initializer.properties) {
-        if (ts.isShorthandPropertyAssignment(prop) && prop.name.text === name) found = name
-        else if (ts.isPropertyAssignment(prop) && prop.name.getText(shellFile) === name) {
-          found = prop.initializer.getText(shellFile)
-        }
-      }
     }
     ts.forEachChild(node, visit)
   }
@@ -368,14 +343,5 @@ describe('MultiSessionShell wiring', () => {
     expect(shellSource).toMatch(/useSessionChannelFeed\(\{[\s\S]*?\n {4}sessionRemovalWaitersRef,\n[\s\S]*?\n {2}\}\)/)
     const removed = /if \(data\.type === 'session\.removed'\) \{([\s\S]*?)\n {6}\}/.exec(feedSource)?.[1] ?? ''
     expect(removed).toMatch(/sessionRemovalWaitersRef\.current\.get\(payload\.sessionId\)\?\.\(true\)/)
-  })
-
-  it("keeps the folder picker's cancel deleting at once, without the dialog", () => {
-    const threads = jsxElements('AssistantUiThread', threadFile)
-    expect(threads.length).toBeGreaterThan(0)
-    for (const attrs of threads) {
-      if (attrs.has('onDeleteThread')) expect(attrs.get('onDeleteThread')).toBe('handleDeleteThread')
-    }
-    expect(sessionThreadInput('handleDeleteThread')).toBe('handleDeleteThread')
   })
 })

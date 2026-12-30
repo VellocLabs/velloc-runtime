@@ -2,10 +2,9 @@
  * Contract: a window's reading of one topic of model sharing (F-47). One
  * subscription per connection, shared by every reader: the connection replays
  * its snapshot to a topic's first subscriber only. The grant is known once the
- * welcome has landed, so the subscription waits for it. Null off the beta
- * channel, and until the first state arrived.
+ * welcome has landed, so the subscription waits for it. Null until the first
+ * state arrived.
  */
-import { currentUiChannel } from '@/branding/updateChannels'
 import type { RuntimeConnection } from '@/browser/runtimeClient/RuntimeConnection'
 
 export type TopicStore<T> = { get(): T | null; subscribe(listener: () => void): () => void }
@@ -52,7 +51,6 @@ export function topicStores<T>(
     }
   }
   return conn => {
-    if (currentUiChannel() !== 'beta') return NO_STORE
     let store = stores.get(conn)
     if (!store) {
       store = make(conn)

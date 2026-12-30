@@ -126,13 +126,13 @@ describe('Escape handlers inside the session area', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('ProjectFolderDialog does not discard the session on Escape while hidden', () => {
+  it('ProjectFolderDialog does not cancel on Escape while hidden', () => {
     const onCancel = vi.fn()
     const dialog = () =>
-      createElement(ProjectFolderDialog, { onOpenFolder: async () => {}, onCancel })
+      createElement(ProjectFolderDialog, { onOpenFolder: async () => {}, onCancel, cancelLabel: 'Cancel' })
     const { unmount } = render(inArea(false, dialog()))
     escape()
-    expect(onCancel, 'hidden: Escape must not discard the code session').not.toHaveBeenCalled()
+    expect(onCancel, 'hidden: Escape must not reach the dialog').not.toHaveBeenCalled()
     unmount()
 
     render(inArea(true, dialog()))

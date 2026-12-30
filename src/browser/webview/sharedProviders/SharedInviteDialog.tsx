@@ -1,37 +1,38 @@
 /**
  * Contract: the dialog in which a person adds what another person shares, over
  * whatever is on screen (F-47): with the invite of a link that was opened, or
- * empty, to paste one. It ends by saying that the models are there. For the
- * sharer of one provider this person has, it first offers to give that one the
- * new invite.
+ * empty, to paste one. Accepted, it leaves the person at the conversation,
+ * which says what came of it. For the sharer of one provider this person has,
+ * it first offers to give that one the new invite.
  */
 import { useState } from 'react'
 
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-
 import type { BrowserLlmCatalog } from '../../bridge/protocol/nexus_llm'
-import { useT } from '../i18n'
+import { noteInvite, type InviteNotice } from '../connectModel'
+import type { SharedProviderView } from '../../modelShare/consumer/sharedProvidersState'
 import type { ModelSharingConnection } from '../modelSharing/useModelSharing'
 import { AddSharedProvider } from './AddSharedProvider'
 import { providerToReplace, sameInvite, type ArrivedInvite } from './arrivingInvite'
 import { ReplaceInviteDialog } from './ReplaceInviteDialog'
-import { addedText } from './sharedTexts'
+import { isReached } from './useSharedProviders'
+
+const noticeKind = (status: SharedProviderView['status']): 'usable' | 'waiting' =>
+  isReached(status) ? 'usable' : 'waiting'
 
 export function SharedInviteDialog({
   conn,
   arrived,
   catalog,
   onClose,
+  onAccepted,
 }: {
   conn: ModelSharingConnection
   arrived: ArrivedInvite | null
   catalog: BrowserLlmCatalog | null | undefined
   onClose: () => void
+  /** Brings the conversation back on screen. */
+  onAccepted: () => void
 }) {
-  const t = useT()
-  /** What came of the invite in `text`. */
-  const [done, setDone] = useState<{ text: string; said: string[] } | null>(null)
   /** The invite that is to become a provider of its own. */
   const [separate, setSeparate] = useState('')
   const providers = catalog?.providers ?? []
@@ -40,8 +41,12 @@ export function SharedInviteDialog({
     const wanted = name.trim().toLowerCase()
     return wanted !== '' && providers.some(provider => provider.label.trim().toLowerCase() === wanted)
   }
+  const accepted = (notice: InviteNotice): void => {
+    noteInvite(notice)
+    onClose()
+    onAccepted()
+  }
 
-  if (done && (!arrived || sameInvite(arrived.text, done.text))) return <Done said={done.said} onClose={onClose} />
   const replaced = arrived && !sameInvite(arrived.text, separate) ? providerToReplace(arrived.preview) : null
   if (arrived && replaced) {
     return (
@@ -54,7 +59,7 @@ export function SharedInviteDialog({
         arrivedText={arrived.text}
         fromClipboard={arrived.fromClipboard}
         onAddSeparately={() => setSeparate(arrived.text)}
-        onReplaced={() => setDone({ text: arrived.text, said: [t('settings.models.shared.replaced', { name: replaced.sharerName })] })}
+        onReplaced={() => accepted({ kind: 'replaced', name: replaced.sharerName, id: replaced.id })}
         onClose={onClose}
       />
     )
@@ -65,35 +70,12 @@ export function SharedInviteDialog({
       isNameTaken={isNameTaken}
       labelOf={labelOf}
       arrived={arrived ?? undefined}
-      onCancel={onClose}
-      onAdded={added => setDone({
-        text: added.text,
-        said: [
-          addedText(added, t),
-          ...(added.status === 'online' ? [t('settings.models.shared.addedWhere', { name: added.name })] : []),
-        ],
-      })}
+      onCancel={isUnused => {
+        if (arrived && isUnused) noteInvite({ kind: 'notUsed' })
+        onClose()
+      }}
+      onAdded={({ id, sharerName, status }) =>
+        accepted({ kind: noticeKind(status), name: sharerName, id })}
     />
-  )
-}
-
-function Done({ said, onClose }: { said: string[]; onClose: () => void }) {
-  const t = useT()
-  return (
-    <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-      <DialogContent data-testid="shared-added" data-takes-invite="">
-        <DialogHeader>
-          <DialogTitle>{t('settings.models.shared.addedTitle')}</DialogTitle>
-          <DialogDescription asChild>
-            <div className="flex flex-col gap-2">{said.map(line => <p key={line}>{line}</p>)}</div>
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button size="sm" autoFocus onClick={onClose} data-testid="shared-added-close">
-            {t('settings.models.shared.linkClose')}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }

@@ -755,14 +755,14 @@ describe('templateRegistry — welcome page (welcome.md)', () => {
   it('parses code/welcome.md into the coding lifecycle starters', () => {
     const w = getWelcome('code')!
     expect(w.greeting).toBe('What can I help you build?')
-    // Understand → build → fix → review → refactor → test.
+    // The first four are the starting suggestions of a new session.
     expect(w.suggestions.map(s => s.title)).toEqual([
-      'Build a feature',
-      'Fix a bug',
       'Understand this codebase',
+      'Fix a bug',
+      'Build a feature',
+      'Add or improve tests',
       'Review code',
       'Refactor code',
-      'Add or improve tests',
     ])
     expect(w.suggestions.find(s => s.title === 'Fix a bug')!.prompt)
       .toContain('identify the root cause')
@@ -773,11 +773,11 @@ describe('templateRegistry — welcome page (welcome.md)', () => {
     expect(w.greeting).toBe("What's on your mind?")
     expect(w.suggestions.map(s => s.title)).toEqual([
       'Ask anything',
-      'Summarize something',
       'Explain a topic',
-      'Compare options',
       'Write or rewrite',
       'Brainstorm ideas',
+      'Summarize something',
+      'Compare options',
     ])
     // The three types must not compete for the same intent: chat is
     // "think with me", agent is "do work for me", code is repo work. A title
@@ -859,10 +859,15 @@ describe('templateRegistry — welcome page (welcome.md)', () => {
     }
   })
 
+  it.each(['chat', 'code'])('%s has its starting suggestions in every language of the app', type => {
+    const said = ['', 'zh', 'ja', 'ko', 'es', 'fr', 'de'].map(locale => getWelcome(type, locale)!.suggestions)
+    for (const suggestions of said) expect(suggestions.length).toBe(said[0]!.length)
+    expect(new Set(said.map(suggestions => suggestions[0]!.title)).size).toBe(said.length)
+  })
+
   it('getWelcome falls back to the default `welcome.md` for an unsupported locale', () => {
-    // Every type ships locale variants only for zh/es/fr/de → 'ja' → default.
     for (const type of ['agent', 'chat', 'code', 'safe_code', 'team']) {
-      expect(getWelcome(type, 'ja'), type).toBe(getWelcome(type, ''))
+      expect(getWelcome(type, 'pt'), type).toBe(getWelcome(type, ''))
     }
     expect(getWelcome('nope')).toBeUndefined()
   })

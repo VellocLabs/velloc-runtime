@@ -8,6 +8,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 
 import { ModelsSection } from '../browser/webview/settings/sections/ModelsSection'
@@ -16,10 +17,15 @@ import type { ModelsLandingRequest } from '../browser/webview/settings/sections/
 import { SettingsBridgeContext } from '../browser/webview/nexusSettingsBridge'
 import type { NexusSettingsBridge } from '../browser/webview/nexusSettingsBridge'
 import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProtocol'
-import type { BrowserLlmCatalog } from '../browser/bridge/protocol/nexus_llm'
+import type { BrowserLlmCatalog, BrowserLlmProvider } from '../browser/bridge/protocol/nexus_llm'
+import type { ProviderAuthProviderInfo } from '../browser/bridge/protocol/providerAuth'
+import { entryId } from '../config/nexusModelConfig/modelEntries'
 import type { NexusProviderConfig } from '../settings/settingsTypes'
 import { OPENCODE_ZEN_USER_AGENT } from '../config/opencodeZen'
 import { hasUnsavedEdits } from '../glic/unsavedEditsGate'
+import { connectModelState, endConnect, requestConnect } from '../browser/webview/connectModel'
+import { groupProviders } from '../browser/webview/settings/sections/models/providerGroups'
+import { QWEN_CODE_PROVIDER_MODEL_CONFIG } from '../config/nexusModelConfig/providers/qwenCode/config'
 
 // OpenCode Zen is switched off in the product (`OPENCODE_ZEN_ENABLED`); the
 // preset flow below switches it on through this getter.
@@ -222,7 +228,7 @@ const oauthCatalog: BrowserLlmCatalog = {
  * settings.json (`providers.list`) never carries it — which is exactly why the
  * worker `providers.changed` broadcast never fires for OAuth.
  */
-function makeOAuthHarness() {
+function makeOAuthHarness({ starts = true, isFinished = true }: { starts?: boolean; isFinished?: boolean } = {}) {
   let statusPolls = 0
   const transport = {
     request: vi.fn(async (req: { route: { action: string } }) => {
@@ -237,13 +243,13 @@ function makeOAuthHarness() {
                   name: 'ChatGPT Pro',
                   type: 'cloud',
                   authMode: 'oauth',
-                  connected: statusPolls >= 2,
+                  connected: isFinished && statusPolls >= 2,
                 },
               ],
             },
           }
         case 'beginOAuth':
-          return {
+          return !starts ? { ok: false, error: { code: 'LLM_ERROR', message: 'no network' } } : {
             ok: true,
             result: {
               success: true,
@@ -253,7 +259,7 @@ function makeOAuthHarness() {
           }
         case 'oauthStatus':
           statusPolls += 1
-          return { ok: true, result: { connected: statusPolls >= 2 } }
+          return { ok: true, result: { connected: isFinished && statusPolls >= 2 } }
         default:
           return { ok: true, result: {} }
       }
@@ -274,7 +280,130 @@ function makeOAuthHarness() {
   return { transport, bridge }
 }
 
+/** Ollama, which answers at its usual address once `running` is set. */
+function makeLocalHarness(activeProviderId?: string, isProven = false) {
+  const state = { running: false, asked: [] as unknown[], holds: ['text-embed:latest', 'local-a:14b', 'local-b'], active: [] as string[] }
+  const upserts: NexusProviderConfig[] = []
+  let configs: Record<string, NexusProviderConfig> = {}
+  const url = 'http://localhost:11434'
+  const transport = {
+    request: vi.fn(async (req: { route: { action: string }; payload: { updates?: unknown } }) => {
+      if (req.route.action === 'list') {
+        return { ok: true, result: { providers: [{ id: 'ollama', name: 'Ollama', type: 'local', authMode: 'api_key', baseUrl: url, hasDefaultBaseUrl: true },
+          ...(activeProviderId ? [{ id: activeProviderId, name: 'In use', type: 'cloud', authMode: 'api_key', isVerified: isProven }] : [])] } }
+      }
+      if (req.route.action === 'verify') {
+        state.asked.push(req.payload.updates)
+        return { ok: true, result: state.running ? { success: true, verifiedAtMs: 1, models: state.holds.map(id => ({ id })) } : { success: false, errorCode: 'discovery_no_models' } }
+      }
+      return { ok: true, result: {} }
+    }),
+    subscribeEvents: () => () => {},
+  } as unknown as BrowserBridgeTransport
+  const bridge = {
+    request: vi.fn(async (route: { action: string }, payload: { id: string; config: NexusProviderConfig }) => {
+      if (route.action === 'upsert') {
+        upserts.push(payload.config)
+        configs = { ...configs, [payload.id]: payload.config }
+      }
+      if (route.action === 'remove') configs = {}
+      if (route.action === 'modelFamilies') return { ok: true, families: [] }
+      if (route.action === 'setActive') state.active.push(payload.id)
+      return { ok: true, configs, activeProviderId }
+    }),
+    subscribeEvents: () => () => {},
+  } as unknown as NexusSettingsBridge
+  const ollama: BrowserLlmCatalog = { providers: [{
+    id: 'ollama', label: 'Ollama', iconSvg: '', enabled: true, defaultModelId: 'local-a',
+    models: [{ id: 'local-a', label: 'Local A', enabled: true }],
+  }] }
+  return { state, upserts, url, transport, bridge, ollama }
+}
+
 describe('ModelsSection auto-connect', () => {
+  it('asks a provider on this computer as its form opens, says where none answered, and connects on Check again', async () => {
+    const { state, upserts, url, transport, bridge, ollama } = makeLocalHarness()
+    render(createElement(
+      SettingsBridgeContext.Provider,
+      { value: bridge },
+      createElement(ModelsSection, { catalog: ollama, transport }),
+    ))
+    await addProviderFromMenu('models-provider-select-option-ollama')
+    expect(await screen.findByText(new RegExp(`No model was found at ${url}`))).toBeTruthy()
+    expect(state.asked).toHaveLength(1)
+    expect(upserts, 'nothing is stored for a server that did not answer').toHaveLength(0)
+
+    state.running = true
+    fireEvent.click(screen.getByTestId('models-check-again'))
+    await waitFor(() => expect(upserts).toHaveLength(1))
+    expect(upserts[0]!.baseUrl).toBe(url)
+    expect(upserts[0]!.modelEntries?.map(entry => entry.id), 'only what it holds and can chat with is offered').toEqual(['local-a:14b', 'local-b'])
+    expect(upserts[0]!.defaultModel, 'and the first of them is used').toBe(entryId(upserts[0]!.modelEntries![0]!))
+    await waitFor(() => expect(screen.queryByTestId('models-check-again')).toBeNull())
+    // Longer than an edit waits: the stored address is no edit, and a reset is not undone.
+    const settled = () => act(() => new Promise(resolve => setTimeout(resolve, 900)))
+    await settled()
+    expect(state.asked).toHaveLength(2)
+    expect(state.active).toEqual(['ollama'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset connection' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reset connection' }))
+    await screen.findByTestId('models-check-again')
+    await settled()
+    expect(state.asked).toHaveLength(2)
+    expect(upserts).toHaveLength(1)
+  })
+
+  it('adds a provider on this computer only with a model to chat with, and keeps its models with its address', async () => {
+    const inUse = catalog.providers[0]!
+    const { state, upserts, transport, bridge, ollama } = makeLocalHarness(inUse.id)
+    Object.assign(state, { running: true, holds: ['text-embed:latest'] })
+    render(createElement(
+      SettingsBridgeContext.Provider,
+      { value: bridge },
+      createElement(ModelsSection, { catalog: { providers: [...ollama.providers, inUse] }, transport }),
+    ))
+    await addProviderFromMenu('models-provider-select-option-ollama')
+    await screen.findByText(/No model was found at/)
+    expect(upserts).toHaveLength(0)
+
+    state.holds = ['local-b', 'local-a:14b', 'local-a:14b']
+    fireEvent.click(screen.getByTestId('models-check-again'))
+    await waitFor(() => expect(upserts).toHaveLength(1))
+    expect(upserts[0]!.modelEntries?.map(entry => entry.id)).toEqual(['local-b', 'local-a:14b'])
+    await waitFor(() => expect(screen.queryByTestId('models-check-again')).toBeNull())
+    expect(state.active, 'the key in use was never proven').toEqual(['ollama'])
+
+    const address = screen.getByTestId('models-base-url')
+    fireEvent.change(address, { target: { value: 'http://127.0.0.1:11434/' } })
+    state.holds = ['local-c']
+    await waitFor(() => expect(upserts).toHaveLength(2), { timeout: 3000 })
+    expect(upserts[1]!.modelEntries?.map(entry => entry.id), 'the same server keeps its models').toEqual(['local-b', 'local-a:14b'])
+    fireEvent.change(address, { target: { value: 'http://box:11434' } })
+    const ofBox = () => upserts.filter(config => config.baseUrl === 'http://box:11434')
+    await waitFor(() => expect(ofBox()).toHaveLength(1), { timeout: 3000 })
+    expect(ofBox()[0]!.modelEntries?.map(entry => entry.id)).toEqual(['local-c'])
+    const asked = state.asked.length
+    fireEvent.change(address, { target: { value: '' } })
+    await act(() => new Promise(resolve => setTimeout(resolve, 900)))
+    expect(state.asked, 'a cleared address asks nobody').toHaveLength(asked)
+  })
+
+  it('leaves the default with a provider that is proven', async () => {
+    const inUse = catalog.providers[0]!
+    const { state, upserts, transport, bridge, ollama } = makeLocalHarness(inUse.id, true)
+    state.running = true
+    render(createElement(
+      SettingsBridgeContext.Provider,
+      { value: bridge },
+      createElement(ModelsSection, { catalog: { providers: [...ollama.providers, inUse] }, transport }),
+    ))
+    await addProviderFromMenu('models-provider-select-option-ollama')
+    await waitFor(() => expect(upserts).toHaveLength(1))
+    await waitFor(() => expect(screen.queryByTestId('models-check-again')).toBeNull())
+    expect(state.active).toEqual([])
+  })
+
   it('shows the per-provider default base URL, has no Save button, and auto-connects on key entry', async () => {
     const { calls, upserts, order, transport, bridge } = makeHarness()
 
@@ -454,6 +583,35 @@ describe('ModelsSection auto-connect', () => {
     expect(screen.queryByTestId('models-api-key-replaced')).toBeNull()
     expect(keyState().textContent).toBe('Saving…')
     expect(keyInput.dataset.state).toBeUndefined()
+  })
+
+  it('does not keep a refused key after a first check that nobody answered', async () => {
+    const { calls, upserts, transport, bridge } = makeHarness()
+    const request = bridge.request as unknown as BridgeRequestMock
+    const passThrough = request.getMockImplementation()!
+    const answers = ['network_error', 'auth_unauthorized']
+    request.mockImplementation(async (route, payload) => {
+      if (route.action !== 'verify') return passThrough(route, payload)
+      return { ok: false, errorCode: answers[calls.runtimeVerify++] }
+    })
+    sealKeysInResponses(bridge)
+    render(
+      createElement(
+        SettingsBridgeContext.Provider,
+        { value: bridge },
+        createElement(ModelsSection, { catalog, transport }),
+      ),
+    )
+    await addProviderFromMenu(`models-provider-select-option-${catalog.providers[0]!.id}`)
+    expect(screen.queryByText('No provider configured'), 'no state to tell yet').toBeNull()
+    const keyInput = await screen.findByTestId('models-api-key')
+    fireEvent.change(keyInput, { target: { value: 'sk-one' } })
+    await waitFor(() => expect(calls.runtimeVerify).toBe(1), { timeout: 3000 })
+    await waitFor(() => expect(upserts).toHaveLength(1))
+    fireEvent.change(keyInput, { target: { value: 'sk-two' } })
+    await waitFor(() => expect(calls.runtimeVerify).toBe(2), { timeout: 3000 })
+    await waitFor(() => expect(calls.remove, 'and nothing of the tries stays').toBe(1))
+    expect((keyInput as HTMLInputElement).isConnected, 'the form stays open').toBe(true)
   })
 
   it('says nothing about a replacement key the probe rejected', async () => {
@@ -896,6 +1054,91 @@ describe('ModelsSection auto-connect', () => {
     expect(onProviderConnected).toHaveBeenCalledTimes(1)
     // The sign-in window closed itself; the page says what happened.
     expect(screen.getByTestId('custom-provider-added-notice').textContent).toBe(`Signed in to ${oauthCatalog.providers[0]!.label}`)
+  })
+
+  it('says where a sign-in goes on while it waits, and gives it up on Cancel', async () => {
+    const { transport, bridge } = makeOAuthHarness()
+    const onProviderConnected = vi.fn()
+    render(createElement(
+      SettingsBridgeContext.Provider,
+      { value: bridge },
+      createElement(ModelsSection, { catalog: oauthCatalog, transport, onProviderConnected }),
+    ))
+    await addProviderFromMenu(`models-provider-select-option-${oauthCatalog.providers[0]!.id}`)
+    const start = await screen.findByTestId('models-sign-in')
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(start)
+      await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+      expect(document.body.textContent).toContain('in the window that opened')
+      expect(document.body.textContent).toContain('ABCD-1234')
+      fireEvent.click(screen.getByTestId('models-sign-in-cancel'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(9000) })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(onProviderConnected).not.toHaveBeenCalled()
+    expect((screen.getByTestId('models-sign-in') as HTMLButtonElement).disabled).toBe(false)
+    expect(document.body.textContent).not.toContain('ABCD-1234')
+  })
+
+  it('counts a sign-in that is finished after the page was left', async () => {
+    const { transport, bridge } = makeOAuthHarness()
+    const { unmount } = render(createElement(
+      SettingsBridgeContext.Provider,
+      { value: bridge },
+      createElement(ModelsSection, { catalog: oauthCatalog, transport }),
+    ))
+    const id = oauthCatalog.providers[0]!.id
+    await addProviderFromMenu(`models-provider-select-option-${id}`)
+    const start = await screen.findByTestId('models-sign-in')
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(start)
+      await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+      unmount()
+      expect(connectModelState().unproven).toEqual([id])
+      await act(async () => { await vi.advanceTimersByTimeAsync(9000) })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(connectModelState().unproven).toEqual([])
+  })
+
+  it('waits ten minutes for a sign-in, then says that nobody finished it', async () => {
+    const { transport, bridge } = makeOAuthHarness({ isFinished: false })
+    render(createElement(
+      SettingsBridgeContext.Provider,
+      { value: bridge },
+      createElement(ModelsSection, { catalog: oauthCatalog, transport }),
+    ))
+    await addProviderFromMenu(`models-provider-select-option-${oauthCatalog.providers[0]!.id}`)
+    const start = await screen.findByTestId('models-sign-in')
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(start)
+      await act(async () => { await vi.advanceTimersByTimeAsync(9 * 60_000) })
+      expect(screen.queryByTestId('models-sign-in-cancel'), 'still waiting').not.toBeNull()
+      await act(async () => { await vi.advanceTimersByTimeAsync(2 * 60_000) })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(screen.queryByTestId('models-sign-in-cancel')).toBeNull()
+    expect(screen.getByText('Connection failed')).toBeTruthy()
+  })
+
+  it('says so when a sign-in cannot be started', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { transport, bridge } = makeOAuthHarness({ starts: false })
+    render(createElement(
+      SettingsBridgeContext.Provider,
+      { value: bridge },
+      createElement(ModelsSection, { catalog: oauthCatalog, transport }),
+    ))
+    await addProviderFromMenu(`models-provider-select-option-${oauthCatalog.providers[0]!.id}`)
+    fireEvent.click(await screen.findByTestId('models-sign-in'))
+    expect(await screen.findByText(/sign-in could not be started/)).toBeTruthy()
+    expect((screen.getByTestId('models-sign-in') as HTMLButtonElement).disabled).toBe(false)
   })
 })
 
@@ -1556,7 +1799,7 @@ describe('ModelsSection home page', () => {
     ])
   })
 
-  it('puts the gateways (OpenRouter, Vercel AI Gateway) in their own section, after a separator', async () => {
+  it('lists every provider in the order of the first steps: subscriptions, keys, then what names no provider', async () => {
     const h = makeHomeHarness()
     const catalog: BrowserLlmCatalog = {
       providers: [
@@ -1574,14 +1817,88 @@ describe('ModelsSection home page', () => {
       'models-provider-select-option-vercel-ai-gateway',
       'models-add-custom-provider',
     ])
-    const vendors = screen.getByTestId('models-add-group-vendors')
-    const gateways = screen.getByTestId('models-add-group-gateways')
-    expect(vendors.textContent).toContain('Gemini')
-    expect(vendors.textContent).not.toContain('OpenRouter')
-    expect(gateways.textContent).toContain('Gateways')
-    expect(gateways.textContent).toContain('OpenRouter')
-    expect(gateways.textContent).toContain('Vercel AI Gateway')
-    expect(gateways.previousElementSibling?.className).toContain('bg-border')
+    const keyed = screen.getByTestId('models-add-group-keyOrLocal')
+    const more = screen.getByTestId('models-add-group-more')
+    expect(keyed.textContent).toContain('API key or local model')
+    expect(keyed.textContent).toContain('OpenRouter')
+    expect(more.textContent).toContain('More models')
+    expect(more.querySelectorAll('[role="option"]')).toHaveLength(1)
+    expect(more.previousElementSibling?.className).toContain('bg-border')
+    // Opened by hand: nothing is pointed out.
+    expect(document.querySelector('[data-framed]')).toBeNull()
+  })
+
+  it('sorts what can be added, and leaves out what is not offered any more', () => {
+    const entry = (id: string, more: object = {}) => ({ id, label: id, iconSvg: '', enabled: false, models: [], ...more }) as unknown as BrowserLlmProvider
+    const retired = QWEN_CODE_PROVIDER_MODEL_CONFIG.providerId
+    const info = (value: object) => value as ProviderAuthProviderInfo
+    const groups = groupProviders(
+      [entry('mod.acme.main', { mod: {} }), entry('home'), entry('openrouter'), entry('keyed'), entry('plan'), entry(retired)],
+      { home: info({ type: 'local' }), plan: info({ authMode: 'oauth' }), [retired]: info({ authMode: 'oauth' }), 'mod.acme.main': info({ authMode: 'oauth' }) },
+    )
+    expect(groups.subscription.map(({ id }) => id)).toEqual(['plan'])
+    expect(groups.keyOrLocal.map(({ id }) => id)).toEqual(['keyed', 'openrouter', 'home', 'mod.acme.main'])
+  })
+
+  it('keeps the row of a provider not offered any more, which can be removed and is not offered again', async () => {
+    const id = QWEN_CODE_PROVIDER_MODEL_CONFIG.providerId
+    const h = makeHomeHarness([], { [id]: { hasApiKey: true, lastVerification: { providerId: id, verifiedAtMs: 1 } } })
+    renderHome(h, { ...homeCatalog, providers: [...homeCatalog.providers, { ...homeCatalog.providers[0]!, id, label: 'Retired' }] })
+    await screen.findByTestId(`models-provider-row-${id}`)
+    await openRowMenu(id)
+    fireEvent.click(screen.getByTestId(`models-provider-delete-${id}`))
+    fireEvent.click(await screen.findByTestId('models-provider-remove-confirm'))
+    await waitFor(() => expect(h.calls.remove).toEqual([id]))
+    await waitFor(() => expect(screen.queryByTestId(`models-provider-row-${id}`)).toBeNull())
+    expect(await readAddMenu()).not.toContain(`models-provider-select-option-${id}`)
+  })
+
+  it('softens the ends of the menu behind which the list goes on', async () => {
+    renderHome(makeHomeHarness())
+    await readAddMenu()
+    const box = screen.getByTestId('models-add-group-more').closest('[data-radix-select-viewport]') as HTMLElement
+    const ends = () => ['top', 'bottom'].filter(at => screen.getByTestId(`models-add-cut-${at}`).hasAttribute('data-cut'))
+    Object.defineProperty(box, 'clientHeight', { value: 200 })
+    Object.defineProperty(box, 'scrollHeight', { value: 500 })
+    for (const [scrolled, expected] of [[0, ['bottom']], [100, ['top', 'bottom']], [300, ['top']]] as const) {
+      box.scrollTop = scrolled
+      fireEvent.scroll(box)
+      expect(ends()).toEqual(expected)
+    }
+  })
+
+  it('shows the list, not the menu, when every provider of the way asked for is added', async () => {
+    const h = makeHomeHarness()
+    renderHome(h)
+    await screen.findByTestId('models-add-provider')
+    try {
+      // This harness knows no provider one signs in to.
+      act(() => requestConnect('subscription'))
+      await waitFor(() => expect(connectModelState().request).toBeNull())
+      expect(screen.queryByTestId('models-add-provider-menu')).toBeNull()
+    } finally {
+      act(() => endConnect())
+    }
+  })
+
+  it('points out the group a session asked for, puts the focus there, and stops after a few seconds', async () => {
+    const h = makeHomeHarness()
+    act(() => requestConnect('keyOrLocal'))
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      renderHome(h)
+      const group = await screen.findByTestId('models-add-group-keyOrLocal')
+      expect(group.hasAttribute('data-framed')).toBe(true)
+      expect(document.querySelectorAll('[data-framed]')).toHaveLength(1)
+      expect(screen.getByTestId('models-add-custom-provider'), 'the rest is there too').toBeTruthy()
+      await waitFor(() => expect(group.contains(document.activeElement)).toBe(true))
+      await act(async () => { await vi.advanceTimersByTimeAsync(3100) })
+      expect(document.querySelector('[data-framed]')).toBeNull()
+      expect(screen.getByTestId('models-add-group-keyOrLocal'), 'the menu stays open').toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+      act(() => endConnect())
+    }
   })
 
   it('offers no OpenCode Zen row while Zen is switched off', async () => {

@@ -38,6 +38,19 @@ export function useProposedName(): string {
   return name
 }
 
+/** The name the person told the app to call them; empty until it is read, and when they told none. */
+export function usePreferredName(): string {
+  const bridge = useSettingsBridge()
+  const [name, setName] = useState('')
+  useEffect(() => {
+    if (!bridge) return
+    let live = true
+    profileSnapshot(bridge).then(({ values }) => { if (live) setName(firstName([values.callName])) }, () => {})
+    return () => { live = false }
+  }, [bridge])
+  return name
+}
+
 /**
  * A name field that starts with `given`, else with the proposal, and is then
  * the person's own. The last of the three is for when the field is left: an

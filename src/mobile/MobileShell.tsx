@@ -53,7 +53,6 @@ import {
   type ShellSessionThreadInputs,
 } from '../browser/webview/shellSessionThread'
 import {
-  createShellHandleLoadProviderMissingPrompt,
   createShellHandleSessionSelectModel,
   createShellHandleSetAutoCompactWindow,
 } from '../browser/webview/shellSettingsActions'
@@ -61,6 +60,7 @@ import { createShellCreateSessionInitPayload } from '../browser/webview/shellSid
 import {
   createShellHandleComposerEdit,
   createShellHandleLaunchInProject,
+  createShellHandleChatInstead,
   createShellHandleSelectProjectFolder,
   createShellOnSessionStateChange,
 } from '../browser/webview/shellThreadActions'
@@ -376,9 +376,9 @@ export function MobileShell(props: MobileShellProps): ReactNode {
       ),
     [clients.rebindProjectFolder, getSessionTemplateType, clients.updateSessionMetadata],
   )
-  const handleLoadProviderMissingPrompt = useMemo(
-    () => createShellHandleLoadProviderMissingPrompt(hostBridgeTransport),
-    [hostBridgeTransport],
+  const handleChatInstead = useMemo(
+    () => createShellHandleChatInstead(openNewSession, updateSessionMeta, clients.updateSessionMetadata),
+    [openNewSession, updateSessionMeta, clients.updateSessionMetadata],
   )
   const handleComposerEdit = useMemo(
     () => createShellHandleComposerEdit(updateSessionMeta, clients.updateSessionMetadata),
@@ -454,7 +454,6 @@ export function MobileShell(props: MobileShellProps): ReactNode {
     openDiffInPanel: undefined,
     openSkillInPanel: undefined,
     focusSession,
-    handleDeleteThread,
     retitleSession,
     handlePendingQuestionsChange: undefined,
     openNewSession,
@@ -465,7 +464,6 @@ export function MobileShell(props: MobileShellProps): ReactNode {
     sessionCardsFit: false,
     sessionCardsPopoverOpen: false,
     closeSessionCardsPopover: undefined,
-    handleLoadProviderMissingPrompt,
     handleAdoptDefaultSelection: clients.setModelSelection,
     handleChooseModel,
     handleSessionSelectModel,
@@ -473,6 +471,7 @@ export function MobileShell(props: MobileShellProps): ReactNode {
     loadContextPanelForSession: undefined,
     handleSelectProjectFolder,
     handleOpenProjectFolder: undefined,
+    handleChatInstead,
     handleRevealProjectFolder: undefined,
     sessionDraftBySessionId,
     composerInsert: null,

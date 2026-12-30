@@ -15,6 +15,7 @@ import type { ModelBridgeCapabilityMap } from './nexus_llm'
 import type { NetworkBridgeActionMap } from './network'
 import type { PluginsBridgeActionMap } from './plugins'
 import type { ProfileBridgeActionMap } from './profile'
+import type { GettingStartedBridgeActionMap } from './gettingStarted'
 import type { ProvidersBridgeActionMap } from './providers'
 import type { SearchBridgeActionMap } from './search'
 import type { SecretsBridgeActionMap } from './secrets'
@@ -110,6 +111,8 @@ export type WorkerCapabilityMap = {
   // instructions + appearance prefs). Same settings.json file as
   // `agent`/`features`.
   profile: ProfileBridgeActionMap
+  // What the first screen remembers (F-17), in the same settings.json.
+  gettingStarted: GettingStartedBridgeActionMap
   // The Settings → Memory page's auto-memory toggles + directory override.
   memory: MemoryBridgeActionMap
   // The Settings → Session models page: the cross-provider tier dictionary +
@@ -178,6 +181,7 @@ const WORKER_CAPABILITY_SET: Readonly<Record<WorkerCapability, true>> = {
   features: true,
   agent: true,
   profile: true,
+  gettingStarted: true,
   memory: true,
   sessionModels: true,
   mcpSettings: true,

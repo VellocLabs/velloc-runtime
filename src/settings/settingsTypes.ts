@@ -107,6 +107,14 @@ export type NexusProfileSettings = {
   workRole?: string
 }
 
+/** What the first screen remembers (F-17). */
+export type NexusGettingStartedSettings = {
+  /** The person hid the setup card. */
+  hidden?: true
+  /** Starting suggestions show again from this many used sessions on. */
+  suggestionsFrom?: number
+}
+
 /**
  * One MCP server's launch config: stdio (`command`, `args`, `env`, `cwd`) or
  * http (`url`, `headers`). `version` / `toolCount` are display-only. Security:
@@ -430,6 +438,8 @@ export type NexusSettingsV1 = {
   /** General-settings profile — display identity.
    *  See {@link NexusProfileSettings}. */
   profile?: NexusProfileSettings
+  /** What the first screen remembers. See {@link NexusGettingStartedSettings}. */
+  gettingStarted?: NexusGettingStartedSettings
   /** Settings-configured (stdio / http) MCP servers, run in the worker over
    *  host primitives — keys are the server id (user-chosen name), values the
    *  launch config. Credentials are NOT stored here: credential headers and

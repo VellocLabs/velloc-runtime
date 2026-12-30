@@ -2,6 +2,7 @@ import { useMemo, useState, type RefObject } from 'react'
 import {
   createShellHandleSelectProjectFolder,
   createShellHandleOpenProjectFolder,
+  createShellHandleChatInstead,
   createShellRequestSessionDelete,
   createShellDeleteAndAwaitRemoval,
   createShellHandleLaunchInProject,
@@ -31,6 +32,7 @@ export interface ShellProjectActionsInputs {
   getSessionTemplateType: ReturnType<typeof useSessionManager>['getSessionTemplateType']
   openNewSession: ReturnType<typeof useSessionManager>['openNewSession']
   rebindProjectFolder: ReturnType<typeof useMultiSessionClients>['rebindProjectFolder']
+  updateSessionMeta: ReturnType<typeof useSessionManager>['updateSessionMeta']
   updateSessionMetadata: ReturnType<typeof useMultiSessionClients>['updateSessionMetadata']
   sessionItemsRef: RefObject<SessionListItem[]>
   handleDeleteThread: (sessionId: string) => void
@@ -39,7 +41,7 @@ export interface ShellProjectActionsInputs {
 /** Project folders, project and session deletes, and CLI launches for the shell's sidebar and topbar. */
 export function useShellProjectActions({
   hostBridgeTransport, runtimeCapabilities, sessionRemovalWaitersRef, getSessionTemplateType,
-  openNewSession, rebindProjectFolder, updateSessionMetadata, sessionItemsRef, handleDeleteThread,
+  openNewSession, rebindProjectFolder, updateSessionMeta, updateSessionMetadata, sessionItemsRef, handleDeleteThread,
 }: ShellProjectActionsInputs) {
   // Re-bind a code session to a known recent folder (chip dropdown pick). The
   // rebind rebuilds the runtime in the new folder; it no-ops (resolves false)
@@ -53,11 +55,17 @@ export function useShellProjectActions({
   )
 
   // Open the native OS folder picker for a code session, then bind the chosen
-  // folder. Used by the chip's "Open folder…" item and the forced first-run
-  // dialog. A cancel (no path) is a silent no-op.
+  // folder. Used by the chip's "Open folder…" item and the row under the
+  // composer. A cancel (no path) is a silent no-op.
   const handleOpenProjectFolder = useMemo(
     () => createShellHandleOpenProjectFolder(hostBridgeTransport, handleSelectProjectFolder),
     [hostBridgeTransport, handleSelectProjectFolder],
+  )
+
+  // "Just chat instead" of choosing a folder: a Chat session, the draft with it.
+  const handleChatInstead = useMemo(
+    () => createShellHandleChatInstead(openNewSession, updateSessionMeta, updateSessionMetadata),
+    [openNewSession, updateSessionMeta, updateSessionMetadata],
   )
 
   // --- Sidebar "Projects" node -------------------------------------------
@@ -100,8 +108,8 @@ export function useShellProjectActions({
 
   // Launch a session of `templateType` bound to `projectRoot`, from a project
   // node's ⋯ menu. The folder is bound AT CREATION (`openNewSession`'s second
-  // argument), which is what makes a `code` session created this way skip the
-  // forced folder picker: `createSessionInitPayload` reads the folder back via
+  // argument), which is what makes a `code` session created this way ask
+  // for none: `createSessionInitPayload` reads the folder back via
   // `getSessionProjectRoot`, so the runtime resolves a real project root and
   // `needsProjectFolder` never goes true. Verified by the e2e
   // "creates a code session in a project WITHOUT the folder picker".
@@ -160,6 +168,6 @@ export function useShellProjectActions({
     projectDeleteTarget, setProjectDeleteTarget, sessionDeleteTarget, setSessionDeleteTarget,
     requestSessionDelete, deleteAndAwaitRemoval, handleLaunchInProject, handleAddProject,
     cliLaunchType, setCliLaunchType, handleLaunchThread, launchCliIn, pickCliFolder,
-    handleCopyProjectPath, handleRevealProjectFolder, pickHostFolder,
+    handleCopyProjectPath, handleRevealProjectFolder, pickHostFolder, handleChatInstead,
   }
 }

@@ -1,11 +1,9 @@
 /**
  * Contract: a window's reading of the providers other people share with this
- * person (F-47). Null where this window has no part in sharing: off the beta
- * channel, on a remote client's page, and until the first state arrived.
+ * person (F-47), on every channel. Null where this window has no part in
+ * sharing (a remote client's page), and until the first state arrived.
  */
 import { useContext, useSyncExternalStore } from 'react'
-
-import { currentUiChannel } from '@/branding/updateChannels'
 
 import {
   SHARED_PROVIDERS_CAPABILITY,
@@ -32,8 +30,19 @@ export function useSharedProvider(id: string | undefined): SharedProviderView | 
 /** The way to add one, or null where this window has no part in sharing. */
 export function useSharedProvidersConnection(): ModelSharingConnection | null {
   const conn = useContext(ModelSharingContext)?.conn
-  return conn && currentUiChannel() === 'beta' && conn.can(SHARED_PROVIDERS_CAPABILITY, 'add') ? conn : null
+  return conn?.can(SHARED_PROVIDERS_CAPABILITY, 'add') ? conn : null
 }
+
+/** The first one whose models cannot be used yet: added, and its sharer not reached. */
+export function useWaitingSharedProvider(): SharedProviderView | null {
+  const conn = useContext(ModelSharingContext)?.conn
+  const store = conn ? stores(conn) : NO_STORE
+  const state = useSyncExternalStore(store.subscribe, store.get, () => null)
+  return state?.providers.find(provider => provider.status === 'waiting') ?? null
+}
+
+/** Whether its models can be used now. */
+export const isReached = (status: SharedProviderView['status']): boolean => status === 'online' || status === 'allowance_used_up'
 
 /** Longer than the runtime can take to reach the relay and the sharer twice, so that its own answer is the one shown. */
 const ANSWER_TIMEOUT_MS = 120_000

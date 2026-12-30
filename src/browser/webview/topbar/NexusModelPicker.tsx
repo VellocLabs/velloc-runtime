@@ -17,6 +17,7 @@ import {
 import { useSettingsBridge } from "../nexusSettingsBridge";
 import { providersList, providersSetModelEntries } from "../settings/clients";
 import { useCan } from "../useCan";
+import { showModelStep } from "../connectModel";
 
 /**
  * The TOPBAR model picker — a configured wrapper over `ModelQuickPicker`: the
@@ -124,11 +125,16 @@ function NexusModelPickerImpl({
     return menu.onAddVersion || menu.onEditProvider ? menu : undefined;
   }, [bridge, canEditEntries, addVersion, canOpenProviderSettings, onOpenProviderSettings]);
 
+  // The session on screen has the step that connects a model; without one, Settings has.
+  const connectModel = React.useCallback(() => {
+    if (!showModelStep()) onOpenSettings();
+  }, [onOpenSettings]);
+
   return (
     <ModelQuickPicker
       {...props}
       onOpenSettings={canOpenProviderSettings ? onOpenSettings : undefined}
-      onNoProviders={canOpenProviderSettings ? onOpenSettings : undefined}
+      onNoProviders={canOpenProviderSettings ? connectModel : undefined}
       providerMenu={providerMenu}
       publishE2eSurface
       steppedWidth

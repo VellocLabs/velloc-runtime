@@ -6,6 +6,7 @@
  */
 import { createContext, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
+import { currentUiChannel } from '@/branding/updateChannels'
 import type { RuntimeConnection } from '@/browser/runtimeClient/RuntimeConnection'
 
 import { MODEL_SHARING_CAPABILITY, MODEL_SHARING_TOPIC, type ModelSharingState } from '../../modelShare/modelSharingState'
@@ -23,7 +24,13 @@ export type ModelSharingSource = {
   /** The invite link that was opened on this computer, if any. */
   arrival?: InviteArrival
   /** The dialog that adds what another person shares: whether the person opened it, and how. */
-  adding?: { open: boolean; start: () => void; end: () => void }
+  adding?: {
+    open: boolean
+    start: () => void
+    end: () => void
+    /** Closes whatever covers the conversation. */
+    leavePage: () => void
+  }
 }
 
 /** Null: this window has no part in sharing (a remote client's page). */
@@ -34,7 +41,7 @@ const isState = (value: unknown): value is ModelSharingState =>
 
 const stores = topicStores(MODEL_SHARING_TOPIC, conn => conn.can(MODEL_SHARING_CAPABILITY, 'setOn'), isState)
 const storeOf = (conn: ModelSharingConnection | null | undefined): TopicStore<ModelSharingState> =>
-  conn ? stores(conn) : NO_STORE
+  conn && currentUiChannel() === 'beta' ? stores(conn) : NO_STORE
 
 export function useModelSharing(conn: ModelSharingConnection | null | undefined): ModelSharingState | null {
   const store = storeOf(conn)

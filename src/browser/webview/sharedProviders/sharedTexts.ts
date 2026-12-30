@@ -3,7 +3,7 @@
  * Everything but `waiting` is what the last check found, so it is said with how
  * long ago that was. Times are unix seconds, but for the view's own `…At`.
  */
-import type { AddOutcome, InvitePreview, SharedProviderView } from '../../modelShare/consumer/sharedProvidersState'
+import type { AddOutcome, InvitePreview, InviteRefusal, SharedProviderView } from '../../modelShare/consumer/sharedProvidersState'
 import type { TranslateFn } from '../i18n/translate'
 import { ago, day, exactMoney } from '../modelSharing/sharingFormat'
 
@@ -136,13 +136,6 @@ export function endsSoon(view: SharedProviderView, { t, now }: Words): string | 
     : t('settings.models.shared.endsSoon', { name: view.sharerName, count: days })
 }
 
-/** What is said once a provider was added: what is still missing, if anything. */
-export function addedText(added: { name: string; sharerName: string; status: SharedProviderView['status'] }, t: TranslateFn): string {
-  const names = { name: added.name, sharer: added.sharerName }
-  if (added.status === 'waiting') return t('settings.models.shared.addedWaiting', names)
-  return t('settings.models.providerAdded', { name: added.name })
-}
-
 // ---- invites -----------------------------------------------------------------
 
 /** Why the pasted text cannot be used, as this device alone can tell. `label`: how the provider that has it is called. */
@@ -195,3 +188,8 @@ export function refusalText(
       return t('settings.models.shared.inviteNotValid', { name })
   }
 }
+
+/** Whether the same invite may work later: the way to the sharer failed, or the sharer is away, paused or yet to update. */
+export const mayWorkLater = (refusal: InviteRefusal): boolean =>
+  refusal === 'relay_unreachable' || refusal === 'sharer_offline' || refusal === 'paused' || refusal === 'name_needed' ||
+  refusal === 'version_mismatch'

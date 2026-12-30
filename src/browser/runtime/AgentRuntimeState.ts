@@ -139,8 +139,8 @@ export type BrowserRuntimeCoreState = {
    * True when a `code` session fell back to the shared sandbox workspace
    * because it had no valid `projectRoot` override — i.e. it is not bound to a
    * real project folder. Surfaced (AND-ed with host folder-picker capability)
-   * as the snapshot's `needsProjectFolder`, which drives the forced
-   * project-folder modal. Always `false` for `agent`/`chat` and for bound
+   * as the snapshot's `needsProjectFolder`, which drives the
+   * "choose a folder" row under the composer. Always `false` for `agent`/`chat` and for bound
    * `code` sessions. See `createBrowserRuntime` / `projectRootIsSandbox`.
    */
   usedSandboxProjectRoot: boolean

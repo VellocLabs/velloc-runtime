@@ -247,10 +247,10 @@ export function buildWorkerSnapshot(
     // the chip stays visible after binding, when `needsProjectFolder` is
     // false). Always false for mock/dev hosts.
     canPickProjectFolder,
-    // Force the project-folder picker only when BOTH hold: the code session
+    // Ask for a project folder only when BOTH hold: the code session
     // fell back to the sandbox (`usedSandboxProjectRoot`) AND the host can
     // actually open a native folder dialog. Mock/dev hosts therefore keep
-    // the sandbox untrapped instead of showing a modal whose action fails.
+    // the sandbox untrapped instead of asking for one that cannot be picked.
     ...(runtime?.ownWorkspaceRoot ? { ownWorkspaceRoot: runtime.ownWorkspaceRoot } : {}),
     needsProjectFolder:
       canPickProjectFolder &&

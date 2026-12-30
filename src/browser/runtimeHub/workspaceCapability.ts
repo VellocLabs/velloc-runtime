@@ -27,6 +27,7 @@ import {
   topic,
   wireError,
   type WorkspaceAction,
+  type WorkspaceCreateFolderPayload,
   type WorkspaceLastFolderPayload,
   type WorkspacePathPayload,
   type WorkspaceSearchQueryPayload,
@@ -34,6 +35,7 @@ import {
 } from '../runtimeProtocol'
 import type { CapabilityRegistry } from './CapabilityRegistry'
 import { callHostFs, hostOf, resolveHostHome } from './hostFs'
+import { createNewFolder, newFolderPlace } from './newFolder'
 import {
   knownProjectRootOrRefuse,
   knownProjectRoots,
@@ -172,6 +174,8 @@ const GUARDS: Record<WorkspaceAction, (payload: unknown) => boolean> = {
     isDict(payload) && isString(payload.templateType) && isString(payload.path),
   rememberSearchQuery: payload => isDict(payload) && isString(payload.query),
   clearSearchHistory: () => true,
+  newFolderPlace: () => true,
+  createFolder: payload => isDict(payload) && isString(payload.parent) && isString(payload.name),
 }
 
 /**
@@ -267,6 +271,10 @@ export function registerWorkspaceCapability(
           return store.update(state => withSearchQuery(state, (payload as WorkspaceSearchQueryPayload).query))
         case 'clearSearchHistory':
           return store.update(withSearchHistoryCleared)
+        case 'newFolderPlace':
+          return newFolderPlace(options.context())
+        case 'createFolder':
+          return createNewFolder(options.context(), payload as WorkspaceCreateFolderPayload)
         default:
           throw wireError('unknown_route', `workspace has no action '${request.route.act}'`)
       }

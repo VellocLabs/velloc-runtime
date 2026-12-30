@@ -154,6 +154,17 @@ describe('resolveComposerSendGate', () => {
     ).toEqual({ kind: 'needs-project-folder' })
   })
 
+  it('asks for a model before a folder', () => {
+    const nothing = { needsProjectFolder: true, currentSelection: undefined, modelCatalog: { providers: [] } }
+    expect(
+      resolveComposerSendGate({
+        snapshot: snapshot(nothing as unknown as Partial<AgentRuntimeWorkerSnapshot>),
+        activeSessionId: 'session-a',
+        canAdoptDefault: true,
+      }),
+    ).toEqual({ kind: 'provider-missing' })
+  })
+
   it('adopts the catalog default when the pinned model went away', () => {
     const decision = resolveComposerSendGate({
       snapshot: snapshot({
@@ -196,7 +207,7 @@ describe('resolveComposerSendGate', () => {
     expect(decision).toEqual({ kind: 'adopt-default', selection: { providerId: 'demo', modelId: 'demo-model' } })
   })
 
-  it('falls back to the provider dialog when nothing usable is configured', () => {
+  it('asks for a model when nothing usable is configured', () => {
     expect(
       resolveComposerSendGate({
         snapshot: snapshot({
@@ -219,7 +230,7 @@ describe('resolveComposerSendGate', () => {
   })
 
   it('waits for the model catalog instead of claiming no provider is set up', () => {
-    // `null` is "not fetched yet": neither a send nor the provider dialog yet.
+    // `null` is "not fetched yet": neither a send nor a word about a missing model yet.
     for (const modelCatalog of [null, undefined]) {
       expect(
         resolveComposerSendGate({
@@ -273,10 +284,17 @@ describe('a catalog load that ended without a catalog', () => {
     expect(isComposerSendDecidable({ snapshot: null, activeSessionId: 'session-a' })).toBe(false)
     expect(
       isComposerSendDecidable({
-        snapshot: snapshot({ ...unloaded, needsProjectFolder: true }),
+        snapshot: snapshot({ ...unloaded, approvalQueue: [{}] as never }),
         activeSessionId: 'session-a',
       }),
     ).toBe(true)
+    // Whether a model comes first is not known yet.
+    expect(
+      isComposerSendDecidable({
+        snapshot: snapshot({ ...unloaded, needsProjectFolder: true }),
+        activeSessionId: 'session-a',
+      }),
+    ).toBe(false)
   })
 })
 

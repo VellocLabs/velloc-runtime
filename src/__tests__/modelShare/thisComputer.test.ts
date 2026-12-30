@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { forgetHostFactsForTesting, rememberHostFacts } from '../../browser/bridge/hostFacts'
 import { getProductName } from '../../branding/productName'
-import { osText, systemText, thisComputer } from '../../browser/modelShare/thisComputer'
+import { osText, shortSystemText, systemText, thisComputer } from '../../browser/modelShare/thisComputer'
 import { readRedeemRequest, readShareSystem } from '../../browser/modelShare/wire'
 import { deviceKeyText } from './sharer/fixtures'
 
@@ -27,6 +27,7 @@ it('has the version of the app when the host names it, and never one that is no 
   expect(system.version).toBe('1.155.3.80')
   expect(systemText({ os: 'Ubuntu', version: system.version! })).toBe(`Ubuntu · ${getProductName()} 1.155.3.80`)
   expect(osText(system)).not.toContain('1.155')
+  expect(shortSystemText({ os: 'Windows 11 Pro 10.0.26200', arch: 'x86_64', version: system.version! })).toBe('Windows 11 Pro · x64 · 1.155.3.80')
   for (const version of ['1 <b>', '', 'x'.repeat(41), 7]) expect(readShareSystem({ os: 'Ubuntu', version })).toEqual({ os: 'Ubuntu' })
 })
 

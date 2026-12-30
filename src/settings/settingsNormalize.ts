@@ -508,6 +508,17 @@ export function normalizeSettings(
     }
   }
 
+  // gettingStarted: each field only while it says something.
+  if (raw.gettingStarted && typeof raw.gettingStarted === 'object') {
+    const { hidden, suggestionsFrom } = raw.gettingStarted as Record<string, unknown>
+    const gettingStarted: NonNullable<NexusSettingsV1['gettingStarted']> = {}
+    if (hidden === true) gettingStarted.hidden = true
+    if (typeof suggestionsFrom === 'number' && Number.isInteger(suggestionsFrom) && suggestionsFrom > 0) {
+      gettingStarted.suggestionsFrom = suggestionsFrom
+    }
+    if (Object.keys(gettingStarted).length > 0) out.gettingStarted = gettingStarted
+  }
+
   // hooks: lifecycle hooks loaded into the session registry at boot
   // (`registerSettingsHooks`). Reuse the hooks validator instead of
   // re-implementing the per-event / per-matcher shape check —

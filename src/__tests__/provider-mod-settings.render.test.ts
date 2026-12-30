@@ -164,12 +164,12 @@ async function openFromAddMenu() {
 }
 
 describe('Add provider menu', () => {
-  it('lists a plugin\'s provider by the vendor name in the person\'s language, in its own group', async () => {
+  it('lists a plugin\'s provider by the vendor name in the person\'s language, with those that take a key', async () => {
     mount(harness({}, withRow(modRow())), 'de')
     fireEvent.keyDown(await screen.findByTestId('models-add-provider'), { key: 'Enter' })
     const item = await screen.findByTestId(`models-provider-select-option-${ID}`)
     expect(item.textContent).toContain('Acme KI')
-    expect(await screen.findByTestId('models-add-group-plugins')).toBeTruthy()
+    expect(screen.getByTestId('models-add-group-keyOrLocal').contains(item)).toBe(true)
   })
 
   it('does not list a provider whose plugin is missing (it has no way to be added)', async () => {

@@ -29,3 +29,7 @@ export const shortOsText = (system: ShareSystem): string => osText(system).repla
 /** One line: `Windows 11 10.0.26200 · x64 · Velloc Code 1.155.3.80`. */
 export const systemText = (system: ShareSystem): string =>
   [osText(system), ...(system.version ? [`${getProductName()} ${system.version}`] : [])].join(' · ')
+
+/** The same without the build number and the app's name: `Windows 11 · x64 · 1.155.3.80`. */
+export const shortSystemText = (system: ShareSystem): string =>
+  [shortOsText(system), ...(system.version ? [system.version] : [])].join(' · ')

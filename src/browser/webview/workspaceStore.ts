@@ -82,6 +82,11 @@ export class WorkspaceStore {
     return this.state
   }
 
+  /** Whether the runtime has said what the index holds; until then an empty one may only be unread. */
+  isConfirmed(): boolean {
+    return this.confirmed !== null
+  }
+
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener)
     return () => {
@@ -200,8 +205,10 @@ export class WorkspaceStore {
 
   private replace(value: unknown): void {
     const next = sanitizeWorkspaceState(value)
+    const isFirst = this.confirmed === null
     this.confirmed = next
     if (!workspaceStatesEqual(next, this.state)) this.set(next)
+    else if (isFirst) this.tell()
   }
 
   private set(next: WorkspaceState): void {
@@ -211,6 +218,10 @@ export class WorkspaceStore {
     } catch {
       // A cache that cannot be written only costs the next boot its seed.
     }
+    this.tell()
+  }
+
+  private tell(): void {
     for (const listener of Array.from(this.listeners)) listener()
   }
 

@@ -3,7 +3,6 @@ import type {
   BrowserBridgeTransport,
   BrowserLlmSelection,
   NexusSettingsSection,
-  ProviderMissingPrompt,
 } from '../bridge/browserBridgeProtocol'
 import type { InAppSettingsSection } from './AssistantUiThreadProps'
 import { CHAT_WEIGHT as PANE_CHAT_WEIGHT } from './layout/paneLayout'
@@ -19,7 +18,7 @@ export type RouterAppSource = {
   providers: readonly BrowserLlmProvider[] | undefined
   open: ProviderAppOpener | undefined
 }
-import { getProviderMissingPrompt, revealProjectFolder, setWindowDragRegions } from './nexusBridgeActions'
+import { revealProjectFolder, setWindowDragRegions } from './nexusBridgeActions'
 import type { WindowDragRect } from '../bridge/protocol/ui'
 import type { SettingsSectionId } from './settings/SettingsScreen'
 import { marketplaceAddSourceOf } from './customize/marketplaceAddCommand'
@@ -232,12 +231,6 @@ export function createShellHandleOpenSettings(
             : 'models'
     setSettingsSection(mapped)
   }
-}
-export function createShellHandleLoadProviderMissingPrompt(
-  hostBridgeTransport: BrowserBridgeTransport,
-) {
-  return async (): Promise<ProviderMissingPrompt> =>
-      getProviderMissingPrompt(hostBridgeTransport)
 }
 export function createShellSettingsHostActions(
   hostBridgeTransport: BrowserBridgeTransport,

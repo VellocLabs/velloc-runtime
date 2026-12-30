@@ -30,6 +30,26 @@ describe('Try again on a failed request', () => {
   })
 })
 
+it('leads to the model settings from a sign-in that failed, and from no other error', () => {
+  const open = vi.fn()
+  const card = () => render(
+    <MessageActionsContext.Provider value={{ onOpenModelSettings: open } as never}>
+      <ProviderApiErrorCard />
+    </MessageActionsContext.Provider>,
+  )
+  const { unmount } = card()
+  expect(screen.queryByTestId('provider-api-error-open-settings')).toBeNull()
+  unmount()
+  custom.apiErrorKind = 'authentication_failed'
+  try {
+    card()
+    fireEvent.click(screen.getByTestId('provider-api-error-open-settings'))
+    expect(open).toHaveBeenCalledTimes(1)
+  } finally {
+    custom.apiErrorKind = 'unknown'
+  }
+})
+
 it('shows the card of a shared model for its code alone, not for the text of another provider', () => {
   const before = { ...custom }
   custom.apiErrorDetails = sharedFailureMessage({ kind: 'stopped', sharer: 'Sam' })

@@ -62,7 +62,6 @@ export interface ShellSessionThreadInputs {
   openDiffInPanel: ThreadProps['onOpenDiffInPanel']
   openSkillInPanel: ThreadProps['onOpenSkillInPanel']
   focusSession: ThreadProps['onSwitchThread']
-  handleDeleteThread: ThreadProps['onDeleteThread']
   retitleSession: ThreadProps['onRenameThread']
   handlePendingQuestionsChange: ThreadProps['onPendingQuestionsChange']
   openNewSession: ThreadProps['onNewThread']
@@ -73,7 +72,6 @@ export interface ShellSessionThreadInputs {
   sessionCardsFit: boolean
   sessionCardsPopoverOpen: boolean
   closeSessionCardsPopover: ThreadProps['onSessionCardsPopoverClose']
-  handleLoadProviderMissingPrompt: ThreadProps['loadProviderMissingPrompt']
   handleAdoptDefaultSelection: ThreadProps['onAdoptDefaultSelection']
   handleChooseModel: ThreadProps['onChooseModel']
   handleSessionSelectModel: ThreadProps['onSelectSessionModel']
@@ -82,6 +80,7 @@ export interface ShellSessionThreadInputs {
   pickFolder?: ThreadProps['pickFolder']
   handleSelectProjectFolder: ThreadProps['onSelectProjectFolder']
   handleOpenProjectFolder: ThreadProps['onOpenProjectFolder']
+  handleChatInstead: ThreadProps['onChatInstead']
   handleRevealProjectFolder: ThreadProps['onRevealProjectFolder']
   sessionDraftBySessionId: ReadonlyMap<string, string>
   composerInsert: { sessionId: string; text: string; nonce: number } | null
@@ -110,11 +109,12 @@ export function renderShellSessionThread(
     clearPlanApproval, rejectPlanApproval, sessionItems, handleArchiveThread, handleOpenBackgroundTasks, subAgentRowsForSession,
     handleStopBackgroundTask, handleOpenBackgroundTasksList, openSidePane, openFile,
     openTerminalInPanel, statFilePaths, openDiffInPanel, openSkillInPanel, focusSession,
-    handleDeleteThread, retitleSession, handlePendingQuestionsChange, openNewSession,
+    retitleSession, handlePendingQuestionsChange, openNewSession,
     handleOpenSettings, handleOpenPluginSettings, modPanesDocked, sessionCardsDocked,
     sessionCardsFit, sessionCardsPopoverOpen, closeSessionCardsPopover,
-    handleLoadProviderMissingPrompt, handleAdoptDefaultSelection, handleChooseModel, handleSessionSelectModel,
+    handleAdoptDefaultSelection, handleChooseModel, handleSessionSelectModel,
     handleSetAutoCompactWindow, loadContextPanelForSession, pickFolder, handleSelectProjectFolder, handleOpenProjectFolder,
+    handleChatInstead,
     handleRevealProjectFolder, sessionDraftBySessionId, composerInsert, handleComposerEdit,
     composerEnterSends, interceptComposerText,
   } = inputs
@@ -200,7 +200,6 @@ export function renderShellSessionThread(
                 onOpenDiffInPanel={openDiffInPanel}
                 onOpenSkillInPanel={openSkillInPanel}
                 onSwitchThread={focusSession}
-                onDeleteThread={handleDeleteThread}
                 onRenameThread={retitleSession}
                 onForkFromMessage={messageCallbacks.onFork}
                 onForkAfterMessage={messageCallbacks.onForkAfter}
@@ -218,7 +217,6 @@ export function renderShellSessionThread(
                 sessionCardsPopoverOpen={mount.sessionCards && isActive && !sessionCardsFit && sessionCardsPopoverOpen}
                 onSessionCardsPopoverClose={closeSessionCardsPopover}
                 runtimeConnection={runtimeConnection}
-                loadProviderMissingPrompt={handleLoadProviderMissingPrompt}
                 // Beside or behind the shown session it heals its own model, never that session's.
                 onAdoptDefaultSelection={sessionId === activeSessionId ? handleAdoptDefaultSelection : bound?.adoptDefaultSelection ?? handleAdoptDefaultSelection}
                 onChooseModel={sessionId === activeSessionId && !mount.lightControls ? handleChooseModel : undefined}
@@ -228,6 +226,7 @@ export function renderShellSessionThread(
                 pickFolder={mount.lightControls ? undefined : pickFolder}
                 onSelectProjectFolder={mount.lightControls ? undefined : handleSelectProjectFolder}
                 onOpenProjectFolder={mount.lightControls ? undefined : handleOpenProjectFolder}
+                onChatInstead={mount.lightControls ? undefined : handleChatInstead}
                 onRevealProjectFolder={mount.lightControls ? undefined : handleRevealProjectFolder}
                 onOpenExternalUrl={mount.lightControls ? undefined : openTerminalLink}
                 onOpenTerminalPane={mount.lightControls || !openSidePane ? undefined : () => openSidePane('terminal')}

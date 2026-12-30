@@ -7,8 +7,6 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { currentUiChannel } from '@/branding/updateChannels'
-
 import {
   SHARED_PROVIDERS_CAPABILITY,
   SHARED_PROVIDERS_INVITE_TOPIC,
@@ -21,7 +19,7 @@ import { askSharedProviders } from './useSharedProviders'
 
 /** One that was read; `seq` changes with each. `fromClipboard`: found there, not opened. */
 export type ArrivedInvite = { seq: number; text: string; preview: InvitePreview; fromClipboard?: boolean }
-export type InviteTrouble = 'needsBeta' | 'unavailable'
+export type InviteTrouble = 'unavailable'
 export type InviteArrival = {
   invite: ArrivedInvite | null
   trouble: InviteTrouble | null
@@ -89,7 +87,6 @@ export function useArrivingInvite(conn: ModelSharingConnection | null): InviteAr
   const seq = useRef(0)
 
   const read = useCallback(async (from: ModelSharingConnection, text: string, fromClipboard = false): Promise<void> => {
-    if (currentUiChannel() !== 'beta') return fromClipboard ? undefined : setFailed({ trouble: 'needsBeta', text: '' })
     const preview = await askSharedProviders<InvitePreview>(from, 'preview', { text }).catch(() => null)
     if (fromClipboard && !preview?.ok) return
     if (!preview) return setFailed({ trouble: 'unavailable', text })

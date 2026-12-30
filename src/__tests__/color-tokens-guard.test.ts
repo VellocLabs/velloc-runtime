@@ -113,6 +113,10 @@ describe('colour tokens guard', () => {
       'diff-removed',
       'diff-added-bg',
       'diff-removed-bg',
+      'setup',
+      'setup-note',
+      'setup-hot',
+      'setup-hot-text',
       'destructive',
     ]) {
       expect(light, `light --${token}`).toMatch(new RegExp(`^  --${token}: `, 'm'))

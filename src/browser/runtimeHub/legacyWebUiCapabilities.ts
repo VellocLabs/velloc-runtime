@@ -1,5 +1,5 @@
 /**
- * Security: the eleven settings capabilities of the WebUI handlers, wrapped onto the hub. Every action
+ * Security: the settings capabilities of the WebUI handlers, wrapped onto the hub. Every action
  * declares a scope: `observe` to read and `control` to write by default; `manager` for provider and
  * MCP secrets; `full` for what needs the local machine (walking its directories, plugin/skill
  * installs, session imports, host code). Action lists are typed against `BrowserBridgeCapabilityMap`.
@@ -29,6 +29,8 @@ export const LEGACY_WEBUI_CAPABILITIES = {
   agent: { snapshot: 'observe', setField: 'control', setModel: 'control' },
   // The user's identity and their own agent instructions.
   profile: { snapshot: 'observe', setField: 'control' },
+  // What the first screen remembers. No secret, no host path.
+  gettingStarted: { snapshot: 'observe', setField: 'control' },
   memory: {
     // The live toggles. The memory DIRECTORY is a host path outside any
     // session, so neither action carries it: `snapshot` leaves it out and

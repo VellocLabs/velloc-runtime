@@ -233,6 +233,7 @@ describe('AssistantUiThread/ split', () => {
       'useComposerModelControls.ts', 'useThreadComposerSendHold.ts', 'useNoHydratableBodySettle.ts',
       'useThreadSurfaceLoading.ts', 'useThreadProviderUsage.ts', 'useComposerCancel.ts',
       'useWindowedRuntimeMessages.ts', 'useInjectRestoreFiles.ts', 'useThreadErrorBanner.ts',
+      'sessionSetup.ts', 'knownProjectFolders.ts', 'connectModel.ts', 'gettingStarted.ts',
     ]) {
       expect(
         importsFrom(read(...dir, name), './AssistantUiThread'),

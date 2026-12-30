@@ -3,7 +3,8 @@
  * the runtime; the topic carries the whole state and each action answers it too.
  * Security: bringing a NEW host path in (add project) is `full`; recording a
  * recent or last folder is `control`, but below `full` the folder must be a project
- * the runtime already knows (`runtimeHub/knownProjects.ts`). Forgetting a project or a recent folder is
+ * the runtime already knows (`runtimeHub/knownProjects.ts`). Making a new folder on the computer, and asking
+ * where one would go, is `full`. Forgetting a project or a recent folder is
  * `manager`; the search history is `control`; reading is `observe` via the topic.
  */
 import type { ScopeMode } from './frames'
@@ -18,6 +19,8 @@ export const WORKSPACE_ACTION_SCOPES = {
   setLastFolderForType: 'control',
   rememberSearchQuery: 'control',
   clearSearchHistory: 'control',
+  newFolderPlace: 'full',
+  createFolder: 'full',
 } as const satisfies Record<string, ScopeMode>
 
 export type WorkspaceAction = keyof typeof WORKSPACE_ACTION_SCOPES
@@ -38,3 +41,9 @@ export type WorkspaceState = {
 export type WorkspacePathPayload = { path: string }
 export type WorkspaceLastFolderPayload = { templateType: string; path: string }
 export type WorkspaceSearchQueryPayload = { query: string }
+
+/** `createFolder`: makes the folder `name` inside the existing folder `parent`; answers `NewFolder`. */
+export type WorkspaceCreateFolderPayload = { parent: string; name: string }
+export type NewFolder = { path: string }
+/** `newFolderPlace`: the folder a new one goes into unless the person picks another. */
+export type NewFolderPlace = { parent: string }

@@ -69,8 +69,8 @@ export type ModelQuickPickerProps = {
   onOpenSettings?: () => void;
   /**
    * Called INSTEAD of opening the popover when the loaded catalog has no
-   * set-up provider, so there is nothing to pick (topbar: go add one). Absent
-   * = the popover opens on its empty state. A catalog still loading
+   * set-up provider, so there is nothing to pick (topbar: go connect one, which
+   * the trigger then says). Absent = the popover opens on its empty state. A catalog still loading
    * (`null`/`undefined`) opens as usual.
    */
   onNoProviders?: () => void;
@@ -369,7 +369,9 @@ function ModelQuickPickerImpl({
   }, [stepped]);
 
   const active = findActiveModel(catalog, selection);
-  const triggerLabel = active ? activeModelLabel(active) : t("modelPicker.selectModel");
+  // Nothing to pick from: the trigger offers the way to a model instead.
+  const offersConnect = noProviders && !!onNoProviders && !disabled && triggerContent === undefined;
+  const triggerLabel = active ? activeModelLabel(active) : t(offersConnect ? "modelPicker.connectModel" : "modelPicker.selectModel");
   // The width eases only when one model's label gives way to another's; the
   // first model to resolve, and a re-measure of the same label (the page shown,
   // a font loaded), take their width at once, so the bar beside it never slides.
@@ -473,6 +475,7 @@ function ModelQuickPickerImpl({
           aria-description={disabled && inertWhy ? inertWhy : undefined}
           data-slot="model-picker-trigger"
           data-testid={`${testIdPrefix}-model-picker-trigger`}
+          data-offers-connect={offersConnect ? "true" : undefined}
           data-stepped-width={stepped ? steppedPx : undefined}
           style={stepped && steppedPx !== undefined ? { width: steppedPx } : undefined}
           className={cn(
@@ -499,10 +502,11 @@ function ModelQuickPickerImpl({
           ) : (
             <>
               {active ? <ProviderIcon svg={active.provider.iconSvg} /> : null}
+              {offersConnect && !active ? <span aria-hidden="true" className="size-[7px] shrink-0 rounded-full bg-setup-hot-text" /> : null}
               {/* flex-1 + text-left: inert at intrinsic width (topbar), but
                   under a caller-fixed width it pushes the chevron to the
                   right edge so the trigger reads as a stable select control. */}
-              <span className="min-w-0 flex-1 truncate text-left font-medium">
+              <span className={cn("min-w-0 flex-1 truncate text-left font-medium", offersConnect && "font-semibold")}>
                 {triggerLabel}
               </span>
               {active?.model.free ? <FreeModelIcon /> : null}

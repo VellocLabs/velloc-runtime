@@ -29,7 +29,6 @@ import {
 } from "../clients";
 import type { FreshModelIds } from "../providerModelAvailability";
 import {
-  isRuntimeOnlyProvider,
   providerSecretFields,
 } from "../../../../models/drivers/driverRegistry";
 import { ModProviderEditor, modProviderName } from "./ModProviderEditor";
@@ -47,6 +46,7 @@ import {
   isBuiltInProviderAdded,
   isBuiltInProviderConnected,
   isProviderFormDirty,
+  providerBaseUrlPlaceholder,
   providerConnectionKind,
   shouldAutoConnect,
 } from "../providerFormHelpers";
@@ -105,6 +105,9 @@ import { renderBuiltInProviderEditor } from "./models/BuiltInProviderEditor";
 import { providerStatusPresentation } from "./models/providerStatusPresentation";
 import { customProbeKey } from "./models/customProbeKey";
 import { renderProvidersHome } from "./models/ProviderHome";
+import { useConnectLanding, useConnectReport, type ConnectLandingActions } from "./models/connectLanding";
+import { useConnectModel, type ConnectWay } from "../../connectModel";
+import { groupProviders } from "./models/providerGroups";
 import { useModelsLanding, type ModelsLandingActions, type ModelsLandingRequest } from "./models/modelsPageLanding";
 import { renderProviderEditorHeader } from "./models/ProviderEditorHeader";
 import {
@@ -113,7 +116,8 @@ import {
   renderResetConnectionDialog,
 } from "./models/ProviderConfirmDialogs";
 import { createBuiltInProviderActions } from "./models/builtInProviderActions";
-import { createProviderOAuthSignIn } from "./models/providerOAuthSignIn";
+import { usualLocalAddress } from "./models/localServerConnect";
+import { createProviderOAuthSignIn, type SignInRun } from "./models/providerOAuthSignIn";
 import { createCustomProviderActions } from "./models/customProviderActions";
 
 /** Debounce before an edit auto-triggers the verify+persist connection. */
@@ -213,6 +217,7 @@ export function ModelsSection({
   const [registryLoaded, setRegistryLoaded] = React.useState(false);
   // OAuth device-code scratch state for the in-progress sign-in.
   const [oauth, setOAuth] = React.useState<OAuthState>({ busy: false });
+  const signInRun = React.useRef<SignInRun | null>(null);
 
   // ── Custom-provider editor state ──────────────────────────────────────────
   const [creating, setCreating] = React.useState(false);
@@ -243,6 +248,7 @@ export function ModelsSection({
   // A dirty custom draft is blocking the way back to home.
   const [leaveConfirmOpen, setLeaveConfirmOpen] = React.useState(false);
   const sharedConn = useSharedProvidersConnection();
+  const canAddShared = sharedConn !== null;
   const startAddingShared = React.useContext(ModelSharingContext)?.adding?.start;
   const [addedNotice, setAddedNotice] = React.useState<string | null>(null);
   const [nameError, setNameError] = React.useState<string | null>(null);
@@ -251,7 +257,7 @@ export function ModelsSection({
   // the latest `save` closure so the debounce effect — declared before the
   // early `!bridge` return — can call it without listing it as a dependency.
   const savingRef = React.useRef(false);
-  const saveRef = React.useRef<() => void | Promise<void>>(() => {});
+  const saveRef = React.useRef<(typed?: NexusProviderConfig) => void | Promise<void>>(() => {});
 
   // The trust value this page last WROTE for the selected provider, and its id.
   // Snapshots arrive unordered, so this pins the trust field of every snapshot for
@@ -356,13 +362,7 @@ export function ModelsSection({
     });
   }, [bridge, reload, pinEnforcedTrust, providersReadGate]);
 
-  /**
-   * Built-in providers shown in the first dropdown group. The two `custom-*`
-   * backend ids never appear here: with the custom-provider feature they are
-   * EXECUTION SLOTS (see `config/customProviderRegistry.ts`), not user-facing
-   * providers — "+ Add custom provider…" replaced the old "Custom endpoint"
-   * row.
-   */
+  /** The providers the page lists or offers. The `custom-*` backend ids are execution slots and never appear. */
   const builtInProviders = React.useMemo(
     () =>
       providers.filter((p) => !isCustomBackendId(p.id) && !customIds.has(p.id) && !isManagedProvider(p)),
@@ -460,20 +460,10 @@ export function ModelsSection({
     () => builtInProviders.filter((p) => !isProviderAdded(p)),
     [builtInProviders, isProviderAdded],
   );
-  // Gateways (OpenRouter, Vercel AI Gateway — one key, many vendors' models)
-  // get their own section of the add menu, apart from the single-vendor ones.
-  const addableVendors = React.useMemo(
-    () => addableBuiltIns.filter((p) => !p.mod && !isRuntimeOnlyProvider(p.id)),
-    [addableBuiltIns],
-  );
-  // Providers plugins add (drawn from the catalog row alone).
-  const addablePlugins = React.useMemo(
-    () => addableBuiltIns.filter((p) => p.mod?.state === "ready"),
-    [addableBuiltIns],
-  );
-  const addableGateways = React.useMemo(
-    () => addableBuiltIns.filter((p) => !p.mod && isRuntimeOnlyProvider(p.id)),
-    [addableBuiltIns],
+  // A plugin's provider is offered once its plugin is there.
+  const addGroups = React.useMemo(
+    () => groupProviders(addableBuiltIns.filter((p) => !p.mod || p.mod.state === "ready"), registry),
+    [addableBuiltIns, registry],
   );
 
   // Seed the editor from the selected provider's stored config — except while the
@@ -525,6 +515,7 @@ export function ModelsSection({
   React.useEffect(() => {
     setVerifyError(null);
     setOAuth({ busy: false });
+    if (signInRun.current) signInRun.current.isShown = false;
     setKeyStoredFor(null);
   }, [selectedId]);
 
@@ -537,6 +528,36 @@ export function ModelsSection({
     );
     return () => window.clearTimeout(timer);
   }, [addedNotice]);
+
+  // A provider on this computer needs nothing typed: opening the form of one not set up yet asks it at once.
+  const askedLocal = React.useRef("");
+  const tried = React.useRef(new Set<string>());
+  React.useEffect(() => {
+    if (view !== "edit") askedLocal.current = "";
+    if (view !== "edit" || !bridge || !configsLoaded || registry[selectedId]?.type !== "local") return;
+    if (askedLocal.current === selectedId) return;
+    // One that is set up is not asked, also not after a reset: that would undo it.
+    if (isBuiltInProviderAdded(configs[selectedId], registry[selectedId])) {
+      askedLocal.current = selectedId;
+      return;
+    }
+    let timer: number | undefined;
+    const stored = configs[selectedId] ?? {};
+    const ask = () => {
+      if (savingRef.current) {
+        timer = window.setTimeout(askLater, AUTO_CONNECT_DEBOUNCE_MS);
+        return;
+      }
+      askedLocal.current = selectedId;
+      void saveRef.current(stored);
+    };
+    // An address typed in the meantime is asked instead, as any edit is.
+    const askLater = () => {
+      if ((formRef.current.baseUrl ?? "") === (stored.baseUrl ?? "")) ask();
+    };
+    ask();
+    return () => window.clearTimeout(timer);
+  }, [view, bridge, configsLoaded, configs, registry, selectedId]);
 
   // Auto-connect: once the form settles on a state worth verifying, debounce and run
   // the verify+persist `save` flow. Custom providers save explicitly instead.
@@ -558,9 +579,12 @@ export function ModelsSection({
     ) {
       return;
     }
-    const timer = window.setTimeout(() => {
-      void saveRef.current();
-    }, AUTO_CONNECT_DEBOUNCE_MS);
+    // An edit made while a check runs waits for that check to end.
+    const run = () => {
+      if (savingRef.current) timer = window.setTimeout(run, AUTO_CONNECT_DEBOUNCE_MS);
+      else void saveRef.current();
+    };
+    let timer = window.setTimeout(run, AUTO_CONNECT_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [bridge, selectedId, form, configs, registry, isCustomSelection]);
 
@@ -633,14 +657,17 @@ export function ModelsSection({
 
   const [addMenuOpen, setAddMenuOpen] = React.useState(false);
   const [highlightAddMenu, setHighlightAddMenu] = React.useState(false);
+  // The way a session's button asked for, while the menu it opened is open.
+  const [askedWay, setAskedWay] = React.useState<ConnectWay | null>(null);
+  const { request: connectRequest } = useConnectModel();
   const guidedEmptyProviders = React.useRef(false);
   React.useEffect(() => {
-    if (!configsLoaded || !registryLoaded || !catalog || view !== "home" || openProviderRequest || landingRequest) return;
+    if (!configsLoaded || !registryLoaded || !catalog || view !== "home" || openProviderRequest || landingRequest || connectRequest) return;
     if (guidedEmptyProviders.current || addedRows.length > 0 || catalog.providers.some(isPickableProvider)) return;
     guidedEmptyProviders.current = true;
     setHighlightAddMenu(true);
     setAddMenuOpen(true);
-  }, [configsLoaded, registryLoaded, catalog, view, openProviderRequest, landingRequest, addedRows.length]);
+  }, [configsLoaded, registryLoaded, catalog, view, openProviderRequest, landingRequest, connectRequest, addedRows.length]);
 
   // A half-filled provider form — a built-in's key / URL, or a custom
   // provider's draft — lives only in this page: hold the background
@@ -670,6 +697,15 @@ export function ModelsSection({
     landingActions,
     editorHasUnsavedEdits,
   );
+
+  const connectActions = React.useRef<ConnectLandingActions | null>(null);
+  useConnectLanding(
+    Boolean(bridge && configsLoaded && registryLoaded && catalog),
+    builtInProviders,
+    connectActions,
+  );
+  const [modCheck, setModCheck] = React.useState<{ busy: boolean; failure: string | null }>({ busy: false, failure: null });
+  useConnectReport(selectedId, saving || oauth.busy || modCheck.busy, verifyError ?? modCheck.failure);
 
   if (!bridge) {
     return (
@@ -772,11 +808,19 @@ export function ModelsSection({
     selectedProvider?.models.length ??
     0;
 
+  const usualAddress = info?.type === "local" ? usualLocalAddress(selectedId, info.baseUrl) : undefined;
+  const localBaseUrl = usualAddress === undefined ? undefined : providerBaseUrlPlaceholder(form.baseUrl, usualAddress);
+  const isInUse = (provider: BrowserLlmProvider) =>
+    provider.id === activeProviderId && provider.id !== selectedId && provider.enabled && provider.models.some((model) => model.enabled) &&
+    // A key that no check has proven leaves its provider enabled.
+    (!!provider.mod || !registry[provider.id] || isBuiltInProviderConnected(configs[provider.id], registry[provider.id]));
   const STATUS_PRESENTATION = providerStatusPresentation({
     t,
     modelCount,
     selectedId,
     verifyError,
+    isSigningIn: oauth.busy,
+    localBaseUrl,
   });
   const present = STATUS_PRESENTATION[status];
 
@@ -796,10 +840,17 @@ export function ModelsSection({
     setResetOpen,
     reload,
     loadRegistry,
+    tried,
+    local: usualAddress === undefined ? undefined : {
+      usualAddress,
+      isShown: () => seededProviderId.current === selectedId,
+      hasOtherDefault: providers.some(isInUse),
+    },
   });
   // Keep the debounce effect (declared before the early return) pointed at the
   // latest `save` closure.
   saveRef.current = save;
+  const checkAgain = localBaseUrl ? () => void save() : undefined;
 
   /**
    * "Official connection", showing the RESOLVED trust value. Unticked = a relay or
@@ -824,7 +875,7 @@ export function ModelsSection({
     </label>
   ) : null;
 
-  const signIn = createProviderOAuthSignIn({
+  const { signIn, cancelSignIn } = createProviderOAuthSignIn({
     selectedId,
     selectedProvider,
     transport,
@@ -832,6 +883,7 @@ export function ModelsSection({
     locale,
     setVerifyError,
     setOAuth,
+    run: signInRun,
     setAddedNotice,
     loadRegistry,
     reload,
@@ -952,6 +1004,20 @@ export function ModelsSection({
     custom: () => beginCreate("blank"),
     home: goHome,
   };
+  connectActions.current = {
+    edit: (id) => {
+      guidedEmptyProviders.current = true;
+      openEditor(id);
+    },
+    menu: (way) => {
+      guidedEmptyProviders.current = true;
+      goHome();
+      // All of that way are added: the list has the one to set up again.
+      if (way && way !== "more" && addGroups[way].length === 0 && addedRows.length > 0) return;
+      setAskedWay(way);
+      setAddMenuOpen(true);
+    },
+  };
 
   const cancelCreate = goHome;
 
@@ -1022,8 +1088,9 @@ export function ModelsSection({
     renderAddProviderMenu(
       {
         addFromMenu, addMenuOpen, setAddMenuOpen, setHighlightAddMenu, t,
-        highlightAddMenu, addableVendors, addableGateways, addablePlugins,
-        locale, canAddShared: sharedConn !== null
+        highlightAddMenu,
+        groups: addGroups,
+        locale, canAddShared, askedWay, setAskedWay,
       },
     );
 
@@ -1118,6 +1185,7 @@ export function ModelsSection({
       onChanged={reload}
       peers={routerPeers}
       onConnectProvider={connectAnotherProvider}
+      onCheck={setModCheck}
     />
   );
 
@@ -1142,7 +1210,7 @@ export function ModelsSection({
     renderBuiltInProviderEditor(
       {
         selectedProvider, renderModEditor, isOAuth, oauthConnected, t, info,
-        oauth, signIn, supportsBaseUrl, form, onBaseUrlChange, selectedId,
+        oauth, signIn, cancelSignIn, checkAgain, supportsBaseUrl, form, onBaseUrlChange, selectedId,
         officialConnectionCheckbox, supportsApiKey, keyRowState,
         setKeyStoredFor, setForm, hasStoredKey, secretFields, saved,
         saveSecret, providerNote, bridge, status, reload, present,

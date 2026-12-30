@@ -17,11 +17,11 @@ export type ComposerSendGateDecision =
   | { kind: 'wrong-session' }
   /** Halted on a permission / plan approval; a message can't unblock it. */
   | { kind: 'awaiting-confirm' }
-  /** A code session must bind a real project folder before it can send. */
+  /** The session must be bound to a project folder before it can send. */
   | { kind: 'needs-project-folder' }
   /** The pinned model is gone but the catalog still has a usable default. */
   | { kind: 'adopt-default'; selection: BrowserLlmSelection }
-  /** No usable provider at all — the set-up-a-provider dialog. */
+  /** No usable provider at all: the first step of the session's setup. */
   | { kind: 'provider-missing' }
   /** The model catalog has not loaded yet; see `isComposerSendDecidable`. */
   | { kind: 'awaiting-catalog' }
@@ -57,24 +57,16 @@ export function holdsOwnTurn(queue: AgentRuntimeWorkerSnapshot['approvalQueue'])
   return queue?.some(entry => entry.origin === undefined) ?? false
 }
 
-/**
- * Pure send gate. `wrong-session` guards against validating THIS thread's snapshot while
- * the shell's submit callbacks target the ACTIVE session's client.
- */
-export function resolveComposerSendGate(params: {
-  snapshot: AgentRuntimeWorkerSnapshot | null | undefined
-  activeSessionId?: string
-  canAdoptDefault: boolean
-}): ComposerSendGateDecision {
-  const { snapshot, activeSessionId, canAdoptDefault } = params
-  if (!snapshot) return { kind: 'not-ready' }
-  if (activeSessionId != null && snapshot.sessionId !== activeSessionId) {
-    return { kind: 'wrong-session' }
-  }
-  if (holdsOwnTurn(snapshot.approvalQueue)) {
-    return { kind: 'awaiting-confirm' }
-  }
-  if (snapshot.needsProjectFolder) return { kind: 'needs-project-folder' }
+/** Whether a session has a model to send to; `provider-missing` when nothing usable is connected. */
+export type ModelStanding = Extract<
+  ComposerSendGateDecision,
+  { kind: 'send' | 'awaiting-catalog' | 'adopt-default' | 'provider-missing' }
+>
+
+export function modelStanding(
+  snapshot: Pick<AgentRuntimeWorkerSnapshot, 'modelCatalog' | 'modelCatalogLoadEnded' | 'currentSelection'>,
+  canAdoptDefault: boolean,
+): ModelStanding {
   // A loaded catalog lists every registered provider, so `null` means it has
   // not arrived yet: no grounds yet to say a provider is missing. A load that
   // ended without one leaves the answer to the runtime.
@@ -90,20 +82,31 @@ export function resolveComposerSendGate(params: {
     return { kind: 'send' }
   }
   const catalog = createConfiguredModelCatalog(snapshot.modelCatalog)
-  if (!isSelectionEnabled(catalog, snapshot.currentSelection)) {
-    // `createConfiguredModelCatalog` only keeps `defaultSelection` when it
-    // resolves to an ENABLED provider+model, so its presence distinguishes
-    // "this session's pinned model went away but providers are fine" (adopt
-    // the default + pop the picker so the user can change it) from "no usable
-    // provider at all" (the set-up-a-provider dialog). Without the split, a
-    // stale pinned model re-opened the provider dialog on every send even
-    // after settings were configured — an endless loop, because opening
-    // settings can never fix a stale per-session pin.
-    const fallback = catalog?.defaultSelection
-    if (fallback && canAdoptDefault) {
-      return { kind: 'adopt-default', selection: fallback }
-    }
-    return { kind: 'provider-missing' }
+  if (isSelectionEnabled(catalog, selected)) return { kind: 'send' }
+  // The configured catalog keeps a `defaultSelection` only when it is usable, so
+  // its presence tells a model that went away from nothing being connected.
+  const fallback = catalog?.defaultSelection
+  return fallback && canAdoptDefault ? { kind: 'adopt-default', selection: fallback } : { kind: 'provider-missing' }
+}
+
+/**
+ * Pure send gate: first a model, then the folder. `wrong-session` guards against validating THIS thread's snapshot while
+ * the shell's submit callbacks target the ACTIVE session's client.
+ */
+export function resolveComposerSendGate(params: {
+  snapshot: AgentRuntimeWorkerSnapshot | null | undefined
+  activeSessionId?: string
+  canAdoptDefault: boolean
+}): ComposerSendGateDecision {
+  const { snapshot, activeSessionId, canAdoptDefault } = params
+  if (!snapshot) return { kind: 'not-ready' }
+  if (activeSessionId != null && snapshot.sessionId !== activeSessionId) {
+    return { kind: 'wrong-session' }
   }
-  return { kind: 'send' }
+  if (holdsOwnTurn(snapshot.approvalQueue)) {
+    return { kind: 'awaiting-confirm' }
+  }
+  const model = modelStanding(snapshot, canAdoptDefault)
+  if (model.kind === 'awaiting-catalog' || model.kind === 'provider-missing') return model
+  return snapshot.needsProjectFolder ? { kind: 'needs-project-folder' } : model
 }

@@ -143,7 +143,7 @@ export async function resolveResumeProjectRoot(
         return { ...payload, projectRoot: summary.projectRoot }
       }
     } catch {
-      // best-effort; a code session falls back to the forced folder picker.
+      // best-effort; a code session falls back to asking for a folder.
     }
   }
   return payload

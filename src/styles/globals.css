@@ -103,6 +103,10 @@
   --color-success-emphasis: var(--success-emphasis);
   --color-warning: var(--warning);
   --color-warning-emphasis: var(--warning-emphasis);
+  --color-setup: var(--setup);
+  --color-setup-note: var(--setup-note);
+  --color-setup-hot: var(--setup-hot);
+  --color-setup-hot-text: var(--setup-hot-text);
   --color-info: var(--info);
   --color-info-emphasis: var(--info-emphasis);
   --color-diff-added: var(--diff-added);
@@ -326,6 +330,12 @@
   --warning-emphasis: oklch(0.414 0.112 45.904);
   --info: oklch(0.5 0.134 242.749);
   --info-emphasis: oklch(0.391 0.09 240.876);
+  /* What a new session still needs (F-17): the card, a plain line, and the
+   * step or line that asks for something now. */
+  --setup: color-mix(in srgb, var(--card) 96.5%, #2f6fe0);
+  --setup-note: color-mix(in srgb, var(--card) 92.5%, #2f6fe0);
+  --setup-hot: color-mix(in srgb, var(--background) 89%, #ff9a00);
+  --setup-hot-text: #8a4a00;
   --diff-added: oklch(0.527 0.154 150.069);
   --diff-removed: oklch(0.505 0.213 27.518);
   --diff-added-bg: oklch(0.723 0.219 149.579);
@@ -402,6 +412,10 @@
   --warning-emphasis: oklch(0.962 0.059 95.617);
   --info: oklch(0.746 0.16 232.661);
   --info-emphasis: oklch(0.951 0.026 236.824);
+  --setup: var(--card);
+  --setup-note: var(--muted);
+  --setup-hot: color-mix(in srgb, var(--background) 88%, #ff9a00);
+  --setup-hot-text: #f0b354;
   --diff-added: oklch(0.792 0.209 151.711);
   --diff-removed: oklch(0.704 0.191 22.216);
   --diff-added-bg: oklch(0.723 0.219 149.579);
@@ -790,6 +804,23 @@
   .nexus-provider-guidance[data-state="open"] {
     animation: none;
     box-shadow: 0 0 0 2px var(--primary);
+  }
+}
+
+/* The setup step a send was refused for (F-17): it pulses twice. */
+@keyframes nexus-setup-hot {
+  50% {
+    box-shadow: 0 0 0 3px var(--setup-hot-text);
+  }
+}
+
+.nexus-setup-hot {
+  animation: nexus-setup-hot 1s ease-in-out 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nexus-setup-hot {
+    animation: none;
   }
 }
 

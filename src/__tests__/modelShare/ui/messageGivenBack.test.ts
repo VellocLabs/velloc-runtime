@@ -22,7 +22,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-function open() {
+function open(needsFolder?: { confirmSend: () => Promise<boolean>; onStepMissing: (step: string) => void }) {
   const { result } = renderHook(() => {
     const { giveBackMessage } = useInjectRestoreFiles({
       state: { injectRestore: undefined } as never, runtime: runtime as never, onRemoveInjectMessage: undefined,
@@ -36,15 +36,17 @@ function open() {
       interceptComposerText: undefined,
       onSendInForkedSession: undefined,
       onAdoptDefaultSelection: undefined,
-      snapshotRef: { current: null },
+      snapshotRef: {
+        current: needsFolder ? ({ sessionId: 's1', needsProjectFolder: true, messageCount: 0, modelCatalogLoadEnded: true } as never) : null,
+      },
       runtimeBusyRef: { current: false },
       lockToBottomRef: { current: false },
       nextDeliveryRef: { current: undefined },
       findViewport: () => null,
-      setProviderPrompt: vi.fn(),
       setRestoreComposerText: vi.fn(),
       confirmSend: () => new Promise<boolean>(resolve => refuse.push(() => resolve(false))),
       giveBack: giveBackMessage,
+      ...needsFolder,
     })
   })
   return (said: string, attachments: unknown[] = []) => {
@@ -86,6 +88,18 @@ describe('a message the person takes back at the notice', () => {
     await goBack(0)
     expect(text).toBe('  typed since')
     expect(addAttachment).toHaveBeenCalledTimes(1)
+  })
+
+  it('comes back whole, unasked, when the session still needs a folder', async () => {
+    const needsFolder = { confirmSend: vi.fn(async () => true), onStepMissing: vi.fn() }
+    const send = open(needsFolder)
+    const file = new File(['x'], 'shot.png')
+    await act(async () => send('fix the tests', [{ id: 'a1', file }]))
+    expect(text).toBe('fix the tests')
+    expect(addAttachment).toHaveBeenCalledWith(file)
+    expect(needsFolder.onStepMissing.mock.calls).toEqual([['folder']])
+    expect(needsFolder.confirmSend).not.toHaveBeenCalled()
+    expect(submitComposerMessage).not.toHaveBeenCalled()
   })
 
   it('stands alone in an empty composer, also the second time', async () => {

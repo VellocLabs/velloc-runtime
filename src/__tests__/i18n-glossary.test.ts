@@ -200,6 +200,8 @@ const RULES: Rule[] = [
       ja: /メモリ/,
       ko: /메모리/,
     },
+    // A computer's memory, not the agent's.
+    exempt: ['sharedInvite.privacyKept'],
   },
   {
     // The Settings → Memory switch. Renamed from "memory recall" — that read

@@ -62,7 +62,7 @@ function DesktopFolderDialog({ kind, onClose }: { kind: FolderNoticeKind; onClos
     <Dialog open onOpenChange={open => !open && onClose()}>
       <DialogContent
         data-testid="desktop-folder-notice"
-        // The dialog below listens on `window` and would discard its session on the same press.
+        // A folder dialog below listens on `window` and would close on the same press.
         onEscapeKeyDown={event => event.stopPropagation()}
       >
         <DialogTitle className="pe-6">{t('projectFolder.onDesktop.title')}</DialogTitle>

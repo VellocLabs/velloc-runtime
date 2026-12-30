@@ -27,21 +27,9 @@ export function TrustParagraphs({ name }: { name: string }) {
   )
 }
 
-/** The one line for a sharer who asks for nothing but the system. */
-function SystemNote({ name }: { name: string }) {
-  const t = useT()
-  const system = thisComputer()
-  if (!system) return null
-  return (
-    <p className="text-muted-foreground text-xs" data-testid="shared-system-note">
-      {t('settings.models.shared.systemSent', { name, system: systemText(system) })}
-    </p>
-  )
-}
-
 /**
- * What the sharer asks for beside the person's name. Where that takes their
- * agreement it is a tick of its own, never set beforehand.
+ * What the sharer asks for beside the person's name, where that takes their
+ * agreement: a tick of its own, never set beforehand.
  */
 export function AskedInfo({ name, asks, cannotTell, agreed, disabled, onAgree }: {
   name: string
@@ -59,7 +47,7 @@ export function AskedInfo({ name, asks, cannotTell, agreed, disabled, onAgree }:
       </p>
     )
   }
-  if (!needsAgreement(asks)) return asks.length > 0 ? <SystemNote name={name} /> : null
+  if (!needsAgreement(asks)) return null
   const system = thisComputer()
   const hints: Record<ShareAsk, string | null> = {
     system: system && systemText(system),

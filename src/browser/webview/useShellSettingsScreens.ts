@@ -11,6 +11,7 @@ import {
   createShellHandleOpenProviderSettings,
   createShellHandleDragRegionsChange,
 } from './shellSettingsActions'
+import { endConnect } from './connectModel'
 import { cliOfTemplateType } from '../../prompting/templateCatalog'
 import { sessionDisplayTitle } from './SessionRows'
 import { useThemeAcrossSwitch, useShellTheme } from './shellTheme'
@@ -67,6 +68,10 @@ export function useShellSettingsScreens({
     () => createShellHandleOpenNexusSettings(setProviderSettingsRequest, setPluginSettingsRequest, setMcpSettingsRequest, setSettingsSection),
     [],
   )
+  // Whichever way Settings was left, nobody waits there for a model any more.
+  useEffect(() => {
+    if (settingsSection === null) endConnect()
+  }, [settingsSection])
   // Settings and Customize never show together: opening Settings (also
   // from a Customize row) closes Customize.
   useEffect(() => {
@@ -129,8 +134,8 @@ export function useShellSettingsScreens({
     [customizeShown, handleOpenCustomize],
   )
   // Every way out of Settings arms the adopt-default pass (see the effect by
-  // handleAdoptDefaultSelection): a session that came from the provider-missing
-  // flow must take the now-available default, or every send re-opens the dialog.
+  // handleAdoptDefaultSelection): a session that had no usable model must take
+  // the now-available default.
   const adoptDefaultAfterSettingsRef = useRef(false)
   const closeSettings = useMemo(
     () =>

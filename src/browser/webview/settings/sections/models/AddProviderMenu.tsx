@@ -1,22 +1,17 @@
-import * as React from "react";
 import { PlusIcon } from "lucide-react";
 
-import { ProviderIcon } from "../../../ProviderIcon";
 import {
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectRoot,
-  SelectSeparator,
   SelectTrigger,
 } from "@/components/ui/select";
 
-import type { BrowserLlmProvider } from "../../../../bridge/protocol/nexus_llm";
-import { modProviderName } from "../ModProviderEditor";
-import { isRouterMod } from "../../modRouterView";
+import { AddProviderGroups } from "./AddProviderGroups";
+import type { GroupedProviders } from "./providerGroups";
 import { OPENCODE_ZEN_ENABLED } from "../../../../../config/opencodeZen";
 import type { Dispatch, SetStateAction } from "react";
+import type { ConnectWay } from "../../../connectModel";
 import type { Locale, TranslateFn } from "../../../i18n/translate";
 
 /**
@@ -43,24 +38,26 @@ export type AddProviderMenuContext = {
   setHighlightAddMenu: Dispatch<SetStateAction<boolean>>;
   t: TranslateFn;
   highlightAddMenu: boolean;
-  addableVendors: BrowserLlmProvider[];
-  addableGateways: BrowserLlmProvider[];
-  addablePlugins: BrowserLlmProvider[];
+  /** The providers not yet added, by the way they connect. */
+  groups: GroupedProviders;
   locale: Locale;
   /** Whether models other people share can be added here. */
   canAddShared: boolean;
+  /** The way a session's button asked for, while the menu it opened is open. */
+  askedWay: ConnectWay | null;
+  setAskedWay: Dispatch<SetStateAction<ConnectWay | null>>;
 };
 
 /**
  * "Add provider" — an add
- * menu: only the built-ins not yet added, then the two create actions,
+ * menu: only the providers not yet added, then the entries that name none,
  * which are always offered. Controlled at `""` so it never holds a
  * selection; a pick opens that provider's editor.
  */
 export function renderAddProviderMenu(
   {
     addFromMenu, addMenuOpen, setAddMenuOpen, setHighlightAddMenu, t,
-    highlightAddMenu, addableVendors, addableGateways, addablePlugins, locale, canAddShared
+    highlightAddMenu, groups, locale, canAddShared, askedWay, setAskedWay
   }: AddProviderMenuContext,
 ) {
   return (
@@ -70,7 +67,9 @@ export function renderAddProviderMenu(
       open={addMenuOpen}
       onOpenChange={(open) => {
         setAddMenuOpen(open);
-        if (!open) setHighlightAddMenu(false);
+        if (open) return;
+        setHighlightAddMenu(false);
+        setAskedWay(null);
       }}
     >
       <SelectTrigger
@@ -88,66 +87,30 @@ export function renderAddProviderMenu(
         data-testid="models-add-provider-menu"
         className={highlightAddMenu ? "nexus-provider-guidance" : undefined}
       >
-        {(
-          [
-            { key: "vendors", label: "settings.models.builtInProviders", list: addableVendors },
-            { key: "gateways", label: "settings.models.gatewayProviders", list: addableGateways },
-            { key: "plugins", label: "settings.models.mod.pluginProviders", list: addablePlugins },
-          ] as const
-        ).map(({ key, label, list }) =>
-          list.length > 0 ? (
-            <React.Fragment key={key}>
-              <SelectGroup data-testid={`models-add-group-${key}`}>
-                <SelectLabel className="px-2 py-1.5 text-muted-foreground text-xs">
-                  {t(label)}
-                </SelectLabel>
-                {list.map((p) => (
-                  <SelectItem
-                    key={p.id}
-                    value={p.id}
-                    data-testid={`models-provider-select-option-${p.id}`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <ProviderIcon svg={p.iconSvg} />
-                      {p.mod ? modProviderName(p, locale) : p.label}
-                      {isRouterMod(p.mod) ? (
-                        <span
-                          className="text-muted-foreground text-xs"
-                          data-testid={`models-provider-router-mark-${p.id}`}
-                        >
-                          {t("settings.models.mod.kindRouter")}
-                        </span>
-                      ) : null}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-              <SelectSeparator className="my-1 h-px bg-border" />
-            </React.Fragment>
-          ) : null,
-        )}
-        <SelectItem
-          value={ADD_CUSTOM_PROVIDER_VALUE}
-          data-testid="models-add-custom-provider"
-        >
-          {t("settings.models.addCustomProvider")}
-        </SelectItem>
-        {canAddShared ? (
+        <AddProviderGroups groups={groups} asked={askedWay} locale={locale} t={t}>
           <SelectItem
-            value={USE_SHARED_MODEL_VALUE}
-            data-testid="models-add-shared"
+            value={ADD_CUSTOM_PROVIDER_VALUE}
+            data-testid="models-add-custom-provider"
           >
-            {t("settings.models.shared.addMenu")}
+            {t("settings.models.addCustomProvider")}
           </SelectItem>
-        ) : null}
-        {OPENCODE_ZEN_ENABLED ? (
-          <SelectItem
-            value={ADD_OPENCODE_ZEN_VALUE}
-            data-testid="models-add-opencode-zen"
-          >
-            {t("settings.models.addOpencodeZen")}
-          </SelectItem>
-        ) : null}
+          {canAddShared ? (
+            <SelectItem
+              value={USE_SHARED_MODEL_VALUE}
+              data-testid="models-add-shared"
+            >
+              {t("settings.models.shared.addMenu")}
+            </SelectItem>
+          ) : null}
+          {OPENCODE_ZEN_ENABLED ? (
+            <SelectItem
+              value={ADD_OPENCODE_ZEN_VALUE}
+              data-testid="models-add-opencode-zen"
+            >
+              {t("settings.models.addOpencodeZen")}
+            </SelectItem>
+          ) : null}
+        </AddProviderGroups>
       </SelectContent>
     </SelectRoot>
   );

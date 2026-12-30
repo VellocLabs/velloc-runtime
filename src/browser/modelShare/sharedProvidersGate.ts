@@ -2,12 +2,10 @@
  * Contract: whether the consumer's half of model sharing runs (F-47), and its
  * protocol surface: the `sharedProviders.*` actions and the topics
  * `sharedProviders/state` and `sharedProviders/invite`. An opened invite link
- * is said to wait on every channel, and handing it over loads nothing. The half is loaded on the beta channel, once
- * the settings hold a shared provider or a person opens an invite; its code is
- * not part of the runtime's start. Off beta nothing of it is loaded and no
- * shared provider is listed; what is stored stays.
+ * is said to wait, and handing it over loads nothing. The half is loaded, on every
+ * channel, once the settings hold a shared provider or a person opens an invite;
+ * its code is not part of the runtime's start.
  */
-import { currentUiChannel } from '../../branding/updateChannels'
 import { isSharedProviderId } from '../../config/sharedProviderId'
 import {
   onRuntimeProviderConfigsChanged,
@@ -101,9 +99,7 @@ export function createSharedProvidersGate(
   }
 
   const obtain = (): Promise<SharedProvidersHalf> => {
-    if (disposed || currentUiChannel() !== 'beta') {
-      return Promise.reject(wireError('conflict', 'shared models are only available on the beta channel'))
-    }
+    if (disposed) return Promise.reject(wireError('conflict', 'the runtime is stopping'))
     starting ??= deps.start(publish).then(
       started => {
         if (disposed) {
@@ -126,7 +122,7 @@ export function createSharedProvidersGate(
   const hasEntry = (): boolean => Object.values(runtimeProviderConfigs()).some(config => config.source === 'shared')
 
   const boot = async (): Promise<void> => {
-    if (disposed || starting || currentUiChannel() !== 'beta' || !hasEntry()) return
+    if (disposed || starting || !hasEntry()) return
     await obtain().catch(error => log(`[sharedProviders] did not start: ${String(error)}`))
   }
 

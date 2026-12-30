@@ -51,14 +51,12 @@ describe('when the consumer\u2019s half runs', () => {
     expect(start).toHaveBeenCalledTimes(1)
   })
 
-  it('is never off beta', async () => {
+  it('is so on stable too', async () => {
     __setUiChannelForTest('stable')
-    const { hub, start, gate } = rig()
+    const { start, gate } = rig()
     setRuntimeProviderConfigs({ [ID]: { source: 'shared', displayName: 'Sam' } })
     await gate.boot()
-    await hub.client.hello()
-    expect(await hub.client.request('sharedProviders.add', { text: 'x' })).toMatchObject({ ok: false, error: { code: 'conflict' } })
-    expect(start).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1))
   })
 
   it('is on the first invite too, and again after a start that failed', async () => {

@@ -3,6 +3,7 @@ import {
   BoxIcon,
   CircleCheckIcon,
   GlobeIcon,
+  ListChecksIcon,
   MonitorIcon,
   PowerIcon,
   RadioTowerIcon,
@@ -29,6 +30,7 @@ import type { BrowserBridgeTransport } from "../../../bridge/browserBridgeProtoc
 import { NEXUS_INTERFACE_VERSION } from "../../../bridge/browserBridgeProtocol";
 import { useLocale, useT } from "../../i18n";
 import { useCapabilities } from "../../useCan";
+import { useGettingStarted } from "../../gettingStarted";
 import {
   getVersionInfo,
   getWebappUrl,
@@ -167,6 +169,35 @@ function ChannelOption({
   );
 }
 
+/** Brings back what a new person sees under the first message box (F-17). */
+function GettingStartedRow({ usedSessions }: { usedSessions: number }) {
+  const t = useT();
+  const { values, showAgain } = useGettingStarted();
+  const [outcome, setOutcome] = React.useState<"done" | "failed" | null>(null);
+  if (values === null) return null;
+  return (
+    <div className="flex items-center justify-between gap-4 border-t p-4">
+      <span className="flex min-w-0 items-center gap-3 text-sm">
+        <ListChecksIcon className="size-5 shrink-0 text-muted-foreground" />
+        {t("settings.about.gettingStarted")}
+      </span>
+      <span className="flex items-center gap-3">
+        <span role="status" className="text-muted-foreground text-xs">
+          {outcome === null ? "" : t(outcome === "done" ? "settings.about.gettingStartedDone" : "settings.about.gettingStartedFailed")}
+        </span>
+        <Button
+          size="sm"
+          variant="outline"
+          data-testid="about-getting-started"
+          onClick={() => void showAgain(usedSessions).then(() => setOutcome("done"), () => setOutcome("failed"))}
+        >
+          {t("settings.about.gettingStartedShow")}
+        </Button>
+      </span>
+    </div>
+  );
+}
+
 /**
  * About — the "<product> Runtime" page: Runtime (source URL, applied after a restart
  * via "Restart now"), Update channel (official origins only; an unusable channel is
@@ -175,8 +206,11 @@ function ChannelOption({
  */
 export function AboutSection({
   transport,
+  usedSessions = 0,
 }: {
   transport: BrowserBridgeTransport;
+  /** How many sessions hold messages: suggestions shown again last for the next few. */
+  usedSessions?: number;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -658,6 +692,7 @@ export function AboutSection({
             {version?.chromiumVersion ?? "—"}
           </span>
         </div>
+        <GettingStartedRow usedSessions={usedSessions} />
       </section>
 
       {/* One line: the licensing statement, the copyright, and the notices of

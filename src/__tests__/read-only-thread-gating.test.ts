@@ -40,7 +40,6 @@ const EXEMPT: ReadonlySet<string> = new Set([
   'loadToolCallDetail',
   'loadTurnDiffDetail',
   'loadContextPanel',
-  'loadProviderMissingPrompt',
   'onOpenBackgroundTasks',
   'onOpenBackgroundTasksList',
   'onOpenFileInPanel',
@@ -49,7 +48,6 @@ const EXEMPT: ReadonlySet<string> = new Set([
   // Opens the Terminal pane; the Run that types into a shell is gated inside the thread.
   'onOpenTerminalInPanel',
   'onSwitchThread',
-  'onDeleteThread',
   'onRenameThread',
   'onNewThread',
   'openSettings',

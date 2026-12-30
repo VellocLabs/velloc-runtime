@@ -74,10 +74,12 @@ import {
   SessionPhaseProvider,
 } from './thread-contexts';
 import { CurrentProjectFolderChip } from './project-folder-chip';
-import { ThreadSuggestions } from './thread-welcome';
+import { StartingSuggestions, useStartingSuggestions } from './starting-suggestions';
+import { SessionSetupContext } from '@/browser/webview/sessionSetup';
 import { NewSessionGreeting } from './new-session-greeting';
 import { continueReasonMessageKey } from './composer-logic';
 import { Composer, ComposerContextUsage } from './composer';
+import { SessionSetupCard } from './session-setup-card';
 import { ArchivedSessionNotice } from './archived-session-notice';
 import { UnreadSettingsNotice } from './unread-settings-notice';
 import { AwaitingOwnerApprovalNotice } from './awaiting-owner-approval-notice';
@@ -226,9 +228,17 @@ export const Thread: FC<{
       .__nexusBootMarks = m;
   });
 
-  // Empty (no messages) → render the per-type welcome page in the viewport.
   const isEmpty = useAssistantState((s) => s.thread.isEmpty);
   const newMessages = useNewMessagesMarker(sessionId);
+  const setupView = useContext(SessionSetupContext)?.view;
+  const suggestions = useStartingSuggestions(templateType);
+  // With the setup or the suggestions under it, a new session's composer sits
+  // near the top and the page reads downwards from there; else at mid-view.
+  const offersStart = setupView === "ready" || setupView === "done";
+  const seatsTop = centerComposer && setupView !== undefined && setupView !== "notice"
+    && (setupView !== "ready" || suggestions.length > 0);
+  const seatsTopRef = useRef(seatsTop);
+  seatsTopRef.current = seatsTop;
   // The pill stays until pressed once for this divider.
   const [jumpedDividerId, setJumpedDividerId] = useState<string | null>(null);
   const shownNewMessages = pendingNewMessages(newMessages, jumpedDividerId);
@@ -276,7 +286,7 @@ export const Thread: FC<{
   const scrollWriter = useMemo(() => createConversationScrollWriter(), []);
   const snapViewportProgrammatically = useCallback(
     (viewport: HTMLElement) => {
-      scrollWriter.snapToBottom(viewport);
+      if (!seatsTopRef.current) scrollWriter.snapToBottom(viewport);
     },
     [scrollWriter],
   );
@@ -486,6 +496,11 @@ export const Thread: FC<{
     snapViewportProgrammatically(viewport);
   });
 
+  // After the thread's first snap to the bottom.
+  useEffect(() => {
+    if (seatsTop && viewportRef.current) viewportRef.current.scrollTop = 0;
+  }, [seatsTop, isForeground]);
+
   // Pending AskUserQuestion: snap to the bottom once on the 0 → >0 edge; keep the
   // lock-to-bottom released on every render while any question is pending (level-
   // triggered, since an edge can be missed); re-engage the lock when it returns to 0.
@@ -671,8 +686,6 @@ export const Thread: FC<{
             under the last answer, until the next turn starts. */}
         <ModTurnNote />
 
-        {isEmpty && <ThreadSuggestions templateType={templateType} />}
-
         {/* Room below the last message for its `absolute top-full` action bar, so it
             does not overlap the composer. Static height: the footer is sticky-in-flow. */}
         <div className="aui-scroll-anchor h-8 shrink-0" aria-hidden="true" />
@@ -681,8 +694,9 @@ export const Thread: FC<{
             overlay (action bar, inject remove) must not paint over or take taps
             from its cards and buttons; at equal z the later footer wins. */}
         {/* An empty session seats the composer with its top edge at the middle
-            of the view; the first message returns it to the bottom. */}
-        <ThreadPrimitive.ViewportFooter data-centered={centerComposer ? "true" : undefined} className="aui-thread-viewport-footer sticky bottom-0 mt-auto data-[centered=true]:top-1/2 data-[centered=true]:bottom-auto data-[centered=true]:mt-0 z-10 mx-auto flex w-full max-w-(--thread-max-width) flex-col gap-1.5 overflow-visible rounded-t-(--composer-radius) bg-background pb-4 md:pb-6">
+            of the view, or near its top (`seatsTop`); the first message
+            returns it to the bottom. */}
+        <ThreadPrimitive.ViewportFooter data-centered={centerComposer && !seatsTop ? "true" : undefined} data-seat={seatsTop ? "top" : undefined} className="aui-thread-viewport-footer sticky bottom-0 mt-auto data-[centered=true]:top-1/2 data-[centered=true]:bottom-auto data-[centered=true]:mt-0 data-[seat=top]:relative data-[seat=top]:bottom-auto data-[seat=top]:-mt-2 data-[seat=top]:max-w-[680px] z-10 mx-auto flex w-full max-w-(--thread-max-width) flex-col gap-1.5 overflow-visible rounded-t-(--composer-radius) bg-background pb-4 md:pb-6">
           {/* The toasts' other seat, once one names `position: 'bottom'`:
               against the composer, never over it. */}
           <div
@@ -693,21 +707,23 @@ export const Thread: FC<{
           >
             <ModToasts at="bottom" />
           </div>
-          {centerComposer && <NewSessionGreeting />}
+          {centerComposer && <NewSessionGreeting inFlow={seatsTop} />}
           {/* The mods' cells beside the prompt (F-25 `ui.render` for
               `BesidePrompt`), in the gutter right of this footer. */}
           <ModBesidePrompt isWorking={sessionPhase.kind !== "idle"} />
-          <ThreadLockToBottom
-            sessionId={sessionId}
-            lockToBottomRef={lockToBottomRef}
-            viewportRef={viewportRef}
-            lockToBottomEnabled={lockToBottomEnabled}
-            onLockToBottom={() => setLockToBottomEnabled(true)}
-            canCollapseAll={!isEmpty}
-            onCollapseAll={handleCollapseAll}
-            newMessages={shownNewMessages}
-            onNewMessagesJumped={setJumpedDividerId}
-          />
+          {!seatsTop && (
+            <ThreadLockToBottom
+              sessionId={sessionId}
+              lockToBottomRef={lockToBottomRef}
+              viewportRef={viewportRef}
+              lockToBottomEnabled={lockToBottomEnabled}
+              onLockToBottom={() => setLockToBottomEnabled(true)}
+              canCollapseAll={!isEmpty}
+              onCollapseAll={handleCollapseAll}
+              newMessages={shownNewMessages}
+              onNewMessagesJumped={setJumpedDividerId}
+            />
+          )}
           {/* The session's saved "next message" (a submit made while the agent
               was busy). Right-aligned, sized to its text (capped at 40% of the
               footer width), on the TOP row of the composer footer. × clears it
@@ -765,6 +781,8 @@ export const Thread: FC<{
               <ComposerContextUsage isForeground={isForeground !== false} />
             </div>
           </div>
+          <SessionSetupCard isForeground={isForeground !== false} />
+          {centerComposer && offersStart && <StartingSuggestions suggestions={suggestions} />}
         </ThreadPrimitive.ViewportFooter>
       </ThreadPrimitive.Viewport>
       </div>

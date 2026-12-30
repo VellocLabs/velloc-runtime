@@ -1,41 +1,44 @@
 /**
- * Contract: the dialog that adds the models another person shares (F-47). An
- * invite is read and shown here without connecting to anyone; the sharer is
- * contacted, and a place of the invite is used, only once *Add shared models*
- * is pressed.
+ * Contract: the panel in which a person accepts what another person shares
+ * (F-47). An invite is read and shown here without connecting to anyone; the
+ * sharer is contacted, and a place of the invite is used, only once *Accept and
+ * start* is pressed.
  *
- * Security: that takes a tick at the warning, for the invite on screen. The
- * tick is what allows sessions to run tools unasked on this sharer's replies.
- * What the invite asks for beyond the system takes a tick of its own.
+ * Security: that takes a tick at the privacy text, for the invite on screen.
+ * The tick is what allows sessions to run tools unasked on this sharer's
+ * replies. What the invite asks for beyond the system takes a tick of its own.
  */
-import { PencilIcon } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { InfoIcon } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { cn } from '@/lib/utils'
 
 import { needsAgreement, type AddOutcome, type InvitePreview } from '../../modelShare/consumer/sharedProvidersState'
 import { isDisplayText } from '../../modelShare/invite/inviteBody'
+import { shortSystemText, systemText, thisComputer } from '../../modelShare/thisComputer'
 import { SHARE_NAME_MAX } from '../../modelShare/wire'
+import { shownComposer } from '../connectModel'
 import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
 import { DirectSwitch } from '../modelSharing/DirectSwitch'
-import { NameField } from '../modelSharing/fields'
 import { Fold, useNow } from '../modelSharing/parts'
-import { useNameDraft } from '../modelSharing/proposedName'
-import { day, listed } from '../modelSharing/sharingFormat'
+import { usePreferredName } from '../modelSharing/proposedName'
+import { day, listed, money } from '../modelSharing/sharingFormat'
 import type { ModelSharingConnection } from '../modelSharing/useModelSharing'
-import { WideDialogContent } from '../modelSharing/WideDialog'
-import { SettingsNotice } from '../settings/SettingsSubpageLayout'
-import { AllowanceLine, AskedInfo, TrustParagraphs } from './facts'
 import { holdArrivingInvite, sameInvite, type ArrivedInvite } from './arrivingInvite'
+import { AskedInfo } from './facts'
 import { InviteField, useInviteReading } from './InviteField'
-import { inviteProblem, refusalText } from './sharedTexts'
+import { PANEL_FOLD, PrivacyCard } from './PrivacyCard'
+import { inviteProblem, mayWorkLater, refusalText } from './sharedTexts'
 import { askSharedProviders } from './useSharedProviders'
 
-export type Added = Extract<AddOutcome, { ok: true }> & { name: string; sharerName: string; text: string }
+export type Added = Extract<AddOutcome, { ok: true }> & { sharerName: string }
 type Readable = Extract<InvitePreview, { ok: true }>
+/** What came of a press; it is about that text only. `isFinal`: this invite will not work here. */
+type Refused = { text: string; said: string; isFinal: boolean }
 
 /** Longest name a provider can be given here. */
 const PROVIDER_NAME_MAX = 100
@@ -54,7 +57,8 @@ export function AddSharedProvider({
   labelOf: (id: string) => string | undefined
   /** The invite of the link that opened this dialog. */
   arrived?: ArrivedInvite
-  onCancel: () => void
+  /** `isUnused`: the invite could still be accepted later. */
+  onCancel: (isUnused: boolean) => void
   onAdded: (added: Added) => void
 }) {
   const t = useT()
@@ -69,15 +73,17 @@ export function AddSharedProvider({
   }, [arrived, setText])
   const [contacting, setContacting] = useState(false)
   const [direct, setDirect] = useState(true)
-  /** What came of the last press; it is about that text only. */
-  const [refused, setRefused] = useState<{ text: string; said: string } | null>(null)
-  /** The invite the warning was ticked for. */
+  const [lastRefused, setRefused] = useState<Refused | null>(null)
+  const refused = lastRefused?.text === text ? lastRefused : null
+  /** The invite the privacy text was ticked for. */
   const [riskTaken, setRiskTaken] = useState('')
   const accepted = riskTaken !== '' && riskTaken === text
   /** The invite whose sharer may have what it asks for. */
   const [infoFor, setInfoFor] = useState('')
   const infoAgreed = infoFor !== '' && infoFor === text
   const title = useRef<HTMLHeadingElement>(null)
+  const ownBox = useRef<HTMLInputElement>(null)
+  const whyId = useId()
   const names = useNames(preview?.ok ? preview : null, isNameTaken, contacting)
   const mounted = useRef(true)
   useEffect(() => {
@@ -93,21 +99,25 @@ export function AddSharedProvider({
   const nameProblem = !contacting && names.provider.trim() !== '' && isNameTaken(names.provider)
     ? t('settings.models.providerNameExists', { name: names.provider.trim() })
     : null
+  const system = readable?.asks.includes('system') ? thisComputer() : null
   const own = names.own.trim()
   const ownProblem = own === ''
     ? names.ownAsked ? t('settings.models.shared.yourNameRequired') : null
     : isDisplayText(own, SHARE_NAME_MAX) ? null : t('settings.models.shared.yourNameTooLong')
 
   const add = async (): Promise<void> => {
-    if (!readable || contacting || nameProblem || !accepted || !asksMet) return
-    if (!isDisplayText(own, SHARE_NAME_MAX)) return names.askOwn()
+    if (!readable || contacting || nameProblem || !accepted || !asksMet || refused?.isFinal) return
+    if (!isDisplayText(own, SHARE_NAME_MAX)) {
+      names.askOwn()
+      ownBox.current?.focus()
+      return
+    }
     const { sharerName, nameNeeded } = readable
-    const name = names.provider.trim() || names.unnamed
     setContacting(true)
     setRefused(null)
     const outcome = await askSharedProviders<AddOutcome>(conn, 'add', {
       text,
-      displayName: name,
+      displayName: names.provider.trim() || names.unnamed,
       name: own,
       riskAccepted: true,
       infoAgreed,
@@ -115,168 +125,170 @@ export function AddSharedProvider({
     }).catch(() => null)
     if (!mounted.current) return
     setContacting(false)
-    if (outcome?.ok) return onAdded({ ...outcome, name, sharerName, text })
+    if (outcome?.ok) return onAdded({ ...outcome, sharerName })
     setRefused({
       text,
       said: outcome ? refusalText(outcome, { name: sharerName, severalPlaces: nameNeeded }, words) : t('modelSharing.actionFailed'),
+      isFinal: outcome !== null && !mayWorkLater(outcome.refusal),
     })
   }
 
-  const problem = preview && !preview.ok
+  const unreadable = preview && !preview.ok
     ? inviteProblem(preview, preview.providerId === undefined ? undefined : labelOf(preview.providerId), words)
-    : refused?.text === text ? refused.said : null
+    : null
+  const fromLink = arrived !== undefined && sameInvite(arrived.text, text)
+  const linkProblem = refused?.said ?? (fromLink ? (reading.failed ? t('modelSharing.actionFailed') : unreadable) : null)
+  /** Nothing is left to decide: this invite cannot be used. */
+  const isOver = refused?.isFinal === true || (fromLink && unreadable !== null)
   /** Which tick is still to be made: it may be out of view. */
   const missing: MessageKey | null = !readable || readable.cannotTell.length > 0 ? null
-    : !asksMet ? 'settings.models.shared.missingInfo'
-    : accepted ? null : 'settings.models.shared.missingTrust'
-  const fromLink = arrived !== undefined && sameInvite(arrived.text, text)
-  const origin = t(arrived?.fromClipboard ? 'settings.models.shared.linkCopied' : 'settings.models.shared.linkOpened')
+    : !asksMet ? 'sharedInvite.asksNeeded'
+    : accepted ? null : 'sharedInvite.tickNeeded'
+  const origin = t(arrived?.fromClipboard ? 'sharedInvite.fromClipboard' : 'sharedInvite.fromLink')
+  const cancel = () => onCancel(!isOver)
   return (
-    <Dialog open onOpenChange={open => { if (!open && !contacting) onCancel() }}>
-      <WideDialogContent
+    <Dialog open onOpenChange={open => { if (!open && !contacting) cancel() }}>
+      <DialogContent
         data-testid="shared-add-dialog"
         data-takes-invite=""
+        hasCloseButton={false}
+        overlayClassName="bg-black/38"
+        className="block max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-[480px] overflow-y-auto rounded-2xl p-0 text-body"
         onInteractOutside={event => event.preventDefault()}
-        // In the box of the provider's name, Escape leaves the box and not the dialog.
-        onEscapeKeyDown={event => { if (event.target instanceof Element && event.target.closest('[data-name-box]')) event.preventDefault() }}
         onOpenAutoFocus={event => {
           // Nobody pressed anything here yet when a link opened it: Enter is to do nothing.
           if (!arrived) return
           event.preventDefault()
           title.current?.focus()
         }}
-        onSubmit={() => void add()}
-        header={
-          <DialogHeader>
-            <DialogTitle ref={title} tabIndex={-1} className="outline-none" data-testid="shared-add-title">
-              {t('settings.models.shared.addTitle')}
-            </DialogTitle>
-            <DialogDescription>
-              {fromLink ? origin : t('settings.models.shared.inviteHint')}
-            </DialogDescription>
-          </DialogHeader>
-        }
-        footer={
-          <>
-            <span role="status" className="me-auto min-w-0 flex-1 basis-56 text-muted-foreground text-sm" data-testid="shared-add-missing">
-              {!readable ? null
+        onCloseAutoFocus={event => {
+          const box = shownComposer()
+          if (!box) return
+          event.preventDefault()
+          box.focus()
+        }}
+      >
+        <form
+          className="flex flex-col gap-3.5 px-[22px] pt-[22px]"
+          onSubmit={event => {
+            event.preventDefault()
+            void add()
+          }}
+        >
+          <div className="flex items-center gap-3">
+            {readable ? (
+              <span aria-hidden="true" className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-primary font-semibold text-[17px] text-primary-foreground">
+                {initialOf(readable.sharerName)}
+              </span>
+            ) : null}
+            <div className="min-w-0">
+              <DialogTitle ref={title} tabIndex={-1} className="font-semibold text-lg leading-6 outline-none [overflow-wrap:anywhere]" data-testid="shared-add-title">
+                {readable ? t('sharedInvite.title', { name: readable.sharerName })
+                  : t(fromLink ? 'settings.models.shared.linkUnavailableTitle' : 'settings.models.shared.addTitle')}
+              </DialogTitle>
+              <DialogDescription className="text-xs leading-[17px]">
+                {fromLink ? origin : t('settings.models.shared.inviteHint')}
+              </DialogDescription>
+            </div>
+          </div>
+          {fromLink ? null : <InviteField reading={reading} hint="" problem={unreadable} disabled={contacting} autoFocus />}
+          {arrived ? <Announced key={arrived.seq} text={origin} /> : null}
+          {readable ? <Facts preview={readable} now={now} /> : null}
+          {linkProblem ? (
+            <div role="alert" className="flex items-start gap-2 rounded-[10px] bg-destructive/10 px-3 py-2 text-destructive" data-testid="shared-invite-problem">
+              <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <div>{linkProblem}</div>
+            </div>
+          ) : null}
+          {readable && !isOver ? (
+            <>
+              <OwnName
+                inputRef={ownBox}
+                value={names.own}
+                hint={<SeenHint name={readable.sharerName} system={system && shortSystemText(system)} />}
+                problem={ownProblem}
+                disabled={contacting}
+                onChange={names.setOwn}
+              />
+              <AskedInfo
+                name={readable.sharerName}
+                asks={readable.asks}
+                cannotTell={readable.cannotTell}
+                agreed={infoAgreed}
+                disabled={contacting}
+                onAgree={yes => setInfoFor(yes ? text : '')}
+              />
+              <PrivacyCard
+                name={readable.sharerName}
+                system={system && systemText(system)}
+                accepted={accepted}
+                disabled={contacting}
+                onAccept={yes => setRiskTaken(yes ? text : '')}
+              />
+              <Fold title={t('sharedInvite.moreOptions')} testId="shared-more-open" className={PANEL_FOLD}>
+                <div className="flex flex-col gap-3 pb-1">
+                  <LabelledBox
+                    label={t('sharedInvite.shownName')}
+                    value={names.provider}
+                    placeholder={names.unnamed}
+                    maxLength={PROVIDER_NAME_MAX}
+                    problem={nameProblem}
+                    disabled={contacting}
+                    onChange={names.setProvider}
+                    testId="shared-provider-name"
+                  />
+                  <DirectSwitch
+                    on={direct}
+                    hint={t('sharedInvite.directHint', { name: readable.sharerName })}
+                    disabled={contacting}
+                    onChange={setDirect}
+                  />
+                </div>
+              </Fold>
+            </>
+          ) : null}
+          <div className="sticky bottom-0 -mx-[22px] flex flex-col gap-2 bg-background px-[22px] pb-4">
+            <div aria-hidden="true" className="mb-0.5 h-px w-full bg-border" />
+            <span id={whyId} role="status" className="text-muted-foreground text-xs leading-[17px] empty:-mt-2" data-testid="shared-add-missing">
+              {!readable || isOver ? null
                 : contacting ? t('settings.models.shared.contacting', { name: readable.sharerName })
                 : missing ? t(missing, { name: readable.sharerName }) : null}
             </span>
-            <Button type="button" variant="outline" size="sm" disabled={contacting} onClick={onCancel} data-testid="shared-add-cancel">
-              {t('settings.models.cancel')}
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={!accepted || !asksMet || contacting || nameProblem !== null}
-              data-testid="shared-add-confirm"
-            >
-              {t('settings.models.shared.addConfirm')}
-            </Button>
-          </>
-        }
-      >
-        {fromLink ? (
-          <InviteProblem said={reading.failed ? t('modelSharing.actionFailed') : problem} />
-        ) : (
-          <InviteField reading={reading} hint="" problem={problem} disabled={contacting} autoFocus />
-        )}
-        {arrived ? <Announced key={arrived.seq} text={origin} /> : null}
-        {readable ? (
-          <>
-            <Preview
-              preview={readable}
-              now={now}
-              from={
-                <ProviderName
-                  key={readable.sharerName}
-                  given={names.unnamed}
-                  value={names.provider}
-                  problem={nameProblem}
-                  disabled={contacting}
-                  onChange={names.setProvider}
-                />
-              }
-            />
-            <NameField
-              beside
-              label={t('settings.models.shared.yourNameLabel')}
-              hint={t('settings.models.shared.yourNameHint', { name: readable.sharerName })}
-              value={names.own}
-              onChange={names.setOwn}
-              onBlur={names.leaveOwn}
-              problem={ownProblem}
-              testId="shared-your-name"
-            />
-            <AskedInfo
-              name={readable.sharerName}
-              asks={readable.asks}
-              cannotTell={readable.cannotTell}
-              agreed={infoAgreed}
-              disabled={contacting}
-              onAgree={yes => setInfoFor(yes ? text : '')}
-            />
-            <DirectSwitch
-              on={direct}
-              hint={t('settings.models.shared.directHint', { name: readable.sharerName })}
-              disabled={contacting}
-              onChange={setDirect}
-            />
-            <Risk
-              name={readable.sharerName}
-              accepted={accepted}
-              disabled={contacting}
-              onAccept={yes => setRiskTaken(yes ? text : '')}
-            />
-          </>
-        ) : null}
-      </WideDialogContent>
+            <div className="flex items-stretch justify-end gap-2">
+              {isOver ? (
+                // The key keeps it apart from the button it replaces: only a new one takes the focus.
+                <Button key="close" type="button" size="sm" className={FOOT_BUTTON} autoFocus onClick={cancel} data-testid="shared-add-close">
+                  {t('settings.models.shared.linkClose')}
+                </Button>
+              ) : (
+                <>
+                  <Button type="button" variant="outline" size="sm" className={FOOT_BUTTON} disabled={contacting} onClick={cancel} data-testid="shared-add-cancel">
+                    {t('sharedInvite.notNow')}
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    className={FOOT_BUTTON}
+                    disabled={!accepted || !asksMet || contacting || nameProblem !== null}
+                    aria-describedby={whyId}
+                    data-testid="shared-add-confirm"
+                  >
+                    {t(refused ? 'thread.tryAgain' : 'sharedInvite.accept')}
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        </form>
+      </DialogContent>
     </Dialog>
   )
 }
 
-/** What is wrong with the invite of a link; there is no box to say it under. */
-function InviteProblem({ said }: { said: string | null }) {
-  return said === null ? null : (
-    <p role="alert" className="text-destructive text-sm" data-testid="shared-invite-problem">{said}</p>
-  )
-}
+const FOOT_BUTTON = 'h-auto min-h-8 min-w-0 whitespace-normal rounded-lg px-3 py-1.5 text-body shadow-none'
 
-/** The warning, and the tick without which nothing is added. */
-function Risk({ name, accepted, disabled, onAccept }: {
-  name: string
-  accepted: boolean
-  disabled: boolean
-  onAccept: (yes: boolean) => void
-}) {
-  const t = useT()
-  return (
-    <SettingsNotice tone="warning" testId="shared-trust">
-      <div className="flex flex-col gap-2">
-        <h3 className="font-medium text-foreground">{t('settings.models.shared.riskTitle')}</h3>
-        <p>{t('settings.models.shared.trustSummary', { name })}</p>
-        <p>{t('settings.models.shared.riskTools')}</p>
-        <Fold title={t('settings.models.shared.trustTitle', { name })} testId="shared-trust-open">
-          <div className="flex flex-col gap-2">
-            <TrustParagraphs name={name} />
-          </div>
-        </Fold>
-        <label className="flex cursor-pointer items-start gap-2 font-medium text-foreground">
-          <input
-            type="checkbox"
-            checked={accepted}
-            disabled={disabled}
-            onChange={event => onAccept(event.target.checked)}
-            className="mt-0.5 size-4 shrink-0 rounded border-input accent-primary"
-            data-testid="shared-risk-accept"
-          />
-          {t('settings.models.shared.riskAccept', { name })}
-        </label>
-      </div>
-    </SettingsNotice>
-  )
-}
+/** The first letter of a name, or its first sign where it has no letter. */
+const initialOf = (name: string): string => (Array.from(name.trim())[0] ?? '').toLocaleUpperCase()
 
 /** Read out once: a live region says only what changes in it, so the text comes after it. */
 function Announced({ text }: { text: string }) {
@@ -295,7 +307,8 @@ function freeName(name: string, isTaken: (name: string) => boolean): string {
 /** The provider's name, proposed for the invite that was read, and the person's own. */
 function useNames(readable: Readable | null, isNameTaken: (name: string) => boolean, adding: boolean) {
   const [provider, setProvider] = useState('')
-  const [own, setOwn, leaveOwn] = useNameDraft()
+  const preferred = usePreferredName()
+  const [own, setOwn] = useState<string | null>(null)
   const [ownAsked, setOwnAsked] = useState(false)
   const sharerName = readable?.sharerName
   const taken = useRef(isNameTaken)
@@ -304,114 +317,95 @@ function useNames(readable: Readable | null, isNameTaken: (name: string) => bool
   const unnamed = useRef('')
   if (!adding) unnamed.current = sharerName ? freeName(sharerName, isNameTaken) : ''
   useEffect(() => setProvider(sharerName ? freeName(sharerName, taken.current) : ''), [sharerName])
-  return { provider, setProvider, unnamed: unnamed.current, own, setOwn, leaveOwn, ownAsked, askOwn: () => setOwnAsked(true) }
+  return { provider, setProvider, unnamed: unnamed.current, own: own ?? preferred, setOwn, ownAsked, askOwn: () => setOwnAsked(true) }
 }
 
-/** Who it is from, which is also what the provider will be called: the button beside it makes it a box. */
-function ProviderName({ given, value, problem, disabled, onChange }: {
-  given: string
+/** A box under its label; what is wrong with it takes the place of the hint. */
+function LabelledBox({ label, hint, problem, testId, inputRef, isStrong = false, onChange, ...box }: {
+  label: string
+  hint?: ReactNode
   value: string
+  placeholder?: string
+  maxLength?: number
   problem: string | null
   disabled: boolean
-  onChange: (name: string) => void
+  inputRef?: Ref<HTMLInputElement>
+  isStrong?: boolean
+  onChange: (value: string) => void
+  testId: string
 }) {
-  const t = useT()
-  const about = useId()
-  /** The name before the box was opened; null while it is shut. */
-  const [before, setBefore] = useState<string | null>(null)
-  const button = useRef<HTMLButtonElement>(null)
-  const shut = (name: string): void => {
-    if (name !== value) onChange(name)
-    setBefore(null)
-    // The button is back only after this render.
-    requestAnimationFrame(() => button.current?.focus())
-  }
-  if (before === null && problem === null) {
-    return (
-      <span className="flex items-center gap-1.5">
-        <span className="min-w-0" data-testid="shared-provider-name-shown">{value.trim() || given}</span>
-        <Button
-          ref={button}
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          className="-my-1 text-muted-foreground"
-          disabled={disabled}
-          aria-label={t('settings.models.shared.nameEdit')}
-          title={t('settings.models.shared.nameEdit')}
-          onClick={() => setBefore(value)}
-          data-testid="shared-name-edit"
-        >
-          <PencilIcon className="size-3.5" />
-        </Button>
-      </span>
-    )
-  }
+  const id = useId()
+  const about = problem ?? hint
   return (
-    // As tall as the name it takes the place of: it closes while something below is being pressed, which must not move.
-    <div className="-my-1 flex flex-col gap-1" data-name-box="">
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className={isStrong ? 'font-semibold' : undefined}>{label}</label>
       <Input
-        value={value}
-        maxLength={PROVIDER_NAME_MAX}
-        placeholder={given}
-        autoFocus
+        id={id}
+        ref={inputRef}
         autoComplete="off"
-        disabled={disabled}
-        aria-label={t('settings.models.shared.nameLabel')}
+        className="h-[34px] rounded-lg px-2.5 text-sm shadow-none"
         aria-invalid={problem !== null}
-        aria-describedby={about}
-        title={t('settings.models.shared.nameHint')}
-        className="h-7 max-w-72 px-2"
-        onFocus={event => event.target.select()}
+        aria-describedby={about ? `${id}-about` : undefined}
         onChange={event => onChange(event.target.value)}
-        onBlur={() => { if (problem === null) setBefore(null) }}
-        onKeyDown={event => {
-          if (event.nativeEvent.isComposing) return
-          // Enter would add the models.
-          if (event.key === 'Enter') { event.preventDefault(); if (problem === null) shut(value) }
-          if (event.key === 'Escape') shut(before ?? given)
-        }}
-        data-testid="shared-provider-name"
+        data-testid={testId}
+        {...box}
       />
-      <p id={about} role={problem ? 'alert' : undefined} className={problem ? 'text-destructive text-xs' : 'sr-only'}>
-        {problem ?? t('settings.models.shared.nameHint')}
-      </p>
+      {about ? (
+        <p id={`${id}-about`} role={problem ? 'alert' : undefined} className={problem ? 'text-destructive text-xs leading-[17px]' : 'text-muted-foreground text-xs leading-[17px]'}>
+          {about}
+        </p>
+      ) : null}
     </div>
   )
 }
 
-function Preview({ preview, now, from }: { preview: Readable; now: number; from: ReactNode }) {
+/** What the sharer sees, on one line: a long name is cut, and what stands beside it stays readable. */
+function SeenHint({ name, system }: { name: string; system: string | null }) {
+  const t = useT()
+  const mark = '\u0000'
+  const text = system ? t('sharedInvite.nameAndSystemHint', { name: mark, system }) : t('sharedInvite.nameHint', { name: mark })
+  const [before = '', after = ''] = text.split(mark)
+  return (
+    <span className="flex whitespace-pre" title={text.replace(mark, () => name)} data-testid="shared-seen-hint">
+      {before ? <span className="shrink-0">{before}</span> : null}
+      <span className={cn('shrink-[1000] truncate', name.length > 8 ? 'min-w-[4ch]' : 'shrink-0')}>{name}</span>
+      <span className="min-w-0 overflow-hidden text-ellipsis">{after}</span>
+    </span>
+  )
+}
+
+function OwnName(props: { inputRef: Ref<HTMLInputElement>; value: string; hint: ReactNode; problem: string | null; disabled: boolean; onChange: (name: string) => void }) {
+  const t = useT()
+  return <LabelledBox label={t('settings.models.shared.yourNameLabel')} isStrong testId="shared-your-name" {...props} />
+}
+
+function Facts({ preview, now }: { preview: Readable; now: number }) {
   const t = useT()
   const locale = useLocale()
-  const name = preview.sharerName
   const names = listed(preview.modelNames, t)
   const more = preview.modelCount - preview.modelNames.length
-  const date = day(preview.useBy, now, locale)
   return (
-    <div className="flex flex-col gap-1.5">
-      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 rounded-lg border px-4 py-3 text-sm" data-testid="shared-preview">
-        <Row label={t('settings.models.shared.previewFrom')}>{from}</Row>
-        <Row label={t('settings.models.shared.previewModels')}>
+    <>
+      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm" data-testid="shared-preview">
+        <Fact label={t('settings.models.shared.previewModels')}>
           {more > 0 ? t('settings.models.shared.previewMoreModels', { names, count: more }) : names}
-        </Row>
-        <Row label={t('settings.models.shared.previewAllowance')}>
-          <AllowanceLine units={preview.perDay} />
-        </Row>
+        </Fact>
+        <Fact label={t('sharedInvite.allowance')}>
+          {t('settings.models.shared.allowanceAmount', { amount: money(preview.perDay, locale) })}
+        </Fact>
         {preview.sharingEnds > 0 ? (
-          <Row label={t('settings.models.shared.previewEnds')}>{day(preview.sharingEnds, now, locale)}</Row>
+          <Fact label={t('settings.models.shared.previewEnds')}>{day(preview.sharingEnds, now, locale)}</Fact>
         ) : null}
-        <Row label={t('settings.models.shared.previewUseBy')}>
-          {t(preview.nameNeeded ? 'settings.models.shared.previewUseByValuePlaces' : 'settings.models.shared.previewUseByValue', { date })}
-        </Row>
+        <Fact label={t('sharedInvite.acceptBy')}>
+          {t('sharedInvite.acceptByValue', { date: day(preview.useBy, now, locale) })}
+        </Fact>
       </dl>
-      <p className="text-muted-foreground text-xs">
-        {t('settings.models.shared.previewNote', { name })}
-      </p>
-    </div>
+      <p className="-mt-2 text-muted-foreground text-xs leading-[17px]">{t('sharedInvite.factsNote')}</p>
+    </>
   )
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
       <dt className="text-muted-foreground">{label}</dt>

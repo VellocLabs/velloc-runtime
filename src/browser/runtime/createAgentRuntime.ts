@@ -341,7 +341,7 @@ export async function createBrowserRuntime(
   // `projectFolder: "required"`) with an absent/invalid `projectRoot` override
   // fell back to the shared sandbox workspace — NOT bound to a real folder. The
   // UI surfaces this (snapshot `needsProjectFolder`, AND-ed with host
-  // capability in `getSnapshot`) to force the folder picker; `agent`/`chat` are
+  // capability in `getSnapshot`) to ask for a folder; `agent`/`chat` are
   // happy in the sandbox. Computed here, where the RAW override is still
   // visible — once resolved, `options.projectRoot` always points at a valid
   // path (sandbox or bound) and the distinction is lost.

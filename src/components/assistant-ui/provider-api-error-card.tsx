@@ -14,7 +14,7 @@ import { providerDeclaredMessage, providerErrorSummaryKey, showsProviderRetrySum
 export const ProviderApiErrorCard: FC = () => {
   const t = useT();
   const composer = useComposerRuntime();
-  const { onRetryProviderApiError } = useMessageActionsContext();
+  const { onRetryProviderApiError, onOpenModelSettings } = useMessageActionsContext();
   const custom = useAssistantState((s) => s.message.metadata.custom ?? {});
   const retryPrompt =
     typeof custom.retryPrompt === "string" ? custom.retryPrompt : "";
@@ -218,17 +218,29 @@ export const ProviderApiErrorCard: FC = () => {
               </pre>
             ) : null}
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={handleTryAgain}
-            disabled={!retryPrompt || retrying}
-            data-testid="provider-api-error-try-again"
-            className="shrink-0"
-          >
-            {retrying ? t("thread.retrying") : t("thread.tryAgain")}
-          </Button>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            {kind === "authentication_failed" && onOpenModelSettings ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onOpenModelSettings}
+                data-testid="provider-api-error-open-settings"
+              >
+                {t("thread.openModelSettings")}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleTryAgain}
+              disabled={!retryPrompt || retrying}
+              data-testid="provider-api-error-try-again"
+            >
+              {retrying ? t("thread.retrying") : t("thread.tryAgain")}
+            </Button>
+          </div>
         </div>
       </div>
     </div>

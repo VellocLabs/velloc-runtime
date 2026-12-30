@@ -472,11 +472,13 @@ export type MultiSessionClientsResult = {
    * Persist a partial metadata patch (composer draft, edit time, ...)
    * to a specific session's fs entry. Targets a session by id rather
    * than the active session so debounce timers that survive a switch
-   * still write to the session they were typing in.
+   * still write to the session they were typing in. `start`: also for a
+   * session opened in this tick, whose client the mount has not created yet.
    */
   updateSessionMetadata: (
     sessionId: string,
     metadata: Partial<BrowserSessionMetadata>,
+    options?: { start?: boolean },
   ) => Promise<void>
   disposeClient: (sessionId: string) => void
 }
@@ -1102,12 +1104,13 @@ export function useMultiSessionClients(
     async (
       sessionId: string,
       metadata: Partial<BrowserSessionMetadata>,
+      options?: { start?: boolean },
     ) => {
-      const client = clientsRef.current.get(sessionId)
+      const client = options?.start ? getOrCreateClient(sessionId) : clientsRef.current.get(sessionId)
       if (!client) return
       await client.updateSessionMetadata(metadata)
     },
-    [],
+    [getOrCreateClient],
   )
 
   const restartRuntime = useCallback(
@@ -1129,8 +1132,14 @@ export function useMultiSessionClients(
       if (clientIsInUse(client.getState())) return false
       // In-place re-init on the live worker (keeps its bridge wiring) — see
       // BrowserRuntimeClient.reinitWithProjectRoot.
-      await client.reinitWithProjectRoot(projectRoot)
-      return true
+      try {
+        const { snapshot } = await client.reinitWithProjectRoot(projectRoot)
+        // A folder the runtime does not take, such as a drive root, leaves the session without one.
+        return !snapshot?.needsProjectFolder
+      } catch (error) {
+        console.warn('Failed to re-open the session in the chosen folder:', error)
+        return false
+      }
     },
     [],
   )

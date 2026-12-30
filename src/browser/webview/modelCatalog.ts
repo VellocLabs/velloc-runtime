@@ -29,6 +29,17 @@ export function isSelectionEnabled(
   )
 }
 
+/** What a session without a choice starts on, leaving out the providers in `except`. */
+export function selectionOutside(catalog: BrowserLlmCatalog, except: readonly string[]): BrowserLlmSelection | undefined {
+  const fallback = catalog.defaultSelection
+  if (!fallback || !except.includes(fallback.providerId)) return fallback
+  return getFirstEnabledSelection({ ...catalog, providers: catalog.providers.filter(provider => !except.includes(provider.id)) })
+}
+
+/** Whether `chosen` names a provider `catalog` does not have, or does not have yet. */
+export const isUnlisted = (catalog: BrowserLlmCatalog, chosen: BrowserLlmSelection | null | undefined): boolean =>
+  !!chosen && !catalog.providers.some(provider => provider.id === chosen.providerId)
+
 /**
  * Whether an AUTOMATIC fallback for one session — the send gate's
  * adopt-default, the post-settings heal — also replaces the global default new

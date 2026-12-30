@@ -881,12 +881,13 @@ export class BrowserRuntimeClient {
    * worker will broadcast `worker.metadataUpdated` so the SharedWorker
    * manager can rebroadcast `session.updated` to other listeners.
    * Fire-and-forget — the UI's local cache has already been updated
-   * optimistically by the caller.
+   * optimistically by the caller. Waits for the session to be up: a patch
+   * posted while it is still opening finds no session and is dropped.
    */
   async updateSessionMetadata(
     metadata: Partial<BrowserSessionMetadata>,
   ): Promise<void> {
-    await this.startOnce()
+    await this.waitForStart()
     await this.transport?.postMessage({
       type: 'worker.updateSessionMetadata',
       payload: { metadata },
@@ -913,7 +914,7 @@ export class BrowserRuntimeClient {
   /**
    * Re-bind this session's project folder IN PLACE: re-post `worker.init` with `forceReinit`
    * on the LIVE transport so the SAME worker re-inits. Resolves on the next `worker.ready`;
-   * falls back to `start()` if never started.
+   * falls back to `start()` if never started. Rejects when the runtime refuses the re-init.
    */
   async reinitWithProjectRoot(
     projectRoot: string,
@@ -951,11 +952,24 @@ export class BrowserRuntimeClient {
       lastError: null,
     }
     this.emitState()
-    await this.transport.postMessage({
-      type: 'worker.init',
-      payload: { ...this.initPayload, ...once, forceReinit: true },
+    // A re-init the runtime refuses is answered by an error alone, with no snapshot to follow.
+    let unsubscribe = () => {}
+    const refused = new Promise<never>((_resolve, reject) => {
+      unsubscribe = this.subscribe(({ status, snapshot, lastError }) => {
+        if (status === 'error' && !snapshot) reject(new Error(lastError?.message ?? 'the session did not re-open'))
+      })
     })
-    await this.waitForReady()
+    // The refusal can come before the race below listens for it.
+    refused.catch(() => {})
+    try {
+      await this.transport.postMessage({
+        type: 'worker.init',
+        payload: { ...this.initPayload, ...once, forceReinit: true },
+      })
+      await Promise.race([this.waitForReady(), refused])
+    } finally {
+      unsubscribe()
+    }
     void this.requestMessages()
     return this.getState()
   }

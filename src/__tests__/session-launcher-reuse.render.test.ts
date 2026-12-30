@@ -104,6 +104,22 @@ describe('openNewSession — thread launcher reuse', () => {
     expect(result.current.sessions).toHaveLength(3)
   })
 
+  it('opens a session of its own when asked never to reuse one', () => {
+    const { result } = mountManager()
+    let second = ''
+    act(() => {
+      second = result.current.openNewSession()
+    })
+    flushMerge()
+    let third = ''
+    act(() => {
+      third = result.current.openNewSession(undefined, undefined, { alwaysNew: true })
+    })
+    flushMerge()
+    expect([BOOT, second]).not.toContain(third)
+    expect(result.current.activeSessionId).toBe(third)
+  })
+
   it('does not reuse a manually renamed empty session', () => {
     const { result } = mountManager()
 

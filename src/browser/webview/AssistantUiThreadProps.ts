@@ -4,7 +4,6 @@ import type { RuntimeConnection } from '../runtimeClient/RuntimeConnection'
 import type {
   BrowserLlmSelection,
   NexusSettingsSection,
-  ProviderMissingPrompt,
 } from '../bridge/browserBridgeProtocol'
 import type { NexusTaskSummaryRow } from '../bridge/protocol/ui'
 import type {
@@ -213,7 +212,6 @@ export type AssistantUiThreadProps = {
    *  the Skill card's "View skill". */
   onOpenSkillInPanel?: (target: RightPanelSkillTarget) => void
   onSwitchThread?: (sessionId: string) => void
-  onDeleteThread?: (sessionId: string) => void
   onRenameThread?: (sessionId: string, title: string) => void
   onNewThread?: () => void
   onLaunchThread?: (templateType?: string) => void
@@ -233,7 +231,6 @@ export type AssistantUiThreadProps = {
   /** The page's runtime connection, for `mods/ui/<sessionId>` — the mods'
    *  status lines, notices and toasts (F-25). Absent on a mock host. */
   runtimeConnection?: () => Promise<RuntimeConnection>
-  loadProviderMissingPrompt?: () => Promise<ProviderMissingPrompt>
   /**
    * Adopt the catalog's default model as this session's selection, when the send gate finds
    * the persisted one unavailable but enabled providers exist. The shell also opens the quick
@@ -265,10 +262,13 @@ export type AssistantUiThreadProps = {
   onSelectProjectFolder?: (sessionId: string, path: string, options?: { notRecent?: boolean }) => Promise<boolean> | void
   /**
    * Open the native folder picker for a code session and bind the chosen
-   * folder (the chip's "Open folder…" item + the forced first-run dialog).
-   * Resolves once the pick + bind settle so callers can show progress.
+   * folder (the chip's "Open folder…" item + the row under the composer).
+   * Resolves once the pick + bind settle so callers can show progress: true
+   * bound, false refused, nothing when the picker was dismissed.
    */
-  onOpenProjectFolder?: (sessionId: string) => Promise<void> | void
+  onOpenProjectFolder?: (sessionId: string) => Promise<boolean | void> | void
+  /** Go to a Chat session, which needs no folder, with `draft` in its composer. */
+  onChatInstead?: (draft: string) => void
   /**
    * Reveal the bound folder in the native OS file manager (the chip's "Show in
    * Explorer" action). Operates on the folder path, not a session.

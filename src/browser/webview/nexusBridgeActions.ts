@@ -11,7 +11,6 @@ import type {
   ResolveThemeRequest,
   PickAttachmentFilesResult,
   PickProjectFolderResult,
-  ProviderMissingPrompt,
   SessionApplyAgentConfigEvent,
   SessionTabsChangedEvent,
   SessionTabEntry,
@@ -449,16 +448,6 @@ export async function revealProjectFolder(
     transport,
     createBridgeRoute('ui', 'revealProjectFolder'),
     { path },
-  )
-}
-
-export async function getProviderMissingPrompt(
-  transport: BrowserBridgeTransport,
-): Promise<ProviderMissingPrompt> {
-  return requestHostBridge(
-    transport,
-    createBridgeRoute('ui', 'getProviderMissingPrompt'),
-    {},
   )
 }
 

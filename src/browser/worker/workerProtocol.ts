@@ -358,7 +358,7 @@ export type AgentRuntimeWorkerSnapshot = {
   /**
    * True only when a `code` session is still on the sandbox workspace AND the
    * host can open a native folder picker (`ui.pickProjectFolder`). Drives the
-   * forced "open a project folder" modal + composer block. False for
+   * "choose a folder" row under the composer + the send refusal. False for
    * `agent`/`chat`, for already-bound `code` sessions, and for mock/dev hosts
    * that can't pick a folder (they keep the sandbox, untrapped).
    */

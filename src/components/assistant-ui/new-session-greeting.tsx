@@ -3,6 +3,7 @@ import { useSettingsBridge } from "@/browser/webview/nexusSettingsBridge";
 import { profileSnapshot } from "@/browser/webview/settings/clients";
 import { mayIssue, useCapabilities } from "@/browser/webview/useCan";
 import { useT } from "@/browser/webview/i18n";
+import { cn } from "@/lib/utils";
 
 /** The name the greeting uses: the preferred name, else the full name, else none. */
 export function greetingName(values: { callName?: string; fullName?: string } | null | undefined): string {
@@ -30,9 +31,10 @@ export function resetGreetingNameForTest(): void {
 /**
  * The greeting above a new session's centered composer (F-17). It waits for
  * the profile read the first time, so the line never changes from the plain
- * form to the named one in front of the user.
+ * form to the named one in front of the user. `inFlow`: it stands at the top of
+ * the page instead of hanging over a composer at mid-view.
  */
-export const NewSessionGreeting: FC = () => {
+export const NewSessionGreeting: FC<{ inFlow?: boolean }> = ({ inFlow = false }) => {
   const t = useT();
   const bridge = useSettingsBridge();
   const capabilities = useCapabilities();
@@ -65,7 +67,10 @@ export const NewSessionGreeting: FC = () => {
   return (
     <h1
       data-testid="new-session-greeting"
-      className="aui-new-session-greeting pointer-events-none absolute inset-x-0 bottom-full mb-6 truncate px-4 text-center font-serif text-4xl text-foreground"
+      className={cn(
+        "aui-new-session-greeting pointer-events-none truncate px-4 text-center font-serif text-foreground",
+        inFlow ? "mt-5 mb-3.5 text-[34px] leading-[42px]" : "absolute inset-x-0 bottom-full mb-6 text-4xl",
+      )}
     >
       {name === null ? " " : name ? t("thread.greetingNamed", { name }) : t("thread.greeting")}
     </h1>

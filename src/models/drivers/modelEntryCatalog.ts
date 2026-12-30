@@ -318,6 +318,21 @@ export function builtInFamilies(
 const NON_CHAT_ID = /embed|rerank|moderat|whisper|transcri|tts|speech|audio|realtime|dall-e|imagen|image|video|veo|sora|\bwan\d/i
 
 /**
+ * The entries of the models a local server holds, in its order: a pinned one
+ * per model it can chat with, builds of one version once. Its catalog names many models of which a
+ * computer has a few, and only those can answer.
+ */
+export function installedEntries(providerId: string, modelIds: readonly string[]): ModelEntry[] {
+  const parse = versionParser(providerId)
+  const entries = new Map<string, ModelEntry>()
+  for (const id of modelIds.filter(id => !NON_CHAT_ID.test(id))) {
+    const entry = pinnedEntryFor(id, parse)
+    if (!entries.has(entryId(entry))) entries.set(entryId(entry), entry)
+  }
+  return [...entries.values()]
+}
+
+/**
  * The models the host lists that the curated catalog leaves out AND that do not
  * belong to a curated family (a new version of a curated family is already a
  * candidate). Chat models only: an id that names an embedding / speech / image
