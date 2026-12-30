@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { renderToStaticMarkup } from 'react-dom/server'
 
 import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProtocol'
+import { Dialog, DialogContent, DialogTitle } from '../components/ui/dialog'
 import { SettingsScreen } from '../browser/webview/settings/SettingsScreen'
 import { NexusTopBar } from '../browser/webview/topbar/NexusTopBar'
 import {
@@ -45,6 +46,7 @@ function renderSettings(extra: Record<string, unknown> = {}) {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('settings header', () => {
@@ -108,6 +110,57 @@ describe('settings header', () => {
 
     report.mockClear()
     rerender(createElement(Bar, { hidden: false }))
+    await waitFor(() => expect(report).toHaveBeenLastCalledWith([bar]))
+  })
+
+  it('an open dialog that reaches over the header is not a drag surface, at the size it ends with', async () => {
+    const observers = new Set<{ resized: () => void; targets: Set<Element> }>()
+    vi.stubGlobal('ResizeObserver', class {
+      private readonly entry: { resized: () => void; targets: Set<Element> }
+      constructor(resized: () => void) {
+        this.entry = { resized, targets: new Set() }
+        observers.add(this.entry)
+      }
+      observe(el: Element) { this.entry.targets.add(el) }
+      unobserve(el: Element) { this.entry.targets.delete(el) }
+      disconnect() { this.entry.targets.clear() }
+    })
+    let dialogRect = { left: 140, top: 100, width: 520, height: 400 }
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return (this.getAttribute('data-slot') === 'dialog-content'
+        ? dialogRect
+        : { left: 0, top: 0, width: 800, height: 44 }) as DOMRect
+    })
+    const report = vi.fn()
+    function Page({ open }: { open: boolean }) {
+      const ref = useRef<HTMLElement | null>(null)
+      useWindowDragRegions(ref, report)
+      return createElement('div', null,
+        createElement('header', { ref }),
+        createElement(Dialog, { open },
+          createElement(DialogContent, { 'aria-describedby': undefined }, createElement(DialogTitle, null, 'Edit'))))
+    }
+    const bar = { x: 0, y: 0, width: 800, height: 44, draggable: true }
+    const { rerender } = render(createElement(Page, { open: false }))
+    await waitFor(() => expect(report).toHaveBeenLastCalledWith([bar]))
+
+    rerender(createElement(Page, { open: true }))
+    const dialog = screen.getByRole('dialog')
+    const watching = () => [...observers].filter(({ targets }) => targets.has(dialog))
+    await waitFor(() => expect(watching()).not.toHaveLength(0))
+
+    // It grows while open, as when a fold in it is opened.
+    dialogRect = { left: 140, top: 16, width: 520, height: 568 }
+    for (const { resized } of watching()) resized()
+    await waitFor(() =>
+      expect(report).toHaveBeenLastCalledWith([bar, { x: 140, y: 16, width: 520, height: 568, draggable: false }]))
+
+    dialogRect = { left: 130, top: 10, width: 540, height: 580 }
+    fireEvent.animationEnd(dialog)
+    await waitFor(() =>
+      expect(report).toHaveBeenLastCalledWith([bar, { x: 130, y: 10, width: 540, height: 580, draggable: false }]))
+
+    rerender(createElement(Page, { open: false }))
     await waitFor(() => expect(report).toHaveBeenLastCalledWith([bar]))
   })
 

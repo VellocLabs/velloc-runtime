@@ -64,4 +64,15 @@ describe('computeRegions', () => {
       { x: 760, y: 6, width: 32, height: 32, draggable: false },
     ])
   })
+
+  it('takes out a dialog that reaches over the bar, and leaves out one below it', () => {
+    const header = fakeHeader({ left: 0, top: 0, width: 800, height: 44 }, [])
+    expect(computeRegions(header, [
+      fakeEl({ left: 140, top: 16, width: 520, height: 568 }),
+      fakeEl({ left: 140, top: 44, width: 520, height: 300 }),
+    ])).toEqual([
+      { x: 0, y: 0, width: 800, height: 44, draggable: true },
+      { x: 140, y: 16, width: 520, height: 568, draggable: false },
+    ])
+  })
 })

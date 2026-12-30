@@ -77,7 +77,7 @@ function DialogContent({
         <OpenDialogHold />
         {children}
         {hasCloseButton ? (
-          <DialogPrimitive.Close className="absolute top-4 right-4 rounded-sm opacity-70 outline-none transition-opacity hover:opacity-100 focus-visible:focus-ring">
+          <DialogPrimitive.Close className="absolute top-2.5 right-2.5 flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-highlight hover:text-foreground focus-visible:focus-ring">
             <XIcon className="size-4" />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>
