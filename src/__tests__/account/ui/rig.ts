@@ -1,7 +1,7 @@
 import { act, render, type RenderResult } from '@testing-library/react'
 import { createElement, type ReactElement } from 'react'
 
-import type { Account, AccountState } from '../../../browser/account/accountState'
+import { DEVICE_ACTIONS, type Account, type AccountAction, type AccountState } from '../../../browser/account/accountState'
 import { AccountContext, type AccountConnection, type AccountSource } from '../../../browser/webview/account/useAccount'
 import { MODEL_SHARING_TOPIC } from '../../../browser/modelShare/modelSharingState'
 import { ModelSharingContext, type ModelSharingSource } from '../../../browser/webview/modelSharing/useModelSharing'
@@ -16,12 +16,12 @@ export const waiting = (patch: Partial<NonNullable<AccountState['attempt']>> = {
   ...signedOut, attempt: { id: 1, purpose: 'signIn', provider: 'google', openedAt: Date.now() - 60_000, finishing: false, problem: null, ...patch },
 })
 
-export function accountRig(first: AccountState, answers: Record<string, unknown> = {}, sharingOn = false) {
+export function accountRig(first: AccountState, answers: Record<string, unknown> = {}, sharingOn = false, isRemote = false) {
   let state = first
   const handlers = new Set<(event: { payload: unknown }) => void>()
   const asked: Array<[string, unknown]> = []
   const conn = {
-    can: () => true,
+    can: (_cap: string, action: AccountAction) => !isRemote || DEVICE_ACTIONS.has(action),
     watchLinkState: () => () => {},
     subscribe: (topic: string, handler: (event: { payload: unknown }) => void) => {
       if (topic === MODEL_SHARING_TOPIC) {
@@ -39,7 +39,7 @@ export function accountRig(first: AccountState, answers: Record<string, unknown>
     },
   } as unknown as AccountConnection
   const source: AccountSource = {
-    conn, openProfile: () => { asked.push(['openProfile', null]) },
+    conn, isRemote, openProfile: () => { asked.push(['openProfile', null]) },
     openApp: type => { asked.push(['openApp', type]) }, askNewKey: (problem, provider) => { asked.push(['askNewKey', { problem, provider }]) },
     askPause: () => { asked.push(['askPause', null]) },
     say: text => { asked.push(['say', text]) },

@@ -192,8 +192,8 @@ export function GeneralSection({
     capabilities.can("appearance", "getAppearance") &&
     capabilities.can("appearance", "setUiLocale");
   const canRelaunch = capabilities.can("appInfo", "relaunch");
-  // The runtime takes the Full name only from whoever may act for the account.
-  const canRename = capabilities.can("account", "signIn");
+  // The runtime takes the Full name only from whoever may change the account itself.
+  const canRename = capabilities.can("account", "setPicture");
   // One mount-time read seeds BOTH appearance-derived groups on this page:
   // the Appearance section takes the whole snapshot as a prop, the Language
   // row below reads its `locale`. Two separate reads would double the bridge

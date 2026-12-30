@@ -27,7 +27,7 @@ import {
 import {
   ACCOUNT_PROBLEMS, ATTEMPT_MS, PICTURE_MAX_BYTES, isAccountProvider,
   type Account, type AccountAnswer, type AccountAttempt, type AccountDevice, type AccountNews, type AccountNotice, type AccountProblem,
-  type AccountProvider, type AccountState,
+  type AccountProvider, type AccountState, type PageToOpen,
 } from './accountState'
 import type { ProfileNames, ProfileNamesPort } from './profileNames'
 import { NO_NOTE, checkedPicture, type SavedAccount } from './savedAccount'
@@ -75,6 +75,9 @@ type Attempt = AccountAttempt & {
   timer?: ReturnType<typeof setTimeout>
 }
 
+/** What acts on the attempt that waits. */
+const OF_ATTEMPT: ReadonlySet<string> = new Set(['cancel', 'openAgain', 'enterCode', 'retry', 'renewKey'])
+
 const failure = (reason: AccountProblem): { ok: false; reason: AccountProblem } => ({ ok: false, reason })
 const DONE: AccountAnswer = { ok: true }
 
@@ -96,11 +99,14 @@ const isOver = (error: unknown): boolean =>
 
 const firstPart = (name: string): string => name.trim().split(/\s+/u)[0]
 
+/** Who opens the sign-in page: this computer's browser, or the one who asked, who gets its address in the answer. */
+export type Opener = 'here' | 'asker'
+
 export type AccountService = {
   state(): AccountState
   /** Another of this computer's keys may be in use. */
   keyChanged(): void
-  act(action: string, payload: unknown): Promise<AccountAnswer>
+  act(action: string, payload: unknown, opener?: Opener): Promise<AccountAnswer>
   /** The profile's names were changed in a window. */
   profileChanged(names: ProfileNames): void
   dispose(): void
@@ -397,7 +403,7 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
 
   const begin = async (
     purpose: AccountAttempt['purpose'], provider: AccountProvider, then: Attempt['then'],
-    pageOf: (challenge: string) => Promise<string>,
+    pageOf: (challenge: string) => Promise<string>, opener: Opener = 'here',
   ): Promise<AccountAnswer> => {
     const about = saved?.account.id ?? null
     const { verifier, challenge } = await newVerifier()
@@ -415,16 +421,17 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     }
     arm(made)
     tell()
-    await open(made)
-    return DONE
+    return open(made, opener)
   }
 
-  /** Opens the page; that the browser did not open is said at the attempt, which can try again. */
-  const open = async (waiting: Attempt): Promise<void> => {
-    const isOpen = await ports.openBrowser(waiting.url)
-    if (attempt !== waiting || waiting.finishing || waiting.codes.length > 0) return
-    waiting.problem = isOpen ? null : 'browser_failed'
-    tell()
+  /** Opens the page or names it; that the browser did not open is said at the attempt, which can try again. */
+  const open = async (waiting: Attempt, opener: Opener): Promise<AccountAnswer<PageToOpen>> => {
+    const isOpen = opener === 'asker' || (await ports.openBrowser(waiting.url))
+    if (attempt === waiting && !waiting.finishing && waiting.codes.length === 0) {
+      waiting.problem = isOpen ? null : 'browser_failed'
+      tell()
+    }
+    return opener === 'asker' ? { ok: true, page: waiting.url } : DONE
   }
 
   /** Asked before the browser opens, where the person would only see its own error page, or sign in for nothing. */
@@ -439,7 +446,8 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     return `${ports.origin}/signin?challenge=${challenge}&provider=${provider}`
   }
 
-  const signIn = (provider: AccountProvider): Promise<AccountAnswer> => begin('signIn', provider, null, signInPage(provider, BLANK_SLOT))
+  const signIn = (provider: AccountProvider, opener: Opener): Promise<AccountAnswer> =>
+    begin('signIn', provider, null, signInPage(provider, BLANK_SLOT), opener)
 
   const link = async (provider: AccountProvider): Promise<AccountAnswer> =>
     begin('link', provider, null, async challenge => {
@@ -715,10 +723,12 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     await ports.slots.obtain(BLANK_SLOT)
   })
 
-  const run = async (action: string, payload: Record<string, unknown>): Promise<AccountAnswer> => {
+  const run = async (action: string, payload: Record<string, unknown>, opener: Opener): Promise<AccountAnswer> => {
     const { provider, id } = payload
+    // Security: a confirmation and a second provider change the account itself, so only this computer goes on with one.
+    if (opener === 'asker' && attempt && attempt.purpose !== 'signIn' && OF_ATTEMPT.has(action)) return failure('failed')
     switch (action) {
-      case 'signIn': return isAccountProvider(provider) && !saved ? signIn(provider) : failure('failed')
+      case 'signIn': return isAccountProvider(provider) && !saved ? signIn(provider, opener) : failure('failed')
       case 'link': return isAccountProvider(provider) ? confirmed(() => link(provider)) : failure('failed')
       case 'unlink':
         if (!isAccountProvider(provider)) return failure('failed')
@@ -727,9 +737,7 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
         if (!attempt?.finishing) drop()
         return DONE
       case 'openAgain':
-        if (!attempt) return failure('failed')
-        await open(attempt)
-        return DONE
+        return attempt ? open(attempt, opener) : failure('failed')
       case 'enterCode': {
         const { code } = payload
         if (!attempt) return failure('failed')
@@ -737,9 +745,7 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
       }
       case 'retry':
         if (!attempt) return failure('failed')
-        if (attempt.codes.length > 0) return again(attempt)
-        await open(attempt)
-        return DONE
+        return attempt.codes.length > 0 ? again(attempt) : open(attempt, opener)
       case 'renewKey':
         await renewKey()
         return attempt && attempt.codes.length > 0 ? again(attempt) : DONE
@@ -797,9 +803,9 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
       notice,
     }),
     keyChanged() { void lookNow().catch(error => log(`[account] asking for this computer's key failed: ${problemOf(error)}`)) },
-    async act(action, payload) {
+    async act(action, payload, opener = 'here') {
       try {
-        return await run(action, typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {})
+        return await run(action, typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {}, opener)
       } catch (error) {
         const problem = problemOf(error)
         if (problem === 'failed') log(`[account] ${action} failed: ${String(error)}`)

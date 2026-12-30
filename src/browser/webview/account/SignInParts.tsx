@@ -91,9 +91,10 @@ export function WaitingHelp({ source, attempt }: { source: AccountSource; attemp
   const t = useT()
   const { act, busy, problem } = useAccountAct(source.conn)
   const other = useAccountAct(source.conn)
-  const [codeOpen, setCodeOpen] = useState(false)
+  // The page's link leads to the app on the device that shows the page, so a remote client needs the code.
+  const [codeOpen, setCodeOpen] = useState(source.isRemote)
   const [code, setCode] = useState('')
-  const late = useIsLate(attempt.openedAt)
+  const late = useIsLate(attempt.openedAt) || source.isRemote
   if (attempt.problem) {
     const again = needsNewKey(attempt.problem)
     return (
@@ -101,7 +102,7 @@ export function WaitingHelp({ source, attempt }: { source: AccountSource; attemp
         <Problem>{problemText(problem ?? attempt.problem, t, attempt.provider)}</Problem>
         <LinkButton
           disabled={busy !== null}
-          onClick={() => (again ? source.askNewKey(attempt.problem!, attempt.provider) : void act('retry'))}
+          onClick={() => (again ? source.askNewKey(attempt.problem!, attempt.provider) : void act(source.isRemote && attempt.problem === 'browser_failed' ? 'openAgain' : 'retry'))}
           data-testid={again ? 'account-new-key' : 'account-try-again'}
         >
           {t(again ? 'account.newKey.open' : 'account.tryAgain')}

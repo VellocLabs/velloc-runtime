@@ -5,7 +5,7 @@ import { signedMessage } from '../../browser/deviceKey/deviceKey'
 import { AccountError, type HttpAnswer, type TokenName, type TokenState, type TokenStore } from '../../browser/account/accountClient'
 import { proofMessage, sha256Text } from '../../browser/account/accountProtocol'
 import type { AccountPorts } from '../../browser/account/accountService'
-import { startAccountService, type AccountService } from '../../browser/account/accountService'
+import { startAccountService, type AccountService, type Opener } from '../../browser/account/accountService'
 import type { StateFiles } from '../../browser/modelShare/stateFiles'
 import type { AccountProvider, AccountState } from '../../browser/account/accountState'
 import type { ProfileNames } from '../../browser/account/profileNames'
@@ -218,7 +218,7 @@ export function computer(service: FakeService, names: ProfileNames = { fullName:
       pc.service!.profileChanged({ ...next })
     },
     state: (): AccountState => pc.service!.state(),
-    act: (action: string, payload: object = {}) => pc.service!.act(action, payload),
+    act: (action: string, payload: object = {}, opener?: Opener) => pc.service!.act(action, payload, opener),
     async start(): Promise<void> {
       const tokens: TokenStore = {
         async stateOf(name): Promise<TokenState> {
@@ -305,7 +305,7 @@ export type Computer = {
   /** The person changes their names in a window. */
   rename(names: ProfileNames): void
   state(): AccountState
-  act(action: string, payload?: object): ReturnType<AccountService['act']>
+  act(action: string, payload?: object, opener?: Opener): ReturnType<AccountService['act']>
   start(): Promise<void>
   signIn(provider?: AccountProvider): Promise<void>
 }

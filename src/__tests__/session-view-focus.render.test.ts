@@ -15,6 +15,7 @@ import {
   setFocusAdapter,
 } from '@/browser/webview/sessionView/focusMemory'
 import {
+  FOCUS_RESTORE_WAIT_MS,
   FOCUS_SAVE_DELAY_MS,
   restoreSessionFocus,
   useSessionViewRestore,
@@ -201,6 +202,55 @@ describe('useSessionViewRestore', () => {
     composer.getClientRects = () => [{}] as unknown as DOMRectList
     await new Promise(resolve => requestAnimationFrame(() => resolve(null)))
     expect(document.activeElement).toBe(other)
+  })
+
+  describe('with a panel open', () => {
+    const panel = (role: string) => {
+      const box = shown(document.createElement('div'))
+      box.setAttribute('role', role)
+      box.dataset.state = 'open'
+      box.tabIndex = -1
+      box.focus()
+      return box
+    }
+
+    it.each(['dialog', 'alertdialog', 'menu', 'listbox'])('leaves the focus in a %s when the session comes to the front late', role => {
+      fakeClock()
+      shown(textarea('composer', ''))
+      const view = renderHook(({ fg }) => useSessionViewRestore(props(fg)), { initialProps: { fg: false } })
+      const open = panel(role)
+      view.rerender({ fg: true })
+      vi.advanceTimersByTime(FOCUS_RESTORE_WAIT_MS * 2)
+      expect(document.activeElement).toBe(open)
+    })
+
+    it('puts nothing back either when the page is shown again and nothing in the panel has the focus', () => {
+      fakeClock()
+      const composer = shown(textarea('composer', ''))
+      renderHook(() => useSessionViewRestore(props(true)))
+      panel('dialog').blur()
+      document.dispatchEvent(new Event('visibilitychange'))
+      vi.advanceTimersByTime(FOCUS_RESTORE_WAIT_MS * 2)
+      expect(document.activeElement).not.toBe(composer)
+    })
+
+    it('focuses the composer once a panel that is closing has closed', () => {
+      fakeClock()
+      const composer = shown(textarea('composer', ''))
+      const open = panel('dialog')
+      renderHook(() => useSessionViewRestore(props(true)))
+      expect(document.activeElement).toBe(open)
+      open.dataset.state = 'closed'
+      vi.advanceTimersByTime(50)
+      expect(document.activeElement).toBe(composer)
+    })
+
+    it('does not count a panel that is not on screen', () => {
+      const composer = shown(textarea('composer', ''))
+      panel('dialog').getClientRects = () => [] as unknown as DOMRectList
+      renderHook(() => useSessionViewRestore(props(true)))
+      expect(document.activeElement).toBe(composer)
+    })
   })
 
   it('puts the focus back when the page is shown again with nothing focused', () => {

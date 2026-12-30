@@ -1,7 +1,7 @@
 /**
  * Contract: a window's reading of `account/state` and its way to act on it
- * (F-48). Null everywhere but on the beta channel, on this person's own
- * desktop, and until the first state arrived.
+ * (F-48). Null everywhere but on the beta channel, in a window that may sign
+ * the computer in, and until the first state arrived.
  */
 import { createContext, useCallback, useContext, useRef, useState, useSyncExternalStore } from 'react'
 
@@ -10,6 +10,7 @@ import type { RuntimeConnection } from '@/browser/runtimeClient/RuntimeConnectio
 
 import {
   ACCOUNT_CAPABILITY, ACCOUNT_TOPIC, type AccountAction, type AccountAnswer, type AccountProblem, type AccountProvider, type AccountState,
+  type PageToOpen,
 } from '../../account/accountState'
 import { NO_STORE, topicStores } from '../modelSharing/topicStore'
 
@@ -17,6 +18,8 @@ export type AccountConnection = Pick<RuntimeConnection, 'subscribe' | 'request' 
 
 export type AccountSource = {
   conn: AccountConnection
+  /** This page is a remote client: its own browser opens the sign-in page. */
+  isRemote: boolean
   /** Opens the Profile group of Settings. */
   openProfile: () => void
   openApp: ((type: string) => void) | null
@@ -60,6 +63,34 @@ export const askAccount = async <T extends object = object>(
   }
 }
 
+/** The actions whose answer names a page that a remote client has to open. */
+const OPENS_PAGE: ReadonlySet<AccountAction> = new Set(['signIn', 'openAgain'])
+
+/** An empty tab: a browser allows one only while the press is handled, which is before the answer is there. */
+function emptyTab(): Window | null {
+  const tab = window.open('', '_blank')
+  if (tab) tab.opener = null
+  return tab
+}
+
+/**
+ * Where the browser allowed no tab, *Open the page again* is still there. The page is opened by a link, which can
+ * keep from it where this one is.
+ */
+function showPage(tab: Window | null, page: string | undefined): void {
+  if (!tab || tab.closed) return
+  if (!page || !/^https?:\/\//.test(page)) return tab.close()
+  try {
+    const link = tab.document.createElement('a')
+    link.href = page
+    link.rel = 'noreferrer'
+    tab.document.body.append(link)
+    link.click()
+  } catch {
+    // The person went to another site in that tab: it is theirs now.
+  }
+}
+
 export type AccountAct = {
   /** The answer, or null when it was not done: `problem`, and `refused` once, say why then. A press while one runs is dropped. */
   act: <T extends object = object>(action: AccountAction, payload?: object, refused?: (problem: AccountProblem) => void) => Promise<({ ok: true } & T) | null>
@@ -74,19 +105,23 @@ export function useAccountAct(conn: AccountConnection): AccountAct {
   const [busy, setBusy] = useState<AccountAction | null>(null)
   const [problem, setProblem] = useState<AccountProblem | null>(null)
   const running = useRef(false)
+  const isRemote = useContext(AccountContext)?.isRemote === true
   const act = useCallback<AccountAct['act']>(async <T extends object>(action: AccountAction, payload?: object, refused?: (problem: AccountProblem) => void) => {
     if (running.current) return null
     running.current = true
     setBusy(action)
     setProblem(null)
-    const answer = await askAccount<T>(conn, action, payload)
+    const opens = isRemote && OPENS_PAGE.has(action)
+    const tab = opens ? emptyTab() : null
+    const answer = await askAccount<T & PageToOpen>(conn, action, payload)
+    if (opens) showPage(tab, answer.ok ? answer.page : undefined)
     running.current = false
     setBusy(null)
     if (answer.ok) return answer
     setProblem(answer.reason === 'confirming' || answer.reason === 'shares_pause' ? null : answer.reason)
     refused?.(answer.reason)
     return null
-  }, [conn])
+  }, [conn, isRemote])
   const clear = useCallback(() => setProblem(null), [])
   return { act, busy, problem, clear }
 }

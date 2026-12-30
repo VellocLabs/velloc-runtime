@@ -15,10 +15,19 @@ function savedFocus(sessionId: string): FocusMemory {
   return getSessionView(sessionId)?.focus ?? { target: COMPOSER_FOCUS_TARGET }
 }
 
+const OPEN_PANEL = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
+
+/** Whether a panel, menu or dialog the person opened is on screen: focus that leaves it closes it. */
+function hasOpenPanel(doc: Document): boolean {
+  return [...doc.querySelectorAll('[data-state="open"]')]
+    .some(element => element.matches(OPEN_PANEL) && element.getClientRects().length > 0)
+}
+
 /**
  * Put `sessionId`'s focus and caret back in `doc`, trying each frame until its element is shown
  * and holds text up to the caret, or `FOCUS_RESTORE_WAIT_MS` passes: then the caret is clamped, and
- * an element never shown gives way to the composer. `cancelled` stops it (the person acted).
+ * an element never shown gives way to the composer. An open panel keeps the focus: it is waited
+ * for, and still open at the end, nothing is put back. `cancelled` stops it (the person acted).
  * Returns a stop function.
  */
 export function restoreSessionFocus(
@@ -35,12 +44,13 @@ export function restoreSessionFocus(
     frame = 0
     if (stopped || cancelled()) return
     const waiting = performance.now() < until
-    if (applyFocusMemory(doc, memory, { waitForText: waiting })) return
+    const covered = hasOpenPanel(doc)
+    if (!covered && applyFocusMemory(doc, memory, { waitForText: waiting })) return
     if (waiting) {
       frame = requestAnimationFrame(attempt)
       return
     }
-    if (memory.target !== COMPOSER_FOCUS_TARGET) applyFocusMemory(doc, { target: COMPOSER_FOCUS_TARGET })
+    if (!covered && memory.target !== COMPOSER_FOCUS_TARGET) applyFocusMemory(doc, { target: COMPOSER_FOCUS_TARGET })
   }
   attempt()
   return () => {
@@ -61,8 +71,9 @@ function isTouchScreen(): boolean {
  * at once, what had focus with its caret (focus never scrolls); a session with nothing remembered
  * focuses the composer. When the page is shown again (tray, unminimize) with nothing focused, the
  * focus comes back alone. Nothing is put back over the person: a press or key after the session
- * came to the front stops a restore still waiting for its element. A touch screen gets no focus
- * put back. While in the foreground, the focused element and caret are saved as they change, and
+ * came to the front stops a restore still waiting for its element, and a panel they opened before
+ * it came (a client whose session arrives late) keeps the focus. A touch screen gets no focus put
+ * back. While in the foreground, the focused element and caret are saved as they change, and
  * at once when the page is hidden or the session leaves. The pane layout and terminal tabs are
  * read from the same view by their owners as they render.
  */

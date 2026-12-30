@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ACCOUNT_ACTIONS, DEVICE_ACTIONS } from '../browser/account/accountState'
 import {
   cleanup,
   fireEvent,
@@ -566,6 +567,7 @@ describe('GeneralSection under a scoped grant', () => {
     { cap: 'profile', acts: ['snapshot', 'setField'] },
     { cap: 'appearance', acts: ['resolveTheme'] },
     { cap: 'appInfo', acts: ['getVersionInfo', 'getWebappUrl'] },
+    { cap: 'account', acts: [...DEVICE_ACTIONS] },
   ]
   // Every action this page can reach, as a `full` desktop connection sees it.
   const FULL: CapabilityAdvert[] = [
@@ -573,7 +575,7 @@ describe('GeneralSection under a scoped grant', () => {
     { cap: 'appearance', acts: ['getAppearance', 'resolveTheme', 'setUiLocale'] },
     { cap: 'appInfo', acts: ['getVersionInfo', 'getWebappUrl', 'setWebappUrl', 'relaunch'] },
     { cap: 'systemPrefs', acts: ['get', 'setLauncher', 'setBackgroundMode'] },
-    { cap: 'account', acts: ['signIn'] },
+    { cap: 'account', acts: [...ACCOUNT_ACTIONS] },
   ]
 
   it.each([['manager', MANAGER, true], ['full', FULL, false]] as const)('locks only the Full name (%s)', async (_mode, adverts, locked) => {

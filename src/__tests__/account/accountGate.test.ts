@@ -54,20 +54,34 @@ it('starts nothing off the beta channel', async () => {
   expect(publish).not.toHaveBeenCalled()
 })
 
-it('answers this person\u2019s own windows, and nobody below them', async () => {
+it('lets a trusted device sign in and out with the page in its own browser, and nobody below it', async () => {
   const own = rig()
   await own.client.hello()
   expect(await own.client.request('account.signIn', { provider: 'github' })).toMatchObject({ ok: true })
-  expect(own.service.act).toHaveBeenCalledWith('signIn', { provider: 'github' })
+  expect(own.service.act).toHaveBeenCalledWith('signIn', { provider: 'github' }, 'here')
   await own.client.request('topics.subscribe', { topics: [{ topic: ACCOUNT_TOPIC }] })
   expect((await own.client.eventsFor(ACCOUNT_TOPIC, 1))[0]!.payload).toEqual(state)
 
-  const remote = rig()
-  await remote.client.hello({ scopeCeiling: 'manager' })
+  const device = rig()
+  await device.client.hello({ scopeCeiling: 'manager' })
+  const forbidden = { ok: false, error: { code: 'forbidden_scope' } }
+  const allowed: string[] = []
   for (const action of ACCOUNT_ACTIONS) {
-    expect(await remote.client.request(`account.${action}`, {}), action).toMatchObject({ ok: false, error: { code: 'forbidden_scope' } })
+    const answer = await device.client.request(`account.${action}`, {})
+    if (answer.ok) allowed.push(action)
+    else expect(answer, action).toMatchObject(forbidden)
   }
-  expect(remote.start).not.toHaveBeenCalled()
+  expect(allowed).toEqual(['signIn', 'cancel', 'openAgain', 'enterCode', 'retry', 'renewKey', 'signOut', 'refresh', 'noticeSeen', 'picture'])
+  for (const action of allowed) expect(device.service.act).toHaveBeenCalledWith(action, {}, 'asker')
+  await device.client.request('topics.subscribe', { topics: [{ topic: ACCOUNT_TOPIC }] })
+  expect((await device.client.eventsFor(ACCOUNT_TOPIC, 1))[0]!.payload).toEqual(state)
+
+  const below = rig()
+  await below.client.hello({ scopeCeiling: 'control' })
+  for (const action of ACCOUNT_ACTIONS) {
+    expect(await below.client.request(`account.${action}`, {}), action).toMatchObject(forbidden)
+  }
+  expect(below.start).not.toHaveBeenCalled()
 })
 
 it('tries again after a start that failed, and never keeps one that ended meanwhile', async () => {

@@ -6,7 +6,7 @@ import { AccountContext, type AccountConnection, type AccountSource } from './us
 
 export function AccountProvider({ conn, remoteClient, openSettings, openApp, children }: {
   conn: AccountConnection | null | undefined
-  /** This page is a remote client: the account is the desktop's own. */
+  /** This page is a remote client: it signs the desktop in and out. */
   remoteClient: boolean
   openSettings: (section: 'general') => void
   openApp: ((type: string) => void) | null
@@ -19,8 +19,8 @@ export function AccountProvider({ conn, remoteClient, openSettings, openApp, chi
   const onSaid = useCallback(() => setSaid(null), [])
   const onPaused = useCallback(() => setPausing(false), [])
   const source = useMemo<AccountSource | null>(
-    () => (conn && !remoteClient ? {
-      conn, openApp,
+    () => (conn ? {
+      conn, openApp, isRemote: remoteClient,
       openProfile: () => openSettings('general'),
       askNewKey: (problem, provider) => setNewKey({ problem, provider }),
       askPause: () => setPausing(true),

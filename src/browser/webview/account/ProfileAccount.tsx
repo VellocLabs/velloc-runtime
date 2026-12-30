@@ -1,7 +1,8 @@
 /**
  * Contract: the account in the Profile group of Settings (F-48): its first row
  * and, for the signed-in person, the fold with their sign-in methods, their
- * computers and their data. Both render nothing off the beta channel.
+ * computers and their data. Both render nothing off the beta channel, and a
+ * connection that may not change the account itself gets no control for it.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui'
@@ -9,7 +10,7 @@ import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
-import { ACCOUNT_PROVIDERS, type AccountDevice, type AccountState } from '../../account/accountState'
+import { ACCOUNT_CAPABILITY, ACCOUNT_PROVIDERS, type AccountDevice, type AccountState } from '../../account/accountState'
 import { useLocale, useT } from '../i18n'
 import { cn } from '@/lib/utils'
 import { Fold } from '../modelSharing/parts'
@@ -36,7 +37,9 @@ export function ProfileAccountRow() {
 function ProfileAccountCard(shown: Shown) {
   const { state, source } = shown
   const byKeys = useByKeys()
-  const { account, attempt } = state
+  const { account } = state
+  // One that changes the account itself waits for the desktop only.
+  const attempt = source.isRemote && state.attempt?.purpose !== 'signIn' ? null : state.attempt
   return (
     <div className={cn('flex flex-col gap-3 border-b px-4 py-3.5', !byKeys && NO_FRAME)} data-testid="account-profile">
       {account ? <SignedIn {...shown} /> : null}
@@ -93,7 +96,7 @@ function SignedIn({ source, state }: Shown) {
         {identity ? <IdentityLine identity={identity} mark={false} /> : null}
       </div>
       <div className="flex items-center gap-2">
-        <PictureMenu source={source} state={state} />
+        {source.conn.can(ACCOUNT_CAPABILITY, 'setPicture') ? <PictureMenu source={source} state={state} /> : null}
         <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void act('signOut', {}, why => { if (why === 'shares_pause') source.askPause() })} data-testid="account-sign-out">{t('account.signOut')}</Button>
       </div>
       {problem ? <Problem>{problemText(problem, t)}</Problem> : null}
@@ -157,7 +160,7 @@ export function ProfileAccountFold() {
   const shown = useAccount()
   const [open, setOpen] = useState(false)
   const byKeys = useByKeys()
-  if (!shown?.state.account) return null
+  if (!shown?.state.account || !shown.source.conn.can(ACCOUNT_CAPABILITY, 'devices')) return null
   return (
     <div className={cn('border-t px-4 py-3', !byKeys && NO_FRAME)} data-testid="account-fold">
       <Fold title={t('account.fold')} open={open} onOpenChange={setOpen} testId="account-fold-toggle">

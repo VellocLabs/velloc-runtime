@@ -30,6 +30,88 @@ afterEach(() => {
 const click = (id: string) => act(async () => { fireEvent.click(screen.getByTestId(id)) })
 const row = createElement(AccountRow)
 
+describe('on a remote client', () => {
+  const PAGE = 'https://account.velloc.app/signin?challenge=abc&provider=github'
+  const answered = { ok: true, page: PAGE }
+  const tab = () => {
+    const page = document.implementation.createHTMLDocument()
+    const followed: Array<[string, string]> = []
+    page.addEventListener('click', event => {
+      event.preventDefault()
+      const { href, rel } = event.target as HTMLAnchorElement
+      followed.push([href, rel])
+    })
+    return { opener: {} as unknown, closed: false, document: page, close: vi.fn(), followed }
+  }
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('opens the page in the browser of the device, in a tab that knows nothing of this one', async () => {
+    const opened = tab()
+    const open = vi.spyOn(window, 'open').mockReturnValue(opened as unknown as Window)
+    const rig = accountRig(signedOut, { signIn: answered, openAgain: answered }, false, true)
+    await rig.show(row)
+    await click('account-row-button')
+    await click('account-continue-github')
+    expect(open).toHaveBeenCalledExactlyOnceWith('', '_blank')
+    expect(opened.opener).toBeNull()
+    expect(opened.followed).toEqual([[PAGE, 'noreferrer']])
+    rig.publish(waiting({ openedAt: Date.now() }))
+    // The code is the way back, so it is asked for at once.
+    await act(async () => { fireEvent.change(screen.getByTestId('account-code'), { target: { value: 'WXYZ-2345' } }) })
+    await click('account-code-ok')
+    await click('account-open-again')
+    expect(opened.followed).toHaveLength(2)
+    expect(opened.close).not.toHaveBeenCalled()
+    expect(rig.asked).toEqual([['signIn', { provider: 'github' }], ['enterCode', { code: 'WXYZ-2345' }], ['openAgain', {}]])
+  })
+
+  it.each([
+    ['a refusal', { ok: false, reason: 'unreachable' }],
+    ['an address that is no page', { ok: true, page: 'javascript:alert(1)' }],
+  ])('closes the empty tab after %s', async (_what, answer) => {
+    const opened = tab()
+    vi.spyOn(window, 'open').mockReturnValue(opened as unknown as Window)
+    await accountRig(signedOut, { signIn: answer }, false, true).show(row)
+    await click('account-row-button')
+    await click('account-continue-github')
+    expect(opened.followed).toEqual([])
+    expect(opened.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a tab alone that the person took to another site, and can be pressed again', async () => {
+    const opened = Object.defineProperty(tab(), 'document', { get() { throw new Error('another origin') } })
+    const open = vi.spyOn(window, 'open').mockReturnValue(opened as unknown as Window)
+    await accountRig(signedOut, { signIn: answered }, false, true).show(row)
+    await click('account-row-button')
+    await click('account-continue-github')
+    await click('account-continue-github')
+    expect(open).toHaveBeenCalledTimes(2)
+    expect(opened.close).not.toHaveBeenCalled()
+  })
+
+  it('goes on when the browser allows no tab, and opens the page itself where the desktop could not', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    const rig = accountRig(signedOut, { signIn: answered, openAgain: answered }, false, true)
+    await rig.show(row)
+    await click('account-row-button')
+    await click('account-continue-google')
+    rig.publish(waiting({ problem: 'browser_failed' }))
+    await click('account-try-again')
+    expect(rig.asked).toEqual([['signIn', { provider: 'google' }], ['openAgain', {}]])
+  })
+
+  it('signs out in Settings, and has no control that changes the account itself', async () => {
+    const rig = accountRig(signedIn, {}, false, true)
+    await rig.show(createElement('div', null, createElement(ProfileAccountRow), createElement(ProfileAccountFold)))
+    expect(screen.queryByTestId('account-change-picture')).toBeNull()
+    expect(screen.queryByTestId('account-fold')).toBeNull()
+    rig.publish({ ...signedIn, attempt: waiting({ purpose: 'link' }).attempt })
+    expect(screen.queryByTestId('account-waiting')).toBeNull()
+    await click('account-sign-out')
+    expect(rig.asked.at(-1)).toEqual(['signOut', {}])
+  })
+})
+
 describe('the row at the foot of the sidebar', () => {
   it('shows nothing off the beta channel', async () => {
     __setUiChannelForTest('stable')
@@ -37,12 +119,12 @@ describe('the row at the foot of the sidebar', () => {
     expect(screen.queryByTestId('account-row')).toBeNull()
   })
 
-  it.each([true, false])('is there only in the app itself (a remote client: %s)', async remoteClient => {
-    const rig = accountRig(signedOut)
+  it.each([true, false])('is there in the app and on a remote client (%s)', async remoteClient => {
+    const rig = accountRig(signedOut, {}, false, remoteClient)
     await rig.show(createElement(AccountProvider, {
       conn: rig.conn, remoteClient, openSettings: () => {}, openApp: null, children: row,
     }))
-    expect(screen.queryByTestId('account-row') === null).toBe(remoteClient)
+    expect(screen.getByTestId('account-row-button').textContent).toBe('Sign in')
   })
 
   it('offers both providers and says what is stored', async () => {
@@ -55,8 +137,11 @@ describe('the row at the foot of the sidebar', () => {
     )
     await click('account-what-is-stored')
     expect(screen.getByTestId('account-stored').textContent).toMatch(/shown to people you share models with.*Stored by the account service:.*Never stored:/)
+    const open = vi.spyOn(window, 'open')
     await click('account-continue-github')
     expect(rig.asked).toEqual([['signIn', { provider: 'github' }]])
+    expect(open).not.toHaveBeenCalled()
+    open.mockRestore()
   })
 
   it('shows no panel while the sidebar is not displayed, also for a problem', async () => {

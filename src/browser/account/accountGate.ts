@@ -4,8 +4,10 @@
  * code is loaded when the runtime boots on beta. Off beta nothing is read,
  * asked or sent, what is stored is kept, and every action is refused.
  *
- * Security: everything here is `full`: who this person is, and what is done in
- * their name, is their own desktop's business.
+ * Security: a trusted device of the person (`manager`) sees who is signed in and
+ * may sign this computer in and out (`DEVICE_ACTIONS`); what changes the account
+ * itself is `full`. Below `full` no action opens a browser on this computer: the
+ * answer names the page, and the device opens it.
  */
 import { currentUiChannel } from '../../branding/updateChannels'
 import { scopeAllows, type CapabilityRegistry } from '../runtimeHub/CapabilityRegistry'
@@ -15,7 +17,7 @@ import type { AccountRuntime } from './accountHost'
 import { accountOriginFrom } from './accountOrigin'
 import type { AccountService } from './accountService'
 import type { ProfileNames } from './profileNames'
-import { ACCOUNT_ACTIONS, ACCOUNT_CAPABILITY, ACCOUNT_EVENT, ACCOUNT_TOPIC } from './accountState'
+import { ACCOUNT_ACTIONS, ACCOUNT_CAPABILITY, ACCOUNT_EVENT, ACCOUNT_TOPIC, DEVICE_ACTIONS } from './accountState'
 
 export type AccountGate = {
   /** May be called again until it worked. */
@@ -67,19 +69,19 @@ export function registerAccountGate(registry: CapabilityRegistry, broker: TopicB
 
   broker.registerProvider({
     matches: id => id === ACCOUNT_TOPIC,
-    authorize: (_id, conn) => scopeAllows(conn.scope.mode, 'full'),
+    authorize: (_id, conn) => scopeAllows(conn.scope.mode, 'manager'),
     async *snapshot() {
       if (service) yield { type: ACCOUNT_EVENT, payload: service.state() }
     },
   })
   registry.registerCapability({
     cap: ACCOUNT_CAPABILITY,
-    actions: Object.fromEntries(ACCOUNT_ACTIONS.map(action => [action, { scope: 'full' as const }])),
-    async handle({ route, payload }) {
+    actions: Object.fromEntries(ACCOUNT_ACTIONS.map(action => [action, { scope: DEVICE_ACTIONS.has(action) ? 'manager' as const : 'full' as const }])),
+    async handle({ route, payload, conn }) {
       if (currentUiChannel() !== 'beta') throw wireError('conflict', 'the account is only available on the beta channel')
       await boot()
       if (!service) throw wireError('host_unavailable', 'the account has not started')
-      return service.act(route.act, payload)
+      return service.act(route.act, payload, scopeAllows(conn.scope.mode, 'full') ? 'here' : 'asker')
     },
   })
   return {

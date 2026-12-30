@@ -127,6 +127,35 @@ describe('signing in', () => {
     expect(await pc.act('openAgain')).toEqual(refused('failed'))
   })
 
+  it('opens nothing here for another device, which gets the page and types the code', async () => {
+    const begun = await pc.act('signIn', { provider: 'github' }, 'asker')
+    const page = expect.stringMatching(new RegExp(`^${ORIGIN}/signin\\?challenge=[\\w-]{43}&provider=github$`))
+    expect(begun).toEqual({ ok: true, page })
+    expect(await pc.act('openAgain', {}, 'asker')).toEqual(begun)
+    expect(await pc.act('retry', {}, 'asker')).toEqual(begun)
+    expect(pc.opened).toEqual([])
+    expect(pc.state().attempt).toMatchObject({ problem: null })
+    expect(JSON.stringify(pc.state())).not.toContain('challenge')
+    // The desktop can still open the page of the same sign-in itself.
+    expect(await pc.act('openAgain')).toEqual({ ok: true })
+    expect({ ok: true, page: pc.opened[0] }).toEqual(begun)
+    expect(await pc.act('enterCode', { code: await service.signInOn(pc.opened[0]) }, 'asker')).toEqual({ ok: true })
+    expect(pc.state()).toMatchObject({ account: { id: 'acc1' }, attempt: null })
+  })
+
+  it('lets no other device go on with what changes the account itself', async () => {
+    await pc.signIn()
+    await pc.act('link', { provider: 'google' })
+    const { attempt } = pc.state()
+    expect(attempt).toMatchObject({ purpose: 'link' })
+    const code = await service.signInOn(pc.opened.at(-1)!)
+    for (const action of ['cancel', 'openAgain', 'enterCode', 'retry', 'renewKey']) {
+      expect(await pc.act(action, { code }, 'asker'), action).toEqual(refused('failed'))
+    }
+    expect(pc.state().attempt).toEqual(attempt)
+    expect(await pc.act('enterCode', { code })).toEqual({ ok: true })
+  })
+
   it('ends quietly after ten minutes', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     await pc.act('signIn', { provider: 'github' })

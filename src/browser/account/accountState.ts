@@ -115,3 +115,14 @@ export const ACCOUNT_ACTIONS = [
   'devices', 'revokeDevice', 'picture', 'setPicture', 'providerPicture', 'removePicture', 'link', 'unlink', 'deleteAccount',
 ] as const
 export type AccountAction = (typeof ACCOUNT_ACTIONS)[number]
+
+/**
+ * Security: what a trusted device of this person (`manager`) may do too: sign this computer in and out, and show who
+ * is signed in. The rest changes the account itself and is `full`.
+ */
+export const DEVICE_ACTIONS: ReadonlySet<AccountAction> = new Set([
+  'signIn', 'cancel', 'openAgain', 'enterCode', 'retry', 'renewKey', 'signOut', 'refresh', 'noticeSeen', 'picture',
+])
+
+/** What an answer has besides for a device that opens the sign-in page itself. */
+export type PageToOpen = { page?: string }
