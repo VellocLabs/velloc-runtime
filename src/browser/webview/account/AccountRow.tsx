@@ -200,7 +200,7 @@ function Menu({ source, state, close }: { source: AccountSource; state: AccountS
     <div className="flex flex-col">
       <div className="flex items-center gap-2.5 px-1.5 pt-1 pb-2">
         <AccountAvatar conn={source.conn} name={shownName(state)} account={state.account} big />
-        <div className="min-w-0">
+        <div className="flex min-w-0 flex-col gap-1">
           <div className="truncate font-semibold text-sm" title={shownName(state)}>{shownName(state)}</div>
           {identity ? <IdentityLine identity={identity} /> : null}
         </div>
