@@ -5,8 +5,8 @@ import {
   allowedTiers, choiceProblem, createSharedModelView, liveModel, modelsFrom, offerRow, priceOf, tierFor, withPrices, withoutRemovedProviders,
 } from '../../../browser/modelShare/sharer/sharedModels'
 import { rebuildSpending, rebuildTotals } from '../../../browser/modelShare/sharer/sharerHalf'
-import type { ShareRules, ShareState } from '../../../browser/modelShare/sharer/shareState'
-import { DEFAULT_PRICE, addCost, costMicros, dayOf, limitReached, reserve, spentToday, usedPercentOf } from '../../../browser/modelShare/sharer/spending'
+import { readShareState, type ShareRules, type ShareState } from '../../../browser/modelShare/sharer/shareState'
+import { DEFAULT_PRICE, addCost, costMicros, dayOf, isSpendingMissing, limitReached, reserve, spentToday, usedPercentOf, withRebuilt } from '../../../browser/modelShare/sharer/spending'
 import { readInvite } from '../../../browser/modelShare/invite/inviteCode'
 import { NOW, at, credential, facts, freshState, shared, sharedModel, sourceOf } from './fixtures'
 
@@ -246,6 +246,23 @@ describe('the two limits', () => {
     expect(spending).toEqual({ day: dayOf(NOW_MS), people: { ada: 40, bob: 2 } })
     expect(new Date(asked[0]!).getHours()).toBe(0)
     expect(asked[1]).toBeGreaterThan(NOW_MS)
+  })
+
+  it('goes on missing what came before once more is counted, over a restart too, until it is rebuilt', async () => {
+    const lost = addCost({ ...await freshState(), spending: null }, NOW_MS, 'ada', 5)
+    const state = readShareState(JSON.parse(JSON.stringify(addCost(lost, NOW_MS, 'eve', 9))))!
+    expect(isSpendingMissing(state, NOW_MS)).toBe(true)
+    // The log has the new ones too, or not yet.
+    const spending = withRebuilt(state, NOW_MS, { day: dayOf(NOW_MS), people: { ada: 40, bob: 2 } })
+    expect(spending).toEqual({ day: dayOf(NOW_MS), people: { ada: 40, bob: 2, eve: 9 } })
+    expect(isSpendingMissing({ spending }, NOW_MS)).toBe(false)
+    // Read before a midnight and kept after it, the log's day is not this one's.
+    const after = NOW_MS + 24 * 3600_000
+    expect(withRebuilt({ spending: null }, after, { day: dayOf(NOW_MS), people: { ada: 40 } })).toEqual({ day: dayOf(after), people: {}, partial: true })
+    // The next day is whole by itself.
+    const next = NOW_MS + 24 * 3600_000
+    expect(isSpendingMissing(state, next)).toBe(false)
+    expect(addCost(state, next, 'ada', 1).spending).toEqual({ day: dayOf(next), people: { ada: 1 } })
   })
 })
 

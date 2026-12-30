@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
+import { SHARED_PROVIDERS_CAPABILITY } from '../../modelShare/consumer/sharedProvidersState'
 import type { PersonView, ShareView } from '../../modelShare/sharer/sharerView'
 import { useT } from '../i18n'
 import { ActFailure } from './parts'
@@ -14,13 +15,13 @@ type DialogProps = { conn: ModelSharingConnection; onClose: () => void }
 export function RemoveDialog({ person, share, conn, onClose }: DialogProps & { person: PersonView; share: ShareView | undefined }) {
   const t = useT()
   // As it was when the dialog opened: removing someone changes both.
-  const [{ name, relinked }] = useState({ name: person.name, relinked: share?.link === 'open' ? share.label : null })
+  const [{ name, hasLeft, relinked }] = useState({ name: person.name, hasLeft: person.standing === 'left', relinked: share?.link === 'open' ? share.label : null })
   return (
     <ConfirmDialog
       title={t('modelSharing.remove.title', { name })}
       body={[
-        t('modelSharing.remove.body', { name }),
-        ...(relinked !== null ? [t('modelSharing.remove.newLink', { link: relinked, name })] : []),
+        ...(hasLeft ? [] : [t('modelSharing.remove.body', { name })]),
+        ...(relinked !== null ? [t(hasLeft ? 'modelSharing.shares.newAddress' : 'modelSharing.remove.newLink', { link: relinked, name })] : []),
       ]}
       confirm={t('modelSharing.remove.confirm')}
       action="removePerson"
@@ -67,14 +68,34 @@ export function StartOverDialog({ conn, newKey, onClose }: DialogProps & { newKe
   )
 }
 
+/** The same for who only uses what others share, on every channel. `onDone` in place of `onClose` once it was done. */
+export function StartOverSharedDialog({ conn, onClose, onDone }: DialogProps & { onDone?: () => void }) {
+  const t = useT()
+  return (
+    <ConfirmDialog
+      title={t('modelSharing.startOver.title')}
+      body={[t('settings.models.shared.startOverBody')]}
+      confirm={t('modelSharing.startOver.confirm')}
+      capability={SHARED_PROVIDERS_CAPABILITY}
+      action="startOver"
+      conn={conn}
+      onClose={onClose}
+      onDone={onDone}
+      testId="shared-start-over-dialog"
+    />
+  )
+}
+
 function ConfirmDialog({
   title,
   body,
   confirm,
   action,
   id,
+  capability,
   conn,
   onClose,
+  onDone = onClose,
   testId,
 }: DialogProps & {
   title: string
@@ -82,12 +103,14 @@ function ConfirmDialog({
   confirm: string
   action: 'removePerson' | 'deleteShare' | 'startOver'
   id?: string
+  capability?: string
+  onDone?: () => void
   testId: string
 }) {
   const t = useT()
-  const { act, busy, failed } = useSharingAct(conn)
+  const { act, busy, failed } = useSharingAct(conn, false, capability)
   const run = async (): Promise<void> => {
-    if (await act(action, id === undefined ? {} : { id })) onClose()
+    if (await act(action, id === undefined ? {} : { id })) onDone()
   }
   return (
     <Dialog open onOpenChange={open => (open ? undefined : onClose())}>

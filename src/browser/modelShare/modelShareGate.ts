@@ -241,9 +241,12 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
       return half.act(action, payload)
     },
     keyInUse(keyId) {
+      const isOther = key !== keyId
       key = keyId
       keyNews += 1
       if (half ? half.keyId === keyId : phase !== 'failed') return
+      // What was wrong was with the key before, or with what it has stored.
+      if (isOther) problem = null
       stop()
       void reconcile()
     },

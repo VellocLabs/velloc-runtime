@@ -9,7 +9,7 @@ import { base64UrlDecode } from '../base64url'
 import type { DeviceKey } from '../../deviceKey/deviceKey'
 import { ChannelFailure, openConsumerChannel } from '../channel'
 import { readRedeemReply, type RedeemReply, type RedeemRequest } from '../wire'
-import { LinkError, failureOfClose } from './relayDial'
+import { LinkError, failureOfClose, watchedKey } from './relayDial'
 
 /** Longer than the sharer takes to save the place. */
 const REPLY_TIMEOUT_MS = 20_000
@@ -25,10 +25,11 @@ export type RedeemOptions = {
 }
 
 export async function redeemOver(under: SocketSurface, options: RedeemOptions): Promise<RedeemReply> {
+  const watched = watchedKey(options.key)
   const { socket, handshake } = openConsumerChannel(under, {
     identity: {
       kind: 'redeem',
-      key: options.key,
+      key: watched.key,
       inviteId: base64UrlDecode(options.inviteId)!,
       redeemCode: base64UrlDecode(options.redeemCode)!,
     },
@@ -50,6 +51,8 @@ export async function redeemOver(under: SocketSurface, options: RedeemOptions): 
     socket.send(JSON.stringify(options.request))
     return await reply
   } catch (error) {
+    const unsigned = watched.failure()
+    if (unsigned) throw new LinkError(unsigned)
     if (error instanceof ChannelFailure) throw new LinkError(failureOfClose({ code: error.code }))
     throw error
   } finally {

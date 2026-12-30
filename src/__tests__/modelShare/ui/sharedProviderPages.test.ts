@@ -64,6 +64,25 @@ describe('adding what somebody shares', () => {
     expect(names(conn)).toEqual(['preview'])
   })
 
+  it('reads the invite again after starting over, where this computer could use none', async () => {
+    const { conn } = await open({ preview: { ok: false, problem: 'key_unreadable', sharerName: 'Sam' } })
+    await enter('shared-invite', LINK)
+    await press('shared-start-over')
+    conn.answers.preview = readable()
+    await press('shared-start-over-dialog-confirm')
+    expect(names(conn)).toEqual(['preview', 'startOver', 'preview'])
+    expect(screen.queryByTestId('shared-start-over')).toBeNull()
+    expect(screen.getByTestId('shared-add-dialog').textContent).toContain('Sam is sharing models with you')
+  })
+
+  it.each([['client_outdated', 'newer version'], ['key_locked', 'key']] as const)('says what helps with %s, not to start over', async (code, said) => {
+    const { conn } = await open({ preview: { ok: false, problem: code, sharerName: 'Sam' } })
+    await enter('shared-invite', LINK)
+    expect(screen.getByTestId('shared-add-dialog').textContent).toContain(said)
+    expect(screen.queryByTestId('shared-start-over')).toBeNull()
+    expect(names(conn)).toEqual(['preview'])
+  })
+
   it('does not leave the invite readable in the box', async () => {
     await open({ preview: readable() })
     await enter('shared-invite', LINK)
@@ -324,7 +343,7 @@ describe('the page of a shared provider', () => {
     [{ status: 'version_mismatch' }, 'is a different version.', false],
     [{ status: 'client_outdated' }, 'need a newer version', false],
     [{ status: 'key_locked' }, "can't use its key right now", false],
-    [{ status: 'key_unreadable' }, 'can no longer be opened', false],
+    [{ status: 'key_unreadable' }, 'Choose Start over\u2026 and ask for new invites.', false],
     [{ status: 'ended' }, 'Sharing ended', false],
     [{ status: 'stopped' }, 'Sam stopped sharing with you.', true],
     [{ status: 'invite_used' }, 'This invite was already used.', true],
@@ -335,6 +354,45 @@ describe('the page of a shared provider', () => {
     await open(sharedProvider(patch))
     expect(state()).toContain(said)
     expect(screen.getByTestId('shared-state').contains(screen.getByTestId('shared-replace'))).toBe(replace)
+  })
+
+  it('says that the key could not be used, though nothing new is known of the provider', async () => {
+    const { conn } = await open(sharedProvider(), { check: { status: 'key_locked' } })
+    expect(state()).toContain("can't use its key right now")
+    // What becomes known of it later is what is said then.
+    conn.publishShared(sharedProvider({ status: 'stopped', checkedAt: (NOW + 1) * 1000 }))
+    expect(state()).toContain('Sam stopped sharing with you.')
+    conn.publishShared(sharedProvider())
+    expect(state()).toContain("can't use its key right now")
+    conn.answers.check = { status: 'online' }
+    await press('shared-refresh')
+    expect(state()).not.toContain('key')
+  })
+
+  it('starts over after a yes, where nothing shared can be opened again', async () => {
+    const { conn } = await open(sharedProvider({ status: 'key_locked' }))
+    expect(screen.queryByTestId('shared-start-over')).toBeNull()
+    conn.publishShared(sharedProvider({ status: 'key_unreadable' }))
+    await press('shared-start-over')
+    expect(names(conn)).toEqual(['check'])
+    expect(screen.getByTestId('shared-start-over-dialog').textContent).toContain('until you use a new invite from them')
+    await press('shared-start-over-dialog-confirm')
+    expect(conn.asked.at(-1)).toEqual(['startOver', {}])
+    expect(screen.queryByTestId('shared-start-over-dialog')).toBeNull()
+  })
+
+  it('says to update, not to start over, while none of the keys can be read', async () => {
+    await open(sharedProvider({ status: 'client_outdated' }), { check: { status: 'client_outdated' } })
+    expect(state()).toContain('newer version')
+    expect(screen.queryByTestId('shared-start-over')).toBeNull()
+  })
+
+  it('says the same in the dialog for a new invite', async () => {
+    await open(sharedProvider({ status: 'stopped' }), { preview: { ok: false, problem: 'client_outdated', sharerName: 'Sam' } })
+    await press('shared-replace')
+    await enter('shared-invite', LINK)
+    expect(screen.getByTestId('shared-replace-dialog').textContent).toContain('newer version')
+    expect(screen.queryByTestId('shared-start-over')).toBeNull()
   })
 
   it.each(['client_outdated', 'key_locked', 'key_unreadable'] as const)('does not say in the list that the sharing ended with %s', status => {
@@ -364,6 +422,34 @@ describe('the page of a shared provider', () => {
     await press('shared-asks-agree')
     await press('shared-replace-confirm')
     expect(conn.asked.at(-1)).toEqual(['replaceInvite', { id: SHARED_ID, text: LINK, name: 'Ada', infoAgreed: true }])
+  })
+
+  it('proposes only the preferred name with a new invite', async () => {
+    rememberHostFacts({ home: 'C:\\Users\\ada77' })
+    const bridgeWith = (callName: string) =>
+      ({ request: async () => ({ values: { callName, fullName: 'Ada Lovelace' }, source: 'file' }), subscribeEvents: () => () => {} }) as unknown as NexusSettingsBridge
+    for (const callName of ['Ada', '']) {
+      const conn = fakeConnection(null, { preview: readable() })
+      conn.publishShared(sharedProvider({ status: 'stopped' }))
+      await show(within(conn, createElement(SettingsBridgeContext.Provider, { value: bridgeWith(callName) }, createElement(SharedProviderPage, {
+        id: SHARED_ID, name: 'Sam', isNameTaken: () => false, labelOf: () => undefined, onRename: () => {}, onRemove: () => {},
+      }))))
+      await press('shared-replace')
+      await enter('shared-invite', LINK)
+      expect(field('shared-your-name').value).toBe(callName)
+      expect(screen.getByTestId('shared-replace-dialog').textContent!.includes(createTranslate('en')('settings.models.shared.yourNameRequired'))).toBe(callName === '')
+      cleanup()
+    }
+  })
+
+  it('starts over from the dialog for a new invite too, which goes with the provider', async () => {
+    const { conn } = await open(sharedProvider({ status: 'stopped' }), { preview: { ok: false, problem: 'key_unreadable', sharerName: 'Sam' } })
+    await press('shared-replace')
+    await enter('shared-invite', LINK)
+    await press('shared-start-over')
+    await press('shared-start-over-dialog-confirm')
+    expect(conn.asked.at(-1)).toEqual(['startOver', {}])
+    expect(screen.queryByTestId('shared-replace-dialog')).toBeNull()
   })
 
   it('keeps the provider when its invite is replaced', async () => {

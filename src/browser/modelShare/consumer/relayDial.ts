@@ -12,11 +12,14 @@
 import type { SocketSurface } from '../../runtimeTransport'
 import { base64UrlDecode } from '../base64url'
 import { CLOSE_VERSION_UNSUPPORTED } from '../channel'
-import type { KeyFailure } from './sharedProvidersState'
+import { DeviceKeyError, type DeviceKey, type DeviceKeyProblem } from '../../deviceKey/deviceKey'
 import { CLOSE_SHARE_REFUSED, isShareRefusal, type ShareRefusal } from '../wire'
 
-/** Why no usable connection came of it, or why one ended; a `ShareRefusal` is the sharer's own word. */
-export type LinkFailure = 'relay_unreachable' | 'sharer_offline' | 'version_mismatch' | KeyFailure | ShareRefusal
+/**
+ * Why no usable connection came of it, or why one ended; a `ShareRefusal` is the sharer's own word, a
+ * `DeviceKeyProblem` is about this computer's key: `key_unavailable` says nothing that is worth keeping.
+ */
+export type LinkFailure = 'relay_unreachable' | 'sharer_offline' | 'version_mismatch' | DeviceKeyProblem | ShareRefusal
 
 export class LinkError extends Error {
   constructor(readonly failure: LinkFailure) {
@@ -116,6 +119,16 @@ export function dialSharer(options: DialOptions): Promise<SocketSurface> {
     socket.addEventListener('close', onClose)
     socket.addEventListener('error', onError)
   })
+}
+
+/** `key` for one handshake, and why it did not sign, which a channel ends without telling; null: it did, or was not asked to. */
+export function watchedKey(key: DeviceKey): { key: DeviceKey; failure(): DeviceKeyProblem | null } {
+  let failure: DeviceKeyProblem | null = null
+  const sign: DeviceKey['sign'] = (purpose, message) => key.sign(purpose, message).catch((error: unknown) => {
+    failure = error instanceof DeviceKeyError ? error.code : 'key_unavailable'
+    throw error
+  })
+  return { key: { ...key, sign }, failure: () => failure }
 }
 
 /** What the end of an encrypted channel means. Only a refusal sealed by the sharer is taken as one. */

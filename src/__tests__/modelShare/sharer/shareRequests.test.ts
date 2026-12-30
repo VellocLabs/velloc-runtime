@@ -395,7 +395,7 @@ describe('what one person may use', () => {
     world = await setUp({ ada: { dailyAllowance: 200 } })
     use(20_000)
     // Room for one reply of 8000 tokens at $2 a million, and not for two.
-    edit({ addForToday: 200 })
+    edit({ extraToday: 200 })
     const answers = await Promise.all([start(), start()])
     expect(answers.map(refusal).sort()).toEqual(['busy', null].sort())
     expect(world.provider.calls).toHaveLength(1)
@@ -403,7 +403,7 @@ describe('what one person may use', () => {
 
   it('has lost what was added when midnight has passed, with a request still running', async () => {
     world = await setUp({ ada: { dailyAllowance: 0 } })
-    edit({ addForToday: 10_000 })
+    edit({ extraToday: 10_000 })
     const late = await started()
     passedMs = (midnightAfter(NOW) - NOW) * 1000
     expect(refusal(await start())).toBe('allowance_used')

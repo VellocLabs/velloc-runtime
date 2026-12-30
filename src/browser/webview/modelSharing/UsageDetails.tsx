@@ -55,24 +55,39 @@ export function usageByPerson(rows: readonly SharedUsageRow[]): PersonUsage[] {
     .sort((a, b) => b.cost - a.cost || b.lastMs - a.lastMs)
 }
 
+/** After a failure, and once after figures were read: a request is told of before the log has it. */
+const READ_AGAIN_MS = 30_000
+
 /** Null until read. `about` is any value whose change means the figures may be out of date. */
 function useUsage(conn: ModelSharingConnection, days: Days, now: number, about: unknown): { rows: readonly SharedUsageRow[] | null; failed: boolean } {
   const [read, setRead] = useState<{ days: Days; rows: readonly SharedUsageRow[] } | null>(null)
   const [failed, setFailed] = useState(false)
+  // The days are counted back from today: `now` alone says nothing new before that ends.
+  const today = new Date(now * 1000).setHours(0, 0, 0, 0)
   useEffect(() => {
     let live = true
-    conn.request<{ rows: SharedUsageRow[] }>('modelSharing.usage', { days }).then(
-      ({ rows }) => {
-        if (!live) return
-        setRead({ days, rows })
-        setFailed(false)
-      },
-      () => live && setFailed(true),
-    )
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const load = (isAgain: boolean): void => {
+      conn.request<{ rows: SharedUsageRow[] }>('modelSharing.usage', { days }).then(
+        ({ rows }) => {
+          if (!live) return
+          setRead({ days, rows })
+          setFailed(false)
+          if (!isAgain) timer = setTimeout(load, READ_AGAIN_MS, true)
+        },
+        () => {
+          if (!live) return
+          setFailed(true)
+          timer = setTimeout(load, READ_AGAIN_MS, isAgain)
+        },
+      )
+    }
+    load(false)
     return () => {
       live = false
+      clearTimeout(timer)
     }
-  }, [conn, days, now, about])
+  }, [conn, days, today, about])
   return { rows: read?.days === days ? read.rows : null, failed }
 }
 

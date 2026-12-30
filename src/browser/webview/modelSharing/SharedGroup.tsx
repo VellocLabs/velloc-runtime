@@ -109,8 +109,8 @@ export function SharedGroup({
         id: 'remove',
         label: t('modelSharing.people.removeFromList'),
         danger: true,
-        // Nothing is taken from someone it is over for already.
-        run: () => (person.standing === 'left' || person.standing === 'revoked' ? void act('removePerson', { id }) : setAsking({ kind: 'remove', person })),
+        // Nothing is taken from someone it is over for already, but the link someone who left still knows changes.
+        run: () => (person.standing === 'revoked' || (person.standing === 'left' && share.link !== 'open') ? void act('removePerson', { id }) : setAsking({ kind: 'remove', person })),
       },
     ]
   }

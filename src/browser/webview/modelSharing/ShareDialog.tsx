@@ -28,7 +28,7 @@ import { IconMark } from './IconMark'
 import { InviteLinkView, type InviteLinkAnswer } from './InviteLink'
 import { ModelPicker, type ListedProviders } from './ModelPicker'
 import { ActFailure, ChoiceSelect, DIALOG_CLASS, Fold, Segments, type Choice } from './parts'
-import { useNameDraft } from './proposedName'
+import { useNameDraft, useProposedName } from './proposedName'
 import { compact, day, roundMoney, UNITS_PER_DOLLAR } from './sharingFormat'
 import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
 
@@ -117,7 +117,7 @@ export function ShareDialog({
   const [windowLimit, setWindowLimit] = useState(share?.windowLimit ?? WINDOW_LIMIT_DEFAULT)
   const [asks, setAsks] = useState<readonly ShareAsk[]>(share?.asks ?? ['system', 'country'])
   const [atOnce, setAtOnce] = useState(share?.spotCount ?? PEOPLE_LIMIT_MAX)
-  const [from, setFrom, leaveFrom] = useNameDraft(sharing.sharerName)
+  const [from, setFrom, leaveFrom] = useNameDraft(useProposedName(), sharing.sharerName)
   const [made, setMade] = useState<InviteLinkAnswer | null>(null)
   /** It was pressed with something missing, which is said from then on. */
   const [tried, setTried] = useState(false)
@@ -206,7 +206,13 @@ export function ShareDialog({
             testId="model-sharing-places"
             choices={share ? numbered(range.least, range.most) : NEW_PLACES.map(count => ({ value: String(count), label: String(count) }))}
             onChange={picked => setPlaces(Number(picked))}
-          />
+          >
+            {share && share.linkKnownTo !== null && places > share.places ? (
+              <span role="status" className="text-xs" data-testid="model-sharing-places-relink">
+                {t('modelSharing.shares.newAddress', { link: share.label, name: share.linkKnownTo })}
+              </span>
+            ) : null}
+          </Segments>
           <AmountSegments
             label={t('modelSharing.invite.allowanceLabel')}
             customLabel={t('modelSharing.limits.customLabel')}

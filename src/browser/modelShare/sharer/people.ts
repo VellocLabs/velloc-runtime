@@ -10,7 +10,7 @@
 import { isDisplayText, readAsks } from '../invite/inviteBody'
 import { isComplete, NO_SHARE_INFO, readShareInfo, SHARE_NAME_MAX, type RedeemRequest, type ShareRefusal, type ShareTier } from '../wire'
 import { DAILY_ALLOWANCE_MAX, INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, SHARES_MAX, WINDOW_LIMITS } from './limits'
-import { dayEndOf, dayOf, extraOn } from './spending'
+import { countedDay, dayEndOf, extraOn } from './spending'
 import { CLOSED_BILLS_MAX, PLACES_MAX, type SharedModel, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
 
 /** How long someone who was revoked is still told so. */
@@ -163,6 +163,17 @@ const liveShare = (state: ShareState, id: string): (ShareInvite & { rules: Share
   return share?.rules && !share.cancelled ? { ...share, rules: share.rules } : null
 }
 
+/**
+ * Someone stopped or taken off the list who may know the link of `share` as it
+ * is now, or null: they joined by it, or were in the share while it was that
+ * one, when it may have been sent to them as well.
+ */
+export const linkKnownTo = (state: ShareState, share: Pick<ShareInvite, 'id' | 'knock'>): ShareCredential | null =>
+  state.credentials.find(credential =>
+    credential.share === share.id &&
+    (credential.status === 'revoked' || credential.paused || (credential.status === 'left' && credential.hidden)) &&
+    (credential.joinedBy === share.knock || credential.knownLink === share.knock)) ?? null
+
 export type ShareEdit = Partial<ShareDraft> & { models?: readonly SharedModel[] }
 
 /**
@@ -170,8 +181,8 @@ export type ShareEdit = Partial<ShareDraft> & { models?: readonly SharedModel[] 
  * those whose end date had passed when the new one is later. What is asked for
  * holds for who joins from now on; what is asked for no more is deleted.
  *
- * Security: places added after someone was stopped come with a new link, or
- * the link that person still has would let them in again.
+ * Security: places added while somebody may still know the link who is not to
+ * come back by it (`linkKnownTo`) come with a new one.
  */
 export function changeShare(state: ShareState, ctx: ShareContext, id: string, edit: ShareEdit): Change {
   const share = liveShare(state, id)
@@ -184,7 +195,7 @@ export function changeShare(state: ShareState, ctx: ShareContext, id: string, ed
   // The date in force may have passed; only a new one has to be ahead.
   if (!isDraft({ ...share, ...share.rules, ...changed, sharingEnds: sharingEnds ?? 0 }, ctx.now) || places < share.used) return refused('bad_value')
   const mine = state.credentials.filter(credential => credential.share === id)
-  const relink = places > share.places && mine.some(credential => credential.status === 'revoked' || credential.paused || (credential.status === 'left' && credential.hidden))
+  const relink = places > share.places && linkKnownTo(state, share) !== null
   const next: ShareState = {
     ...state,
     invites: state.invites.map(invite => {
@@ -334,7 +345,7 @@ export function redeemPlace(
   if (!isComplete(info, asks)) return refuse('info_needed')
 
   const device = {
-    deviceKey, knock: ctx.random(16), inviteId, joinedBy: invite.knock, redeemedAt: ctx.now, info, infoTakenBack: false,
+    deviceKey, knock: ctx.random(16), inviteId, joinedBy: invite.knock, knownLink: null, redeemedAt: ctx.now, info, infoTakenBack: false,
   }
   if (own) {
     const credential: ShareCredential = { ...own, ...device, ownName: request.name ?? own.ownName, status: 'active', endedAt: 0, isNew: true }
@@ -404,11 +415,15 @@ function end(state: ShareState, now: number, credentialId: string, status: 'revo
  * Security: with a place left, the link this person came by would let them in
  * again under another device key. It stops working, and the link made in its
  * place can be used for as long as that one. Also past its use-by time, which
- * a later end date can move.
+ * a later end date can move. With none left it stays, and is kept as known to
+ * them for when places are added.
  */
-function withoutKnownLink(state: ShareState, ctx: ShareContext, { share }: ShareCredential): ShareState {
+function withoutKnownLink(state: ShareState, ctx: ShareContext, { id, share }: ShareCredential): ShareState {
   const invite = liveShare(state, share)
-  return invite && invite.used < invite.places ? withInvite(state, share, freshSecrets(ctx)) : state
+  if (!invite) return state
+  return invite.used < invite.places
+    ? withCredential(withInvite(state, share, freshSecrets(ctx)), id, { knownLink: null })
+    : withCredential(state, id, { knownLink: invite.knock })
 }
 
 /** Someone who left still knows the link. Otherwise, revoking who has ended only withdraws an invite made to bring them back. */
@@ -438,8 +453,8 @@ export type PersonEdit = {
   name?: string
   /** Null: the share's again. */
   allowance?: number | null
-  /** Added to what was added for today already. */
-  addForToday?: number
+  /** All that is added for today, in place of what was; 0: nothing. */
+  extraToday?: number
   /** Stopped, they are refused until they are let back in; their place stays theirs, and the link they know changes. */
   paused?: boolean
 }
@@ -448,18 +463,16 @@ export type PersonEdit = {
 export function changePerson(state: ShareState, ctx: ShareContext, credentialId: string, edit: PersonEdit): Change {
   const credential = credentialOf(state, credentialId)
   if (!credential || credential.hidden) return refused('not_found')
-  const { name, allowance, addForToday, paused } = edit
-  if (hasEnded(credential) && (allowance !== undefined || addForToday !== undefined || paused !== undefined)) return refused('wrong_state')
+  const { name, allowance, extraToday, paused } = edit
+  if (hasEnded(credential) && (allowance !== undefined || extraToday !== undefined || paused !== undefined)) return refused('wrong_state')
   if (name !== undefined && !isDisplayText(name, SHARE_NAME_MAX)) return refused('bad_value')
   if (allowance !== undefined && allowance !== null && !isAllowance(allowance)) return refused('bad_value')
-  const nowMs = ctx.now * 1000
-  const added = extraOn(credential, nowMs) + (addForToday ?? 0)
-  if (addForToday !== undefined && (!(addForToday > 0) || !isAllowance(added))) return refused('bad_value')
+  if (extraToday !== undefined && !isAllowance(extraToday)) return refused('bad_value')
   const known = paused === true && !credential.paused ? withoutKnownLink(state, ctx, credential) : state
   return done(withCredential(known, credentialId, {
     ...(name !== undefined && name !== credential.name ? { name, nameTyped: false } : {}),
     ...(allowance !== undefined ? { ownAllowance: allowance } : {}),
-    ...(addForToday !== undefined ? { extra: { day: dayOf(nowMs), amount: added } } : {}),
+    ...(extraToday !== undefined ? { extra: extraToday === 0 ? null : { day: countedDay(state, ctx.now * 1000), amount: extraToday } } : {}),
     ...(paused !== undefined ? { paused } : {}),
   }))
 }

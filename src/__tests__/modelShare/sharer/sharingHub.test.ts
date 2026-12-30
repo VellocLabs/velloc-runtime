@@ -249,6 +249,22 @@ describe('redeeming over a connection', () => {
     await ready(person)
   })
 
+  it('leaves somebody connected who tries once more with a link that is over', async () => {
+    const row = await invite({ places: 3 })
+    const person = await joinTo(row)
+    const other = await joinTo(row)
+    const client = await ready(person)
+    const dialled = dial(redeemIdentity(row, person.device))
+    await dialled.handshake
+    // The link changes after they had proven it.
+    await hub.change((state, ctx) => revoke(state, ctx, other.id))
+    dialled.socket.send('{}')
+    await until(() => expect(dialled.seen.closes).toHaveLength(1))
+    expect(readRedeemReply(dialled.seen.messages[0])).toEqual({ ok: false, refusal: 'invite_invalid' })
+    expect(client.seen.closes).toEqual([])
+    expect(hub.connected()).toEqual([person.id])
+  })
+
   it('tells when its key does not sign, and lets nobody in', async () => {
     const row = await invite()
     vi.spyOn(store.key, 'sign').mockRejectedValue(new Error('gone'))
@@ -365,6 +381,21 @@ describe('what a consumer can reach', () => {
     expect((await ready(person)).welcome.kind).toBe('welcome')
   }, 20_000)
 
+  it('has this computer\u2019s key sign only so often for ids it does not know, and for those it does all the same', async () => {
+    const person = await join()
+    const sign = vi.spyOn(store.key, 'sign')
+    const stranger = { ...person, device: await newDeviceKey() }
+    for (let index = 0; index < 61; index += 1) await turnedAway(connect({ ...stranger, id: mint(16) }))
+    expect(sign).toHaveBeenCalledTimes(60)
+    expect((await ready(person)).welcome.kind).toBe('welcome')
+    sign.mockClear()
+    for (let index = 0; index < 30; index += 1) await turnedAway(connect(stranger))
+    expect(sign).toHaveBeenCalledTimes(29)
+    expect(unsigned).toBe(0)
+    clock += 61_000
+    expect((await ready(person)).welcome.kind).toBe('welcome')
+  }, 20_000)
+
   it('may use one link many times a minute, as many people can have it', async () => {
     const row = await invite({ places: 2 })
     const device = await newDeviceKey()
@@ -417,7 +448,7 @@ describe('the offer', () => {
       const client = await ready(person)
       await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
       await until(() => expect(client.offers()).toHaveLength(1))
-      await hub.change((state, ctx) => changePerson(state, ctx, person.id, { allowance: 100_000, addForToday: 50_000 }))
+      await hub.change((state, ctx) => changePerson(state, ctx, person.id, { allowance: 100_000, extraToday: 50_000 }))
       await until(() => expect(lastOffer(client)).toMatchObject({ dailyAllowance: 150_000, tier: 'custom' }))
       clock += 30_000
       await vi.advanceTimersByTimeAsync(31_000)
@@ -429,7 +460,7 @@ describe('the offer', () => {
 
   it('keeps an own allowance and what was added over a restart', async () => {
     const person = await join()
-    await hub.change((state, ctx) => changePerson(state, ctx, person.id, { allowance: 100_000, addForToday: 50_000 }))
+    await hub.change((state, ctx) => changePerson(state, ctx, person.id, { allowance: 100_000, extraToday: 50_000 }))
     await hub.dispose()
     store = await ShareStore.open(() => files, keys)
     hub = start()
@@ -446,11 +477,11 @@ describe('the offer', () => {
     expect(store.state).toBe(before)
   })
 
-  it('adds up what two windows add at the same moment', async () => {
+  it('gives no more than once what is sent again', async () => {
     const person = await join()
-    const add = () => hub.change((state, ctx) => changePerson(state, ctx, person.id, { addForToday: 10_000 }))
+    const add = () => hub.change((state, ctx) => changePerson(state, ctx, person.id, { extraToday: 10_000 }))
     await Promise.all([add(), add(), add()])
-    expect(hub.state().credentials[0]!.extra!.amount).toBe(30_000)
+    expect(hub.state().credentials[0]!.extra!.amount).toBe(10_000)
   })
 
   it('follows a context window that is only known later, while the person is connected', async () => {

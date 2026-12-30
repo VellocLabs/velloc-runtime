@@ -157,7 +157,7 @@ describe('an invite link that was opened', () => {
 describe('what a client may ask', () => {
   it('needs the full scope and a payload of texts and yes-or-no values', async () => {
     const { hub, half } = rig()
-    for (const action of ['preview', 'add', 'check', 'replaceInvite', 'takeInvite']) {
+    for (const action of ['preview', 'add', 'check', 'replaceInvite', 'startOver', 'takeInvite']) {
       const { spec } = hub.registry.resolve('sharedProviders', action)!
       expect(spec.scope, action).toBe('full')
       const conn = {} as never

@@ -7,7 +7,7 @@ import { IN_USE_MS } from '../../../browser/modelShare/sharer/limits'
 import { nextQuiet, sharerView, type SharerView, type SharerViewInput } from '../../../browser/modelShare/sharer/sharerView'
 import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { addCost } from '../../../browser/modelShare/sharer/spending'
-import { DAY, NOW, at, deviceKeyText, freshState, must, setPaused, shared, sharedModel } from './fixtures'
+import { DAY, NOW, at, deviceKeyText, freshState, midnightAfter, must, setPaused, shared, sharedModel } from './fixtures'
 
 let state: ShareState
 beforeEach(async () => { state = await freshState() })
@@ -94,10 +94,32 @@ describe('the people list', () => {
     expect(look({ nowMs: (NOW + DAY) * 1000 })).toMatchObject({ roster: [{ usedToday: 0 }], shares: [{ spent: { used: 210, since: NOW } }] })
   })
 
+  it('counts on when the clock goes back over midnight, and not from a day further ahead', () => {
+    const id = join()
+    const midnight = midnightAfter(NOW)
+    state = must(changePerson(state, at(midnight), id, { extraToday: 7 })).state
+    state = addCost(state, midnight * 1000, `invite:${id}`, 1_000)
+    const back = (midnight - 1) * 1000
+    expect(look({ nowMs: back }).roster[0]).toMatchObject({ usedToday: 10, extraToday: 7 })
+    state = addCost(state, back, `invite:${id}`, 500)
+    expect([look({ nowMs: back }), look({ nowMs: midnight * 1000 })].map(({ roster }) => roster[0]!.usedToday)).toEqual([15, 15])
+    const daysBefore = (midnight - 3 * DAY) * 1000
+    expect(look({ nowMs: daysBefore }).roster[0]).toMatchObject({ usedToday: 0, extraToday: 0 })
+    expect(addCost(state, daysBefore, `invite:${id}`, 100).spending!.people).toEqual({ [`invite:${id}`]: 100 })
+  })
+
+  it('names who may know the link of a share whose places are all taken', () => {
+    const team = share({ places: 1 })
+    const id = joinTo(team)
+    expect(look().shares[0]!.linkKnownTo).toBeNull()
+    state = must(setPaused(state, id, true)).state
+    expect(look().shares[0]!.linkKnownTo).toBe('Mia')
+  })
+
   it('shows an own allowance and what was added for today, which is gone the next day', () => {
     const id = join()
     expect(look().roster[0]).toMatchObject({ dailyAllowance: 30_000, ownAllowance: null, extraToday: 0 })
-    state = must(changePerson(state, at(NOW), id, { allowance: 100_000, addForToday: 5 })).state
+    state = must(changePerson(state, at(NOW), id, { allowance: 100_000, extraToday: 5 })).state
     expect(look().roster[0]).toMatchObject({ dailyAllowance: 100_005, ownAllowance: 100_000, extraToday: 5 })
     expect(look({ nowMs: (NOW + DAY) * 1000 }).roster[0]).toMatchObject({ dailyAllowance: 100_000, extraToday: 0 })
   })

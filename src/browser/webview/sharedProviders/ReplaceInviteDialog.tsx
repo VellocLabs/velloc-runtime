@@ -14,13 +14,14 @@ import { SHARE_NAME_MAX } from '../../modelShare/wire'
 import { useLocale, useT } from '../i18n'
 import { NameField } from '../modelSharing/fields'
 import { useNow } from '../modelSharing/parts'
-import { useNameDraft } from '../modelSharing/proposedName'
+import { useNameDraft, usePreferredName } from '../modelSharing/proposedName'
 import type { ModelSharingConnection } from '../modelSharing/useModelSharing'
 import { WideDialogContent } from '../modelSharing/WideDialog'
 import { holdArrivingInvite } from './arrivingInvite'
 import { AskedInfo } from './facts'
 import { InviteField, useInviteReading } from './InviteField'
 import { inviteProblem, refusalText } from './sharedTexts'
+import { StartOverButton } from './StartOverButton'
 import { askSharedProviders } from './useSharedProviders'
 
 export function ReplaceInviteDialog({
@@ -54,17 +55,20 @@ export function ReplaceInviteDialog({
   const words = { t, locale, now }
   const reading = useInviteReading(conn, arrivedText)
   const { text, preview } = reading
-  const [own, setOwn, leaveOwn] = useNameDraft()
+  const [own, setOwn, leaveOwn] = useNameDraft(usePreferredName())
   const [contacting, setContacting] = useState(false)
   /** The invite whose sharer may have what it asks for. */
   const [infoFor, setInfoFor] = useState('')
   const infoAgreed = infoFor !== '' && infoFor === text
-  const [refused, setRefused] = useState<{ text: string; said: string } | null>(null)
+  const [refused, setRefused] = useState<{ text: string; said: string; isKeyLost: boolean } | null>(null)
   useEffect(() => (contacting ? holdArrivingInvite() : undefined), [contacting])
   const readable = preview?.ok ? preview : null
   const asksMet = readable !== null && readable.cannotTell.length === 0 && (infoAgreed || !needsAgreement(readable.asks))
   const nameNeeded = readable?.nameNeeded === true
   const ownFits = isDisplayText(own.trim(), SHARE_NAME_MAX)
+  const ownProblem = own.trim() === ''
+    ? readable ? t('settings.models.shared.yourNameRequired') : null
+    : ownFits ? null : t('settings.models.shared.yourNameTooLong')
 
   const replace = async (): Promise<void> => {
     if (!readable || contacting || !ownFits || !asksMet) return
@@ -83,12 +87,14 @@ export function ReplaceInviteDialog({
       said: outcome
         ? refusalText(outcome, { name: readable.sharerName, severalPlaces: nameNeeded }, words)
         : t('modelSharing.actionFailed'),
+      isKeyLost: outcome?.refusal === 'key_unreadable',
     })
   }
 
   const problem = preview && !preview.ok
     ? inviteProblem(preview, preview.providerId === undefined ? undefined : labelOf(preview.providerId), words)
     : refused?.text === text ? refused.said : null
+  const isKeyLost = preview && !preview.ok ? preview.problem === 'key_unreadable' : refused?.text === text && refused.isKeyLost
   const fromLink = arrivedText !== undefined
   const about = fromClipboard
     ? 'settings.models.shared.replaceFromClipboard'
@@ -134,13 +140,15 @@ export function ReplaceInviteDialog({
         }
       >
         <InviteField reading={reading} hint="" problem={problem} disabled={contacting} autoFocus={!fromLink} />
+        {/* The provider goes with it, and so does what this dialog is about. */}
+        {isKeyLost ? <StartOverButton conn={conn} onDone={onClose} /> : null}
         <NameField
           label={t('settings.models.shared.yourNameLabel')}
           hint={t('settings.models.shared.yourNameHint', { name: sharerName })}
           value={own}
           onChange={setOwn}
           onBlur={leaveOwn}
-          problem={own.trim() !== '' && !ownFits ? t('settings.models.shared.yourNameTooLong') : null}
+          problem={ownProblem}
           testId="shared-your-name"
         />
         {readable ? (

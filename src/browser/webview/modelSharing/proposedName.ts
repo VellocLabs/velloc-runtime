@@ -53,12 +53,11 @@ export function usePreferredName(): string {
 }
 
 /**
- * A name field that starts with `given`, else with the proposal, and is then
+ * A name field that starts with `given`, else with `proposed`, and is then
  * the person's own. The last of the three is for when the field is left: an
  * empty one gets the proposal again.
  */
-export function useNameDraft(given = ''): [string, (name: string) => void, () => void] {
-  const proposed = useProposedName()
+export function useNameDraft(proposed: string, given = ''): [string, (name: string) => void, () => void] {
   const [draft, setDraft] = useState<string | null>(given === '' ? null : given)
   return [draft ?? proposed, setDraft, () => { if (draft?.trim() === '') setDraft(null) }]
 }

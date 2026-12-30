@@ -4,9 +4,10 @@
  * to the runtime: a record with a settings entry is registered as a provider,
  * with the models its sharer last offered, and requests to it reach the
  * sharer. The records are those of this computer's key in use. Without a key that
- * can be told there are none and none can be added; every shared provider of the
- * settings is then listed by its name, with what is wrong with the key. Stopping
- * it takes the providers out of the lists again and deletes nothing.
+ * can be told there are none and none can be added; the shared providers of the
+ * settings are then listed by their names, with what is wrong with the key, but for
+ * those of another key. Stopping it takes the providers out of the lists again and
+ * deletes nothing.
  */
 import { reapplyProviderCatalog } from '../../../config/customProviderRegistry'
 import type { ProviderDefinition } from '../../../config/nexusModelConfig/providerDefinition'
@@ -16,6 +17,7 @@ import {
   onRuntimeProviderConfigsChanged,
   publishListingsChanged,
   publishModProvidersChanged,
+  removeSharedProviderEntry,
   runtimeProviderConfigs,
   setSharedProviderListing,
   writeSharedProviderEntry,
@@ -27,15 +29,16 @@ import type { PlanUsageSnapshot } from '../../../models/usage/planUsage'
 import type { RuntimeContext } from '../../runtimeHub/types'
 import { wireError } from '../../runtimeProtocol'
 import type { SocketSurface } from '../../runtimeTransport'
-import { DeviceKeyError, type DeviceKey, type DeviceKeys } from '../../deviceKey/deviceKey'
+import { DeviceKeyError, type DeviceKey, type DeviceKeys, type KeySlots } from '../../deviceKey/deviceKey'
 import { stateFilesOver, type StateFiles } from '../stateFiles'
 import type { SharedProvidersHalf } from '../sharedProvidersGate'
 import { canMakeDeviceCode, makeDeviceCode } from '../deviceCode'
 import { onPageThere } from '../direct/directPage'
 import { reachDirectly } from '../direct/directSocket'
 import { thisComputer } from '../thisComputer'
-import { thisComputersKeys } from '../thisComputersKeys'
+import { thisComputersKeys, thisComputersKeySlots } from '../thisComputersKeys'
 import { modelsOfOffer } from './offerReader'
+import { sharedWithKnownKeys } from './otherKeys'
 import {
   SHARED_PROVIDERS_FILE,
   SHARED_PROVIDERS_UNREADABLE_FILE,
@@ -51,9 +54,10 @@ export type ConsumerHalfOptions = {
   /** The file of the key with this fingerprint. */
   files?(keyId: string): StateFiles
   keys?: DeviceKeys
+  slots?: Pick<KeySlots, 'inUse' | 'list'>
   openDirect?: SharedProvidersPorts['openDirect']
   onPersonActive?: SharedProvidersPorts['onPersonActive']
-  /** The key that could not be told when this began can be now: a half that has it is to take its place. */
+  /** Another key is in use, or the one that could not be told when this began can be now: a half that has it is to take the place of this one. */
   onKeyTold?(keyId: string): void
   timeouts?: SharedProvidersPorts['timeouts']
   now?(): number
@@ -107,10 +111,16 @@ export async function startConsumerHalf(
 ): Promise<SharedProvidersHalf> {
   const log = options.log ?? (() => {})
   const keys = options.keys ?? thisComputersKeys
-  const { keyId, problem } = await keyInUse(keys)
+  const first = await keyInUse(keys)
+  const { keyId } = first
+  /** Why the key cannot be told, as last found; a half that has its key has none. */
+  let problem = first.problem
   const startedAt = (options.now ?? Date.now)()
   const filesOf = options.files ?? (id => stateFilesOver(context, id, SHARED_PROVIDERS_FILE, SHARED_PROVIDERS_UNREADABLE_FILE))
   const store = await SharedProviderStore.open(keyId === undefined ? NO_FILES : filesOf(keyId))
+  /** Of other keys than the one that cannot be told; null: that is not known. */
+  const readForeign = () => sharedWithKnownKeys(options.slots ?? thisComputersKeySlots, filesOf).catch(() => null)
+  let foreign = problem === undefined ? null : await readForeign()
   /** Another key put in use has a half of its own, which is about to take the place of this one. */
   const only = async <T extends DeviceKey | null>(step: Promise<T>): Promise<T> => {
     const key = await step
@@ -172,7 +182,37 @@ export async function startConsumerHalf(
   const shown = (): Pick<SharedProviderRecord, 'id' | 'sharerName' | 'offer' | 'checkedAt'>[] =>
     problem === undefined
       ? service.present()
-      : [...sharedEntries()].map(([id, name]) => ({ id, sharerName: name || id, offer: null, checkedAt: null }))
+      : [...sharedEntries()].filter(([id]) => !foreign?.has(id)).map(([id, name]) => ({ id, sharerName: name || id, offer: null, checkedAt: null }))
+
+  /** What a page offers follows it: starting over only for a key that is lost, not while the client can read none. */
+  const nowProblem = async (found: KeyFailure): Promise<void> => {
+    if (problem === undefined || problem === found) return
+    problem = found
+    foreign = (await readForeign()) ?? foreign
+    sync()
+  }
+
+  /**
+   * Another key in the place of one that can never be opened here again, without what was shared with that one:
+   * its settings entries would be left with nothing to show or remove them.
+   */
+  const startOver = async (): Promise<{ ok: true }> => {
+    const found = await keys.current().then(() => null, (error: unknown) => error instanceof DeviceKeyError ? error.code : null)
+    if (found !== null && isKeyFailure(found)) await nowProblem(found)
+    if (found !== 'key_unreadable') throw wireError('conflict', 'nothing here ends by starting over')
+    // Read again: only what is known now not to be another key's may go.
+    if (problem !== undefined) {
+      const known = await readForeign()
+      if (!known && foreign) throw wireError('conflict', 'what is shared with the other keys cannot be read now')
+      foreign = known
+    }
+    const lost = problem !== undefined && foreign === null ? [] : shown().map(({ id }) => id)
+    // First, so that starting over can be asked for again when one of them stays.
+    for (const id of lost) await removeSharedProviderEntry(id)
+    const { fingerprint } = await keys.renew()
+    options.onKeyTold?.(fingerprint)
+    return { ok: true }
+  }
 
   /** Brings the runtime's provider lists in line with the records and the settings. */
   const sync = (): void => {
@@ -219,19 +259,24 @@ export async function startConsumerHalf(
 
   return {
     ...(keyId === undefined ? {} : { keyId }),
-    state: () => ({
-      providers: problem === undefined
-        ? service.present().map(record => viewOf(record, service.isChecking(record.id), service.wayOf(record.id)))
-        : shown().map(({ id, sharerName }) => viewWithoutKey(id, sharerName, problem, startedAt)),
-    }),
+    state: () => {
+      const found = problem
+      return {
+        providers: found === undefined
+          ? service.present().map(record => viewOf(record, service.isChecking(record.id), service.wayOf(record.id)))
+          : shown().map(({ id, sharerName }) => viewWithoutKey(id, sharerName, found, startedAt)),
+      }
+    },
     async act(action, payload) {
       const { id, text, name, displayName, riskAccepted, infoAgreed, direct, on } =
         (payload ?? {}) as Record<'id' | 'text' | 'name' | 'displayName' | 'riskAccepted' | 'infoAgreed' | 'direct' | 'on', unknown>
       const given = isText(name) ? name : undefined
+      if (action === 'startOver') return startOver()
       if (problem !== undefined && isText(id)) {
         if (action === 'check') {
           const now = await keyInUse(keys)
           if (now.keyId !== undefined) options.onKeyTold?.(now.keyId)
+          if (now.problem) await nowProblem(now.problem)
           return { status: now.problem ?? problem }
         }
         if (action === 'replaceInvite') return { ok: false, refusal: problem }

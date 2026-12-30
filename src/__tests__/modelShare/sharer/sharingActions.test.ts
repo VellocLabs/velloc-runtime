@@ -70,8 +70,9 @@ describe('acting on a person', () => {
     const id = await join()
     const before = person(id)
     expect(await act('changePerson', { id, paused: true })).toEqual({ ok: true })
-    expect(person(id)).toEqual({ ...before, paused: true })
-    expect(await act('changePerson', { id, paused: false, name: 'Mia B', allowance: 5, addForToday: 2 })).toEqual({ ok: true })
+    // With every place taken the link stays, and is kept as known to them.
+    expect(person(id)).toEqual({ ...before, paused: true, knownLink: before.joinedBy })
+    expect(await act('changePerson', { id, paused: false, name: 'Mia B', allowance: 5, extraToday: 2 })).toEqual({ ok: true })
     expect(person(id)).toMatchObject({ paused: false, name: 'Mia B', nameTyped: false, ownAllowance: 5, extra: { amount: 2 } })
     await act('changePerson', { id, allowance: null })
     expect(person(id)).toMatchObject({ ownAllowance: null, extra: { amount: 2 } })
@@ -101,6 +102,18 @@ describe('acting on a share', () => {
     const made = await share({ places: 2, totalLimit: 7, sharerName: 'Kim' })
     expect(made).toMatchObject({ ok: true, useBy: NOW + 7 * DAY, link: expect.stringContaining('#') })
     expect(state).toMatchObject({ sharerName: 'Kim', invites: [{ id: made.inviteId, label: 'Dana', places: 2, rules: { totalLimit: 7, models: [LARGE] } }] })
+  })
+
+  it('answers a link that can be read also with more places than one may say, and keeps them all', async () => {
+    const { inviteId } = await share({ places: 8 })
+    const joined = redeemPlace(state, at(NOW), inviteId as string, deviceKeyText(1), { name: 'Mia' })
+    if (!joined.value.ok) throw new Error(joined.value.refusal)
+    state = joined.state
+    await act('removePerson', { id: joined.value.credential.id })
+    expect(await act('changeShare', { id: inviteId, places: 9 })).toEqual({ ok: true })
+    const { link } = await act('inviteLink', { id: inviteId })
+    expect(await readInvite(link as string, NOW)).toMatchObject({ result: 'ok', invite: { snapshot: { places: 8 } } })
+    expect(state.invites[0]).toMatchObject({ places: 9, used: 1 })
   })
 
   it('asks for nothing when that is not said, and goes on asking for the same when a change does not say', async () => {
@@ -206,7 +219,7 @@ describe('what is asked for', () => {
     ['changePerson', { paused: true }],
     ['changePerson', { id: 'x', paused: 1 }],
     ['changePerson', { id: 'x', allowance: '5' }],
-    ['changePerson', { id: 'x', addForToday: null }],
+    ['changePerson', { id: 'x', extraToday: null }],
     ['changePerson', { id: 'x', dailyAllowance: 5 }],
     ['removePerson', {}],
     ['removePerson', { id: 'x', why: 'y' }],

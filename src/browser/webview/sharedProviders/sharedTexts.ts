@@ -51,7 +51,7 @@ function keyText(problem: KeyFailure, name: string, t: TranslateFn): string {
     case 'key_locked':
       return t('settings.models.shared.keyLocked')
     case 'key_unreadable':
-      return t('settings.models.shared.keyUnreadable', { screen: t('modelSharing.title'), button: t('modelSharing.startOver.open') })
+      return t('settings.models.shared.keyUnreadable', { button: t('modelSharing.startOver.open') })
   }
 }
 

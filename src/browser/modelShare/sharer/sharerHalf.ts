@@ -11,17 +11,20 @@ import type { SocketSurface } from '../../runtimeTransport'
 import { withModelProviders } from '../../../models/drivers/driverTransport'
 import { attachRequestLogBridge, readRequestLog, recordRequest } from '../../../models/usage/requestLogWriter'
 import { openDirect, stunFor } from '../direct/directSocket'
-import { DeviceKeyError, type DeviceKeys } from '../../deviceKey/deviceKey'
+import { DeviceKeyError, type DeviceKeys, type KeySlots } from '../../deviceKey/deviceKey'
+import { removeSharedProviderEntry, runtimeProviderConfigs } from '../../../models/drivers/runtimeProviders'
+import { sharedWithKnownKeys } from '../consumer/otherKeys'
+import { SHARED_PROVIDERS_FILE, SHARED_PROVIDERS_UNREADABLE_FILE } from '../consumer/sharedProviders'
 import { removeEntriesOfKey } from '../keyData'
 import { stateFilesOver } from '../stateFiles'
-import { thisComputersKeys } from '../thisComputersKeys'
+import { thisComputersKeys, thisComputersKeySlots } from '../thisComputersKeys'
 import { createModelSource } from './modelSource'
 import { createRelayLink, type RelayLinkState } from './relayLink'
 import type { ModelSource } from './sharedModels'
 import { identityOf, type ShareState } from './shareState'
 import { createSharingActions } from './sharingActions'
 import { nextQuiet, sharerView, type ProfileName, type SharerView } from './sharerView'
-import { dayEndOf, dayOf, dayStartOf, type Spending } from './spending'
+import { dayEndOf, dayOf, dayStartOf, isSpendingMissing, withRebuilt, type Spending } from './spending'
 import { ShareStore, type ShareFilesOf } from './shareStore'
 import { createSharingHub, type SharingHub } from './sharingHub'
 
@@ -37,11 +40,25 @@ export const shareFilesOver = (context: () => RuntimeContext): ShareFilesOf => k
  * A new sharer in the place of a stored one that cannot be used; no half may be running. What others shared with a key
  * that was given up leaves the settings.
  */
-export async function startSharingOver(context: () => RuntimeContext, keys: DeviceKeys = thisComputersKeys): Promise<void> {
+export async function startSharingOver(
+  context: () => RuntimeContext, keys: DeviceKeys = thisComputersKeys, slots: Pick<KeySlots, 'inUse' | 'list'> = thisComputersKeySlots,
+): Promise<void> {
   const before = await keys.inUse().catch(() => null)
   const { gaveUpKey } = await ShareStore.startOver(shareFilesOver(context), keys)
-  if (!gaveUpKey || before === null) return
-  await removeEntriesOfKey(context, before).catch(error => console.warn(`[modelShare] removing what was shared with a key failed: ${String(error)}`))
+  if (!gaveUpKey) return
+  const removing = before === null ? removeEntriesOfNoKey(context, slots) : removeEntriesOfKey(context, before)
+  await removing.catch(error => console.warn(`[modelShare] removing what was shared with a key failed: ${String(error)}`))
+}
+
+/** The same for a key the host could not name: the entries that belong to no other, and none when that is not known. */
+async function removeEntriesOfNoKey(context: () => RuntimeContext, slots: Pick<KeySlots, 'inUse' | 'list'>): Promise<void> {
+  const others = await sharedWithKnownKeys(slots, keyId =>
+    stateFilesOver(context, keyId, SHARED_PROVIDERS_FILE, SHARED_PROVIDERS_UNREADABLE_FILE))
+  if (!others) return
+  for (const [id, { source }] of Object.entries(runtimeProviderConfigs())) {
+    if (source !== 'shared' || others.has(id)) continue
+    await removeSharedProviderEntry(id).catch(error => console.warn(`[modelShare] removing the shared provider '${id}' failed: ${String(error)}`))
+  }
 }
 
 /** The runtime's own model path over the host's current bridge; null while there is none. */
@@ -158,13 +175,13 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     const answer = await readRequestLog(hostPort, usage => usage.query({ from, to, by: 'person' }))
     return answer.by === 'person' ? answer.people : []
   }
-  if (store.state.spending === null) {
+  if (isSpendingMissing(store.state, Date.now())) {
     const spending = await rebuildSpending(Date.now(), costs).catch(error => {
       log(`[modelShare] rebuilding the day's costs failed: ${String(error)}`)
       return null
     })
     // A record that could not be rebuilt stays missing, so the next start tries again.
-    if (spending) await store.change(state => ({ state: { ...state, spending: state.spending ?? spending }, value: null }))
+    if (spending) await store.change(state => ({ state: { ...state, spending: withRebuilt(state, Date.now(), spending) }, value: null }))
   }
   if (store.state.credentials.some(({ total }) => total === null)) {
     const totals = await rebuildTotals(store.state, Date.now(), costs).catch(error => {

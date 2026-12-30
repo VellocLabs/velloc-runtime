@@ -22,6 +22,7 @@ import {
 } from './people'
 import { choiceProblem, modelsFrom, priceOf, withPrices, type ModelChoice, type ModelSource } from './sharedModels'
 import { identityOf, type SharedModel, type ShareInvite, type ShareState } from './shareState'
+import { PEOPLE_LIMIT_MAX } from './limits'
 import { MICROS_PER_UNIT, dayStartOf } from './spending'
 import { USAGE_DAYS, type SharedUsageRow } from './usageRows'
 
@@ -112,7 +113,8 @@ export async function inviteLinks(
       dailyAllowance: invite.dailyAllowance,
       useBy: invite.useBy,
       sharingEnds: invite.sharingEnds,
-      places: invite.places,
+      // A share can have more over its whole life than a link may say, which is how many it can hold at once.
+      places: Math.min(invite.places, PEOPLE_LIMIT_MAX),
       asks,
     },
   })
@@ -125,7 +127,7 @@ function readId(payload: unknown, more: Record<string, Kind> = {}): Dict & { id:
   return read as Dict & { id: string }
 }
 
-const EDIT_KINDS = { name: 'string', allowance: 'number', addForToday: 'number', paused: 'boolean' } as const satisfies Record<keyof PersonEdit, Kind>
+const EDIT_KINDS = { name: 'string', allowance: 'number', extraToday: 'number', paused: 'boolean' } as const satisfies Record<keyof PersonEdit, Kind>
 
 function readPersonEdit(payload: unknown): { id: string; edit: PersonEdit } {
   const { id, ...edit } = fields(payload, ['id', ...Object.keys(EDIT_KINDS)])

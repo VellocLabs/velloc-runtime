@@ -77,9 +77,9 @@ export type SharingAct = {
  * One control's requests: a press while one runs is dropped, so a slow answer
  * is not asked for twice. With `inOrder` it serves several controls: each
  * request waits for the one before it, and only a repeat of the newest one
- * still unanswered is dropped.
+ * still unanswered is dropped. `capability`: whose actions they are.
  */
-export function useSharingAct(conn: ModelSharingConnection, inOrder = false): SharingAct {
+export function useSharingAct(conn: ModelSharingConnection, inOrder = false, capability = MODEL_SHARING_CAPABILITY): SharingAct {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const pending = useRef<string[]>([])
@@ -91,7 +91,7 @@ export function useSharingAct(conn: ModelSharingConnection, inOrder = false): Sh
       pending.current.push(asked)
       setBusy(true)
       setFailed(null)
-      const send = () => conn.request<{ ok?: boolean; reason?: string }>(`${MODEL_SHARING_CAPABILITY}.${action}`, payload ?? {})
+      const send = () => conn.request<{ ok?: boolean; reason?: string }>(`${capability}.${action}`, payload ?? {})
       const answered = inOrder ? last.current.then(send, send) : send()
       last.current = answered
       try {
@@ -108,7 +108,7 @@ export function useSharingAct(conn: ModelSharingConnection, inOrder = false): Sh
         setBusy(pending.current.length > 0)
       }
     },
-    [conn, inOrder],
+    [conn, inOrder, capability],
   )
   const clear = useCallback(() => setFailed(null), [])
   return { act, busy, failed, clear }

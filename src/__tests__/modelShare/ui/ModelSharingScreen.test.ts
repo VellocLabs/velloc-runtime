@@ -305,7 +305,7 @@ describe('the people on the list', () => {
       type('model-sharing-person-name', ' Dee ')
       expect(changes(conn)).toEqual([])
       await save()
-      expect(changes(conn)).toEqual([['changePerson', { id: 'p1', name: 'Dee', allowance: 10 * DOLLAR, addForToday: 4 * DOLLAR, paused: true }]])
+      expect(changes(conn)).toEqual([['changePerson', { id: 'p1', name: 'Dee', allowance: 10 * DOLLAR, extraToday: 4 * DOLLAR, paused: true }]])
       await waitFor(() => expect(screen.queryByTestId('model-sharing-person-dialog')).toBeNull())
     })
 
@@ -363,7 +363,27 @@ describe('the people on the list', () => {
       await act(async () => conn.publish(sharing({ sharing: view({ roster: [person({ paused: true, name: 'Dana L', ownAllowance: 5 * DOLLAR })] }) })))
       await press('model-sharing-person-add-1')
       await save()
-      expect(changes(conn)).toEqual([['changePerson', { id: 'p1', addForToday: DOLLAR }]])
+      expect(changes(conn)).toEqual([['changePerson', { id: 'p1', extraToday: DOLLAR }]])
+    })
+
+    it('adds once what is saved again after an answer that got lost', async () => {
+      const { conn } = await edit({ extraToday: 2 * DOLLAR })
+      conn.answers.changePerson = new Error('link lost')
+      await press('model-sharing-person-add-1')
+      await save()
+      // It was saved all the same.
+      await act(async () => conn.publish(sharing({ sharing: view({ roster: [person({ extraToday: 3 * DOLLAR }), person({ id: 'p2', name: 'Kim' })] }) })))
+      delete conn.answers.changePerson
+      await save()
+      expect(changes(conn)).toEqual(Array(2).fill(['changePerson', { id: 'p1', extraToday: 3 * DOLLAR }]))
+    })
+
+    it('adds to what was added elsewhere before it is saved', async () => {
+      const { conn } = await edit()
+      await press('model-sharing-person-add-1')
+      await act(async () => conn.publish(sharing({ sharing: view({ roster: [person({ extraToday: 5 * DOLLAR })] }) })))
+      await save()
+      expect(changes(conn)).toEqual([['changePerson', { id: 'p1', extraToday: 6 * DOLLAR }]])
     })
 
     it('refuses a name someone else has', async () => {
@@ -482,6 +502,22 @@ describe('the people on the list', () => {
     await press('model-sharing-ended-s1')
     expect(text('p1')).toContain('Stopped')
     await fromMenu('p1', 'remove')
+    expect(changes(conn)).toEqual([['removePerson', { id: 'p1' }]])
+  })
+
+  it.each([['open', true], ['full', false]] as const)('asks first when someone who left is removed and the link is %s: %s', async (link, asks) => {
+    const { conn } = await open({ shares: [share({ link })], roster: [person({ standing: 'left', endedAt: NOW - DAY })] })
+    await press('model-sharing-ended-s1')
+    await fromMenu('p1', 'remove')
+    expect(screen.queryByTestId('model-sharing-remove-dialog') !== null).toBe(asks)
+    if (asks) {
+      expect(changes(conn)).toEqual([])
+      const said = screen.getByTestId('model-sharing-remove-dialog').textContent!
+      expect(said).toContain('Friends gets a new address')
+      // Nothing ends for them now.
+      expect(said).not.toContain('can no longer use')
+      await press('model-sharing-remove-dialog-confirm')
+    }
     expect(changes(conn)).toEqual([['removePerson', { id: 'p1' }]])
   })
 
@@ -902,6 +938,17 @@ describe('the shares', () => {
   })
 })
 
+it('says that a link someone removed may know changes when places are added, and only then', async () => {
+  await open({ shares: [share({ places: 3, used: 1, linkKnownTo: 'Kim' })] }, list(model()))
+  await fromMenu('s1', 'edit')
+  const said = () => screen.queryByTestId('model-sharing-places-relink')?.textContent ?? null
+  expect(said()).toBeNull()
+  await press('model-sharing-places-2')
+  expect(said()).toBeNull()
+  await press('model-sharing-places-4')
+  expect(said()).toMatch(/^Friends gets a new address, because Kim may know the current one\./)
+})
+
 describe('picking models', () => {
   const picker = async (...models: object[]) => {
     const opened = await open({}, { ...list(...models), createShare: MADE })
@@ -1101,6 +1148,27 @@ describe('usage', () => {
     await open({}, { usage: { rows: [row('One', { input: 1, cacheWrite: 1_200 }, 1)] } })
     await press('model-sharing-total-p1')
     expect(cells().map(line => line.at(-2))).toEqual(['Cache write', '1,200', '1,200'])
+  })
+
+  it('is read once more after a while, when the day changes and after a failure, not each time the clock is looked at', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'], now: new Date().setHours(12, 0, 0, 0) })
+    onTestFinished(() => { vi.useRealTimers() })
+    const { conn } = await open()
+    await press('model-sharing-total-p1')
+    const reads = () => conn.asked.filter(([action]) => action === 'usage').length
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    const before = reads()
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000) })
+    expect(reads()).toBe(before)
+    vi.setSystemTime(new Date().setHours(24, 1, 0, 0))
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(reads()).toBeGreaterThan(before)
+    conn.answers.usage = new Error('gone')
+    vi.setSystemTime(new Date().setHours(24, 1, 0, 0))
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+    const failing = reads()
+    await act(async () => { await vi.advanceTimersByTimeAsync(61_000) })
+    expect(reads()).toBeGreaterThan(failing)
   })
 
   it('says so when there was none', async () => {

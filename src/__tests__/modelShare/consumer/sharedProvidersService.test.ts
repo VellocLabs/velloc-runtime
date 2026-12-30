@@ -5,6 +5,7 @@ import { deleteShare, invitedBy, replaceDevice, revoke } from '../../../browser/
 import { inviteLinks } from '../../../browser/modelShare/sharer/sharingActions'
 import { quiet, until } from '../channel/harness'
 import { DAY, setPaused, storedJson } from '../sharer/fixtures'
+import { DeviceKeyError } from '../../../browser/deviceKey/deviceKey'
 import { memoryDeviceKeys } from '../../deviceKey/memoryKeys'
 import { MODEL_ROW, RELAY_BASE, addShared, consumerRig, sharerRig, type ConsumerRig, type SharerRig } from './rig'
 
@@ -505,10 +506,38 @@ describe('this computer\u2019s key', () => {
     const id = await addShared(sharer, consumer)
     consumer.service.dispose()
     const fresh = await consumerRig(sharer, { store: consumer.store, entries: () => consumer.entries, keys: consumer.keys })
+    const before = only()
     consumer.keys.problem = 'key_unavailable'
     expect(await fresh.service.check(id)).toEqual({ status: 'key_locked' })
+    expect(only()).toEqual(before)
     consumer.keys.problem = null
     expect(await fresh.service.check(id)).toEqual({ status: 'online' })
+    fresh.service.dispose()
+  })
+
+  it('that nothing is known of leaves a waiting invite as it was, and is said of a new one as a locked key', async () => {
+    const { link } = await sharer.invite()
+    consumer.keys.problem = 'key_unavailable'
+    expect(await consumer.service.preview(link)).toMatchObject({ ok: false, problem: 'key_locked' })
+    expect(await consumer.service.add(link)).toEqual({ ok: false, refusal: 'key_locked' })
+    consumer.keys.problem = null
+    sharer.relay.sharerThere = false
+    await consumer.service.add(link)
+    const before = only()
+    consumer.keys.problem = 'key_unavailable'
+    expect(await consumer.service.check(before.id)).toEqual({ status: 'key_locked' })
+    expect(only()).toEqual(before)
+  })
+
+  it.each(['key_locked', 'key_unreadable'] as const)('that turns out to be %s only when it is to sign is what is said, not that the sharer is away', async problem => {
+    const { link } = await sharer.invite()
+    const id = await addShared(sharer, consumer)
+    consumer.service.dispose()
+    const { key } = consumer.keys
+    consumer.keys.key = { ...key!, sign: async () => { throw new DeviceKeyError(problem) } }
+    const fresh = await consumerRig(sharer, { store: consumer.store, entries: () => consumer.entries, keys: consumer.keys })
+    expect(await fresh.service.check(id)).toEqual({ status: problem })
+    expect(await fresh.service.add(link, 'Ada')).toEqual({ ok: false, refusal: problem })
     fresh.service.dispose()
   })
 

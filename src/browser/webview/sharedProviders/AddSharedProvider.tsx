@@ -33,12 +33,13 @@ import { AskedInfo } from './facts'
 import { InviteField, useInviteReading } from './InviteField'
 import { PANEL_FOLD, PrivacyCard } from './PrivacyCard'
 import { inviteProblem, mayWorkLater, refusalText } from './sharedTexts'
+import { StartOverButton } from './StartOverButton'
 import { askSharedProviders } from './useSharedProviders'
 
 export type Added = Extract<AddOutcome, { ok: true }> & { sharerName: string }
 type Readable = Extract<InvitePreview, { ok: true }>
 /** What came of a press; it is about that text only. `isFinal`: this invite will not work here. */
-type Refused = { text: string; said: string; isFinal: boolean }
+type Refused = { text: string; said: string; isFinal: boolean; isKeyLost: boolean }
 
 /** Longest name a provider can be given here. */
 const PROVIDER_NAME_MAX = 100
@@ -130,6 +131,7 @@ export function AddSharedProvider({
       text,
       said: outcome ? refusalText(outcome, { name: sharerName, severalPlaces: nameNeeded }, words) : t('modelSharing.actionFailed'),
       isFinal: outcome !== null && !mayWorkLater(outcome.refusal),
+      isKeyLost: outcome?.refusal === 'key_unreadable',
     })
   }
 
@@ -138,6 +140,16 @@ export function AddSharedProvider({
     : null
   const fromLink = arrived !== undefined && sameInvite(arrived.text, text)
   const linkProblem = refused?.said ?? (fromLink ? (reading.failed ? t('modelSharing.actionFailed') : unreadable) : null)
+  const isKeyLost = refused?.isKeyLost === true || (preview !== null && !preview.ok && preview.problem === 'key_unreadable')
+  const startOver = isKeyLost ? (
+    <StartOverButton
+      conn={conn}
+      onDone={() => {
+        setRefused(null)
+        reading.again()
+      }}
+    />
+  ) : null
   /** Nothing is left to decide: this invite cannot be used. */
   const isOver = refused?.isFinal === true || (fromLink && unreadable !== null)
   /** Which tick is still to be made: it may be out of view. */
@@ -192,6 +204,7 @@ export function AddSharedProvider({
             </div>
           </div>
           {fromLink ? null : <InviteField reading={reading} hint="" problem={unreadable} disabled={contacting} autoFocus />}
+          {linkProblem ? null : startOver}
           {arrived ? <Announced key={arrived.seq} text={origin} /> : null}
           {readable ? <Facts preview={readable} now={now} /> : null}
           {linkProblem ? (
@@ -200,6 +213,7 @@ export function AddSharedProvider({
               <div>{linkProblem}</div>
             </div>
           ) : null}
+          {linkProblem ? startOver : null}
           {readable && !isOver ? (
             <>
               <OwnName

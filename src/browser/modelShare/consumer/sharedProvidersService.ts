@@ -140,24 +140,23 @@ const placeOf = (invite: Invite): Place => ({
   redeemCode: base64UrlEncode(invite.redeemCode),
 })
 
-/** Why there is no key to use; asking again may help where nothing is known, as with a locked one. */
-const keyFailureOf = (error: unknown): KeyFailure => {
-  if (!(error instanceof DeviceKeyError)) throw error
-  return error.code === 'key_unavailable' ? 'key_locked' : error.code
-}
 /** `step`, whose key problems then read as the other failures of a connection do. */
 const withKey = <T>(step: Promise<T>): Promise<T> =>
   step.catch((error: unknown) => {
-    throw new LinkError(keyFailureOf(error))
+    throw error instanceof DeviceKeyError ? new LinkError(error.code) : error
   })
 
 /** What may be the relay's word alone, and so says nothing for good; nor does a key that is not there to use. */
 const isUnreached = (failure: SharedFailure): boolean =>
-  failure === 'sharer_offline' || failure === 'relay_unreachable' || failure === 'paused' || isKeyFailure(failure)
+  failure === 'sharer_offline' || failure === 'relay_unreachable' || failure === 'paused' ||
+  failure === 'key_unavailable' || isKeyFailure(failure)
 
 function refusalOf(failure: LinkFailure): InviteRefusal {
   if (isKeyFailure(failure)) return failure
   switch (failure) {
+    // Asking again may help, as with a locked one.
+    case 'key_unavailable':
+      return 'key_locked'
     case 'no_places_left':
     case 'invite_invalid':
     case 'name_needed':
@@ -214,7 +213,11 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   const bases = createRequestBases()
   const dropRequests = (credentialId: string | null | undefined): void => bases.retain(person => person !== credentialId)
 
+  /** Whose last try found no key to ask, which is said to whoever asked and kept nowhere. */
+  const keyless = new Set<string>()
   const noteFailure = (id: string, failure: SharedFailure): void => {
+    // Nothing was found out, neither about the key nor about the sharer.
+    if (failure === 'key_unavailable') return void keyless.add(id)
     const status = statusOfFailure(failure)
     if (failure === 'revoked' || failure === 'expired') dropRequests(store.get(id)?.credentialId)
     note(id, { ...(status ? { status } : {}), checkedAt: nowMs(), ...(isUnreached(failure) ? {} : { onlineAt: nowMs() }) })
@@ -396,6 +399,10 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     if (redeemed.ok) return redeemed
     const { failure } = redeemed
     const lapsed = nowSeconds() > waiting.useBy && (isUnreached(failure) || failure === 'invite_invalid')
+    if (failure === 'key_unavailable' && !lapsed) {
+      keyless.add(record.id)
+      return redeemed
+    }
     const status: SharedProviderStatus = lapsed
       ? 'invite_lapsed'
       : failure === 'sharer_offline'
@@ -473,6 +480,11 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   }
 
   const runCheck = async (id: string): Promise<CheckOutcome> => {
+    keyless.delete(id)
+    const { status } = await runCheckNow(id)
+    return { status: keyless.delete(id) ? 'key_locked' : status }
+  }
+  const runCheckNow = async (id: string): Promise<CheckOutcome> => {
     const record = store.get(id)
     if (record?.waiting) {
       const redeemed = await inTurn(async () => {
@@ -509,7 +521,10 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     const { invite } = found
     const place = placeOf(invite)
     const about = { sharerName: invite.snapshot.sharerName, useBy: invite.snapshot.useBy }
-    const own = await withKey(keys.current()).catch((error: unknown) => (error as LinkError).failure as KeyFailure)
+    const own = await withKey(keys.current()).catch((error: unknown) => {
+      if (error instanceof LinkError) return refusalOf(error.failure) as KeyFailure
+      throw error
+    })
     if (typeof own === 'string') return { ok: false, problem: own, ...about }
     if (own?.fingerprint === place.sharerFingerprint) return { ok: false, problem: 'own_invite', ...about }
     const holder = present().find(record => record.inviteId === place.inviteId)

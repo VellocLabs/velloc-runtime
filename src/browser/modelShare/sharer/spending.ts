@@ -16,6 +16,8 @@ export type Spending = {
   day: string
   /** That day's cost per identity. */
   people: Readonly<Record<string, number>>
+  /** The day's record was lost and costs were counted since: what came before is missing. */
+  partial?: true
 }
 
 export const NO_SPENDING: Spending = { day: '', people: {} }
@@ -35,9 +37,24 @@ export function dayStartOf(nowMs: number, daysBefore = 0): number {
 /** The local midnight that ends the day `nowMs` is in, in ms. */
 export const dayEndOf = (nowMs: number): number => dayStartOf(nowMs, -1)
 
+/**
+ * Whether what is kept for `day` counts now. The day after today does too: the
+ * clock or its time zone went back over midnight, which must not empty a day's
+ * count. One further ahead does not, or a clock that was once wrong would hold it.
+ */
+const isCounted = (day: string, nowMs: number): boolean => day === dayOf(nowMs) || day === dayOf(dayEndOf(nowMs))
+
+/** The day that costs are counted for now. */
+export const countedDay = ({ spending }: Pick<ShareState, 'spending'>, nowMs: number): string =>
+  spending && isCounted(spending.day, nowMs) ? spending.day : dayOf(nowMs)
+
+/** The local midnight, in ms, that ends the day costs are counted for now. */
+export const countedDayEnd = (state: Pick<ShareState, 'spending'>, nowMs: number): number =>
+  countedDay(state, nowMs) === dayOf(nowMs) ? dayEndOf(nowMs) : dayEndOf(dayEndOf(nowMs))
+
 /** What was added for the day `nowMs` is in; nothing from the midnight that ends it. */
 export const extraOn = ({ extra }: Pick<ShareCredential, 'extra'>, nowMs: number): number =>
-  extra?.day === dayOf(nowMs) ? extra.amount : 0
+  extra && isCounted(extra.day, nowMs) ? extra.amount : 0
 
 /** What a person may use on the day `nowMs` is in, and the one figure every limit of theirs is held against. */
 export const allowanceOn = (person: Pick<ShareCredential, 'dailyAllowance' | 'ownAllowance' | 'extra'>, nowMs: number): number =>
@@ -46,20 +63,20 @@ export const allowanceOn = (person: Pick<ShareCredential, 'dailyAllowance' | 'ow
 /** Null spending (its record was lost) reads as none. */
 export function spentToday(state: Pick<ShareState, 'spending'>, nowMs: number): (identity: string) => number {
   const { day, people } = state.spending ?? NO_SPENDING
-  const current: Readonly<Record<string, number>> = day === dayOf(nowMs) ? people : {}
+  const current: Readonly<Record<string, number>> = isCounted(day, nowMs) ? people : {}
   return identity => (Object.prototype.hasOwnProperty.call(current, identity) ? current[identity]! : 0)
 }
 
 /** Counted for the person's day, for all their days and for their share. */
 export function addCost(state: ShareState, nowMs: number, identity: string, micros: number): ShareState {
   if (!(micros > 0)) return state
-  const spending = state.spending ?? NO_SPENDING
-  const day = dayOf(nowMs)
-  const people = spending.day === day ? spending.people : {}
+  const day = countedDay(state, nowMs)
+  const kept = state.spending?.day === day ? state.spending : null
+  const isPartial = state.spending === null || kept?.partial === true
   const share = state.credentials.find(credential => identityOf(credential) === identity)?.share
   return {
     ...state,
-    spending: { day, people: { ...people, [identity]: spentToday(state, nowMs)(identity) + micros } },
+    spending: { day, people: { ...kept?.people, [identity]: spentToday(state, nowMs)(identity) + micros }, ...(isPartial ? { partial: true } : {}) },
     invites: state.invites.map(invite =>
       invite.id === share && invite.rules
         ? { ...invite, rules: { ...invite.rules, spent: invite.rules.spent + micros, since: invite.rules.since || Math.floor(nowMs / 1000) } }
@@ -67,6 +84,25 @@ export function addCost(state: ShareState, nowMs: number, identity: string, micr
     credentials: state.credentials.map(credential =>
       credential.total !== null && identityOf(credential) === identity ? { ...credential, total: credential.total + micros } : credential),
   }
+}
+
+/** Whether the usage log has to say what the day cost. */
+export const isSpendingMissing = ({ spending }: Pick<ShareState, 'spending'>, nowMs: number): boolean =>
+  spending === null || (spending.partial === true && isCounted(spending.day, nowMs))
+
+/**
+ * The day's costs with those of the usage log, `rebuilt`, for what is missing; of two figures of a person the higher
+ * holds. Read for a day that ended meanwhile they say nothing of this one, whose costs then stay partial.
+ */
+export function withRebuilt(state: Pick<ShareState, 'spending'>, nowMs: number, rebuilt: Spending): Spending {
+  if (rebuilt.day !== dayOf(nowMs)) {
+    const day = countedDay(state, nowMs)
+    return { day, people: state.spending?.day === day ? state.spending.people : {}, partial: true }
+  }
+  const kept = spentToday(state, nowMs)
+  const identities = new Set([...Object.keys(rebuilt.people), ...Object.keys(state.spending?.people ?? {})])
+  const people = Array.from(identities, identity => [identity, Math.max(kept(identity), rebuilt.people[identity] ?? 0)] as const)
+  return { day: countedDay(state, nowMs), people: Object.fromEntries(people.filter(([, cost]) => cost > 0)) }
 }
 
 export const limitReached = (share: ShareRules): boolean => share.spent >= share.totalLimit * MICROS_PER_UNIT

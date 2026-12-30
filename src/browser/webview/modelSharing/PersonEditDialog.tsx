@@ -51,7 +51,10 @@ export function PersonEditDialog({ person, share, sharing, conn, now, onClose }:
   const [allowance, setAllowance] = useState<AmountDraft>(() => person.ownAllowance === null
     ? { pick: 'link', custom: typedAmount(share.dailyAllowance) }
     : draftOf(presets.slice(1), person.ownAllowance))
+  /** What is added here to what they have for today. */
   const [more, setMore] = useState(0)
+  /** What they had when it was first saved, so that saving again after a lost answer adds nothing twice. */
+  const [had, setHad] = useState<number | null>(null)
   const [stopped, setStopped] = useState(person.paused)
   const [aboutOpen, setAboutOpen] = useState(false)
   const aboutRef = useRef<HTMLDivElement>(null)
@@ -66,7 +69,7 @@ export function PersonEditDialog({ person, share, sharing, conn, now, onClose }:
   const own = allowance.pick === 'link' ? null : units
   /** Once it is over for someone, only their name can change. */
   const usable = person.endedAt === 0
-  const added = person.extraToday + more
+  const added = (had ?? person.extraToday) + more
   const ready = name !== '' && !problem && (!usable || units !== null) && !busy
 
   const save = async (): Promise<void> => {
@@ -74,9 +77,10 @@ export function PersonEditDialog({ person, share, sharing, conn, now, onClose }:
     const changes = {
       ...(name !== before.name ? { name } : {}),
       ...(usable && own !== before.ownAllowance ? { allowance: own } : {}),
-      ...(usable && more > 0 ? { addForToday: more } : {}),
+      ...(usable && more > 0 ? { extraToday: added } : {}),
       ...(usable && stopped !== before.paused ? { paused: stopped } : {}),
     }
+    if (more > 0) setHad(added - more)
     if (Object.keys(changes).length === 0 || (await act('changePerson', { id: person.id, ...changes }))) onClose()
   }
   return (
@@ -139,7 +143,7 @@ export function PersonEditDialog({ person, share, sharing, conn, now, onClose }:
                         onClick={() => setMore(more + step)}
                         data-testid={`model-sharing-person-add-${dollars}`}
                       >
-                        {`+ ${money(step, locale)}`}
+                        {t('modelSharing.people.addAmount', { amount: money(step, locale) })}
                       </Button>
                     )
                   })}

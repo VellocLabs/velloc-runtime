@@ -5,12 +5,12 @@
  * answers is the sharer's, and is not known here.
  */
 import { TriangleAlertIcon } from 'lucide-react'
-import { useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-import type { SharedProviderView } from '../../modelShare/consumer/sharedProvidersState'
+import type { CheckOutcome, SharedProviderView } from '../../modelShare/consumer/sharedProvidersState'
 import { useLocale, useT } from '../i18n'
 import { DirectSwitch } from '../modelSharing/DirectSwitch'
 import { WayMark } from '../modelSharing/WayMark'
@@ -24,6 +24,7 @@ import { SettingsCard, SettingsSection } from '../settings/SettingsSubpageLayout
 import { AllowanceLine, TrustParagraphs } from './facts'
 import { ReplaceInviteDialog } from './ReplaceInviteDialog'
 import { ToneDot } from './SharedRow'
+import { StartOverButton } from './StartOverButton'
 import { checkedLine, disputeText, endsSoon, showsModels, stateCard, type Words } from './sharedTexts'
 import { askSharedProviders, useSharedProvider } from './useSharedProviders'
 
@@ -112,15 +113,26 @@ function State({ id, conn, view, replace }: {
   const now = useNow()
   const resetText = usePlanResetText()
   const [failed, setFailed] = useState(false)
+  const known = `${id} ${view.status} ${view.checkedAt}`
+  const knownNow = useRef(known)
+  knownNow.current = known
+  /** What was known when a check could not use this computer's key, which changes none of it; news of the provider ends that. */
+  const [lockedAt, setLockedAt] = useState<string | null>(null)
   const check = useCallback(() => {
     setFailed(false)
-    askSharedProviders(conn, 'check', { id }).catch(() => setFailed(true))
+    askSharedProviders<CheckOutcome>(conn, 'check', { id }).then(
+      ({ status }) => setLockedAt(status === 'key_locked' ? knownNow.current : null),
+      () => {
+        setLockedAt(null)
+        setFailed(true)
+      },
+    )
   }, [conn, id])
   useEffect(check, [check])
 
   const words = { t, locale, now }
   const name = view.sharerName
-  const card = stateCard(view, words)
+  const card = stateCard(lockedAt === known ? { ...view, status: 'key_locked' } : view, words)
   const line = checkedLine(view, words)
   const soon = endsSoon(view, words)
   const { allowance } = view
@@ -149,6 +161,7 @@ function State({ id, conn, view, replace }: {
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             {replace}
+            {view.status === 'key_unreadable' ? <StartOverButton conn={conn} /> : null}
             <Button variant="outline" size="sm" disabled={view.checking} onClick={check} data-testid="shared-refresh">
               {t('settings.models.shared.refresh')}
             </Button>

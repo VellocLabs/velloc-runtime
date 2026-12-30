@@ -18,7 +18,7 @@ import { classifyEndpoint } from '../../../models/endpoints/endpointTrust'
 import { runtimePeerInstances } from '../../../mods/provider/nouns/providerPeersNoun'
 import { normalizeSettings } from '../../../settings/settingsNormalize'
 import { resolveProviderTrust } from '../../../settings/providerTrust'
-import { memoryDeviceKeys, newDeviceKey } from '../../deviceKey/memoryKeys'
+import { memoryDeviceKeys, memoryKeySlots, newDeviceKey, type MemoryKeySlots } from '../../deviceKey/memoryKeys'
 import { until } from '../channel/harness'
 import { memoryFiles, setPaused, textDelta, usageDelta, type MemoryFiles } from '../sharer/fixtures'
 import { MODEL_ROW, RELAY_BASE, sharerRig, type SharerRig } from './rig'
@@ -28,6 +28,9 @@ let half: SharedProvidersHalf
 /** By the key they belong to. */
 let files: Map<string, MemoryFiles>
 const keys = memoryDeviceKeys()
+/** The other keys of this computer. */
+let slots: MemoryKeySlots
+let canRemove = true
 const publish = vi.fn()
 const onKeyTold = vi.fn()
 
@@ -37,6 +40,7 @@ const start = () =>
     publish,
     files: keyId => files.get(keyId) ?? files.set(keyId, memoryFiles()).get(keyId)!,
     keys,
+    slots,
     onKeyTold,
     now: () => sharer.clock.ms,
   })
@@ -50,11 +54,19 @@ const row = (id: string) => runtimeProviderCatalogRows().find(provider => provid
 beforeEach(async () => {
   sharer = await sharerRig()
   files = new Map()
+  slots = memoryKeySlots()
+  onKeyTold.mockClear()
+  canRemove = true
   keys.problem = null
   configureRuntimeProviders({
     writeProviderConfig: async (id, config) => setRuntimeProviderConfigs({ ...runtimeProviderConfigs(), [id]: config }),
     readCache: async () => undefined,
     writeCache: async () => { throw new Error('a shared listing is not cached') },
+    removeProviderConfig: async id => {
+      if (!canRemove) throw new Error('locked')
+      const { [id]: _gone, ...rest } = runtimeProviderConfigs()
+      setRuntimeProviderConfigs(rest)
+    },
   })
   setRuntimeProviderConfigs({})
   half = await start()
@@ -216,6 +228,135 @@ describe('a shared provider in the runtime', () => {
     expect(half.state().providers).toEqual([])
     keys.problem = 'key_unavailable'
     await expect(start()).rejects.toMatchObject({ code: 'key_unavailable' })
+  })
+
+  describe('beside what is shared with another key of this computer', () => {
+    /** A provider of the key in use, and one of the key in another slot. */
+    const both = async () => {
+      const theirs = await add()
+      await half.dispose()
+      slots.held.set('acc1', keys.key!)
+      keys.key = await newDeviceKey()
+      half = await start()
+      return { theirs, id: await add() }
+    }
+
+    it('lists only its own while the key cannot be told', async () => {
+      const { id } = await both()
+      await half.dispose()
+      keys.problem = 'client_outdated'
+      half = await start()
+      expect(half.state().providers.map(one => one.id)).toEqual([id])
+    })
+
+    it('makes room for another key with a yes, without what was shared with the lost one', async () => {
+      const { id, theirs } = await both()
+      const lost = keys.key!.fingerprint
+      await expect(half.act('startOver', {})).rejects.toMatchObject({ code: 'conflict' })
+      expect(keys.key!.fingerprint).toBe(lost)
+      keys.problem = 'key_unreadable'
+      expect(await half.act('startOver', {})).toEqual({ ok: true })
+      expect(Object.keys(runtimeProviderConfigs())).toEqual([theirs])
+      expect(runtimeProviderConfigs()[id]).toBeUndefined()
+      expect(keys.key!.fingerprint).not.toBe(lost)
+      expect(onKeyTold.mock.calls).toEqual([[keys.key!.fingerprint]])
+    })
+
+    it('keeps the lost key while an entry cannot be removed, so that it can be asked for again', async () => {
+      const { id } = await both()
+      const lost = keys.key!.fingerprint
+      keys.problem = 'key_unreadable'
+      canRemove = false
+      await expect(half.act('startOver', {})).rejects.toThrow('locked')
+      expect(keys.key!.fingerprint).toBe(lost)
+      canRemove = true
+      expect(await half.act('startOver', {})).toEqual({ ok: true })
+      expect(runtimeProviderConfigs()[id]).toBeUndefined()
+    })
+
+    it('knows a provider of the other key also when no more than its id can be read', async () => {
+      const { id, theirs } = await both()
+      await half.dispose()
+      const file = files.get(slots.held.get('acc1')!.fingerprint)!
+      const bytes = await file.read()
+      const { providers } = JSON.parse(new TextDecoder().decode(bytes!)) as { providers: Array<{ id: string }> }
+      file.read = async () => new TextEncoder().encode(JSON.stringify({ providers: providers.map(row => ({ id: row.id, status: 'of a newer version' })) }))
+      keys.problem = 'client_outdated'
+      half = await start()
+      expect(half.state().providers.map(one => one.id)).toEqual([id])
+      expect(runtimeProviderConfigs()[theirs]).toBeDefined()
+    })
+
+    it('gives up no key and removes nothing once the host can read none of them', async () => {
+      const { id } = await both()
+      await half.dispose()
+      const lost = keys.key!
+      keys.problem = 'key_unreadable'
+      keys.key = null
+      half = await start()
+      const status = () => half.state().providers.map(one => [one.id, one.status])
+      expect(status()).toEqual([[id, 'key_unreadable']])
+      const before = Object.keys(runtimeProviderConfigs())
+      keys.problem = slots.unread = 'client_outdated'
+      keys.key = lost
+      await expect(half.act('startOver', {})).rejects.toMatchObject({ code: 'conflict' })
+      expect(status()).toEqual([[id, 'client_outdated']])
+      expect(Object.keys(runtimeProviderConfigs())).toEqual(before)
+      expect(keys.key).toBe(lost)
+      expect(onKeyTold).not.toHaveBeenCalled()
+      // A check finds the same, both ways.
+      keys.problem = 'key_unreadable'
+      keys.key = null
+      expect(await half.act('check', { id })).toEqual({ status: 'key_unreadable' })
+      expect(status()).toEqual([[id, 'key_unreadable']])
+      keys.problem = 'client_outdated'
+      expect(await half.act('check', { id })).toEqual({ status: 'client_outdated' })
+      expect(status()).toEqual([[id, 'client_outdated']])
+    })
+
+    it('knows whose each provider is once the host can read its keys again', async () => {
+      const { id, theirs } = await both()
+      await half.dispose()
+      keys.problem = slots.unread = 'client_outdated'
+      keys.key = null
+      half = await start()
+      expect(half.state().providers).toHaveLength(2)
+      keys.problem = 'key_unreadable'
+      slots.unread = null
+      expect(await half.act('check', { id })).toEqual({ status: 'key_unreadable' })
+      expect(half.state().providers.map(one => one.id)).toEqual([id])
+      expect(await half.act('startOver', {})).toEqual({ ok: true })
+      expect(Object.keys(runtimeProviderConfigs())).toEqual([theirs])
+    })
+
+    it('waits with starting over while it cannot tell any more whose each is', async () => {
+      const { id, theirs } = await both()
+      await half.dispose()
+      keys.problem = 'key_unreadable'
+      keys.key = null
+      half = await start()
+      const file = files.get(slots.held.get('acc1')!.fingerprint)!
+      const { read } = file
+      file.read = async () => { throw new Error('locked') }
+      await expect(half.act('startOver', {})).rejects.toMatchObject({ code: 'conflict' })
+      expect(keys.problem).toBe('key_unreadable')
+      expect(runtimeProviderConfigs()[id]).toBeDefined()
+      file.read = read
+      expect(await half.act('startOver', {})).toEqual({ ok: true })
+      expect(Object.keys(runtimeProviderConfigs())).toEqual([theirs])
+    })
+
+    it('deletes nothing when it cannot tell whose it is', async () => {
+      const { id, theirs } = await both()
+      await half.dispose()
+      keys.problem = 'key_unreadable'
+      keys.key = null
+      files.get(slots.held.get('acc1')!.fingerprint)!.read = async () => { throw new Error('locked') }
+      half = await start()
+      expect(half.state().providers).toHaveLength(2)
+      expect(await half.act('startOver', {})).toEqual({ ok: true })
+      expect(Object.keys(runtimeProviderConfigs()).sort()).toEqual([id, theirs].sort())
+    })
   })
 
   it('goes with its settings entry', async () => {

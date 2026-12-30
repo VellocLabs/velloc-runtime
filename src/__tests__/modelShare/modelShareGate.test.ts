@@ -18,8 +18,9 @@ import type { SharerView } from '../../browser/modelShare/sharer/sharerView'
 import { configureRuntimeProviders, resetRuntimeProviders, setRuntimeProviderConfigs } from '../../models/drivers/runtimeProviders'
 import { normalizeSettings } from '../../settings/settingsNormalize'
 import { makeRig } from '../_helpers/runtimeHubRig'
-import { memoryDeviceKeys, newDeviceKey } from '../deviceKey/memoryKeys'
+import { memoryDeviceKeys, memoryKeySlots, newDeviceKey } from '../deviceKey/memoryKeys'
 import { credential, freshState, mint, shared, sourceOf } from './sharer/fixtures'
+import { dayOf } from '../../browser/modelShare/sharer/spending'
 import { SRC, staticClosure, staticImportPath, stripComments } from '../_helpers/staticImportGraph'
 
 const keys = memoryDeviceKeys()
@@ -263,6 +264,21 @@ describe('the switch', () => {
     gate.keyInUse('b')
     await gate.settled()
     expect(gate.state()).toMatchObject({ phase: 'running', problem: null })
+  })
+
+  it('says nothing of the last key\u2019s problem while the half of the next one starts', async () => {
+    let go!: () => void
+    const start = vi.fn(async () => {
+      await new Promise<void>(resolve => { go = resolve })
+      return { keyId: 'b', dispose: async () => undefined }
+    }).mockRejectedValueOnce(Object.assign(new Error('odd'), { code: 'key_unreadable' }))
+    const { gate } = rig(true, { start })
+    await gate.boot()
+    gate.keyInUse('b')
+    await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2))
+    expect(gate.state().problem).toBeNull()
+    go()
+    await gate.settled()
   })
 
   it('starts again only after the last half has written its state', async () => {
@@ -520,6 +536,27 @@ describe('the stored file', () => {
     }
   })
 
+  it.each([[false, ['shared.ffffffffffff']], [true, []]] as const)('takes what was shared with a key nobody can name out of the settings, and nothing of another key (its file is damaged: %s)', async (isDamaged, gone) => {
+    const { disk, context } = hostFiles()
+    const slots = memoryKeySlots()
+    const other = await slots.obtain('acc1')
+    const path = `C:\\Users\\ada\\.velloc\\keys\\${other.fingerprint}\\shared-providers.json`
+    await (await SharedProviderStore.open({ read: async () => null, write: async bytes => { disk.set(path, bytes) }, setAside: async () => {} })).put(SHARED)
+    if (isDamaged) disk.set(path, new TextEncoder().encode('{ odd'))
+    const before = disk.get(path)
+    const removed: string[] = []
+    configureRuntimeProviders({ removeProviderConfig: async (id: string) => { removed.push(id) } } as never)
+    setRuntimeProviderConfigs({ [SHARED.id]: { source: 'shared' }, 'shared.ffffffffffff': { source: 'shared' }, acme: { source: 'custom' } } as never)
+    keys.key = null
+    keys.problem = 'key_unreadable'
+    try {
+      await startSharingOver(context, keys, slots)
+      expect([removed, disk.get(path)]).toEqual([gone, before])
+    } finally {
+      resetRuntimeProviders()
+    }
+  })
+
   it('keeps a lost record of the day\u2019s costs missing while the usage log cannot be read', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     try {
@@ -537,6 +574,28 @@ describe('the stored file', () => {
       await usage
       expect(log).toHaveBeenCalledWith(expect.stringContaining('the usage log could not be opened (transport_disposed)'))
       await half.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('asks the usage log again at a start after costs were counted without it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      for (const isPartial of [true, false]) {
+        const files = hostFiles()
+        await (await startSharerHalf(files.context, { runtimeVersion: 't', keys })).dispose()
+        const [name] = [...files.disk.keys()]
+        const spending = { day: dayOf(Date.now()), people: { a: 5 }, ...(isPartial ? { partial: true as const } : {}) }
+        files.disk.set(name!, new TextEncoder().encode(JSON.stringify({ ...(await freshState({ keyFingerprint: (await keys.obtain()).fingerprint })), spending })))
+        const log = vi.fn()
+        const starting = startSharerHalf(files.context, { runtimeVersion: 't', keys, log })
+        await vi.advanceTimersByTimeAsync(6_000)
+        const half = await starting
+        expect(log.mock.calls.some(([line]) => String(line).includes('rebuilding the day'))).toBe(isPartial)
+        expect(half.state().spending).toEqual(spending)
+        await half.dispose()
+      }
     } finally {
       vi.useRealTimers()
     }

@@ -35,6 +35,8 @@ export type ShareCredential = {
   inviteId: string
   /** The knock value of the link they joined by; a link that was replaced has another. */
   joinedBy: string
+  /** The knock value of the share's link when they were stopped and it stayed as it was, else null. */
+  knownLink: string | null
   name: string
   /** The person typed the name themselves and the sharer has not changed it. */
   nameTyped: boolean
@@ -198,6 +200,7 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
   if (ended !== endedAt > 0) return null
   return {
     id, kind: 'invite', inviteId, joinedBy, share, name, tier, dailyAllowance, ownAllowance, status: known, paused, sharingEnds, joinedAt, endedAt,
+    knownLink: isId(raw.knownLink) ? raw.knownLink : null,
     // What the list shows and no access depends on; absent in a file written before there was a list.
     nameTyped: raw.nameTyped === true,
     ownName: isDisplayText(raw.ownName, SHARE_NAME_MAX) ? raw.ownName : null,
@@ -272,7 +275,7 @@ function readSpending(raw: unknown): Spending | null {
   if (typeof raw.day !== 'string' || (raw.day !== '' && !DAY.test(raw.day))) return null
   const people = Object.entries(raw.people)
   if (!people.every(([, cost]) => isInt(cost, 0, COST_MAX))) return null
-  return { day: raw.day, people: Object.fromEntries(people) as Record<string, number> }
+  return { day: raw.day, people: Object.fromEntries(people) as Record<string, number>, ...(raw.partial === true ? { partial: true } : {}) }
 }
 
 function readRows<T>(raw: unknown, idOf: (row: T) => string, readOne: (row: unknown) => T | null): T[] {

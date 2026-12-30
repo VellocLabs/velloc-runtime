@@ -24,7 +24,7 @@ import type { DeviceKey } from '../../deviceKey/deviceKey'
 import { ChannelFailure, openConsumerChannel } from '../channel'
 import { MODEL_SHARE_DIRECT_ACTION, MODEL_SHARE_OFFER_TOPIC, modelShareReplyTopic, type ModelShareOffer } from '../wire'
 import { readOffer } from './offerReader'
-import { LinkError, failureOfClose, type LinkFailure } from './relayDial'
+import { LinkError, failureOfClose, watchedKey, type LinkFailure } from './relayDial'
 
 export type SharerIdentity = {
   credentialId: string
@@ -146,11 +146,12 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
   const connect = async (way: LinkWay, dial: () => Promise<SocketSurface>): Promise<Open> => {
     const identity = await options.identity()
     const under = await dial()
+    const watched = watchedKey(identity.key)
     const { socket, handshake } = openConsumerChannel(under, {
       identity: {
         kind: 'credential',
         credentialId: base64UrlDecode(identity.credentialId)!,
-        key: identity.key,
+        key: watched.key,
       },
       sharerFingerprint: base64UrlDecode(identity.sharerFingerprint)!,
     })
@@ -178,7 +179,7 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       })
     } catch (error) {
       socket.close(1000)
-      throw new LinkError(failureOf(error))
+      throw new LinkError(watched.failure() ?? failureOf(error))
     }
 
     let settle!: { resolve(offer: ModelShareOffer): void; reject(error: LinkError): void }

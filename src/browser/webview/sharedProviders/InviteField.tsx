@@ -27,11 +27,14 @@ export type InviteReading = {
   preview: InvitePreview | null
   /** The runtime could not be asked. */
   failed: boolean
+  /** Asks once more about the same text. */
+  again: () => void
 }
 
 export function useInviteReading(conn: ModelSharingConnection, given = ''): InviteReading {
   const [text, setText] = useState(given)
   const [read, setRead] = useState<{ text: string; preview: InvitePreview | null } | null>(null)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     if (text.trim() === '') return
     let live = true
@@ -40,9 +43,9 @@ export function useInviteReading(conn: ModelSharingConnection, given = ''): Invi
       () => { if (live) setRead({ text, preview: null }) },
     )
     return () => { live = false }
-  }, [conn, text])
+  }, [conn, text, tries])
   const current = read?.text === text && text.trim() !== '' ? read : null
-  return { text, setText, preview: current?.preview ?? null, failed: current !== null && current.preview === null }
+  return { text, setText, preview: current?.preview ?? null, failed: current !== null && current.preview === null, again: () => setTries(count => count + 1) }
 }
 
 export function InviteField({

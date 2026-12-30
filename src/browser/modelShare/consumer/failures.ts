@@ -22,6 +22,7 @@ const KIND_OF: Record<Exclude<SharedFailure, 'context_too_long'>, SharedFailureK
   client_outdated: 'client_outdated',
   key_locked: 'key_unusable',
   key_unreadable: 'key_unusable',
+  key_unavailable: 'key_unusable',
   allowance_used: 'allowance_used_up',
   paused: 'paused',
   revoked: 'stopped',

@@ -62,7 +62,7 @@ import { createShareRequests, type ShareRequestLimits, type ShareRequestPorts, t
 import { randomBase64Url, type ShareStore } from './shareStore'
 import { SPOT_HOLD_MS } from './limits'
 import { endReply, fitSpots, releaseSpots, takeSpot, type SpotRules, type SpotTable } from './spots'
-import { allowanceOn, dayEndOf, limitReached, usedPercentOf } from './spending'
+import { allowanceOn, countedDayEnd, limitReached, usedPercentOf } from './spending'
 
 /**
  * Connections a minute that proved to be one person's, or to hold one invite,
@@ -70,6 +70,14 @@ import { allowanceOn, dayEndOf, limitReached, usedPercentOf } from './spending'
  * what another person has left.
  */
 const CONNECTIONS_PER_MINUTE = { credential: 10, invite: 60 }
+/**
+ * Connections a minute this computer's key signs for before anything is
+ * proven: for one person, for one invite, and for all the ids together that
+ * are neither. More than the limits above let through, so that they are what
+ * someone who connects too often meets. Someone the relay lets through who knows
+ * an id can use up what it has for as long as they go on; stopping them ends it.
+ */
+const SIGNED_PER_MINUTE = { credential: 30, invite: 120, unknown: 60 }
 /** Somebody who connects is given the models as they were read this long ago. */
 const MODELS_FRESH_MS = 1_000
 /** How long a consumer that proved an invite has to say what it redeems. */
@@ -223,7 +231,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       // Today's with what was added: the consumer checks its bill against it.
       dailyAllowance: allowance,
       usedPercent: usedPercentOf(store.state, nowMs(), identityOf(credential), allowance),
-      resetsAt: Math.floor(dayEndOf(nowMs()) / 1000),
+      resetsAt: Math.floor(countedDayEnd(store.state, nowMs()) / 1000),
       sharingEnds: credential.sharingEnds,
       // The person, their share, or its total limit reached: which of them it is stays here.
       paused: credential.paused || credential.billLost || !share || share.paused || limitReached(share),
@@ -455,19 +463,22 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     const redeem = async (data: unknown): Promise<RedeemReply> => {
       const request = readRedeemRequest(data)
       if (!request || disposed) return { ok: false, refusal: 'invite_invalid' }
-      // Who redeems again holds no place on their side: a "leave" still under way on an old connection must not end this one.
-      for (const leg of Array.from(legs)) {
-        if (leg.deviceKey !== deviceKey || credentialOf(leg.id)?.inviteId !== inviteId) continue
-        legs.delete(leg)
-        leg.socket.close(CLOSE_NORMAL)
-      }
-      const redeemed = await store.change(state => {
+      const over: Leg[] = []
+      const saved = store.change(state => {
         // The link may have been replaced since.
         const isCurrent = state.invites.some(invite => invite.id === inviteId && invite.redeemCode === code)
-        return isCurrent
-          ? redeemPlace(state, context(), inviteId, deviceKey, request)
-          : { state, value: { ok: false as const, refusal: 'invite_invalid' as const } }
+        if (!isCurrent) return { state, value: { ok: false as const, refusal: 'invite_invalid' as const } }
+        const outcome = redeemPlace(state, context(), inviteId, deviceKey, request)
+        // Who redeems again holds no place on their side: a "leave" still under way on an old connection must not end this one.
+        // Taken out here, before the change reaches those connected, and closed below, outside of it.
+        const before = new Set(state.credentials.filter(one => one.inviteId === inviteId).map(({ id }) => id))
+        for (const leg of outcome.value.ok ? Array.from(legs) : []) {
+          if (leg.deviceKey === deviceKey && before.has(leg.id) && legs.delete(leg)) over.push(leg)
+        }
+        return outcome
       })
+      for (const leg of over) leg.socket.close(CLOSE_NORMAL)
+      const redeemed = await saved
       if (!redeemed.ok) return redeemed
       const { id, knock } = redeemed.credential
       return { ok: true, credentialId: id, knock: knock! }
@@ -537,7 +548,14 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     }
     /** The redeem code the proof was checked against. */
     let checkedCode: string | null = null
+    let isCrowded = false
     const lookup = (mode: ChannelMode, rawId: Uint8Array): PeerSecret | null => {
+      const secret = secretOf(mode, rawId)
+      const kind = !secret ? 'unknown' : mode === MODE_REDEEM ? 'invite' : 'credential'
+      isCrowded = tooMany(secret ? `signed ${base64UrlEncode(rawId)}` : 'signed unknown', SIGNED_PER_MINUTE[kind])
+      return secret
+    }
+    const secretOf = (mode: ChannelMode, rawId: Uint8Array): PeerSecret | null => {
       const id = base64UrlEncode(rawId)
       const now = nowSeconds()
       if (only !== undefined && (mode === MODE_REDEEM || id !== only)) return null
@@ -551,7 +569,13 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       if (!credential || !isAnswered(credential, now)) return null
       return { kind: 'deviceKey', publicKey: base64UrlDecode(credential.deviceKey!)! }
     }
-    const { socket, handshake } = acceptSharerChannel(under, { key, lookup })
+    const { socket, handshake } = acceptSharerChannel(under, {
+      key: {
+        ...key,
+        sign: (purpose, message) => (isCrowded ? Promise.reject(new Error('too many connections at once')) : key.sign(purpose, message)),
+      },
+      lookup,
+    })
     sockets.add(socket)
     socket.addEventListener('close', () => sockets.delete(socket))
     if (only === undefined) {

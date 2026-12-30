@@ -7,7 +7,7 @@
  * nothing of what anyone sent.
  */
 import type { ShareInfo, ShareTier } from '../wire'
-import { hasEnded, isExpired, isOpen, openReplacement, peopleIn, shareOf, standingOf } from './people'
+import { hasEnded, isExpired, isOpen, linkKnownTo, openReplacement, peopleIn, shareOf, standingOf } from './people'
 import { IN_USE_MS } from './limits'
 import type { RelayLinkState } from './relayLink'
 import type { LegWay, RefusingProvider, RunningReply } from './sharingHub'
@@ -68,6 +68,8 @@ export type LinkStanding = 'open' | 'lapsed' | 'full'
 export type ShareView = Pick<ShareInvite, 'id' | 'label' | 'places' | 'used' | 'tier' | 'dailyAllowance' | 'sharingEnds' | 'useBy'> &
   Pick<ShareRules, 'asks' | 'effortCapped' | 'windowLimit' | 'totalLimit' | 'spotCount' | 'paused'> & {
     link: LinkStanding
+    /** The name of someone stopped or removed who may know the link, which is why more places give it a new one; null: there is none. */
+    linkKnownTo: string | null
     /** Everyone in it and every free place: what counts towards the people limit. */
     people: number
     /** Its end date has passed. */
@@ -184,6 +186,7 @@ export function sharerView(input: SharerViewInput): SharerView {
       paused,
       people: peopleIn(state, id, now),
       link: used >= places ? 'full' : isOpen(invite, now) ? 'open' : 'lapsed',
+      linkKnownTo: linkKnownTo(state, invite)?.name ?? null,
       ended: sharingEnds !== 0 && now > sharingEnds,
       limitReached: limitReached(rules),
       spent: { used: units(spent), since },

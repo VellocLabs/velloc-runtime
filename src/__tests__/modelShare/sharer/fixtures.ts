@@ -64,7 +64,7 @@ export const rename = (state: ShareState, id: string, name: string): Change => c
 
 /** Someone who joined, and has no computer that a test connects with. */
 export const credential = (share: string, patch: Partial<ShareCredential> = {}): ShareCredential => ({
-  id: mint(16), kind: 'invite', inviteId: share, joinedBy: mint(16), share, name: 'Ada', deviceKey: null, knock: null, tier: 'regular',
+  id: mint(16), kind: 'invite', inviteId: share, joinedBy: mint(16), knownLink: null, share, name: 'Ada', deviceKey: null, knock: null, tier: 'regular',
   dailyAllowance: 30_000, ownAllowance: null, extra: null, total: 0, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0,
   nameTyped: false, ownName: null, info: NO_SHARE_INFO, infoTakenBack: false, isNew: false, redeemedAt: NOW, lastUsedAt: 0, hidden: false, ledger: null, billLost: false, closedBills: [], ...patch,
 })
