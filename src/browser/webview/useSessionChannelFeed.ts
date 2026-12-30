@@ -116,8 +116,9 @@ export function useSessionChannelFeed({
             composerDraft?: string
             lastComposerEditAt?: number
           }>
+          complete?: boolean
         }
-        applyRemoteList(payload.sessions)
+        applyRemoteList(payload.sessions, payload.complete)
         // Real milestone → boot-welcome footer: the first session list has
         // arrived (sidebar populated) while the active session's runtime is
         // still spinning up. Once-guarded so later session.updated-driven list

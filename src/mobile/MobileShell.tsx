@@ -276,7 +276,7 @@ export function MobileShell(props: MobileShellProps): ReactNode {
     return sessionChannel.onMessage((data: Record<string, unknown>) => {
       const payload = data.payload as Record<string, unknown> | undefined
       if (data.type === 'session.list' && Array.isArray(payload?.sessions)) {
-        applyRemoteList(payload.sessions as SessionListPayload)
+        applyRemoteList(payload.sessions as SessionListPayload, payload.complete as boolean | undefined)
         return
       }
       if (data.type === 'session.updated') {

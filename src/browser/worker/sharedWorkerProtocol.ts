@@ -235,6 +235,12 @@ export type SharedWorkerInboundMessage =
       type: 'trace.unsubscribe'
     }
 
+/**
+ * `complete`: whether every stored session is in it, not only the live ones;
+ * absent while the runtime still reads them, false when it could not.
+ */
+export type SessionListPayload = { sessions: SessionCard[]; complete?: boolean }
+
 export type SessionCard = {
   sessionId: string
   initialized: boolean
@@ -359,7 +365,7 @@ export type SharedWorkerOutboundMessage =
     }
   | {
       type: 'session.list'
-      payload: { sessions: SessionCard[] }
+      payload: SessionListPayload
     }
   | {
       type: 'session.updated'

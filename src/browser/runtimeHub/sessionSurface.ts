@@ -138,6 +138,8 @@ export type SessionSurfaceHost = {
   /** The session's sub-agent file-change sections: the diff topic's snapshot. */
   getAgentChanges?(sessionId: string): NexusAgentChangeSection[]
   buildSessionInfoList(): SessionCard[]
+  /** Whether that list holds every stored session yet. */
+  isSessionListComplete?(): boolean | undefined
   /** The current `session.summary` payload, built now. */
   buildSessionSummary?(): NexusSessionsSummaryPayload
   /** The tool-detail sidecar (cache, then disk across candidate sessions), or null. */
@@ -613,7 +615,7 @@ export function installSessionSurface(
     async *snapshot(_id, conn) {
       const visible = rowsVisibleTo(conn, host.buildSessionInfoList(), 'sessionId')
       const sessions = seesCliSessions(conn) ? visible : withoutCliRows(visible)
-      yield { type: 'session.list', payload: { payload: { sessions } } }
+      yield { type: 'session.list', payload: { payload: { sessions, complete: host.isSessionListComplete?.() } } }
       // The live state rides `session.summary`, which is published only when
       // it changes: a later subscriber gets the current one here.
       const summary = host.buildSessionSummary?.()
@@ -756,7 +758,7 @@ export function installSessionSurface(
         }
         case 'list': {
           const visible = rowsVisibleTo(request.conn, host.buildSessionInfoList(), 'sessionId')
-          return { sessions: seesCliSessions(request.conn) ? visible : withoutCliRows(visible) }
+          return { sessions: seesCliSessions(request.conn) ? visible : withoutCliRows(visible), complete: host.isSessionListComplete?.() }
         }
         case 'getToolDetail':
           return { detail: await host.loadToolDetail(payload.sessionId as string, payload.toolCallId as string) }

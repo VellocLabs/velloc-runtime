@@ -265,7 +265,7 @@ export function tierLabel(tier: string): string {
 
 /**
  * True for a USER-CREATED custom provider (Settings → Provider connection →
- * "+ Add custom provider…"). Every such id starts with `custom-` — minted by
+ * "+ Custom provider"). Every such id starts with `custom-` — minted by
  * `generateCustomProviderId`, which also reserves the two backend slot ids
  * (`custom-openai` / `custom-anthropic`) under the same prefix — so the prefix
  * test matches both a generated provider and a legacy "Custom endpoint" slot.

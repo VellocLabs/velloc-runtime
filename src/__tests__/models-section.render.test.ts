@@ -1146,7 +1146,7 @@ describe('ModelsSection auto-connect', () => {
  * Harness for a USER-CREATED custom provider. `providers.list` returns one
  * configured custom provider and points `activeProviderId` at it, so the page
  * opens straight into the custom editor — driving the portaled radix dropdown
- * isn't reliable in happy-dom, so the "+ Add custom provider…" entry point and
+ * isn't reliable in happy-dom, so the "+ Custom provider" entry point and
  * the dropdown grouping are covered by e2e instead.
  */
 const CUSTOM_ID = 'custom-abc-provider'

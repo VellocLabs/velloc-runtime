@@ -24,7 +24,7 @@ import type { BrowserLlmCatalog } from '../browser/bridge/protocol/nexus_llm'
 import {
   connectModelState, noteInvite, noteKeyRejected, resetConnectModelForTest, showModelStep,
 } from '../browser/webview/connectModel'
-import { askForSteps } from '../browser/webview/gettingStarted'
+import { noteSessionListRead } from '../browser/webview/firstSessions'
 import {
   SessionSetupContext,
   resetGuidedSessionsForTest,
@@ -40,12 +40,12 @@ import { WorkspaceStore, resetWorkspaceStoreForTests } from '../browser/webview/
 import { SessionSetupCard } from '../components/assistant-ui/session-setup-card'
 
 const remembered = vi.hoisted(() => ({
-  values: null as null | { hidden: boolean; suggestionsFrom: number },
+  values: null as null | { hidden: boolean },
   setHidden: vi.fn(async (_hidden: boolean) => {}),
 }))
 vi.mock('../browser/webview/gettingStarted', async original => ({
   ...(await original<typeof import('../browser/webview/gettingStarted')>()),
-  useGettingStarted: () => ({ values: remembered.values, setHidden: remembered.setHidden, showAgain: async () => {} }),
+  useGettingStarted: () => ({ values: remembered.values, setHidden: remembered.setHidden }),
 }))
 
 const catalogOf = (...providers: string[]) => ({
@@ -79,7 +79,7 @@ const card = (setup: SessionSetup | null, isForeground = true) =>
     ),
   )
 const shape = (patch: Partial<SessionSetup>): SessionSetup => ({
-  model: { connected: 'Acme' }, view: 'steps', started: false, refused: null, hide: vi.fn(), show: vi.fn(), reveal: vi.fn(), ...patch,
+  model: { connected: 'Acme' }, view: 'steps', suggests: false, started: false, refused: null, hide: vi.fn(), show: vi.fn(), reveal: vi.fn(), ...patch,
 })
 const modelSetup = (step: Partial<ModelSetupStep> = {}, patch: Partial<SessionSetup> = {}): SessionSetup =>
   shape({ model: { connected: null, connect: vi.fn(), ...step }, ...patch })
@@ -100,7 +100,6 @@ function Thread({ needsFolder = true, ...actions }: {
     threadSessionId: 's1',
     sessions: [],
     isClosed: false,
-    isForeground: true,
     canAdoptDefault: true,
     onOpenProjectFolder: undefined,
     onSelectProjectFolder: undefined,
@@ -114,15 +113,17 @@ const openButton = () => screen.getByTestId('session-setup-folder-open') as HTML
 beforeEach(() => {
   composer.text = ''
   composer.attachments = []
-  remembered.values = { hidden: false, suggestionsFrom: 0 }
+  remembered.values = { hidden: false }
   remembered.setHidden.mockClear()
   knowFolders()
+  noteSessionListRead(true)
 })
 afterEach(() => {
   cleanup()
   resetConnectModelForTest()
   resetGuidedSessionsForTest()
   resetWorkspaceStoreForTests(null)
+  noteSessionListRead(undefined)
 })
 
 describe('setupSession', () => {
@@ -140,7 +141,6 @@ describe('useSessionSetup', () => {
     threadSessionId: 's1',
     sessions: [{ sessionId: 's1', templateType: 'code' }] as never,
     isClosed: false,
-    isForeground: true,
     canAdoptDefault: true,
     openSettings: vi.fn(async () => {}),
     onOpenProjectFolder: vi.fn(),
@@ -185,7 +185,6 @@ describe('what a session still needs', () => {
     threadSessionId: 's1',
     sessions: [{ sessionId: 's1', templateType: 'code' }] as never,
     isClosed: false,
-    isForeground: true,
     canAdoptDefault: true,
     openSettings: vi.fn(async () => {}),
     onOpenProjectFolder: vi.fn(),
@@ -193,7 +192,7 @@ describe('what a session still needs', () => {
   })
   const read = (patch?: Partial<Given>) => {
     const hook = renderHook((props: Given) => useSessionSetup(props), { initialProps: given(patch) })
-    return { setup: () => hook.result.current.setup, refuse: hook.result.current.refuseSend, now: (next: Partial<Given>) => hook.rerender(given(next)) }
+    return { isStartKnown: () => hook.result.current.isStartKnown, setup: () => hook.result.current.setup, refuse: hook.result.current.refuseSend, now: (next: Partial<Given>) => hook.rerender(given(next)) }
   }
 
   it('is a model, then a folder, and each is shown as done until both are', () => {
@@ -212,13 +211,12 @@ describe('what a session still needs', () => {
   })
 
   it('shows no steps to a person who has a model or a project folder, until a send is refused', () => {
-    const used = { hidden: false, suggestionsFrom: -9 }
-    remembered.values = used
-    const withModel = read({ snapshot })
+    const sessions = [{ sessionId: 's1', templateType: 'code' }, { sessionId: 's0', templateType: 'code', messageCount: 3 }] as never
+    const withModel = read({ snapshot, sessions })
     expect(withModel.setup()).toBeNull()
     act(() => withModel.refuse('folder'))
     expect(withModel.setup()).toMatchObject({ view: 'notice', refused: { step: 'folder', count: 1 } })
-    withModel.now({ snapshot: { ...snapshot, needsProjectFolder: false, projectRoot: '/work/api' } })
+    withModel.now({ sessions, snapshot: { ...snapshot, needsProjectFolder: false, projectRoot: '/work/api' } })
     expect(withModel.setup()).toBeNull()
     cleanup()
 
@@ -229,6 +227,30 @@ describe('what a session still needs', () => {
     expect(withFolder.setup()).toBeNull()
     act(() => withFolder.refuse('model'))
     expect(withFolder.setup()!.view).toBe('notice')
+  })
+
+  it('suggests how to start in a first session with a model, also while its folder is missing', () => {
+    const first = read({ snapshot })
+    expect(first.setup()).toMatchObject({ view: 'ready', suggests: true })
+    act(() => first.refuse('folder'))
+    expect(first.setup()).toMatchObject({ view: 'notice', suggests: true })
+    first.now({ snapshot: { ...snapshot, messageCount: 1 } })
+    expect(first.setup()?.suggests ?? false).toBe(false)
+    cleanup()
+    expect(read().setup()).toMatchObject({ view: 'steps', suggests: false })
+  })
+
+  it('knows what stands under the composer once the sessions and the models are read', () => {
+    noteSessionListRead(undefined)
+    const page = read({ snapshot: { ...snapshot, modelCatalog: null, modelCatalogLoadEnded: false } as never })
+    expect(page.isStartKnown()).toBe(false)
+    act(() => noteSessionListRead(true))
+    expect(page.isStartKnown()).toBe(false)
+    page.now({ snapshot })
+    expect(page.isStartKnown()).toBe(true)
+    cleanup()
+    noteSessionListRead(undefined)
+    expect(read({ snapshot }).setup(), 'nothing is shown before that').toBeNull()
   })
 
   it('goes on in a session that showed the steps, also when its thread is mounted again', () => {
@@ -250,23 +272,6 @@ describe('what a session still needs', () => {
     expect(setup()!.view).toBe('steps')
   })
 
-  it('shows the steps once more when they were asked for, whatever is there', () => {
-    knowFolders('/work/api')
-    const ready = { ...snapshot, needsProjectFolder: false, projectRoot: '/work/api' }
-    act(() => askForSteps())
-    expect(read({ snapshot: { ...ready, messageCount: 3 } }).setup()).toBeNull()
-    expect(read({ snapshot: ready, isForeground: false }).setup()!.view).toBe('ready')
-    cleanup()
-    const asked = read({ snapshot: ready })
-    expect(asked.setup()).toMatchObject({ view: 'done', model: { connected: 'The acme' }, folder: { bound: 'api' } })
-    remembered.values = { hidden: true, suggestionsFrom: 0 }
-    asked.now({ snapshot: ready })
-    expect(asked.setup()!.view).toBe('ready')
-    remembered.values = { hidden: false, suggestionsFrom: 0 }
-    const next = { sessionId: 's2' }
-    expect(read({ snapshot: { ...snapshot, ...next }, threadSessionId: 's2' }).setup()).toBeNull()
-  })
-
   it('is a model again for a session with messages whose model went away', () => {
     const { setup } = read({ snapshot: { ...bare, needsProjectFolder: false, messageCount: 4 } })
     expect(setup()).toMatchObject({ view: 'steps', started: true, model: { connected: null } })
@@ -280,7 +285,7 @@ describe('what a session still needs', () => {
   })
 
   it('stays put away until a send is refused, or the person shows it', () => {
-    remembered.values = { hidden: true, suggestionsFrom: 0 }
+    remembered.values = { hidden: true }
     const { setup, refuse } = read()
     expect(setup()!.view).toBe('collapsed')
     act(() => refuse('model'))

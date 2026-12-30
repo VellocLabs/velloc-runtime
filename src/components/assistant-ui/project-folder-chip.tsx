@@ -242,8 +242,8 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
 export const CurrentProjectFolderChip: FC = () => {
   const t = useT();
   const controls = useContext(ProjectFolderContext);
-  const setupView = useContext(SessionSetupContext)?.view;
-  const inSetup = setupView !== undefined && setupView !== "notice";
+  const setup = useContext(SessionSetupContext);
+  const inSetup = setup !== null && (setup.view !== "notice" || setup.suggests);
   /** It names the step the setup asks for. */
   const asksHere = inSetup && controls?.needsProjectFolder === true;
   // Two items act on the HOST machine: "Show in Explorer" opens its file

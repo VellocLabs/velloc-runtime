@@ -678,8 +678,8 @@ export const de: Messages = {
   'launcher.agent': 'Agent',
   'launcher.chat': 'Chat',
   'launcher.code': 'Code',
-  'launcher.chatSubtitle': 'Reden, ohne Dateien anzufassen',
-  'launcher.codeSubtitle': 'In einem Projektordner arbeiten',
+  'launcher.chatDescription': 'Reden, ohne Dateien anzufassen',
+  'launcher.codeDescription': 'In einem Projektordner arbeiten',
   'launcher.team': 'Team',
   'launcher.pluginTooltip': '{title} — {plugin}',
   'launcher.newTeam': 'Neues Team',
@@ -2312,8 +2312,8 @@ export const de: Messages = {
     'Der Anthropic-Stil hängt /v1/messages und /v1/models an diese URL an — gib die Server-Wurzel an.',
 
   // ── Einstellungen — Eigener Anbieter (Seite „Anbieterverbindung“) ──────
-  'settings.models.addCustomProvider': '+ Eigenen Anbieter hinzufügen …',
-  'settings.models.addOpencodeZen': '+ OpenCode Zen hinzufügen (kostenlose Modelle) …',
+  'settings.models.addCustomProvider': 'Eigener Anbieter',
+  'settings.models.addOpencodeZen': 'OpenCode Zen',
   'settings.models.opencodeZenHint':
     'OpenCode Zen ist das Modell-Gateway des OpenCode-Teams. Der API-Schlüssel ist optional: Ohne Schlüssel laufen die kostenlosen Modelle über das gemeinsame anonyme Kontingent von Zen (pro Netzwerk und Tag begrenzt). Mit einem eigenen Schlüssel von opencode.ai/zen gelten Limits pro Konto, und kostenpflichtige Modelle werden nutzbar. Kostenlose Modelle sind zeitlich begrenzt, und die meisten dürfen deine Prompts zur Verbesserung des Modells verwenden. Hier funktionieren nur OpenAI-kompatible Zen-Modelle – Claude-, GPT- und Gemini-Modelle auf Zen nutzen andere Endpunkte.',
   'settings.models.moreModels': 'Weitere Modelle',
@@ -3143,10 +3143,6 @@ export const de: Messages = {
   'settings.about.licenseValue': '{product} ist quelloffen.',
   'settings.about.copyright': '© {year} VellocLabs.',
   'settings.about.thirdPartyNotices': 'Lizenzen von Drittanbietern',
-  'settings.about.gettingStarted': 'Erste Schritte wieder anzeigen',
-  'settings.about.gettingStartedShow': 'Anzeigen',
-  'settings.about.gettingStartedDone': 'Du siehst sie in deiner nächsten neuen Sitzung.',
-  'settings.about.gettingStartedFailed': 'Das hat nicht geklappt. Versuch es noch einmal.',
 
   // ── Einstellungen — Sitzungsmodelle (Stufen + Funktions-Routing) ───────
   'settings.sessionModels.title': 'Sitzungsmodelle',
@@ -4240,7 +4236,7 @@ export const de: Messages = {
   'thread.sharedAutoApprove.body': 'Diese Sitzung führt Tool-Aufrufe aus, ohne dich vorher zu fragen. Antworten geteilter Modelle laufen über den Computer von {name} und können dort verändert werden. Eine veränderte Antwort könnte hier Befehle ausführen oder Dateien bearbeiten, bevor du sie siehst.',
   'thread.sharedAutoApprove.back': 'Zurück',
   'thread.sharedAutoApprove.send': 'Trotzdem senden',
-  'settings.models.shared.addMenu': '+ Geteiltes Modell verwenden…',
+  'settings.models.shared.addMenu': 'Geteiltes Modell',
   'settings.models.shared.addTitle': 'Geteiltes Modell verwenden',
   'settings.models.shared.inviteLabel': 'Einladung',
   'settings.models.shared.invitePlaceholder': 'Einladungslink einfügen',

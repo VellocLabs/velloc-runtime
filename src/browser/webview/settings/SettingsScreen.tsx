@@ -74,11 +74,8 @@ function SectionContent({
   remoteConn,
   runtimeConnection,
   onOpenModels,
-  usedSessions,
   t,
 }: {
-  /** Forwarded to AboutSection. */
-  usedSessions?: number;
   section: SettingsSectionId;
   /** Go to the Models page (from a plugin that waits for its provider). */
   onOpenModels?: () => void;
@@ -159,7 +156,7 @@ function SectionContent({
         />
       );
     case "about":
-      return <AboutSection transport={transport} usedSessions={usedSessions} />;
+      return <AboutSection transport={transport} />;
     default: {
       const found = NAV.find((n) => n.id === section);
       return (
@@ -183,12 +180,9 @@ export function SettingsScreen({
   revealPluginRequest,
   revealMcpServerRequest,
   runtimeConnection,
-  usedSessions,
   remoteClient = false,
   onDragRegionsChange,
 }: {
-  /** How many sessions hold messages (About). */
-  usedSessions?: number;
   section: SettingsSectionId;
   onNavigate: (id: SettingsSectionId) => void;
   onClose: () => void;
@@ -334,7 +328,6 @@ export function SettingsScreen({
             onOpenModels={() => onNavigate("models")}
             remoteState={remoteState}
             runtimeConnection={runtimeConnection}
-            usedSessions={usedSessions}
             remoteConn={remoteConn}
             t={t}
           />

@@ -210,6 +210,7 @@ export function wireHostCapabilities(manager: SharedWorkerSessionManager): void 
       manager.sessions.get(sessionId)?.worker.getSnapshot() ?? null,
     getAgentChanges: sessionId => manager.subAgents.changeSections(sessionId),
     buildSessionInfoList: () => manager.buildSessionInfoList(),
+    isSessionListComplete: () => manager.summaryRepo.isListComplete(),
     buildSessionSummary: () => manager.feed.buildSummaryPayload(),
     loadToolDetail: (sessionId, toolCallId) =>
       manager.toolDetailLoader.loadToolDetailForRuntime(sessionId, toolCallId),

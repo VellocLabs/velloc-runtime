@@ -8,8 +8,6 @@
 export type GettingStartedValues = {
   /** The person hid the setup card. */
   hidden: boolean
-  /** Starting suggestions show again from this many used sessions on; 0 when nobody asked for them again. */
-  suggestionsFrom: number
 }
 
 export type GettingStartedBridgeActionMap = {
@@ -18,7 +16,7 @@ export type GettingStartedBridgeActionMap = {
     result: { values: GettingStartedValues }
   }
   setField: {
-    payload: { patch: { hidden?: boolean | null; suggestionsFrom?: number | null } }
+    payload: { patch: { hidden?: boolean | null } }
     result: { ok: true; values: GettingStartedValues }
   }
 }

@@ -673,8 +673,8 @@ export const ja: Messages = {
   'launcher.agent': 'エージェント',
   'launcher.chat': 'チャット',
   'launcher.code': 'コード',
-  'launcher.chatSubtitle': '会話だけ。ファイルには触れません',
-  'launcher.codeSubtitle': 'プロジェクトフォルダで作業',
+  'launcher.chatDescription': '会話だけ。ファイルには触れません',
+  'launcher.codeDescription': 'プロジェクトフォルダで作業',
   'launcher.team': 'チーム',
   'launcher.pluginTooltip': '{title} — {plugin}',
   'launcher.newTeam': '新しいチーム',
@@ -2295,8 +2295,8 @@ export const ja: Messages = {
     'Anthropic 形式では、この URL の末尾に /v1/messages と /v1/models が付きます。サーバーのルートを指定してください。',
 
   // ── 設定 — カスタムプロバイダ（プロバイダ接続ページ） ─────────────────
-  'settings.models.addCustomProvider': '+ カスタムプロバイダを追加…',
-  'settings.models.addOpencodeZen': '+ OpenCode Zen を追加（無料モデル）…',
+  'settings.models.addCustomProvider': 'カスタムプロバイダ',
+  'settings.models.addOpencodeZen': 'OpenCode Zen',
   'settings.models.opencodeZenHint':
     'OpenCode Zen は OpenCode チームのモデルゲートウェイです。API キーは省略できます。省略すると、無料モデルは Zen の共有匿名クォータ（ネットワークごとに 1 日の上限あり）で動きます。opencode.ai/zen で自分のキーを作成すると、アカウント単位の上限になり、有料モデルも使えます。無料モデルは期間限定で、多くはプロンプトがモデル改善に使われる場合があります。ここで使えるのは Zen の OpenAI 互換モデルのみで、Zen 上の Claude・GPT・Gemini モデルは別のエンドポイントを使います。',
   'settings.models.moreModels': 'その他のモデル',
@@ -3108,10 +3108,6 @@ export const ja: Messages = {
   'settings.about.licenseValue': '{product} はオープンソースです。',
   'settings.about.copyright': '© {year} VellocLabs.',
   'settings.about.thirdPartyNotices': 'サードパーティライセンス',
-  'settings.about.gettingStarted': 'はじめの手順をもう一度表示',
-  'settings.about.gettingStartedShow': '表示',
-  'settings.about.gettingStartedDone': '次の新しいセッションに表示されます。',
-  'settings.about.gettingStartedFailed': 'うまくいきませんでした。もう一度お試しください。',
 
   // ── 設定 — セッションモデル（ティア辞書 + 機能ルーティング） ───────────
   'settings.sessionModels.title': 'セッションモデル',
@@ -4167,7 +4163,7 @@ export const ja: Messages = {
   'thread.sharedAutoApprove.body': 'このセッションは、事前に確認せずにツール呼び出しを実行します。共有モデルの返答は {name} さんのコンピューターを経由し、そこで書き換えられる可能性があります。書き換えられた返答は、あなたが目にする前に、ここでコマンドを実行したりファイルを編集したりするおそれがあります。',
   'thread.sharedAutoApprove.back': '戻る',
   'thread.sharedAutoApprove.send': 'このまま送信',
-  'settings.models.shared.addMenu': '+ 共有されたモデルを使う…',
+  'settings.models.shared.addMenu': '共有モデル',
   'settings.models.shared.addTitle': '共有されたモデルを使う',
   'settings.models.shared.inviteLabel': '招待',
   'settings.models.shared.invitePlaceholder': '招待リンクを貼り付け',

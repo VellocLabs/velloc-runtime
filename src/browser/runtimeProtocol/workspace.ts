@@ -29,7 +29,8 @@ export type WorkspaceAction = keyof typeof WORKSPACE_ACTION_SCOPES
 export const WORKSPACE_STATE_EVENT = 'state'
 
 export type AddedProject = { path: string; addedAt: number }
-export type RecentFolder = { path: string; name: string; lastUsedAt: number }
+/** `firstUsedAt` is absent for a folder known since before it was noted. */
+export type RecentFolder = { path: string; name: string; lastUsedAt: number; firstUsedAt?: number }
 
 export type WorkspaceState = {
   readonly projects: readonly AddedProject[]

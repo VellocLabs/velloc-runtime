@@ -1328,13 +1328,14 @@
  * the viewport ends above it, so the conversation never shows through the
  * composer or the bands. `--thread-footer-h` is the footer's height, measured
  * only by a thread whose own theme draws a scene, so these rules key on that
- * thread's root and never on the window's carrier. */
-.aui-thread-root[data-mod-backdrop='scene'] .aui-thread-viewport {
+ * thread's root and never on the window's carrier. An empty conversation has
+ * nothing to float over: its footer is centred in the view. */
+.aui-thread-root[data-mod-backdrop='scene'] .aui-thread-viewport:not(:has(.aui-thread-viewport-footer[data-centered='true'])) {
   position: static;
   margin-bottom: var(--thread-footer-h, 0px);
 }
 
-.aui-thread-root[data-mod-backdrop='scene'] .aui-thread-viewport-footer {
+.aui-thread-root[data-mod-backdrop='scene'] .aui-thread-viewport-footer:not([data-centered='true']) {
   position: absolute;
   bottom: 0;
   left: 1.5rem;

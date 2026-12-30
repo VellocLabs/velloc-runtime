@@ -46,8 +46,8 @@ export type SessionSummaryRepositoryHost = {
   /**
    * Fired after the one-shot summary preload finishes successfully — the
    * Manager snaps list subscribers from "live only" to the full session
-   * list. Not fired on a failed routing scan (the preload declines to
-   * latch and the sidebar keeps showing live sessions only).
+   * list. After a failed routing scan the preload declines to latch and the
+   * list still has the live sessions only; it then says it is not complete.
    */
   onPreloadComplete(): void
   /**
@@ -80,6 +80,7 @@ export class SessionSummaryRepository {
     FS_SUMMARY_CACHE_MAX,
   )
   private preloadComplete = false
+  private allRead: boolean | undefined
   /** Memoized `listSessions()` — the readdir/statBatch routing scan that maps
    *  each `sessionId → projectDir` (in `GroupedConversationStorage`) without
    *  reading any transcript. Shared by the boot-critical projectRoot reconcile
@@ -271,6 +272,14 @@ export class SessionSummaryRepository {
     }
   }
 
+  /**
+   * Whether a list built now lacks no stored session: undefined while the
+   * preload still reads, false for good when it could not read them all.
+   */
+  isListComplete(): boolean | undefined {
+    return this.allRead
+  }
+
   async preloadFsSummaries(): Promise<void> {
     const storage = this.storageCoordinator.getStorage()
     if (!storage) return
@@ -295,6 +304,8 @@ export class SessionSummaryRepository {
       // retries it. The preload itself stays one-shot — the sidebar shows
       // live sessions only until a reload — but resumes stay correct.
       preloadSpan.end({ ok: false })
+      this.allRead = false
+      this.host.onPreloadComplete()
       return
     }
 
@@ -305,12 +316,14 @@ export class SessionSummaryRepository {
       parentSpanId: preloadSpan.spanId,
       attrs: { sessions: sessionIds.length },
     })
+    let isBatchRead = false
     try {
       const summaries = await this.loadSummariesBatched(storage, sessionIds)
       for (const [sessionId, summary] of summaries) {
         this.fsSummaries.set(sessionId, summary)
       }
       batchSpan.end({ found: summaries.size })
+      isBatchRead = true
     } catch {
       // The sidebar degrades to live sessions only for this pass; individual
       // sessions still resolve through `refreshFsSummary` as they are used.
@@ -319,6 +332,7 @@ export class SessionSummaryRepository {
     preloadSpan.end({ count: sessionIds.length })
 
     this.preloadComplete = true
+    this.allRead = isBatchRead
     this.host.onPreloadComplete()
   }
 

@@ -669,8 +669,8 @@ export const zh: Messages = {
   'launcher.agent': '智能体',
   'launcher.chat': '聊天',
   'launcher.code': '编程',
-  'launcher.chatSubtitle': '只对话，不动文件',
-  'launcher.codeSubtitle': '在项目文件夹里工作',
+  'launcher.chatDescription': '只对话，不动文件',
+  'launcher.codeDescription': '在项目文件夹里工作',
   'launcher.team': '团队',
   'launcher.pluginTooltip': '{title} — {plugin}',
   'launcher.newTeam': '新建团队',
@@ -2279,8 +2279,8 @@ export const zh: Messages = {
     'Anthropic 风格会在此 URL 后追加 /v1/messages 和 /v1/models — 请填写服务器根地址。',
 
   // ── 设置 — 自定义服务商（服务商连接页） ───────────────────────────────
-  'settings.models.addCustomProvider': '+ 添加自定义服务商…',
-  'settings.models.addOpencodeZen': '+ 添加 OpenCode Zen（免费模型）…',
+  'settings.models.addCustomProvider': '自定义服务商',
+  'settings.models.addOpencodeZen': 'OpenCode Zen',
   'settings.models.opencodeZenHint':
     'OpenCode Zen 是 OpenCode 团队的模型网关。API key 可以不填：不填时，免费模型走 Zen 的共享匿名配额（按网络每天限量）。在 opencode.ai/zen 创建你自己的 key，就能按账户计额度，也能用收费模型。免费模型都是限时的，而且大多可能会用你的提示词改进模型。这里只能用 Zen 上 OpenAI 兼容的模型——Zen 上的 Claude、GPT 和 Gemini 模型走的是别的端点。',
   'settings.models.moreModels': '更多模型',
@@ -3071,10 +3071,6 @@ export const zh: Messages = {
   'settings.about.licenseValue': '{product} 是开源软件。',
   'settings.about.copyright': '© {year} VellocLabs。',
   'settings.about.thirdPartyNotices': '第三方许可',
-  'settings.about.gettingStarted': '再次显示入门步骤',
-  'settings.about.gettingStartedShow': '显示',
-  'settings.about.gettingStartedDone': '会显示在下一个新会话里。',
-  'settings.about.gettingStartedFailed': '没有成功，请重试。',
 
   // ── 设置 — 会话模型（层级字典 + 功能路由） ────────────────────────────
   'settings.sessionModels.title': '会话模型',
@@ -4107,7 +4103,7 @@ export const zh: Messages = {
   'thread.sharedAutoApprove.body': '此会话运行工具调用前不会先询问你。共享模型的回复会经过 {name} 的电脑，可能在那里被改动。被改动的回复可能在你看到之前就在这里运行命令或编辑文件。',
   'thread.sharedAutoApprove.back': '返回',
   'thread.sharedAutoApprove.send': '仍然发送',
-  'settings.models.shared.addMenu': '+ 使用别人共享的模型…',
+  'settings.models.shared.addMenu': '共享的模型',
   'settings.models.shared.addTitle': '使用别人共享的模型',
   'settings.models.shared.inviteLabel': '邀请',
   'settings.models.shared.invitePlaceholder': '粘贴邀请链接',

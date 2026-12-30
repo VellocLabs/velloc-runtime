@@ -88,6 +88,7 @@ describe('recentFoldersStorage', () => {
       path: '/home/me/my project',
       name: 'my project',
       lastUsedAt: 1000,
+      firstUsedAt: 1000,
     })
   })
 

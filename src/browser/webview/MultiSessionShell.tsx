@@ -224,7 +224,6 @@ import { useShellTaskPanes } from './useShellTaskPanes'
 import { useShellFilePanels } from './panes/useShellFilePanels'
 import { useShellPaneActions } from './layout/useShellPaneActions'
 import { useShellApps } from './apps/useShellApps'
-import { countUsedSessions } from './gettingStarted'
 import { useShellPaneLayout } from './layout/useShellPaneLayout'
 import { useShellSessionsPage } from './useShellSessionsPage'
 import { useShellModelSharing } from './useShellModelSharing'
@@ -1736,7 +1735,7 @@ export function MultiSessionShell({
           revealMcpServerRequest={mcpSettingsRequest}
           // Remote access reads `remote/state` and calls `remote.*` over
           // the page's one connection — never the host bridge directly (P-3).
-          runtimeConnection={runtimeConnection} usedSessions={countUsedSessions(sessions)}
+          runtimeConnection={runtimeConnection}
           // F-24: Remote access manages the DESKTOP's listener — never shown
           // on a remote client page, whatever its grant.
           remoteClient={remoteHost !== undefined}

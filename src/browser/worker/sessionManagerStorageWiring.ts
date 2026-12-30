@@ -41,7 +41,7 @@ export function createSummaryRepo(manager: SharedWorkerSessionManager): SessionS
         if (listSubscribers.length === 0) return
         const snapshot = {
           type: 'session.list' as const,
-          payload: { sessions: manager.buildSessionInfoList() },
+          payload: manager.buildSessionListPayload(),
         }
         for (const port of listSubscribers) {
           port.postMessage(snapshot)

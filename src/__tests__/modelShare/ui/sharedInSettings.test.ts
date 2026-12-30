@@ -112,6 +112,11 @@ describe('shared models in Settings', () => {
     expect((await screen.findByTestId(`models-provider-row-${SHARED_ID}`)).textContent).toContain('62% left today')
     await openMenu()
     expect(screen.getByTestId('models-add-group-more').contains(screen.getByTestId('models-add-shared'))).toBe(true)
+    // The plus is for the eye; the name is read alone.
+    for (const [entry, name] of [['models-add-custom-provider', 'Custom provider'], ['models-add-shared', 'Shared model']] as const) {
+      expect(screen.getByTestId(entry).textContent).toBe(`+ ${name}`)
+      expect(screen.getByRole('option', { name })).toBe(screen.getByTestId(entry))
+    }
   })
 })
 

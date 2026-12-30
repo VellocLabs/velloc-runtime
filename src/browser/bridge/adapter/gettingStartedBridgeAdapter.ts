@@ -22,25 +22,15 @@ export type GettingStartedAdapterContext = {
 
 const valuesOf = (stored: NexusGettingStartedSettings | undefined): GettingStartedValues => ({
   hidden: stored?.hidden === true,
-  suggestionsFrom: stored?.suggestionsFrom ?? 0,
 })
 
-/** Both fields are kept only while they say something, so an untouched file gets no section. */
+/** The field is kept only while it says something, so an untouched file gets no section. */
 function patched(
   stored: NexusGettingStartedSettings | undefined,
   patch: GettingStartedBridgeActionMap['setField']['payload']['patch'],
 ): NexusGettingStartedSettings | undefined {
-  const { hidden, suggestionsFrom } = {
-    hidden: patch.hidden === undefined ? stored?.hidden : patch.hidden,
-    suggestionsFrom: patch.suggestionsFrom === undefined ? stored?.suggestionsFrom : patch.suggestionsFrom,
-  }
-  const next: NexusGettingStartedSettings = {
-    ...(hidden === true ? { hidden } : {}),
-    ...(typeof suggestionsFrom === 'number' && Number.isInteger(suggestionsFrom) && suggestionsFrom > 0
-      ? { suggestionsFrom }
-      : {}),
-  }
-  return Object.keys(next).length > 0 ? next : undefined
+  const hidden = patch.hidden === undefined ? stored?.hidden : patch.hidden
+  return hidden === true ? { hidden } : undefined
 }
 
 async function answer(

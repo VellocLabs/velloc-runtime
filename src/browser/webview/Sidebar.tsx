@@ -375,26 +375,18 @@ export function SessionListBody({
                 key={launcher.testId}
                 variant="ghost"
                 data-testid={launcher.testId}
-                title={launcherTooltip(launcher, t, locale)}
-                className={cn(
-                  'h-9 w-full justify-start gap-2 rounded-md px-3 text-sm hover:bg-highlight',
-                  launcher.subtitleKey && 'h-auto py-1.5 text-left',
-                )}
+                title={launcher.descriptionKey ? t(launcher.descriptionKey) : launcherTooltip(launcher, t, locale)}
+                className="h-9 w-full justify-start gap-2 rounded-md px-3 text-sm hover:bg-highlight"
                 onClick={() =>
                   launcher.type
                     ? onLaunchThread?.(launcher.type)
                     : onNewThread?.()
                 }
               >
-                {/* The first launcher, the primary action, gets a larger icon,
-                  unless the entries say what they are for. */}
-                <Icon className={index === 0 && !launcher.subtitleKey ? 'size-5' : 'size-4'} />
-                <span className="min-w-0">
-                  <span className="block truncate">{launcherTitle(launcher, t, locale)}</span>
-                  {launcher.subtitleKey && (
-                    <span className="block truncate font-normal text-[11px] text-muted-foreground leading-[15px]">{t(launcher.subtitleKey)}</span>
-                  )}
-                </span>
+                {/* The Agent launcher (index 0, the primary action) gets a
+                  larger icon than the other launchers. */}
+                <Icon className={index === 0 ? 'size-5' : 'size-4'} />
+                <span className="truncate">{launcherTitle(launcher, t, locale)}</span>
               </Button>
             )
           })}
@@ -618,6 +610,7 @@ function SidebarIconRail({
               size="icon"
               data-testid={`${launcher.testId}-rail`}
               aria-label={label}
+              aria-description={launcher.descriptionKey ? t(launcher.descriptionKey) : undefined}
               title={label}
               className="size-9 shrink-0 hover:bg-highlight"
               onClick={() =>

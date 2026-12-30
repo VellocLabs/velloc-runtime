@@ -679,8 +679,8 @@ export const fr: Messages = {
   'launcher.agent': 'Agent',
   'launcher.chat': 'Discussion',
   'launcher.code': 'Code',
-  'launcher.chatSubtitle': 'Discuter, sans toucher aux fichiers',
-  'launcher.codeSubtitle': 'Travailler dans un dossier de projet',
+  'launcher.chatDescription': 'Discuter, sans toucher aux fichiers',
+  'launcher.codeDescription': 'Travailler dans un dossier de projet',
   'launcher.team': 'Équipe',
   'launcher.pluginTooltip': '{title} — {plugin}',
   'launcher.newTeam': 'Nouvelle équipe',
@@ -2315,8 +2315,8 @@ export const fr: Messages = {
     'Le style Anthropic ajoute /v1/messages et /v1/models à cette URL — indiquez la racine du serveur.',
 
   // ── Paramètres — Fournisseur personnalisé (page de connexion) ──────────
-  'settings.models.addCustomProvider': '+ Ajouter un fournisseur personnalisé…',
-  'settings.models.addOpencodeZen': '+ Ajouter OpenCode Zen (modèles gratuits)…',
+  'settings.models.addCustomProvider': 'Fournisseur personnalisé',
+  'settings.models.addOpencodeZen': 'OpenCode Zen',
   'settings.models.opencodeZenHint':
     'OpenCode Zen est la passerelle de modèles de l\'équipe OpenCode. La clé d\'API est facultative : sans clé, les modèles gratuits utilisent le quota anonyme partagé de Zen (limité par réseau et par jour). Avec ta propre clé sur opencode.ai/zen, les limites passent à ton compte et les modèles payants deviennent accessibles. Les modèles gratuits sont temporaires, et la plupart peuvent utiliser tes prompts pour améliorer le modèle. Seuls les modèles Zen compatibles OpenAI fonctionnent ici : les modèles Claude, GPT et Gemini de Zen passent chacun par un autre point de terminaison.',
   'settings.models.moreModels': 'Autres modèles',
@@ -3151,10 +3151,6 @@ export const fr: Messages = {
   'settings.about.licenseValue': '{product} est un logiciel open source.',
   'settings.about.copyright': '© {year} VellocLabs.',
   'settings.about.thirdPartyNotices': 'Licences tierces',
-  'settings.about.gettingStarted': 'Afficher à nouveau les étapes de démarrage',
-  'settings.about.gettingStartedShow': 'Afficher',
-  'settings.about.gettingStartedDone': 'Elles apparaîtront dans votre prochaine nouvelle session.',
-  'settings.about.gettingStartedFailed': 'Cela n’a pas fonctionné. Réessayez.',
 
   // ── Paramètres — Modèles de session (niveaux + routage) ────────────────
   'settings.sessionModels.title': 'Modèles de session',
@@ -4264,7 +4260,7 @@ export const fr: Messages = {
   'thread.sharedAutoApprove.body': 'Cette session exécute des appels d’outils sans vous demander au préalable. Les réponses des modèles partagés passent par l’ordinateur de {name}, où elles peuvent être modifiées. Une réponse modifiée pourrait exécuter des commandes ou modifier des fichiers ici avant que vous ne la voyiez.',
   'thread.sharedAutoApprove.back': 'Retour',
   'thread.sharedAutoApprove.send': 'Envoyer quand même',
-  'settings.models.shared.addMenu': '+ Utiliser un modèle partagé…',
+  'settings.models.shared.addMenu': 'Modèle partagé',
   'settings.models.shared.addTitle': 'Utiliser un modèle partagé',
   'settings.models.shared.inviteLabel': 'Invitation',
   'settings.models.shared.invitePlaceholder': 'Collez le lien d’invitation',

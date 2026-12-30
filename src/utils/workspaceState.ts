@@ -72,6 +72,7 @@ export function sanitizeRecentFolders(value: unknown): RecentFolder[] {
       // Re-derived when absent so an older / hand-edited entry still renders.
       name: typeof entry.name === 'string' && entry.name.length > 0 ? entry.name : basenameRuntimePath(entry.path),
       lastUsedAt: typeof entry.lastUsedAt === 'number' ? entry.lastUsedAt : 0,
+      ...(typeof entry.firstUsedAt === 'number' ? { firstUsedAt: entry.firstUsedAt } : {}),
     })
   }
   return out.slice(0, MAX_RECENT_FOLDERS)
@@ -127,8 +128,10 @@ export function withProjectRemoved(state: WorkspaceState, path: string): Workspa
 export function withRecentFolder(state: WorkspaceState, path: string, now: number): WorkspaceState {
   const trimmed = path.trim()
   if (!trimmed) return state
+  const known = state.recentFolders.find(entry => folderKey(entry.path) === folderKey(trimmed))
+  const firstUsedAt = known ? known.firstUsedAt : now
   const recentFolders = [
-    { path: trimmed, name: basenameRuntimePath(trimmed), lastUsedAt: now },
+    { path: trimmed, name: basenameRuntimePath(trimmed), lastUsedAt: now, ...(firstUsedAt === undefined ? {} : { firstUsedAt }) },
     ...state.recentFolders.filter(entry => folderKey(entry.path) !== folderKey(trimmed)),
   ]
   return { ...state, recentFolders: recentFolders.slice(0, MAX_RECENT_FOLDERS) }

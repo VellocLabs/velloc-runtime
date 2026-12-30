@@ -423,7 +423,7 @@ export const SessionSetupCard: FC<{ isForeground: boolean }> = ({ isForeground }
           {setup && view === "notice" && <MissingStep setup={setup} step={refusal.step} t={t} />}
         </Message>
       )}
-      {setup && (view === "steps" || view === "done") && <SetupSteps setup={setup} t={t} />}
+      {setup && view === "steps" && <SetupSteps setup={setup} t={t} />}
       {setup && view === "collapsed" && <CollapsedSetup setup={setup} t={t} />}
     </div>
   );

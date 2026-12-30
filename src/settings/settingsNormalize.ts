@@ -309,7 +309,7 @@ export function normalizeSettings(
           }
         }
         // Custom-provider metadata. Only present for user-created providers
-        // (Settings → Provider connection → "+ Add custom provider…"); a
+        // (Settings → Provider connection → "+ Custom provider"); a
         // built-in provider's config never carries these. Same defensive
         // rules as the rest of the section — a malformed field is dropped
         // rather than poisoning the entry, so a hand-edited settings.json
@@ -508,15 +508,9 @@ export function normalizeSettings(
     }
   }
 
-  // gettingStarted: each field only while it says something.
+  // gettingStarted: only while it says something.
   if (raw.gettingStarted && typeof raw.gettingStarted === 'object') {
-    const { hidden, suggestionsFrom } = raw.gettingStarted as Record<string, unknown>
-    const gettingStarted: NonNullable<NexusSettingsV1['gettingStarted']> = {}
-    if (hidden === true) gettingStarted.hidden = true
-    if (typeof suggestionsFrom === 'number' && Number.isInteger(suggestionsFrom) && suggestionsFrom > 0) {
-      gettingStarted.suggestionsFrom = suggestionsFrom
-    }
-    if (Object.keys(gettingStarted).length > 0) out.gettingStarted = gettingStarted
+    if ((raw.gettingStarted as Record<string, unknown>).hidden === true) out.gettingStarted = { hidden: true }
   }
 
   // hooks: lifecycle hooks loaded into the session registry at boot

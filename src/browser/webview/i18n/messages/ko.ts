@@ -670,8 +670,8 @@ export const ko: Messages = {
   'launcher.agent': '에이전트',
   'launcher.chat': '채팅',
   'launcher.code': '코드',
-  'launcher.chatSubtitle': '대화만 하고 파일은 건드리지 않음',
-  'launcher.codeSubtitle': '프로젝트 폴더에서 작업',
+  'launcher.chatDescription': '대화만 하고 파일은 건드리지 않음',
+  'launcher.codeDescription': '프로젝트 폴더에서 작업',
   'launcher.team': '팀',
   'launcher.pluginTooltip': '{title} — {plugin}',
   'launcher.newTeam': '새 팀',
@@ -2291,8 +2291,8 @@ export const ko: Messages = {
     'Anthropic 방식은 이 URL 뒤에 /v1/messages와 /v1/models를 붙입니다. 서버 루트를 입력하세요.',
 
   // ── 설정 — 사용자 지정 제공업체(제공업체 연결 페이지) ─────────────────
-  'settings.models.addCustomProvider': '+ 사용자 지정 제공업체 추가…',
-  'settings.models.addOpencodeZen': '+ OpenCode Zen 추가(무료 모델)…',
+  'settings.models.addCustomProvider': '사용자 지정 제공업체',
+  'settings.models.addOpencodeZen': 'OpenCode Zen',
   'settings.models.opencodeZenHint':
     'OpenCode Zen은 OpenCode 팀의 모델 게이트웨이입니다. API 키는 선택 사항입니다. 키가 없으면 무료 모델은 Zen의 공유 익명 할당량(네트워크별 일일 제한)로 동작합니다. opencode.ai/zen에서 본인 키를 만들면 계정 기준 한도가 적용되고 유료 모델도 쓸 수 있습니다. 무료 모델은 기간 한정이며, 대부분 프롬프트가 모델 개선에 쓰일 수 있습니다. 여기서는 Zen의 OpenAI 호환 모델만 동작합니다. Zen의 Claude, GPT, Gemini 모델은 다른 엔드포인트를 사용합니다.',
   'settings.models.moreModels': '더 많은 모델',
@@ -3102,10 +3102,6 @@ export const ko: Messages = {
   'settings.about.licenseValue': '{product}은(는) 오픈소스입니다.',
   'settings.about.copyright': '© {year} VellocLabs.',
   'settings.about.thirdPartyNotices': '타사 라이선스',
-  'settings.about.gettingStarted': '시작 단계 다시 표시',
-  'settings.about.gettingStartedShow': '표시',
-  'settings.about.gettingStartedDone': '다음 새 세션에 표시됩니다.',
-  'settings.about.gettingStartedFailed': '실패했습니다. 다시 시도하세요.',
 
   // ── 설정 — 세션 모델(등급 사전 + 기능 라우팅) ─────────────────────────
   'settings.sessionModels.title': '세션 모델',
@@ -4155,7 +4151,7 @@ export const ko: Messages = {
   'thread.sharedAutoApprove.body': '이 세션은 먼저 묻지 않고 도구 호출을 실행합니다. 공유 모델의 응답은 {name} 님의 컴퓨터를 거치며, 그곳에서 변경될 수 있습니다. 변경된 응답은 내가 보기 전에 여기에서 명령을 실행하거나 파일을 편집할 수 있습니다.',
   'thread.sharedAutoApprove.back': '돌아가기',
   'thread.sharedAutoApprove.send': '그래도 보내기',
-  'settings.models.shared.addMenu': '+ 공유받은 모델 사용…',
+  'settings.models.shared.addMenu': '공유 모델',
   'settings.models.shared.addTitle': '공유받은 모델 사용',
   'settings.models.shared.inviteLabel': '초대',
   'settings.models.shared.invitePlaceholder': '초대 링크 붙여넣기',

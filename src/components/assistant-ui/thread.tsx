@@ -77,6 +77,7 @@ import { CurrentProjectFolderChip } from './project-folder-chip';
 import { StartingSuggestions, useStartingSuggestions } from './starting-suggestions';
 import { SessionSetupContext } from '@/browser/webview/sessionSetup';
 import { NewSessionGreeting } from './new-session-greeting';
+import { useEmptyConversationPlace } from './empty-conversation-place';
 import { continueReasonMessageKey } from './composer-logic';
 import { Composer, ComposerContextUsage } from './composer';
 import { SessionSetupCard } from './session-setup-card';
@@ -196,8 +197,10 @@ export const Thread: FC<{
   ) => Promise<{ ok: boolean; text?: string }>;
   /** Whether a plain Enter sends (the composer's `enterSends`). */
   composerEnterSends?: boolean;
-  /** A loaded session with no messages yet: seat the composer at mid-view. */
+  /** The conversation is empty, which is known: the composer is seated at mid-view. */
   centerComposer?: boolean;
+  /** Whether it is known what an empty conversation has under its composer. */
+  isStartKnown?: boolean;
 }> = ({
   templateType,
   sessionId,
@@ -212,6 +215,7 @@ export const Thread: FC<{
   onRemoveInjectMessage,
   composerEnterSends,
   centerComposer = false,
+  isStartKnown = true,
 }) => {
   // Boot marks after each commit: `auiThreadFirstCommitMs` (first commit after a
   // non-empty transcript) and `auiThreadCommitCount` (commits until welcome unmount).
@@ -230,15 +234,13 @@ export const Thread: FC<{
 
   const isEmpty = useAssistantState((s) => s.thread.isEmpty);
   const newMessages = useNewMessagesMarker(sessionId);
-  const setupView = useContext(SessionSetupContext)?.view;
+  const setup = useContext(SessionSetupContext);
   const suggestions = useStartingSuggestions(templateType);
-  // With the setup or the suggestions under it, a new session's composer sits
-  // near the top and the page reads downwards from there; else at mid-view.
-  const offersStart = setupView === "ready" || setupView === "done";
-  const seatsTop = centerComposer && setupView !== undefined && setupView !== "notice"
-    && (setupView !== "ready" || suggestions.length > 0);
-  const seatsTopRef = useRef(seatsTop);
-  seatsTopRef.current = seatsTop;
+  const offersStart = centerComposer && setup?.suggests === true && suggestions.length > 0;
+  // The setup or the suggestions stand under the composer of an empty conversation.
+  const hasMoreUnder = offersStart || (centerComposer && (setup?.view === "steps" || setup?.view === "collapsed"));
+  const isCenteredRef = useRef(centerComposer);
+  isCenteredRef.current = centerComposer;
   // The pill stays until pressed once for this divider.
   const [jumpedDividerId, setJumpedDividerId] = useState<string | null>(null);
   const shownNewMessages = pendingNewMessages(newMessages, jumpedDividerId);
@@ -254,6 +256,9 @@ export const Thread: FC<{
   );
 
   const { elementRef: viewportRef, attach: setViewportRef } = useAttachedElementRef<HTMLDivElement>();
+  const { attach: attachFooter, isHidden: isFooterHidden } = useEmptyConversationPlace({
+    viewportRef, isEmpty: centerComposer, isKnown: isStartKnown, sessionId,
+  });
   // Keep the divider's row mounted so the jump can always reach it.
   const newMessagesIndex = newMessages?.index ?? -1;
   useEffect(() => {
@@ -286,7 +291,7 @@ export const Thread: FC<{
   const scrollWriter = useMemo(() => createConversationScrollWriter(), []);
   const snapViewportProgrammatically = useCallback(
     (viewport: HTMLElement) => {
-      if (!seatsTopRef.current) scrollWriter.snapToBottom(viewport);
+      if (!isCenteredRef.current) scrollWriter.snapToBottom(viewport);
     },
     [scrollWriter],
   );
@@ -498,8 +503,8 @@ export const Thread: FC<{
 
   // After the thread's first snap to the bottom.
   useEffect(() => {
-    if (seatsTop && viewportRef.current) viewportRef.current.scrollTop = 0;
-  }, [seatsTop, isForeground]);
+    if (centerComposer && viewportRef.current) viewportRef.current.scrollTop = 0;
+  }, [centerComposer, isForeground]);
 
   // Pending AskUserQuestion: snap to the bottom once on the 0 → >0 edge; keep the
   // lock-to-bottom released on every render while any question is pending (level-
@@ -693,25 +698,25 @@ export const Thread: FC<{
         {/* `z-10`: rows scroll beneath the sticky footer, and a row's `z-10`
             overlay (action bar, inject remove) must not paint over or take taps
             from its cards and buttons; at equal z the later footer wins. */}
-        {/* An empty session seats the composer with its top edge at the middle
-            of the view, or near its top (`seatsTop`); the first message
-            returns it to the bottom. */}
-        <ThreadPrimitive.ViewportFooter data-centered={centerComposer && !seatsTop ? "true" : undefined} data-seat={seatsTop ? "top" : undefined} className="aui-thread-viewport-footer sticky bottom-0 mt-auto data-[centered=true]:top-1/2 data-[centered=true]:bottom-auto data-[centered=true]:mt-0 data-[seat=top]:relative data-[seat=top]:bottom-auto data-[seat=top]:-mt-2 data-[seat=top]:max-w-[680px] z-10 mx-auto flex w-full max-w-(--thread-max-width) flex-col gap-1.5 overflow-visible rounded-t-(--composer-radius) bg-background pb-4 md:pb-6">
+        {/* While the conversation is empty, the greeting, the composer and what
+            is under them are one group in the middle of the view; the first
+            message returns the composer to the bottom. */}
+        <ThreadPrimitive.ViewportFooter ref={attachFooter} data-centered={centerComposer ? "true" : undefined} data-more-under={hasMoreUnder ? "true" : undefined} data-waiting={isFooterHidden ? "true" : undefined} className="aui-thread-viewport-footer sticky bottom-0 mt-auto data-[centered=true]:relative data-[centered=true]:bottom-auto data-[centered=true]:mt-0 data-[more-under=true]:max-w-[680px] data-[waiting=true]:opacity-0 z-10 mx-auto flex w-full max-w-(--thread-max-width) flex-col gap-1.5 overflow-visible rounded-t-(--composer-radius) bg-background pb-4 md:pb-6">
           {/* The toasts' other seat, once one names `position: 'bottom'`:
               against the composer, never over it. */}
           <div
             className={cn(
               "pointer-events-none absolute right-0 flex max-h-[40vh] w-[340px] max-w-full flex-col justify-end overflow-hidden",
-              centerComposer && !isSceneThemed ? "top-full pt-2" : "bottom-full pb-2",
+              centerComposer ? "top-full pt-2" : "bottom-full pb-2",
             )}
           >
             <ModToasts at="bottom" />
           </div>
-          {centerComposer && <NewSessionGreeting inFlow={seatsTop} />}
+          {centerComposer && <NewSessionGreeting isSmall={hasMoreUnder} />}
           {/* The mods' cells beside the prompt (F-25 `ui.render` for
               `BesidePrompt`), in the gutter right of this footer. */}
           <ModBesidePrompt isWorking={sessionPhase.kind !== "idle"} />
-          {!seatsTop && (
+          {!centerComposer && (
             <ThreadLockToBottom
               sessionId={sessionId}
               lockToBottomRef={lockToBottomRef}
@@ -782,7 +787,7 @@ export const Thread: FC<{
             </div>
           </div>
           <SessionSetupCard isForeground={isForeground !== false} />
-          {centerComposer && offersStart && <StartingSuggestions suggestions={suggestions} />}
+          {offersStart && <StartingSuggestions suggestions={suggestions} />}
         </ThreadPrimitive.ViewportFooter>
       </ThreadPrimitive.Viewport>
       </div>

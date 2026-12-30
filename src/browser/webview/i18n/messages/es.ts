@@ -680,8 +680,8 @@ export const es: Messages = {
   'launcher.agent': 'Agente',
   'launcher.chat': 'Chat',
   'launcher.code': 'Código',
-  'launcher.chatSubtitle': 'Conversar; sin tocar archivos',
-  'launcher.codeSubtitle': 'Trabajar en una carpeta de proyecto',
+  'launcher.chatDescription': 'Conversar; sin tocar archivos',
+  'launcher.codeDescription': 'Trabajar en una carpeta de proyecto',
   'launcher.team': 'Equipo',
   'launcher.pluginTooltip': '{title} — {plugin}',
   'launcher.newTeam': 'Nuevo equipo',
@@ -2316,8 +2316,8 @@ export const es: Messages = {
     'El estilo Anthropic añade /v1/messages y /v1/models a esta URL: indique la raíz del servidor.',
 
   // ── Configuración — Proveedor personalizado ────────────────────────────
-  'settings.models.addCustomProvider': '+ Añadir un proveedor personalizado…',
-  'settings.models.addOpencodeZen': '+ Añadir OpenCode Zen (modelos gratuitos)…',
+  'settings.models.addCustomProvider': 'Proveedor personalizado',
+  'settings.models.addOpencodeZen': 'OpenCode Zen',
   'settings.models.opencodeZenHint':
     'OpenCode Zen es la pasarela de modelos del equipo de OpenCode. La clave de API es opcional: sin ella, los modelos gratuitos usan la cuota anónima compartida de Zen (limitada por red y por día). Con tu propia clave de opencode.ai/zen, los límites pasan a tu cuenta y puedes usar modelos de pago. Los modelos gratuitos son por tiempo limitado, y la mayoría puede usar tus prompts para mejorar el modelo. Aquí solo funcionan los modelos de Zen compatibles con OpenAI: los modelos Claude, GPT y Gemini de Zen usan otros endpoints.',
   'settings.models.moreModels': 'Más modelos',
@@ -3146,10 +3146,6 @@ export const es: Messages = {
   'settings.about.licenseValue': '{product} es de código abierto.',
   'settings.about.copyright': '© {year} VellocLabs.',
   'settings.about.thirdPartyNotices': 'Licencias de terceros',
-  'settings.about.gettingStarted': 'Mostrar de nuevo los primeros pasos',
-  'settings.about.gettingStartedShow': 'Mostrar',
-  'settings.about.gettingStartedDone': 'Aparecerán en su próxima sesión nueva.',
-  'settings.about.gettingStartedFailed': 'No se pudo. Inténtelo de nuevo.',
 
   // ── Configuración — Modelos de sesión (niveles + enrutado) ─────────────
   'settings.sessionModels.title': 'Modelos de sesión',
@@ -4239,7 +4235,7 @@ export const es: Messages = {
   'thread.sharedAutoApprove.body': 'Esta sesión ejecuta llamadas a herramientas sin preguntarle antes. Las respuestas de los modelos compartidos pasan por el equipo de {name}, donde pueden modificarse. Una respuesta modificada podría ejecutar comandos o editar archivos aquí antes de que usted la vea.',
   'thread.sharedAutoApprove.back': 'Volver',
   'thread.sharedAutoApprove.send': 'Enviar de todos modos',
-  'settings.models.shared.addMenu': '+ Usar un modelo compartido…',
+  'settings.models.shared.addMenu': 'Modelo compartido',
   'settings.models.shared.addTitle': 'Usar un modelo compartido',
   'settings.models.shared.inviteLabel': 'Invitación',
   'settings.models.shared.invitePlaceholder': 'Pegue el enlace de invitación',

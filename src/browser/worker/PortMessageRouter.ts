@@ -1,7 +1,7 @@
 import type {
   SharedWorkerInboundMessage,
   SessionWorkerInboundMessage,
-  SessionCard,
+  SessionListPayload,
   ForkRetarget,
 } from './sharedWorkerProtocol'
 import { isForkRetarget, isSafeSessionId, isSessionMessage } from './sharedWorkerProtocol'
@@ -45,7 +45,7 @@ export interface PortMessageRouterHost {
     delegate?: PortDelegation,
   ): ConnectionHandle
   // Session registry queries + lifecycle.
-  buildSessionInfoList(): SessionCard[]
+  buildSessionListPayload(): SessionListPayload
   detachSessionPort(sessionId: string, port: MessagePort): void
   deleteSession(port: MessagePort, sessionId: string, requestId: string | undefined): void
   retitleSession(
@@ -240,7 +240,7 @@ export class PortMessageRouter {
         // call session.subscribe.
         port.postMessage({
           type: 'session.list',
-          payload: { sessions: this.host.buildSessionInfoList() },
+          payload: this.host.buildSessionListPayload(),
         })
         return
       }

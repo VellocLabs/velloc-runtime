@@ -24,9 +24,9 @@ export function useStartingSuggestions(templateType = "agent"): readonly Suggest
 const promptOf = ({ prompt, title }: Suggestion): string => prompt ?? title;
 
 /**
- * Under the composer of a new session that lacks nothing, for a person who has
- * used few: ways to start (F-17). A suggestion goes into the composer, to edit
- * and send; what was typed before stays ahead of it.
+ * Under the composer of a person's first session: ways to start (F-17). A
+ * suggestion goes into the composer, to edit and send; what was typed before
+ * stays ahead of it.
  */
 export const StartingSuggestions: FC<{ suggestions: readonly Suggestion[] }> = ({ suggestions }) => {
   const t = useT();

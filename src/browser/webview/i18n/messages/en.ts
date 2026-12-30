@@ -706,8 +706,8 @@ export const en = {
   'launcher.agent': 'Agent',
   'launcher.chat': 'Chat',
   'launcher.code': 'Code',
-  'launcher.chatSubtitle': 'Talk; no files touched',
-  'launcher.codeSubtitle': 'Work in a project folder',
+  'launcher.chatDescription': 'Talk; no files touched',
+  'launcher.codeDescription': 'Work in a project folder',
   'launcher.team': 'Team',
   'launcher.pluginTooltip': '{title} — {plugin}',
   'launcher.newTeam': 'New Team',
@@ -2371,8 +2371,8 @@ export const en = {
     'Anthropic style appends /v1/messages and /v1/models to this URL — use the server root.',
 
   // ── Settings — Custom Provider (Provider Connection page) ───────────────
-  'settings.models.addCustomProvider': '+ Add custom provider…',
-  'settings.models.addOpencodeZen': '+ Add OpenCode Zen (free models)…',
+  'settings.models.addCustomProvider': 'Custom provider',
+  'settings.models.addOpencodeZen': 'OpenCode Zen',
   'settings.models.opencodeZenHint':
     'OpenCode Zen is the OpenCode team\'s model gateway. The API key is optional: without one, the free models run on Zen\'s shared anonymous quota (limited per network per day). Add your own key from opencode.ai/zen for account-based limits and paid models. Free models are limited-time, and most may use your prompts to improve the model. Only OpenAI-compatible Zen models work here — Claude, GPT and Gemini models on Zen use other endpoints.',
   'settings.models.moreModels': 'More models',
@@ -3192,10 +3192,6 @@ export const en = {
   'settings.about.licenseValue': '{product} is open source.',
   'settings.about.copyright': '© {year} VellocLabs.',
   'settings.about.thirdPartyNotices': 'Third-party licenses',
-  'settings.about.gettingStarted': 'Show the getting-started steps again',
-  'settings.about.gettingStartedShow': 'Show',
-  'settings.about.gettingStartedDone': 'They are in your next new session.',
-  'settings.about.gettingStartedFailed': 'That did not work. Try again.',
 
   // ── Settings — Session models (tier dictionary + feature routing) ──────
   'settings.sessionModels.title': 'Session Models',
@@ -4293,7 +4289,7 @@ export const en = {
   'thread.sharedAutoApprove.body': 'This session runs tool calls without asking you first. Replies from shared models pass through {name}\'s computer, where they can be changed. A changed reply could run commands or edit files here before you see it.',
   'thread.sharedAutoApprove.back': 'Go back',
   'thread.sharedAutoApprove.send': 'Send anyway',
-  'settings.models.shared.addMenu': '+ Use a shared model…',
+  'settings.models.shared.addMenu': 'Shared model',
   'settings.models.shared.addTitle': 'Use a shared model',
   'settings.models.shared.inviteLabel': 'Invite',
   'settings.models.shared.invitePlaceholder': 'Paste the invite link',

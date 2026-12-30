@@ -12,7 +12,8 @@ import type { AgentRuntimeWorkerSnapshot } from '../worker/workerProtocol'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
 import { modelStanding } from './composerSendGate'
 import { requestConnect, type ConnectWay } from './connectModel'
-import { countUsedSessions, offersSuggestions, stepsShown, useGettingStarted, useStepsAsked } from './gettingStarted'
+import { useIsFirstSession } from './firstSessions'
+import { useGettingStarted } from './gettingStarted'
 import { useHasProjectFolder } from './knownProjectFolders'
 import { newFolderMaker, type NewFolderMaker } from './newFolderMaker'
 import { useCapabilities } from './useCan'
@@ -47,11 +48,12 @@ export type FolderSetupStep = {
 export type SessionSetup = {
   /**
    * `steps`: the person is guided and something is missing. `collapsed`: the
-   * same, put away in one line. `done`: the steps the person asked for, with
-   * nothing missing. `notice`: not guided, and a send was refused. `ready`:
-   * nothing is missing, and this person is new enough to be offered suggestions.
+   * same, put away in one line. `notice`: not guided, and a send was refused.
+   * `ready`: not guided, and it is one of the person's first sessions.
    */
-  view: 'steps' | 'collapsed' | 'done' | 'notice' | 'ready'
+  view: 'steps' | 'collapsed' | 'notice' | 'ready'
+  /** Starting suggestions stand under the composer. */
+  suggests: boolean
   /** The session has messages already: a model it had went away. */
   started: boolean
   model: ModelSetupStep
@@ -86,23 +88,21 @@ export function setupSession(
 }
 
 /**
- * The sessions that show the steps, and why: the person was `new`, or `asked`
- * for them. Kept for the page's life, so that connecting a model, or a thread
- * mounted again, does not take the other step away.
+ * The sessions that show the steps. Kept for the page's life, so that
+ * connecting a model, or a thread mounted again, does not take the other step away.
  */
-const guided = new Map<string, 'new' | 'asked'>()
+const guided = new Set<string>()
 
 /** Test seam. */
 export function resetGuidedSessionsForTest(): void {
   guided.clear()
-  stepsShown()
 }
 
 const warn = (what: string) => (error: unknown) => console.warn(what, error)
 
 /** A thread's setup steps, and how its composer reports a send refused for one. */
 export function useSessionSetup({
-  snapshot, threadSessionId, sessions, isClosed, isForeground, canAdoptDefault, openSettings, runtimeConnection, pickFolder,
+  snapshot, threadSessionId, sessions, isClosed, canAdoptDefault, openSettings, runtimeConnection, pickFolder,
   onOpenProjectFolder, onSelectProjectFolder, onChatInstead,
 }: Pick<
   AssistantUiThreadProps,
@@ -112,11 +112,14 @@ export function useSessionSetup({
   snapshot: SetupSnapshot | null | undefined
   /** Read-only or archived: the session takes no message, so it needs nothing. */
   isClosed: boolean
-  /** The session is the one on screen. */
-  isForeground: boolean
   /** A send may move the session to a model that is still usable. */
   canAdoptDefault: boolean
-}): { setup: SessionSetup | null; refuseSend: (step: SessionSetupStep) => void } {
+}): {
+  setup: SessionSetup | null
+  /** Whether it is known what stands under the composer before the first message. */
+  isStartKnown: boolean
+  refuseSend: (step: SessionSetupStep) => void
+} {
   const { values, setHidden } = useGettingStarted()
   const capabilities = useCapabilities()
   const [refused, setRefused] = useState<SessionSetup['refused']>(null)
@@ -160,23 +163,23 @@ export function useSessionSetup({
   const folderMissing = !!snapshot?.needsProjectFolder && !started && canBind
   const projectRoot = snapshot?.projectRoot
   const boundFolder = !folderMissing && templateType === 'code' && projectRoot ? basenameRuntimePath(projectRoot) || projectRoot : null
-  const usedSessions = countUsedSessions(sessions)
 
   // Nothing is drawn before it is known what is missing and what the person put away.
   const isKnown = !!sessionId && values !== null && standing !== null && standing.kind !== 'awaiting-catalog'
   const hasProjectFolder = useHasProjectFolder(sessions)
-  const isAsked = useStepsAsked() && isForeground && !started
-  const guide = !sessionId || !isKnown ? undefined
-    : isAsked ? 'asked'
-      : guided.get(sessionId) ?? (modelMissing && hasProjectFolder === false ? 'new' : undefined)
+  const isGuided = isKnown && (guided.has(sessionId) || (modelMissing && hasProjectFolder === false))
   const isMissing = modelMissing || folderMissing
-  const isOver = guide === 'new' ? !isMissing : started
   useEffect(() => {
-    if (!sessionId || !guide) return
-    if (isOver) guided.delete(sessionId)
-    else guided.set(sessionId, guide)
-    if (isAsked) stepsShown()
-  }, [sessionId, guide, isOver, isAsked])
+    if (!sessionId || !isGuided) return
+    if (isMissing) guided.add(sessionId)
+    else guided.delete(sessionId)
+  }, [sessionId, isGuided, isMissing])
+  const isFirst = useIsFirstSession(sessionId, sessions)
+  // A session that only lacks its folder has them too: the composer's folder button asks for it.
+  const suggests = isKnown && !started && !modelMissing && !(isGuided && isMissing) && isFirst === true
+  const isStartKnown = !sessionId
+    || (isFirst === false && hasProjectFolder === true)
+    || (isKnown && isFirst !== null && hasProjectFolder !== null)
 
   const model = useMemo<ModelSetupStep>(() => {
     return {
@@ -222,15 +225,14 @@ export function useSessionSetup({
   const isRefused = refused !== null && (refused.step === 'model' ? modelMissing : folderMissing)
   const view = !sessionId
     ? null
-    : isMissing
-      ? guide ? (hidden ? 'collapsed' : 'steps') : isRefused ? 'notice' : null
-      : !isKnown || started
-        ? null
-        : guide === 'asked' && !hidden ? 'done' : offersSuggestions(values, usedSessions) ? 'ready' : null
+    : isMissing && isGuided
+      ? hidden ? 'collapsed' : 'steps'
+      : isRefused ? 'notice' : suggests ? 'ready' : null
   const setup = useMemo<SessionSetup | null>(() => {
     if (!view) return null
     return {
       view,
+      suggests,
       started,
       model,
       ...(folder ? { folder } : {}),
@@ -246,6 +248,6 @@ export function useSessionSetup({
       },
       reveal: () => setRevealed(true),
     }
-  }, [view, started, model, folder, refused, isRefused, setHidden])
-  return { setup, refuseSend }
+  }, [view, suggests, started, model, folder, refused, isRefused, setHidden])
+  return { setup, isStartKnown, refuseSend }
 }

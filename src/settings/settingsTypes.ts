@@ -111,8 +111,6 @@ export type NexusProfileSettings = {
 export type NexusGettingStartedSettings = {
   /** The person hid the setup card. */
   hidden?: true
-  /** Starting suggestions show again from this many used sessions on. */
-  suggestionsFrom?: number
 }
 
 /**

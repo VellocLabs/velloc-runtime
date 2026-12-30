@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { noteSessionListRead } from './firstSessions'
 import { sessionActivityTime } from './sessionTimeBucket'
 import { hiddenSessionIds, pickNeighborSession } from './sessionVisibility'
 import { cliOfTemplateType, defaultNewSessionType } from '../../prompting/templateCatalog'
@@ -208,7 +209,8 @@ export type SessionManagerState = {
     sessionId: string,
     meta: SessionMetaUpdate,
   ) => void
-  applyRemoteList: (sessions: RemoteSessionSummary[]) => void
+  /** `isComplete`: whether every stored session is in it; undefined while the runtime still reads them. */
+  applyRemoteList: (sessions: RemoteSessionSummary[], isComplete?: boolean) => void
   applyRemoteUpdate: (session: RemoteSessionSummary) => void
   applyRemoteRemoval: (sessionId: string) => void
 }
@@ -569,18 +571,24 @@ export function useSessionManager(
   const mergeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const firstRemoteListAppliedRef = useRef(false)
 
+  const isListCompleteRef = useRef<boolean | undefined>(undefined)
+  const [isListComplete, setIsListComplete] = useState<boolean | undefined>(undefined)
   const commitMergedSessions = useCallback(() => {
     if (mergeDebounceRef.current !== null) {
       clearTimeout(mergeDebounceRef.current)
       mergeDebounceRef.current = null
     }
+    // That rows may be missing is told before they are on the page, that none is only after.
+    if (!isListCompleteRef.current) noteSessionListRead(isListCompleteRef.current)
     setSessions(
       mergeSessions(
         Array.from(remoteSummariesRef.current.values()),
         localCacheRef.current,
       ),
     )
+    setIsListComplete(isListCompleteRef.current)
   }, [])
+  useLayoutEffect(() => noteSessionListRead(isListComplete), [isListComplete, sessions])
 
   const applyMergedSessions = useCallback(() => {
     if (mergeDebounceRef.current !== null) {
@@ -920,7 +928,8 @@ export function useSessionManager(
   )
 
   const applyRemoteList = useCallback(
-    (incoming: RemoteSessionSummary[]) => {
+    (incoming: RemoteSessionSummary[], isComplete?: boolean) => {
+      isListCompleteRef.current = isComplete
       const next = new Map<string, RemoteSessionSummary>()
       for (const entry of incoming) {
         next.set(entry.sessionId, entry)

@@ -61,7 +61,7 @@ export function createPortRouter(manager: SharedWorkerSessionManager): PortMessa
     handlePortDisconnect: port => manager.handlePortDisconnect(port),
     attachRuntimePort: (port, homeDir, panelId, delegate) =>
       manager.runtimeHub.attachPort(port, homeDir, panelId, delegate),
-    buildSessionInfoList: () => manager.buildSessionInfoList(),
+    buildSessionListPayload: () => manager.buildSessionListPayload(),
     detachSessionPort: (sessionId, port) =>
       manager.detachSessionPort(sessionId, port),
     deleteSession: (port, sessionId, requestId) =>

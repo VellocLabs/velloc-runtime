@@ -31,10 +31,10 @@ export function resetGreetingNameForTest(): void {
 /**
  * The greeting above a new session's centered composer (F-17). It waits for
  * the profile read the first time, so the line never changes from the plain
- * form to the named one in front of the user. `inFlow`: it stands at the top of
- * the page instead of hanging over a composer at mid-view.
+ * form to the named one in front of the user. `isSmall`: more than the composer
+ * stands under it. The phone layout, which has no settings to read, has none.
  */
-export const NewSessionGreeting: FC<{ inFlow?: boolean }> = ({ inFlow = false }) => {
+export const NewSessionGreeting: FC<{ isSmall?: boolean }> = ({ isSmall = false }) => {
   const t = useT();
   const bridge = useSettingsBridge();
   const capabilities = useCapabilities();
@@ -64,12 +64,13 @@ export const NewSessionGreeting: FC<{ inFlow?: boolean }> = ({ inFlow = false })
     };
   }, [refused, mayRead, bridge]);
 
+  if (!bridge && !refused) return null;
   return (
     <h1
       data-testid="new-session-greeting"
       className={cn(
         "aui-new-session-greeting pointer-events-none truncate px-4 text-center font-serif text-foreground",
-        inFlow ? "mt-5 mb-3.5 text-[34px] leading-[42px]" : "absolute inset-x-0 bottom-full mb-6 text-4xl",
+        isSmall ? "mb-3.5 text-[34px] leading-[42px]" : "mb-[18px] text-4xl",
       )}
     >
       {name === null ? " " : name ? t("thread.greetingNamed", { name }) : t("thread.greeting")}

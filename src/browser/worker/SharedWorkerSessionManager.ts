@@ -60,6 +60,7 @@ import type {
   SharedWorkerInboundMessage,
   SessionWorkerInboundMessage,
   SessionCard,
+  SessionListPayload,
 } from './sharedWorkerProtocol'
 import { cliOfTypeInAnyChannel } from '../../prompting/templateCatalog'
 import type { BrowserLlmSelection } from '../bridge/protocol/nexus_llm'
@@ -1466,7 +1467,7 @@ export class SharedWorkerSessionManager {
     if (all) {
       port.postMessage({
         type: 'session.list',
-        payload: { sessions: this.buildSessionInfoList() },
+        payload: this.buildSessionListPayload(),
       })
       return
     }
@@ -1885,6 +1886,10 @@ export class SharedWorkerSessionManager {
     for (const port of this.getSubscribersFor(sessionId)) {
       port.postMessage(message)
     }
+  }
+
+  buildSessionListPayload(): SessionListPayload {
+    return { sessions: this.buildSessionInfoList(), complete: this.summaryRepo.isListComplete() }
   }
 
   buildSessionInfoList(): SessionCard[] {

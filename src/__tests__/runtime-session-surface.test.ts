@@ -506,6 +506,20 @@ describe('session surface over the hub', () => {
     observer.close()
   })
 
+  it('the list snapshot says when it holds every stored session', async () => {
+    const rig = makeRig()
+    const host = rig.manager as { isSessionListComplete?: () => boolean }
+    const first = async (id: string) => {
+      const seen: EvtFrame[] = []
+      const conn: ConnectionInfo = { connectionId: id, clientId: id, kind: 'webui', scope: { mode: 'full', sessions: 'all' }, transport: 'port', connectedAt: 0 } as never
+      await rig.broker.subscribe({ conn, send: e => seen.push(e), bufferedBytes: () => 0 }, topic.sessions())
+      return (seen[0]!.payload as { payload: { complete?: boolean } }).payload.complete
+    }
+    expect(await first('a')).toBeUndefined()
+    host.isSessionListComplete = () => true
+    expect(await first('b')).toBe(true)
+  })
+
   it('a connection bound to a list of sessions sees only those sessions: the list snapshot, its deltas, session.list and the task events', async () => {
     const rig = makeRig()
     rig.manager.buildSessionInfoList = () =>
