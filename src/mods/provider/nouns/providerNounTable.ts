@@ -12,8 +12,9 @@ import { isKeyName, type ProviderKeyVault } from './keyVault'
 import { publicKeyOf, signWith } from './keypair'
 import { isSessionId, isSessionKey, type SessionStoreBackend } from './sessionStore'
 import type { IdMapStores } from '../ids/idMapStore'
+import { candidateOf } from '../../../models/drivers/providerCandidate'
 import type { ProviderEgressPools } from '../../../models/drivers/providerEgress'
-import type { ProviderEgressPoolRegistry } from '../providerEgressPools'
+import { setCheckedPool, type ProviderEgressPoolRegistry } from '../providerEgressPools'
 
 export const MAX_SECRET_CHARS = 16 * 1024
 
@@ -155,7 +156,9 @@ export function createProviderNouns(deps: ProviderNounDeps): ProviderNouns {
         write[name] = value
       }
       if (Object.keys(write).length === 0) return
-      await deps.writeProviderSecrets(providerId, write)
+      const candidate = candidateOf(call, providerId)
+      if (candidate) await candidate.holdSecrets(write)
+      else await deps.writeProviderSecrets(providerId, write)
     },
 
     // Security: only a pool the provider declared can be filled; the
@@ -173,8 +176,16 @@ export function createProviderNouns(deps: ProviderNounDeps): ProviderNouns {
             (names.length > 0 ? ` (it declares ${names.join(', ')})` : ''),
         )
       }
+      const { registry } = deps.egress
+      const candidate = candidateOf(call, providerId)
       try {
-        deps.egress.registry.set(providerId, pool, decl, call.args[1])
+        if (candidate) {
+          const members = structuredClone(call.args[1])
+          setCheckedPool(candidate, pool, decl, members)
+          candidate.whenStored(() => registry.set(providerId, pool, decl, members))
+        } else {
+          registry.set(providerId, pool, decl, call.args[1])
+        }
       } catch (error) {
         throw new TypeError(`$.provider.setEgress: ${error instanceof Error ? error.message : 'the members are refused'}`)
       }

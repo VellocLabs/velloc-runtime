@@ -69,6 +69,16 @@ describe('anonymous provider mods', () => {
     expect(authorizationFor(['apiKey'])).toBe('Bearer {{secret:api_key}}')
   })
 
+  it('a key that is only being checked is sent, whatever is stored', () => {
+    registerModProviderDefinition(definitionFor(['apiKey', 'anonymous']))
+    reapplyProviderCatalog()
+    const authorizationOf = (isKeyed?: boolean) =>
+      createModelProvider(resolveProviderSpec(ID)!).documentRequest('/models', isKeyed).headers.authorization
+    expect(authorizationOf(true)).toBe('Bearer {{secret:api_key}}')
+    expect(authorizationOf(false)).toBe('Bearer ')
+    expect(authorizationOf()).toBe('Bearer ')
+  })
+
   it('a mod offering both sends the stored key when one is stored', () => {
     publishBrokerProviderBaseUrls([{ id: ID, hasStoredApiKey: true }])
     expect(authorizationFor(['apiKey', 'anonymous'])).toBe('Bearer {{secret:api_key}}')

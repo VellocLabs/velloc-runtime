@@ -48,7 +48,7 @@ export type BuiltInProviderEditorContext = {
   supportsApiKey: boolean;
   keyRowState: ApiKeyRowState | null;
   setKeyStoredFor: Dispatch<SetStateAction<string | null>>;
-  setForm: Dispatch<SetStateAction<NexusProviderConfig>>;
+  onApiKeyChange: (apiKey: string) => void;
   hasStoredKey: boolean;
   secretFields: ProviderSecretField[];
   saved: NexusProviderConfig;
@@ -66,7 +66,7 @@ export function renderBuiltInProviderEditor(
     selectedProvider, renderModEditor, isOAuth, oauthConnected, t, info, oauth,
     signIn, cancelSignIn, checkAgain, supportsBaseUrl, form, onBaseUrlChange, selectedId,
     officialConnectionCheckbox, supportsApiKey, keyRowState, setKeyStoredFor,
-    setForm, hasStoredKey, secretFields, saved, saveSecret, providerNote,
+    onApiKeyChange, hasStoredKey, secretFields, saved, saveSecret, providerNote,
     bridge, status, reload, present, setResetOpen
   }: BuiltInProviderEditorContext,
 ) {
@@ -168,7 +168,7 @@ export function renderBuiltInProviderEditor(
                 value={form.apiKey ?? ""}
                 onChange={(e) => {
                   setKeyStoredFor(null);
-                  setForm({ ...form, apiKey: e.target.value });
+                  onApiKeyChange(e.target.value);
                 }}
                 placeholder={
                   hasStoredKey && !form.apiKey

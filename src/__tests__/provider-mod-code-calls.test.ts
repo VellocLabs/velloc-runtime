@@ -386,8 +386,8 @@ describe('modVersion — a listing made under another plugin version is stale', 
     expect(fake.calls).toHaveLength(1)
     expect(writes).toHaveLength(1)
     expect(writes[0]![0]).toBe(ZEN)
-    expect(writes[0]![1]).toMatchObject({ source: 'mod', modVersion: '1.4.0', modelEntries: ENTRIES })
-    // The key is never part of the write (the write path keeps the stored one).
+    // Laid over the stored entry: nothing else of it is part of the write.
+    expect(writes[0]![1]).toMatchObject({ modVersion: '1.4.0' })
     expect(writes[0]![1]).not.toHaveProperty('apiKey')
     // Recorded: the listing is fresh again.
     await refreshConfiguredRuntimeProviderModels(transport)

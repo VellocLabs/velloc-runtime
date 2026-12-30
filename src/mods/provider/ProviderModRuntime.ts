@@ -12,6 +12,7 @@ import type { ProviderKind } from './providerManifest'
 import { errorMessage } from '../chainRules'
 import { ModDispatcher, type HookFailureReport } from '../ModDispatcher'
 import { ModInstance, type ModCall } from '../ModInstance'
+import type { CandidateScope, ProviderCandidate } from '../../models/drivers/providerCandidate'
 import { refuseProviderModuleUses, refuseProviderRegistrations } from '../modAdmission'
 import { ModuleRefused, ModuleUnreadable, prepareModule } from '../modPrepare'
 import { normalizeModLocale } from '../modLocale'
@@ -165,6 +166,8 @@ export type ProviderCallOptions<R> = {
   core?: (e: unknown) => R | Promise<R>
   /** A lower own-time budget for this call; never above the event's own. */
   budgetMs?: number
+  /** The connection the hook checks: its `$.provider` calls work on it, not on the stored one. */
+  candidate?: ProviderCandidate
 }
 
 /** `raised: false` — the module has no hook on the event; nothing ran. */
@@ -600,7 +603,7 @@ export class ProviderModRuntime {
         const value = await module.dispatcher.dispatch<R>(event, { locale: this.currentLocale(), ...e, ...about }, core, {
           budgetMs: this.options.budgetMs ?? Math.min(options.budgetMs ?? spec.budgetMs, spec.budgetMs),
           accepts: spec.accepts,
-          scope: { provider: providerId },
+          scope: { provider: providerId, ...(options.candidate ? { candidate: options.candidate, isKept: true as const } : {}) } satisfies CandidateScope,
           ...(signal ? { signal } : {}),
         })
         return { raised: true, value }

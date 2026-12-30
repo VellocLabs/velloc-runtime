@@ -54,6 +54,34 @@ export async function getPluginProviderKeys(
   return out
 }
 
+/** The section with one plugin's options replaced, as `setPluginOptions` writes them. */
+export function withPluginOptions(
+  prev: Record<string, NexusPluginConfig> | undefined,
+  plugin: string,
+  options: Record<string, string | number | boolean | readonly string[]> | null,
+  keep: readonly string[] = [],
+  replaceFields?: ReadonlySet<string>,
+): Record<string, NexusPluginConfig> | undefined {
+  const next: Record<string, NexusPluginConfig> = { ...(prev ?? {}) }
+  const stored = next[plugin]?.options ?? {}
+  const merged: Record<string, string | number | boolean | readonly string[]> = { ...(options ?? {}) }
+  const preserved = new Set(keep)
+  if (replaceFields) {
+    for (const name of Object.keys(stored)) if (!replaceFields.has(name)) preserved.add(name)
+  }
+  for (const name of preserved) {
+    if (!Object.hasOwn(merged, name) && stored[name] !== undefined) {
+      Object.defineProperty(merged, name, { value: stored[name], enumerable: true, configurable: true, writable: true })
+    }
+  }
+  if (Object.keys(merged).length === 0) {
+    delete next[plugin]
+  } else {
+    next[plugin] = { ...(next[plugin] ?? {}), options: merged }
+  }
+  return Object.keys(next).length === 0 ? undefined : next
+}
+
 /**
  * Write one plugin's options (replacing what was stored for it), or clear
  * them with `null`. `plugin` is its id. An empty map clears the section.
@@ -69,26 +97,8 @@ export async function setPluginOptions(
   /** When scoped to a page, only these omitted fields are removed. */
   replaceFields?: ReadonlySet<string>,
 ): Promise<void> {
-  await updateSectionInSource('userSettings', ctx, fs, 'pluginConfigs', prev => {
-    const next: Record<string, NexusPluginConfig> = { ...(prev ?? {}) }
-    const stored = next[plugin]?.options ?? {}
-    const merged: Record<string, string | number | boolean | readonly string[]> = { ...(options ?? {}) }
-    const preserved = new Set(keep)
-    if (replaceFields) {
-      for (const name of Object.keys(stored)) if (!replaceFields.has(name)) preserved.add(name)
-    }
-    for (const name of preserved) {
-      if (!Object.hasOwn(merged, name) && stored[name] !== undefined) {
-        Object.defineProperty(merged, name, { value: stored[name], enumerable: true, configurable: true, writable: true })
-      }
-    }
-    if (Object.keys(merged).length === 0) {
-      delete next[plugin]
-    } else {
-      next[plugin] = { ...(next[plugin] ?? {}), options: merged }
-    }
-    return Object.keys(next).length === 0 ? undefined : next
-  })
+  await updateSectionInSource('userSettings', ctx, fs, 'pluginConfigs', prev =>
+    withPluginOptions(prev, plugin, options, keep, replaceFields))
 }
 
 /** Fields the Plugins page owns, independent of the enabled provider registry.

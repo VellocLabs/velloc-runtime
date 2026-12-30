@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { ModelsSection } from '../browser/webview/settings/sections/ModelsSection'
 import { SettingsBridgeContext } from '../browser/webview/nexusSettingsBridge'
 import type { NexusSettingsBridge } from '../browser/webview/nexusSettingsBridge'
 import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProtocol'
 import type { BrowserLlmCatalog, BrowserLlmProvider } from '../browser/bridge/protocol/nexus_llm'
+import { connectModelState } from '../browser/webview/connectModel'
 import { I18nProvider } from '../browser/webview/i18n'
 import type { NexusProviderConfig } from '../settings/settingsTypes'
 
@@ -73,7 +74,8 @@ function harness(
   options: Record<string, unknown> = {},
   verifyResult: Record<string, unknown> = { ok: true, verifiedAtMs: 1 },
 ) {
-  const verifies: string[] = []
+  /** What the page asked to have checked and stored. */
+  const connects: Array<NexusProviderConfig & { id: string; options?: Record<string, unknown> }> = []
   let configs = { ...initialConfigs }
   const upserts: NexusProviderConfig[] = []
   const optionWrites: Array<Record<string, unknown>> = []
@@ -119,9 +121,16 @@ function harness(
           configs = rest
           return { ok: true, configs }
         }
-        case 'verify':
-          verifies.push(payload.id as string)
+        case 'connect': {
+          connects.push(payload as never)
+          if (verifyResult.ok) {
+            const { id, secrets, options } = connects.at(-1)!
+            const names = [...new Set([...(configs[id]?.storedSecrets ?? []), ...Object.keys(secrets ?? {})])]
+            configs = { ...configs, [id]: { source: 'mod', ...configs[id], hasApiKey: true, ...(names.length > 0 ? { storedSecrets: names } : {}) } }
+            stored = { ...stored, ...(options?.values as Record<string, unknown> | undefined) }
+          }
           return verifyResult
+        }
         case 'modelFamilies':
           return { ok: true, families: [] }
         default:
@@ -134,7 +143,7 @@ function harness(
     request: vi.fn(async () => ({ ok: true, result: { providers: [] } })),
     subscribeEvents: () => () => {},
   } as unknown as BrowserBridgeTransport
-  return { bridge, transport, upserts, optionWrites, removes, verifies, catalog }
+  return { bridge, transport, upserts, optionWrites, removes, connects, catalog }
 }
 
 function mount(h: ReturnType<typeof harness>, locale = 'en') {
@@ -205,7 +214,7 @@ describe('credentials form', () => {
     await waitFor(() => expect(screen.queryByTestId('mod-prompt-team_id')).toBeNull())
   })
 
-  it('saves the key against the stored entry, keeping source / modVersion / account', async () => {
+  it('hands the key and what was entered with it over in one request', async () => {
     const h = harness({ [ID]: { source: 'mod', modVersion: '1.2.0', account: 'zed' } }, withRow(modRow()))
     mount(h)
     fireEvent.click(await screen.findByTestId(`models-provider-settings-${ID}`))
@@ -214,16 +223,15 @@ describe('credentials form', () => {
     expect(key.type).toBe('password')
     fireEvent.change(key, { target: { value: ' sk-live ' } })
     fireEvent.click(screen.getByTestId('mod-credentials-save'))
-    await waitFor(() => expect(h.upserts).toHaveLength(1))
-    expect(h.upserts[0]).toMatchObject({ source: 'mod', modVersion: '1.2.0', account: 'zed', apiKey: 'sk-live' })
-    expect('credentialMode' in h.upserts[0]!).toBe(false)
+    await waitFor(() => expect(h.connects).toHaveLength(1))
     // The non-secret answer is a plugin option; the key is not.
-    await waitFor(() => expect(h.optionWrites).toHaveLength(1))
-    expect(h.optionWrites[0]).toMatchObject({
-      plugin: 'acme@inline',
-      values: { 'signin.plan': 'free' },
+    expect(h.connects[0]).toMatchObject({
+      id: ID,
+      apiKey: 'sk-live',
+      options: { plugin: 'acme@inline', values: { 'signin.plan': 'free' } },
     })
-    expect(JSON.stringify(h.optionWrites)).not.toContain('sk-live')
+    expect(JSON.stringify(h.connects[0]!.options)).not.toContain('sk-live')
+    expect([h.upserts, h.optionWrites], 'nothing is written before the check').toEqual([[], []])
     await waitFor(() => expect(screen.getByTestId('mod-prompt-api_key-saved')).toBeTruthy())
   })
 
@@ -233,9 +241,8 @@ describe('credentials form', () => {
     fireEvent.click(await screen.findByTestId(`models-provider-settings-${ID}`))
     fireEvent.change(await screen.findByTestId('mod-prompt-api_key'), { target: { value: 'sk-x' } })
     fireEvent.click(screen.getByTestId('mod-credentials-save'))
-    await waitFor(() => expect(h.upserts).toHaveLength(1))
-    expect(h.upserts[0]).toMatchObject({ source: 'mod', account: 'zed', apiKey: 'sk-x' })
-    expect(h.optionWrites).toHaveLength(0)
+    await waitFor(() => expect(h.connects).toHaveLength(1))
+    expect(h.connects[0]).toEqual({ id: ID, apiKey: 'sk-x' })
     // One method: no selector.
     expect(screen.queryByTestId('mod-method-group')).toBeNull()
   })
@@ -276,13 +283,7 @@ describe('credentials form', () => {
     // One Save for the whole form; an untouched key row writes nothing of its own.
     fireEvent.click(screen.getByTestId('mod-credentials-save'))
     await waitFor(() => expect(h.upserts).toHaveLength(1))
-    expect(h.upserts[0]).toMatchObject({
-      source: 'mod',
-      modVersion: '1.2.0',
-      account: 'zed',
-      secrets: { refresh_token: 'rt-1' },
-    })
-    expect(h.upserts[0]!.apiKey).toBeUndefined()
+    expect(h.upserts[0]).toEqual({ secrets: { refresh_token: 'rt-1' } })
   })
 
   it('a stored secret is removed with an icon button, staged until Save, and Keep undoes it', async () => {
@@ -367,7 +368,7 @@ describe('verify after saving, and the model picks', () => {
   it('checks the saved key and, when it works, offers Add models', async () => {
     const h = harness({ [ID]: { source: 'mod', modVersion: '1.2.0', account: 'zed', storedSecrets: ['refresh_token'] } }, withRow(modRow()))
     await save(h)
-    await waitFor(() => expect(h.verifies).toEqual([ID]))
+    await waitFor(() => expect(h.connects.map(c => c.id)).toEqual([ID]))
     await screen.findByTestId('mod-prompt-saved')
     expect(screen.getByTestId('mod-provider-status').textContent).toBe('Connected')
     expect(screen.queryByTestId('mod-verify-failed')).toBeNull()
@@ -379,7 +380,7 @@ describe('verify after saving, and the model picks', () => {
       { [ID]: { source: 'mod', modVersion: '1.2.0', account: 'zed' } },
       withRow(modRow()),
       {},
-      { ok: false, errorCode: 'auth_unauthorized', message: 'no' },
+      { ok: false, errorCode: 'auth_unauthorized', message: 'no', kept: false },
     )
     await save(h)
     const failed = await screen.findByTestId('mod-verify-failed')
@@ -387,6 +388,12 @@ describe('verify after saving, and the model picks', () => {
     expect(screen.getByTestId('mod-provider-status').textContent).toBe('Failed')
     expect(screen.queryByTestId('mod-prompt-saved')).toBeNull()
     expect(screen.queryByTestId('model-entries-add')).toBeNull()
+    expect((screen.getByTestId('mod-prompt-api_key') as HTMLInputElement).value, 'there to be corrected').toBe('sk-1')
+    expect([h.upserts, h.optionWrites, h.removes]).toEqual([[], [], []])
+    // The stored sign-in was never touched: the error goes with the key.
+    fireEvent.change(screen.getByTestId('mod-prompt-api_key'), { target: { value: '' } })
+    expect(screen.getByTestId('mod-provider-status').textContent).not.toBe('Failed')
+    expect(screen.queryByTestId('mod-verify-failed')).toBeNull()
   })
 
   it('the anonymous choice has nothing to check', async () => {
@@ -396,7 +403,7 @@ describe('verify after saving, and the model picks', () => {
     fireEvent.click(await screen.findByTestId('mod-method-anonymous'))
     fireEvent.click(await screen.findByTestId('mod-anonymous-use'))
     await screen.findByTestId('mod-anonymous-on')
-    expect(h.verifies).toHaveLength(0)
+    expect(h.connects).toHaveLength(0)
     expect(await screen.findByTestId('model-entries-add')).toBeTruthy()
   })
 
@@ -446,6 +453,31 @@ describe('reset connection', () => {
     await waitFor(() => expect(screen.queryByTestId('mod-reset-connection')).toBeNull())
   })
 
+  it.each([{ ok: true, verifiedAtMs: 1 }, { ok: false, errorCode: 'system_unexpected', kept: false }])('leaves nothing of a check that answers after it: %o', async answer => {
+    const h = harness({ [ID]: { source: 'mod', hasApiKey: true } }, withRow(modRow({ credentialMethods: ['apiKey'] })))
+    const request = vi.mocked(h.bridge.request)
+    const passThrough = request.getMockImplementation()!
+    let release: ((answer: unknown) => void) | undefined
+    request.mockImplementation(((route: never, payload: never) =>
+      (route as { action: string }).action === 'connect'
+        ? new Promise(resolve => { release = resolve })
+        : passThrough(route, payload)) as never)
+    mount(h)
+    fireEvent.click(await screen.findByTestId(`models-provider-settings-${ID}`))
+    fireEvent.change(await screen.findByTestId('mod-prompt-plan'), { target: { value: 'free' } })
+    fireEvent.change(await screen.findByTestId('mod-prompt-api_key'), { target: { value: 'sk-1' } })
+    fireEvent.click(screen.getByTestId('mod-credentials-save'))
+    await waitFor(() => expect(release).toBeDefined())
+    const before = connectModelState().connected
+    fireEvent.click(screen.getByTestId('mod-reset-connection'))
+    fireEvent.click(await screen.findByTestId('mod-reset-confirm'))
+    await waitFor(() => expect(h.removes).toEqual([ID]))
+    await act(async () => release!(answer))
+    await waitFor(() => expect(screen.queryByTestId('mod-reset-connection')).toBeNull())
+    expect(screen.queryByTestId('mod-verify-failed')).toBeNull()
+    expect(connectModelState().connected, 'not announced').toBe(before)
+  })
+
   it('is not offered on a fresh pick, with nothing stored', async () => {
     mount(harness({}, withRow(modRow())))
     await openFromAddMenu()
@@ -490,8 +522,8 @@ describe('a provider whose form is only its key', () => {
     expect(screen.queryByTestId('mod-prompt-api_key-saved')).toBeNull()
     fireEvent.change(input, { target: { value: 'sk-1' } })
     fireEvent.click(screen.getByTestId('mod-credentials-save'))
-    await waitFor(() => expect(h.upserts).toHaveLength(1))
-    expect(h.upserts[0]).toMatchObject({ source: 'mod', apiKey: 'sk-1' })
+    await waitFor(() => expect(h.connects).toHaveLength(1))
+    expect(h.connects[0]).toMatchObject({ apiKey: 'sk-1' })
   })
 
   it('a key with settings keeps the option rows, before and after the settings load', async () => {
@@ -551,7 +583,7 @@ describe('status card', () => {
   })
 
   it('a key that fails the check shows the failure in the card, and no model count', async () => {
-    const h = harness({ [ID]: { source: 'mod', account: 'zed' } }, withRow(keyOnly()), {}, { ok: false, errorCode: 'auth_unauthorized', message: 'no' })
+    const h = harness({ [ID]: { source: 'mod', account: 'zed' } }, withRow(keyOnly()), {}, { ok: false, errorCode: 'auth_unauthorized', message: 'no', kept: false })
     mount(h)
     fireEvent.click(await screen.findByTestId(`models-provider-settings-${ID}`))
     fireEvent.change(await screen.findByTestId('mod-prompt-api_key'), { target: { value: 'sk-bad' } })

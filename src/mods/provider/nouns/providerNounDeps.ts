@@ -16,6 +16,7 @@ import { RUNTIME_DIR_NAME } from '../../../branding/runtimeDir'
 import { ensureDirRecursive } from '../../../pluginHost/writeExtracted'
 import { hostModHttp, type ModHttpHost } from '../../modHttp'
 import type { RulesByOrigin } from '../../../toolkit/permissionVerdict'
+import type { ProviderCandidate } from '../../../models/drivers/providerCandidate'
 import type { ProviderNounTable } from '../ProviderModRuntime'
 import type { ProviderHostSources } from '../providerHostSources'
 import type { ProviderManifest } from '../providerManifest'
@@ -149,9 +150,8 @@ export function declaredSecretNames(manifest: ProviderManifest | undefined): str
 }
 
 /**
- * Write named secrets through the settings write path, which REPLACES the entry on
- * upsert: the stored entry is read, everything but secret material carried over, and
- * only the new names sent. UI-view fields are never written back.
+ * Write named secrets through the settings write path, over the entry as it is
+ * stored then: only the new names are sent.
  */
 export function createSecretWriter(options: {
   storedConfigOf: (providerId: string) => NexusProviderConfig | undefined
@@ -162,15 +162,7 @@ export function createSecretWriter(options: {
     if (!write) throw named('NotSupportedError', '$.provider.setSecrets: the settings store is not connected')
     // In the sign-in's queue: the entry is read after its write landed.
     await queueProviderEntryWrite(providerId, async () => {
-      const stored = options.storedConfigOf(providerId) ?? {}
-      const {
-        apiKey: _apiKey,
-        hasApiKey: _hasApiKey,
-        storedSecrets: _storedSecrets,
-        secrets: _secrets,
-        ...rest
-      } = stored
-      await write(providerId, { ...rest, secrets: { ...record } })
+      await write(providerId, { secrets: { ...record } }, { patch: true })
     })
   }
 }
@@ -260,15 +252,15 @@ export function createProviderNounDeps(options: ProviderNounSetOptions): Provide
 export function createProviderNounSet(options: ProviderNounSetOptions): ProviderNouns & { ids: ProviderIdDeps } {
   const deps = createProviderNounDeps(options)
   const base = createProviderNouns(deps)
-  const targetOf = (providerId: string): ProviderFetchTarget | undefined => {
+  const targetOf = (providerId: string, candidate?: ProviderCandidate): ProviderFetchTarget | undefined => {
     const registration = options.registrationOf(providerId)
     if (!registration) return undefined
-    const stored = options.storedConfigOf(providerId)?.baseUrl?.trim()
+    const stored = (candidate ? candidate.baseUrl : options.storedConfigOf(providerId)?.baseUrl)?.trim()
     return {
       baseUrl: stored || registration.manifest.defaultBaseUrl,
       domains: registration.manifest.domains,
       secrets: declaredSecretNames(registration.manifest),
-      egressMember: egressMemberLookup(providerId, registration.manifest.egressPools ?? {}),
+      egressMember: egressMemberLookup(providerId, registration.manifest.egressPools ?? {}, candidate),
     }
   }
   const extra = options.extraNouns ?? {

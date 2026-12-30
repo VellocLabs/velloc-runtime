@@ -27,6 +27,7 @@ import { traceLine } from '../../utils/debugLog'
 import type { RuntimeFs } from '../../utils/fs/runtimeFs'
 import type { ActivePlugin } from '../../pluginHost/pluginModel'
 import { providerCodeCalls } from './providerCodeCalls'
+import { optionsWithCandidate, type ProviderCandidate } from '../../models/drivers/providerCandidate'
 import { runtimePeersTable } from './nouns/providerPeersNoun'
 import { startRouterRelisting, type RouterRelisting } from './routerRelisting'
 import { providerSettingValues } from './nouns/providerSettingsNoun'
@@ -212,13 +213,14 @@ let routerRelisting: RouterRelisting | undefined
 export async function providerEventSettings(
   deps: Pick<ProviderModBootDeps, 'homeDir' | 'fs'>,
   registration: { manifest: ProviderManifest; configId?: string } | undefined,
+  candidate?: ProviderCandidate,
 ): Promise<Record<string, unknown>> {
   if (!registration) return {}
   const stored =
     registration.configId !== undefined
       ? (await getPluginConfigsMap({ homeDir: deps.homeDir }, deps.fs))[registration.configId]?.options
       : undefined
-  return providerSettingValues(registration.manifest, stored)
+  return providerSettingValues(registration.manifest, optionsWithCandidate(stored, candidate))
 }
 
 /**
@@ -239,7 +241,8 @@ export async function bootProviderMods(deps: ProviderModBootDeps): Promise<void>
     baseUrl: providerWireBaseUrl,
     // The same values `$.provider.settings()` answers: the declared settings
     // over the plugin's stored options.
-    settings: providerId => providerEventSettings(deps, host.registered().find(entry => entry.providerId === providerId)),
+    settings: (providerId, candidate) =>
+      providerEventSettings(deps, host.registered().find(entry => entry.providerId === providerId), candidate),
     peers: providerId => (routerIds().includes(providerId) ? runtimePeersTable(providerId) : undefined),
     report,
   })

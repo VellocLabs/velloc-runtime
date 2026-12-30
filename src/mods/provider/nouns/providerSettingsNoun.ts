@@ -7,6 +7,7 @@
 
 import { settleOptions, type OptionValue } from '../../optionValues'
 import type { PluginUserConfigField } from '../../../pluginHost/pluginModel'
+import { candidateOf, optionsWithCandidate } from '../../../models/drivers/providerCandidate'
 import type { ProviderNounCall } from '../ProviderModRuntime'
 import type { ProviderManifest } from '../providerManifest'
 import { providerOf } from './providerNounTable'
@@ -75,6 +76,6 @@ export function createProviderSettings(deps: ProviderSettingsDeps): (call: Provi
       throw error
     }
     const stored = registration.configId !== undefined ? await deps.readOptions(registration.configId) : undefined
-    return providerSettingValues(registration.manifest, stored)
+    return providerSettingValues(registration.manifest, optionsWithCandidate(stored, candidateOf(call, providerId)))
   }
 }

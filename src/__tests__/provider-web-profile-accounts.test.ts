@@ -59,7 +59,7 @@ function world(tableOnDisk: string | null = null) {
   } as unknown as RuntimeFs
   const ctx = { homeDir: HOME, fs, onConfigsChanged: setRuntimeProviderConfigs }
   const write = async (id: string, config: NexusProviderConfig, options?: { promote?: boolean; webProfile?: { id: string; site: string } | null }) => {
-    await providersHandlers.upsert({ id, config }, ctx, undefined, options?.promote ?? true, options?.webProfile)
+    await providersHandlers.upsert({ id, config }, ctx, { promote: options?.promote ?? true, through: options?.webProfile })
   }
   lendProviderHostSources({
     writeProviderConfig: write,
@@ -541,7 +541,7 @@ describe('security: who can write what', () => {
     expect(w.stored()[A].webProfile).toEqual({ id: P1, site: SITE })
     // A write cannot give one to an entry that has none, nor to a provider that is no plugin's.
     await providersHandlers.upsert({ id: B, config: { source: 'mod', webProfile: { id: P1, site: SITE } } as NexusProviderConfig }, w.ctx)
-    await providersHandlers.upsert({ id: GATEWAY, config: { apiKey: 'k' } }, w.ctx, undefined, true, { id: P1, site: SITE })
+    await providersHandlers.upsert({ id: GATEWAY, config: { apiKey: 'k' } }, w.ctx, { through: { id: P1, site: SITE } })
     expect(w.stored()[B]).not.toHaveProperty('webProfile')
     expect(w.stored()[GATEWAY]).not.toHaveProperty('webProfile')
     expect((await w.list('acme', [A, B]))[0]!.accounts[0]!.providers).toEqual([A])

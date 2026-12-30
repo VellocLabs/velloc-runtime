@@ -2,7 +2,7 @@ import type { TranslateFn } from "../i18n";
 
 /**
  * Maps a verify error code to the localized message the Models page shows.
- * Codes are set by the key check (`providers.verify` / `providerAuth.verify`).
+ * Codes are set by the key check (`providers.connect` / `providerAuth.verify`).
  */
 export function mapErrorCode(
   t: TranslateFn,

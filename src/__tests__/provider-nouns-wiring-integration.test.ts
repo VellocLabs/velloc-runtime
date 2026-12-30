@@ -236,7 +236,7 @@ describe('PM-4b over a real worker host', () => {
     expect(v.device).toEqual({ os: 'windows', arch: 'x64', appVersion: '1.149.1.38', locale: 'de-DE' })
     expect(written).toHaveLength(1)
     expect(written[0]![0]).toBe('mod.acme.zen')
-    expect(written[0]![1]).toEqual({ source: 'mod', modVersion: '1.0.0', credentialMode: 'anonymous', account: 'ann', secrets: { refresh: 'rt-1' } })
+    expect(written[0]![1]).toEqual({ secrets: { refresh: 'rt-1' } })
     expect([...files.keys()].some(path => path.endsWith('/provider-sessions/s1/mod.acme.zen.json'))).toBe(true)
   })
 

@@ -13,6 +13,8 @@ import { EGRESS_UNSUPPORTED, RAW_STREAM_EGRESS_PRIMITIVE } from '../../models/dr
 
 export type RawProviderStreamRequest = {
   providerId: string
+  /** The host entry whose address and credential are used in place of the provider's own. No error names it. */
+  entryId?: string
   url: string
   method?: string
   /** Values may contain `{{secret:NAME}}`. */
@@ -144,6 +146,14 @@ export function refuseUnservedEgress(what: string): void {
   )
 }
 
+/** `error` with the request's host entry named as its provider. */
+function withoutEntryId(error: unknown, { entryId, providerId }: RawProviderStreamRequest): unknown {
+  if (entryId === undefined || !(error instanceof Error) || !error.message.includes(entryId)) return error
+  const prefix = error instanceof RawProviderStreamError ? `${error.code}: ` : ''
+  const message = error.message.slice(prefix.length).split(entryId).join(providerId)
+  return error instanceof RawProviderStreamError ? new RawProviderStreamError(error.code, message, error.data) : new Error(message)
+}
+
 export async function openRawProviderStream(
   transport: BrowserBridgeTransport,
   input: RawProviderStreamRequest,
@@ -197,7 +207,7 @@ export async function openRawProviderStream(
   }
   try {
     opened = await send(transport, 'rawStreamOpen', {
-      providerId: request.providerId,
+      providerId: request.entryId ?? request.providerId,
       url: request.url,
       ...(request.method !== undefined ? { method: request.method } : {}),
       ...(request.headers !== undefined ? { headers: request.headers } : {}),
@@ -222,7 +232,7 @@ export async function openRawProviderStream(
     // host may still hold the request: without this it would run until the
     // host's idle timeout under an id the guest never learned.
     if (isTransportFailure(error)) void cancelById(clientId)
-    throw error
+    throw withoutEntryId(error, request)
   }
 
   // A reply that is not the host's shape (a test double answering every
@@ -267,9 +277,9 @@ export async function openRawProviderStream(
         if (read.done) {
           finished = true
           if (read.errorCode) {
-            throw new RawProviderStreamError(
-              read.errorCode,
-              read.errorMessage ?? 'Stream failed.',
+            throw withoutEntryId(
+              new RawProviderStreamError(read.errorCode, read.errorMessage ?? 'Stream failed.'),
+              request,
             )
           }
         }

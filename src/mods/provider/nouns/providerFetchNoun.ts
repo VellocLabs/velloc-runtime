@@ -18,6 +18,7 @@ import type { BrowserBridgeTransport } from '../../../browser/bridge/browserBrid
 import type { ProviderNounCall } from '../ProviderModRuntime'
 import { providerOf } from './providerNounTable'
 import { EGRESS_UNSUPPORTED, type ProviderEgressMemberLookup, type ProviderRoute } from '../../../models/drivers/providerEgress'
+import { candidateOf, type ProviderCandidate } from '../../../models/drivers/providerCandidate'
 import { readRoute, type RoutedEgress } from '../../../models/drivers/providerRequestPlan'
 
 export const PROVIDER_FETCH_MAX_BYTES = 4 * 1024 * 1024
@@ -68,7 +69,7 @@ export type ProviderFetchDeps = {
   /** The direct bridge transport, or null when there is none. */
   transport: () => BrowserBridgeTransport | null
   /** Absent: the provider is not one this realm knows. */
-  targetOf: (providerId: string) => ProviderFetchTarget | undefined
+  targetOf: (providerId: string, candidate?: ProviderCandidate) => ProviderFetchTarget | undefined
   /** Test seam: the default is `openRawProviderStream`. */
   open?: typeof openRawProviderStream
 }
@@ -276,7 +277,8 @@ export function createProviderFetch(deps: ProviderFetchDeps): (call: ProviderNou
       if (!KNOWN_INIT_KEYS.includes(key)) throw new TypeError(`$.provider.fetch: init.${key} is not an option (${KNOWN_INIT_KEYS.join(', ')})`)
     }
     const providerId = providerOf(call, init)
-    const target = deps.targetOf(providerId)
+    const candidate = candidateOf(call, providerId)
+    const target = deps.targetOf(providerId, candidate)
     if (!target) throw named('NotSupportedError', `$.provider.fetch: ${providerId} is not registered`)
     const url = resolveFetchTarget(call.args[0], target)
 
@@ -315,6 +317,7 @@ export function createProviderFetch(deps: ProviderFetchDeps): (call: ProviderNou
     const work = async (): Promise<ProviderFetchResult> => {
       stream = await open(transport, {
         providerId,
+        ...(candidate ? { entryId: candidate.entryId } : {}),
         url: url.href,
         method,
         ...(headers ? { headers } : {}),

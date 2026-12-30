@@ -124,8 +124,8 @@ export class ModelProvider {
   private withSpecAuth(
     baseHeaders: Record<string, string>,
     baseQuery: Record<string, string> | undefined,
+    keyed = providerHasStoredApiKey(this.spec.id),
   ): { headers: Record<string, string>; queryParams?: Record<string, string> } {
-    const keyed = providerHasStoredApiKey(this.spec.id)
     const merged = mergeHeaders(baseHeaders, {
       ...(this.spec.userAgent ? { 'user-agent': this.spec.userAgent } : {}),
       ...this.spec.headers,
@@ -193,15 +193,16 @@ export class ModelProvider {
    * A non-model request relative to the base URL (the model listing, the key
    * probe, the usage document): the same URL rules, the format's auth
    * templates and the spec's headers / User-Agent / query as a model call,
-   * without a body. Sent by `providerDocuments.ts`.
+   * without a body. Sent by `providerDocuments.ts`. `isKeyed`: whether the
+   * connection asked about has a key; absent: whether one is stored.
    */
-  documentRequest(path: string): {
+  documentRequest(path: string, isKeyed?: boolean): {
     url: string
     headers: Record<string, string>
     queryParams?: Record<string, string>
   } {
     const auth = this.codec.auth
-    return { url: resolveRelativeUrl(this.baseUrl, path), ...this.withSpecAuth(auth.headers ?? {}, auth.queryParams) }
+    return { url: resolveRelativeUrl(this.baseUrl, path), ...this.withSpecAuth(auth.headers ?? {}, auth.queryParams, isKeyed) }
   }
 }
 

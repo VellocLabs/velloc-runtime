@@ -6,7 +6,7 @@
 
 import { createBridgeRoute } from '../../bridge/browserBridgeProtocol'
 import { answerWithin } from '../../../utils/answerWithin'
-import type { BrowserBridgeResult } from '../../bridge/browserBridgeProtocol'
+import type { BrowserBridgeRequestPayload, BrowserBridgeResult } from '../../bridge/browserBridgeProtocol'
 import type {
   ModelTierSlot,
   NexusMcpServerConfig,
@@ -560,8 +560,9 @@ export function providersUpsert(
   bridge: NexusSettingsBridge,
   id: string,
   config: NexusProviderConfig,
+  options: { patch?: boolean; onlyAt?: string; over?: string } = {},
 ): Promise<BrowserBridgeResult<'providers', 'upsert'>> {
-  return bridge.request(createBridgeRoute('providers', 'upsert'), { id, config })
+  return bridge.request(createBridgeRoute('providers', 'upsert'), { id, config, ...options })
 }
 
 export function providersRemove(
@@ -582,16 +583,16 @@ export function providersSetActive(
 export const RUNTIME_CHECK_ANSWER_MS = 150_000
 
 /**
- * Probe a runtime-only provider's STORED key in the runtime (the host's
- * `providerAuth.verify` has no such provider). Writes nothing. No answer within
- * `RUNTIME_CHECK_ANSWER_MS` is a `network_timeout`.
+ * Check a connection in the runtime and store it whole once the check passed;
+ * a stored one stays when it did not. No answer within `RUNTIME_CHECK_ANSWER_MS`
+ * is a `network_timeout`: the runtime still ends what it began.
  */
-export function providersVerify(
+export function providersConnect(
   bridge: NexusSettingsBridge,
-  id: string,
-): Promise<BrowserBridgeResult<'providers', 'verify'>> {
-  const answer: Promise<BrowserBridgeResult<'providers', 'verify'>> = bridge.request(createBridgeRoute('providers', 'verify'), { id })
-  return answerWithin(answer, RUNTIME_CHECK_ANSWER_MS, { ok: false, errorCode: 'network_timeout', message: 'the check did not answer' })
+  connection: BrowserBridgeRequestPayload<'providers', 'connect'>,
+): Promise<BrowserBridgeResult<'providers', 'connect'>> {
+  const answer: Promise<BrowserBridgeResult<'providers', 'connect'>> = bridge.request(createBridgeRoute('providers', 'connect'), connection)
+  return answerWithin(answer, RUNTIME_CHECK_ANSWER_MS, { ok: false, errorCode: 'network_timeout', message: 'the check did not answer', kept: false })
 }
 
 /** A provider's model families with their versions, for "Add models"

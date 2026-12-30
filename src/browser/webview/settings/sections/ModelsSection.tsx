@@ -115,7 +115,7 @@ import {
   renderDiscardChangesDialog,
   renderResetConnectionDialog,
 } from "./models/ProviderConfirmDialogs";
-import { createBuiltInProviderActions } from "./models/builtInProviderActions";
+import { connectionUnit, storedUnit, type FailedCheck, type WaitingTrust, createBuiltInProviderActions } from "./models/builtInProviderActions";
 import { usualLocalAddress } from "./models/localServerConnect";
 import { createProviderOAuthSignIn, hideSignIns } from "./models/providerOAuthSignIn";
 import { createCustomProviderActions } from "./models/customProviderActions";
@@ -258,13 +258,13 @@ export function ModelsSection({
   const savingRef = React.useRef(false);
   const saveRef = React.useRef<(typed?: NexusProviderConfig) => void | Promise<void>>(() => {});
 
-  // The trust value this page last WROTE for the selected provider, and its id.
+  // The trust value this page last WROTE for the selected provider, its id and the address it speaks for.
   // Snapshots arrive unordered, so this pins the trust field of every snapshot for
-  // that provider and is the baseline the URL derivation compares against. Written
-  // only by `saveTrust`; cleared on a provider switch or reset; never released on
+  // that provider at that address. Written with the marker; cleared on a provider switch or reset; never released on
   // confirmation (a stale snapshot can still follow).
   const enforcedTrust = React.useRef<{
     providerId: string;
+    address: string;
     trust: ProviderTrust | undefined;
   } | null>(null);
   const pinEnforcedTrust = React.useCallback(
@@ -274,7 +274,7 @@ export function ModelsSection({
       const pinned = enforcedTrust.current;
       if (!pinned) return map;
       const config = map[pinned.providerId];
-      if (!config || config.trust === pinned.trust) return map;
+      if (!config || config.trust === pinned.trust || (config.baseUrl ?? "") !== pinned.address) return map;
       return {
         ...map,
         [pinned.providerId]: { ...config, trust: pinned.trust },
@@ -470,6 +470,9 @@ export function ModelsSection({
   const formRef = React.useRef(form);
   formRef.current = form;
   const seededProviderId = React.useRef<string | null>(null);
+  const seededStamp = React.useRef<number | undefined>(undefined);
+  // The stored connection the address on screen was typed over; null: nobody typed one into this form.
+  const typedOver = React.useRef<string | null>(null);
   React.useEffect(() => {
     if (!selectedId) return;
     const switching = seededProviderId.current !== selectedId;
@@ -485,11 +488,58 @@ export function ModelsSection({
     // the old URL there, the edit looked unmade, and the stored URL was queued
     // on top of the one just typed.
     const stored = configs[selectedId];
+    const address = (stored?.baseUrl ?? "").trim();
+    // A check the page gave up on may still have been passed and stored.
+    const stamp = stored?.lastVerification?.verifiedAtMs;
+    const late =
+      !switching && stamp !== undefined && stamp !== seededStamp.current
+      && failed.current?.providerId === selectedId && failed.current.isUnanswered
+      && failed.current.address === (stored?.baseUrl ?? "").trim()
+        ? failed.current.unit
+        : null;
+    seededStamp.current = stamp;
+    if (late !== null) {
+      failed.current = null;
+      setVerifyError(null);
+    }
+    // Security: a box changed while its address was checked is written as soon as that is stored.
+    let seed = stored ?? {};
+    const waiting = switching ? undefined : waitingTrust.current.get(selectedId);
+    if (bridge && stored && waiting?.has(address) && waiting.get(address) !== stored.trust) {
+      const pin = { providerId: selectedId, address: stored.baseUrl ?? "", trust: waiting.get(address) };
+      const unpin = () => {
+        if (enforcedTrust.current !== pin) return;
+        enforcedTrust.current = null;
+        if (seededProviderId.current !== pin.providerId) return;
+        // Another address on screen has a box of its own.
+        setForm((form) =>
+          form.trust === pin.trust && (form.baseUrl ?? "").trim() === address ? { ...form, trust: stored.trust } : form);
+      };
+      seed = { ...stored, trust: pin.trust };
+      waiting.delete(address);
+      enforcedTrust.current = pin;
+      void providersUpsert(bridge, selectedId, { trust: pin.trust }, { patch: true, onlyAt: pin.address })
+        .then(({ skipped }) => { if (skipped) unpin(); }, unpin);
+    }
+    // Nothing typed is left that the error could be about.
+    if (!switching && !formRef.current.apiKey?.trim() && stored?.lastVerification && (formRef.current.baseUrl ?? "").trim() === (stored.baseUrl ?? "").trim()) {
+      setVerifyError(null);
+    }
+    if (switching) {
+      typedOver.current = null;
+      // Set beside a form that is gone, unless its check still runs.
+      if (!savingRef.current) waitingTrust.current.clear();
+    }
     setForm((prev) => {
-      const urlEdited = (prev.baseUrl ?? "") !== (stored?.baseUrl ?? "");
-      return !switching && urlEdited ? prev : (stored ?? {});
+      // An address nobody typed here follows the stored one; one beside a typed key belongs to that key.
+      const shown = (prev.baseUrl ?? "").trim();
+      const urlEdited = shown !== address && (typedOver.current !== null || !!prev.apiKey?.trim());
+      if (switching || connectionUnit(prev) === late) return seed;
+      if (urlEdited) return prev;
+      // A typed key stays until its own save takes it.
+      return prev.apiKey?.trim() ? { ...seed, apiKey: prev.apiKey } : seed;
     });
-  }, [selectedId, configs]);
+  }, [selectedId, configs, bridge]);
 
   // Seed the custom draft whenever the selected custom provider changes. Keyed
   // on the id (not the record object) so a `providers.changed` broadcast that
@@ -530,7 +580,6 @@ export function ModelsSection({
 
   // A provider on this computer needs nothing typed: opening the form of one not set up yet asks it at once.
   const askedLocal = React.useRef("");
-  const tried = React.useRef(new Set<string>());
   React.useEffect(() => {
     if (view !== "edit") askedLocal.current = "";
     if (view !== "edit" || !bridge || !configsLoaded || registry[selectedId]?.type !== "local") return;
@@ -558,9 +607,18 @@ export function ModelsSection({
     return () => window.clearTimeout(timer);
   }, [view, bridge, configsLoaded, configs, registry, selectedId]);
 
+  // The box as the person set it beside an address that is not saved yet, by provider. Neither a reseed nor another provider's form changes it.
+  const waitingTrust = React.useRef(new Map<string, WaitingTrust>());
+  // Counts the resets, so that a check begun before one says nothing after it.
+  const resets = React.useRef(0);
+  // Set when a check failed and nothing of it was stored: that same pair is not checked again by itself.
+  const failed = React.useRef<FailedCheck | null>(null);
   // Auto-connect: once the form settles on a state worth verifying, debounce and run
   // the verify+persist `save` flow. Custom providers save explicitly instead.
   React.useEffect(() => {
+    const hasFailed = () =>
+      failed.current?.providerId === selectedId && failed.current.unit === connectionUnit(form);
+    if (!hasFailed()) failed.current = null;
     if (!bridge) return;
     if (isCustomSelection) return;
     const { isOAuth, requiresApiKey } = deriveProviderGating(
@@ -578,9 +636,16 @@ export function ModelsSection({
     ) {
       return;
     }
+    if (hasFailed()) return;
+    // Security: a stored key is sent by itself only to an address typed over the connection it is in.
+    const isOverAnother = () =>
+      !form.apiKey?.trim()
+      && !!(configs[selectedId]?.hasApiKey || registry[selectedId]?.hasStoredApiKey)
+      && typedOver.current !== storedUnit(configs[selectedId]);
     // An edit made while a check runs waits for that check to end.
     const run = () => {
       if (savingRef.current) timer = window.setTimeout(run, AUTO_CONNECT_DEBOUNCE_MS);
+      else if (hasFailed() || isOverAnother()) return;
       else void saveRef.current();
     };
     let timer = window.setTimeout(run, AUTO_CONNECT_DEBOUNCE_MS);
@@ -823,7 +888,7 @@ export function ModelsSection({
   });
   const present = STATUS_PRESENTATION[status];
 
-  const { save, saveTrust, saveSecret, onBaseUrlChange, doReset } = createBuiltInProviderActions({
+  const { save, saveTrust, saveSecret, onBaseUrlChange, onApiKeyChange, doReset } = createBuiltInProviderActions({
     selectedId,
     form,
     saved,
@@ -839,10 +904,14 @@ export function ModelsSection({
     setResetOpen,
     reload,
     loadRegistry,
-    tried,
+    hasStoredKey,
+    failed,
+    typedOver,
+    resets,
+    waitingTrust,
+    isShown: () => seededProviderId.current === selectedId,
     local: usualAddress === undefined ? undefined : {
       usualAddress,
-      isShown: () => seededProviderId.current === selectedId,
       hasOtherDefault: providers.some(isInUse),
     },
   });
@@ -1049,6 +1118,7 @@ export function ModelsSection({
       });
     }
     await providersRemove(bridge, target.id);
+    waitingTrust.current.delete(target.id);
     // The stored config is gone, so there is nothing left to enforce — see
     // `doReset`.
     if (enforcedTrust.current?.providerId === target.id) {
@@ -1210,7 +1280,7 @@ export function ModelsSection({
         selectedProvider, renderModEditor, isOAuth, oauthConnected, t, info,
         oauth, signIn, cancelSignIn, checkAgain, supportsBaseUrl, form, onBaseUrlChange, selectedId,
         officialConnectionCheckbox, supportsApiKey, keyRowState,
-        setKeyStoredFor, setForm, hasStoredKey, secretFields, saved,
+        setKeyStoredFor, onApiKeyChange, hasStoredKey, secretFields, saved,
         saveSecret, providerNote, bridge, status, reload, present,
         setResetOpen
       },

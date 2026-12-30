@@ -25,7 +25,7 @@ import { normaliseProviderOrder } from '../../../settings/settingsNormalize'
 import { publishProviderBaseUrlsFromConfigs } from '../../../models/endpoints/endpointTrust'
 import { isSealedSecret } from '../../../settings/secretValue'
 import { releaseWebProfileAccount } from '../../../mods/provider/webProfilesRuntime'
-import { getPluginConfigsMap, setPluginOptions } from '../../../pluginHost/pluginConfigs'
+import { getPluginConfigsMap, setPluginOptions, withPluginOptions } from '../../../pluginHost/pluginConfigs'
 import { isKnownProvider } from '../../../settings/providerTrust'
 import { traceLine } from '../../../utils/debugLog'
 import { createBridgeRoute } from '../protocol'
@@ -38,6 +38,8 @@ import { instanceSlotOf } from '../../../mods/provider/providerInstances'
 import { isModProviderId } from '../../../mods/provider/providerManifest'
 import { lentBuiltInBaseUrl, lentBuiltInDefinitionOf, withLentBuiltInBaseUrls } from '../../../mods/provider/lentBuiltIns'
 import { handleSetModBaseUrl } from './modBaseUrlHandler'
+import { CANDIDATE_ENTRY_PREFIX, endChecks, isCandidateEntryId } from './candidateEntries'
+import { handleConnect } from './providerConnect'
 import {
   entryForModelId,
   entryId,
@@ -229,11 +231,12 @@ export type ProvidersAdapterContext = {
   }) => void
   /** Push the effective configs to the C++ LLM broker
    *  (`model.publishProviderConfigs`). Awaited, bounded, BEFORE `broadcastChanged`
-   *  so a refreshed catalog sees the just-saved provider. Optional. */
+   *  so a refreshed catalog sees the just-saved provider. Answers `false`
+   *  when the host did not take it. Optional. */
   publishToBroker?: (payload: {
     configs: Record<string, NexusProviderConfig>
     activeProviderId?: string
-  }) => void | Promise<void>
+  }) => void | boolean | Promise<void | boolean>
   /** Seal a plaintext api key with the OS keystore (`model.encryptSecret`)
    *  before it is written to settings.json. The plaintext exists in the
    *  guest only between the form and this call; what is persisted, listed,
@@ -255,6 +258,17 @@ export type ProvidersAdapterContext = {
    *  over the worker's direct bridge). Absent = no host transport: `verify`
    *  answers `system_unexpected`. */
   verifyRuntimeProvider?: (id: string) => Promise<ProviderVerifyResult & { verifiedAtMs?: number }>
+  /** Checks a connection that is not stored (`checkCandidate`). Absent = no host transport. */
+  checkCandidate?: (asked: {
+    providerId: string
+    entry: NexusProviderConfig
+    stored: NexusProviderConfig | undefined
+    options?: Readonly<Record<string, unknown>>
+  }) => Promise<ProviderVerifyResult & { secrets?: Record<string, string>; whenStored?: ReadonlyArray<() => void> }>
+  /** Whether the host holds a key of the provider's that settings do not. */
+  hostHoldsKey?: (id: string) => Promise<boolean>
+  /** Refreshes the listing of a provider whose connection was just stored. */
+  listAfterCheck?: (id: string) => Promise<void>
   /** A provider's model families for the settings page's "Add models"
    *  dialog (`providerModelFamilies`). Absent = no host transport. */
   modelFamilies?: (id: string, force: boolean) => Promise<ProviderModelFamilies>
@@ -289,7 +303,8 @@ export type ProvidersAction = keyof ProvidersBridgeActionMap
 // so a clear error envelope beats "wrote nothing, returned ok."
 // ---------------------------------------------------------------------------
 
-function validateId(id: unknown): string | null {
+export function validateId(id: unknown): string | null {
+  if (typeof id === 'string' && isCandidateEntryId(id)) return `${CANDIDATE_ENTRY_PREFIX}… is not a provider id`
   if (typeof id !== 'string' || id.length === 0) {
     return '`id` must be a non-empty string'
   }
@@ -442,6 +457,17 @@ function validateConfig(config: unknown): string | null {
   return null
 }
 
+const connectionIds = new Map<string, string>()
+
+/** The `connectionId` of a stored entry; undefined without a key. Security: random, so it tells nothing of the key. */
+export function connectionIdOf(id: string, config: NexusProviderConfig | undefined): string | undefined {
+  if (!config?.apiKey) return undefined
+  const connection = JSON.stringify([id, config.apiKey, config.baseUrl?.trim() ?? ''])
+  let found = connectionIds.get(connection)
+  if (!found) connectionIds.set(connection, (found = crypto.randomUUID()))
+  return found
+}
+
 /**
  * The WebUI-facing view of the configs: the stored (sealed) `apiKey` is
  * replaced by `hasApiKey`, and named `secrets` by `storedSecrets` (their
@@ -458,7 +484,7 @@ export function redactProviderConfigsForUi(
     const names = Object.keys(secrets ?? {})
     out[id] = {
       ...rest,
-      ...(apiKey ? { hasApiKey: true } : {}),
+      ...(apiKey ? { hasApiKey: true, connectionId: connectionIdOf(id, config) } : {}),
       ...(names.length > 0 ? { storedSecrets: names } : {}),
     }
   }
@@ -490,22 +516,17 @@ async function handleList(
  * save's must not reach it after that save's own publish.
  */
 export async function republishStoredProviderConfigs(ctx: ProvidersAdapterContext): Promise<void> {
-  const publish = ctx.publishToBroker
-  if (!publish) return
+  if (!ctx.publishToBroker) return
   await runInUserSettingsTurn(ctx.homeDir, async () => {
     const providers = (await readUserLayer(ctx.homeDir, ctx.fs)).settings.providers
     const configs = providers?.configs ?? {}
-    if (Object.keys(configs).length === 0) return
-    await publish({
-      configs,
-      ...(providers?.activeProviderId ? { activeProviderId: providers.activeProviderId } : {}),
-    })
+    if (Object.keys(configs).length === 0 && unclearedInHost.size === 0) return
+    await publishConfigs(ctx, configs, providers?.activeProviderId)
   })
 }
 
-async function handleUpsert(
-  payload: ProvidersBridgeActionMap['upsert']['payload'],
-  ctx: ProvidersAdapterContext,
+/** What a write of one entry may say beside the config. */
+export type EntryWriteOptions = {
   /**
    * Build the incoming config from the STORED one, inside the settings
    * lock, instead of taking `payload.config`: a caller that edits one field
@@ -514,63 +535,222 @@ async function handleUpsert(
    * stamp, a reconciliation) is overwritten. The result carries no new
    * secret, so it skips sealing.
    */
-  derive?: (stored: NexusProviderConfig) => NexusProviderConfig,
+  derive?: (stored: NexusProviderConfig) => NexusProviderConfig
   /** `false`: the write never makes the provider the active one. */
-  promote = true,
+  promote?: boolean
   /** Security: the sign-in service's word on the entry's `webProfile` (`null`
    *  drops it). No other write moves it, whatever its config says. */
-  through?: ProviderWebProfileRef | null,
+  through?: ProviderWebProfileRef | null
+  /** `payload.config` as `sealEntry` answered it. */
+  sealed?: SealedEntry
+  /** Asked with the entry as stored at the write; `false` leaves it alone. */
+  onlyIf?: (stored: NexusProviderConfig | undefined) => boolean
+  /** Options of its plugin (checked by the caller), stored in the same write. */
+  modOptions?: ModOptionsWrite
+  /** The options as they were when `modOptions` was asked for: one changed since stays. */
+  modOptionsBefore?: StoredOptions
+}
+
+type ModOptionsWrite = ProvidersBridgeActionMap['setModOptions']['payload']
+
+/** A config whose key and named secrets are sealed, with the key's fingerprint. */
+export type SealedEntry = { config: NexusProviderConfig; fingerprint?: string }
+
+/**
+ * Seals the key and named secrets of an incoming config. Security: the
+ * fingerprint is written here, never taken from a caller; the fields of the
+ * worker's own UI view are dropped.
+ */
+export async function sealEntry(
+  id: string,
+  config: NexusProviderConfig,
+  ctx: ProvidersAdapterContext,
+): Promise<SealedEntry> {
+  const { hasApiKey: _flag, connectionId: _id, storedSecrets: _names, secretFingerprint: _sent, ...incoming } = config
+  let fingerprint: string | undefined
+  if (ctx.fingerprintKey && incoming.apiKey && !isSealedSecret(incoming.apiKey)) {
+    let definitionId = lentBuiltInDefinitionOf(id) ?? id
+    if (isModProviderId(id)) {
+      // An instance's definition is written once, so what is stored decides.
+      const before = (await readUserLayer(ctx.homeDir, ctx.fs)).settings.providers?.configs?.[id]
+      definitionId = (before ? before.definition : incoming.definition) ?? id
+    }
+    fingerprint = await ctx.fingerprintKey(definitionId, incoming.apiKey)
+  }
+  const { configs } = await sealProviderApiKeys({ [id]: incoming }, ctx.encryptSecret)
+  return { config: configs[id]!, ...(fingerprint !== undefined ? { fingerprint } : {}) }
+}
+
+/**
+ * The whole entry a changed-fields config makes of the stored one: a field given as
+ * undefined goes. Security: the check of one key or address says nothing about another,
+ * so a new one drops the stamp unless the change brings its own.
+ */
+function overStored(stored: NexusProviderConfig | undefined, change: NexusProviderConfig): NexusProviderConfig {
+  const { apiKey: _key, secrets: _secrets, ...rest } = stored ?? {}
+  const next: NexusProviderConfig = { ...rest, ...change }
+  const isMoved = 'baseUrl' in change && (change.baseUrl ?? '').trim() !== (stored?.baseUrl ?? '').trim()
+  if ((change.apiKey !== undefined || isMoved) && !change.lastVerification) delete next.lastVerification
+  // Security: so does the marker, which speaks for one address.
+  if (isMoved && !change.trust) delete next.trust
+  for (const [field, value] of Object.entries(next)) {
+    if (value === undefined) delete (next as Record<string, unknown>)[field]
+  }
+  return next
+}
+
+/**
+ * The entry a write leaves: the incoming config with the stored secrets it
+ * does not name, and the fields only their own writers move.
+ */
+function mergedEntry(
+  id: string,
+  incoming: NexusProviderConfig,
+  before: NexusProviderConfig | undefined,
+  { fingerprint, isDerived, through }: { fingerprint?: string; isDerived?: boolean; through?: ProviderWebProfileRef | null },
+): NexusProviderConfig {
+  // An id shaped as an instance of a built-in a router may borrow (F-27 RP-24).
+  const lentBuiltIn = lentBuiltInDefinitionOf(id)
+  // The WebUI never holds the key, so its form cannot echo it back:
+  // absent `apiKey` = keep the stored one, `""` = clear it (the explicit
+  // "remove saved key" affordance), non-empty = replace (already sealed).
+  const merged: NexusProviderConfig = { ...incoming }
+  delete merged.secretFingerprint
+  if (incoming.apiKey === undefined) {
+    if (before?.apiKey) merged.apiKey = before.apiKey
+    if (before?.apiKey && before.secretFingerprint) merged.secretFingerprint = before.secretFingerprint
+  } else if (incoming.apiKey === '') {
+    delete merged.apiKey
+  } else if (fingerprint !== undefined) {
+    merged.secretFingerprint = fingerprint
+  }
+  // Named secrets, name by name, the same three-way rule; an absent map
+  // (every form that only edits other fields) keeps them all.
+  const secrets: Record<string, string> = { ...before?.secrets }
+  for (const [name, value] of Object.entries(incoming.secrets ?? {})) {
+    if (value === '') delete secrets[name]
+    else secrets[name] = value
+  }
+  if (Object.keys(secrets).length > 0) merged.secrets = secrets
+  else delete merged.secrets
+  if (!isDerived && (isModProviderId(id) || lentBuiltIn !== undefined)) {
+    // Security: which definition an instance belongs to decides whose
+    // module and domains serve it. It is written with the entry's first
+    // write and no later write moves it.
+    if (before !== undefined) {
+      for (const field of ['definition', 'createdAt', 'managedBy'] as const) {
+        if (before[field] !== undefined) Object.assign(merged, { [field]: before[field] })
+        else delete merged[field]
+      }
+      if (merged.name === undefined && before.name !== undefined) merged.name = before.name
+    }
+    // Security: a lent built-in instance belongs to no plugin and sends
+    // only to its definition's base URL.
+    const baseUrl = lentBuiltIn !== undefined ? lentBuiltInBaseUrl(lentBuiltIn) : before?.baseUrl
+    if (baseUrl) merged.baseUrl = baseUrl
+    else delete merged.baseUrl
+    if (lentBuiltIn !== undefined) {
+      delete merged.source
+      delete merged.modOwner
+    }
+  }
+  // Security: only a provider mod's entry, or a lent built-in instance of
+  // its own definition, is an instance of a definition.
+  if (lentBuiltIn !== undefined ? merged.definition !== lentBuiltIn : !isModProviderId(id)) delete merged.definition
+  // Security: only an instance of a definition is lent to a router.
+  if (merged.definition === undefined) delete merged.managedBy
+  const throughNow = through === undefined ? before?.webProfile : (through ?? undefined)
+  if (throughNow && isModProviderId(id)) merged.webProfile = throughNow
+  else delete merged.webProfile
+  return merged
+}
+
+/** The entry a changed-fields write would leave over `stored`; nothing is written. */
+export function entryWith(id: string, change: SealedEntry, stored: NexusProviderConfig | undefined): NexusProviderConfig {
+  return mergedEntry(id, overStored(stored, change.config), stored, { fingerprint: change.fingerprint })
+}
+
+/** What the host may still hold of a provider although settings no longer do, by provider id. */
+const unclearedInHost = new Map<string, NexusProviderConfig>()
+
+/**
+ * Publishes the configs. Security: the host keeps a field that a publish leaves
+ * out, so a key or address that went is named with `''`, in every publish until
+ * one arrived; a key would else be sent to the address of another.
+ */
+async function publishConfigs(
+  ctx: ProvidersAdapterContext,
+  configs: Record<string, NexusProviderConfig>,
+  activeProviderId: string | undefined,
+  changed?: { id: string; before: NexusProviderConfig | undefined },
+): Promise<void> {
+  if (!ctx.publishToBroker) return
+  if (changed) {
+    const { id, before } = changed
+    const after = configs[id]
+    const gone: NexusProviderConfig = {
+      ...unclearedInHost.get(id),
+      ...(before?.apiKey ? { apiKey: '' } : {}),
+      // An empty address counts as set up at the host: a removed provider without a key is left out.
+      ...(before?.baseUrl && (after || before.apiKey) ? { baseUrl: '' } : {}),
+    }
+    if (after?.apiKey) delete gone.apiKey
+    if (after?.baseUrl) delete gone.baseUrl
+    if (Object.keys(gone).length > 0) unclearedInHost.set(id, gone)
+    else unclearedInHost.delete(id)
+  }
+  const cleared = [...unclearedInHost]
+  const named = { ...configs }
+  for (const [id, gone] of cleared) named[id] = { ...configs[id], ...gone }
+  if (changed && !configs[changed.id] && declaredSecretNames(getProviderDefinition(changed.id)).length > 0) {
+    // The publish's secret mirror (config/providerSecrets.ts) turns the empty
+    // map into `''` for each name the provider declares.
+    named[changed.id] = { ...named[changed.id], secrets: {} }
+  }
+  const isDelivered = await ctx.publishToBroker({ configs: named, activeProviderId })
+  if (isDelivered === false) return
+  for (const [id, gone] of cleared) if (unclearedInHost.get(id) === gone) unclearedInHost.delete(id)
+}
+
+export async function handleUpsert(
+  payload: ProvidersBridgeActionMap['upsert']['payload'],
+  ctx: ProvidersAdapterContext,
+  options: EntryWriteOptions = {},
 ): Promise<ProvidersBridgeActionMap['upsert']['result']> {
+  const { derive, promote = true, through } = options
   const idError = validateId(payload.id)
   if (idError) throw new Error(idError)
   const configError = validateConfig(payload.config)
   if (configError) throw new Error(configError)
-  // `hasApiKey` is the worker's own UI-view field; a form echoing it back
-  // must not write it. Seal the incoming key BEFORE anything is persisted
-  // or fanned out: the file and the broker publish carry the sealed form,
-  // the WebUI-facing result and broadcast carry `hasApiKey` only.
-  // Security: the key's fingerprint is this handler's to write, never a caller's.
-  const { hasApiKey: _ignored, storedSecrets: _names, secretFingerprint: _sent, ...rawIncoming } =
-    payload.config as NexusProviderConfig
-  // An id shaped as an instance of a built-in a router may borrow (F-27 RP-24).
+  // Sealed BEFORE anything is persisted or fanned out: the file and the broker
+  // publish carry the sealed form, the WebUI-facing result and broadcast
+  // carry `hasApiKey` only.
+  const incomingEntry: SealedEntry = derive
+    ? { config: {} }
+    : (options.sealed ?? (await sealEntry(payload.id, payload.config, ctx)))
   const lentBuiltIn = lentBuiltInDefinitionOf(payload.id)
-  let fingerprint: string | undefined
-  if (!derive && ctx.fingerprintKey && rawIncoming.apiKey && !isSealedSecret(rawIncoming.apiKey)) {
-    let definitionId = lentBuiltIn ?? payload.id
-    if (isModProviderId(payload.id)) {
-      // An instance's definition is written once, so what is stored decides.
-      const before = (await readUserLayer(ctx.homeDir, ctx.fs)).settings.providers?.configs?.[payload.id]
-      definitionId = (before ? before.definition : rawIncoming.definition) ?? payload.id
-    }
-    fingerprint = await ctx.fingerprintKey(definitionId, rawIncoming.apiKey)
-  }
-  const { configs: sealedIncoming } = derive
-    ? { configs: {} as Record<string, NexusProviderConfig> }
-    : await sealProviderApiKeys({ [payload.id]: rawIncoming }, ctx.encryptSecret)
-  let keyBefore: string | undefined
-  let secretsBefore: Readonly<Record<string, string>> = {}
-  let ownerBefore: string | undefined
-  let baseUrlBefore: string | undefined
-  let throughBefore: ProviderWebProfileRef | undefined
+  let before: NexusProviderConfig | undefined
+  let isSkipped = false
   // A lent built-in instance is a router's from its first write, before its definition is registered.
   const managed = lentBuiltIn !== undefined || getProviderDefinition(payload.id)?.catalogMod?.managedBy !== undefined
   const updated = await updateProvidersSettings(ctx.homeDir, ctx.fs, prev => {
-    keyBefore = prev?.configs?.[payload.id]?.apiKey
-    secretsBefore = prev?.configs?.[payload.id]?.secrets ?? {}
-    ownerBefore = prev?.configs?.[payload.id]?.modOwner
-    baseUrlBefore = prev?.configs?.[payload.id]?.baseUrl
-    throughBefore = prev?.configs?.[payload.id]?.webProfile
+    before = prev?.configs?.[payload.id]
+    const { onlyAt, over } = payload
+    isSkipped = options.onlyIf?.(before) === false
+      || (onlyAt !== undefined && onlyAt !== (before?.baseUrl ?? ''))
+      || (over !== undefined && over !== (connectionIdOf(payload.id, before) ?? ''))
+    if (isSkipped) return prev
     // Security: a provider mod's base URL has one writer, which holds it to
     // the manifest's boundary; this write never changes it.
     if (!derive && isModProviderId(payload.id)) {
-      const asked = sealedIncoming[payload.id]?.baseUrl
-      if (asked !== undefined && asked !== '' && asked !== baseUrlBefore) {
+      const asked = incomingEntry.config.baseUrl
+      if (asked !== undefined && asked !== '' && asked !== before?.baseUrl) {
         throw new Error('the base URL of a provider mod is set with `providers.setModBaseUrl`')
       }
     }
     const incoming = derive
-      ? derive(prev?.configs?.[payload.id] ?? {})
-      : sealedIncoming[payload.id]!
+      ? derive(before ?? {})
+      : payload.patch ? overStored(before, incomingEntry.config) : incomingEntry.config
     const next: ProvidersSection = {
       // Auto-promote the first configured provider to active — the same rule as the
       // C++ `HandleUpdateProviderConfig` ("first configured provider
@@ -585,65 +765,24 @@ async function handleUpsert(
       ...(prev?.order ? { order: prev.order } : {}),
       ...(prev?.retiredInstances ? { retiredInstances: prev.retiredInstances } : {}),
     }
-    // The WebUI never holds the key, so its form cannot echo it back:
-    // absent `apiKey` = keep the stored one, `""` = clear it (the explicit
-    // "remove saved key" affordance), non-empty = replace (already sealed).
-    const stored = prev?.configs?.[payload.id]?.apiKey
-    const merged: NexusProviderConfig = { ...incoming }
-    const fingerprintBefore = prev?.configs?.[payload.id]?.secretFingerprint
-    if (incoming.apiKey === undefined) {
-      if (stored) merged.apiKey = stored
-      if (stored && fingerprintBefore) merged.secretFingerprint = fingerprintBefore
-    } else if (incoming.apiKey === '') {
-      delete merged.apiKey
-    } else if (fingerprint !== undefined) {
-      merged.secretFingerprint = fingerprint
-    }
-    // Named secrets, name by name, the same three-way rule; an absent map
-    // (every form that only edits other fields) keeps them all.
-    const storedSecrets = prev?.configs?.[payload.id]?.secrets
-    const secrets: Record<string, string> = { ...storedSecrets }
-    for (const [name, value] of Object.entries(incoming.secrets ?? {})) {
-      if (value === '') delete secrets[name]
-      else secrets[name] = value
-    }
-    if (Object.keys(secrets).length > 0) merged.secrets = secrets
-    else delete merged.secrets
-    if (!derive && (isModProviderId(payload.id) || lentBuiltIn !== undefined)) {
-      // Security: which definition an instance belongs to decides whose
-      // module and domains serve it. It is written with the entry's first
-      // write and no later write moves it.
-      const before = prev?.configs?.[payload.id]
-      if (before !== undefined) {
-        for (const field of ['definition', 'createdAt', 'managedBy'] as const) {
-          if (before[field] !== undefined) Object.assign(merged, { [field]: before[field] })
-          else delete merged[field]
-        }
-        if (merged.name === undefined && before.name !== undefined) merged.name = before.name
-      }
-      // Security: a lent built-in instance belongs to no plugin and sends
-      // only to its definition's base URL.
-      const baseUrl = lentBuiltIn !== undefined ? lentBuiltInBaseUrl(lentBuiltIn) : baseUrlBefore
-      if (baseUrl) merged.baseUrl = baseUrl
-      else delete merged.baseUrl
-      if (lentBuiltIn !== undefined) {
-        delete merged.source
-        delete merged.modOwner
-      }
-    }
-    // Security: only a provider mod's entry, or a lent built-in instance of
-    // its own definition, is an instance of a definition.
-    if (lentBuiltIn !== undefined ? merged.definition !== lentBuiltIn : !isModProviderId(payload.id)) delete merged.definition
-    // Security: only an instance of a definition is lent to a router.
-    if (merged.definition === undefined) delete merged.managedBy
-    const throughNow = through === undefined ? throughBefore : (through ?? undefined)
-    if (throughNow && isModProviderId(payload.id)) merged.webProfile = throughNow
-    else delete merged.webProfile
-    next.configs[payload.id] = merged
+    next.configs[payload.id] = mergedEntry(payload.id, incoming, before, {
+      fingerprint: incomingEntry.fingerprint,
+      isDerived: derive !== undefined,
+      through,
+    })
     return next
-  })
+  }, options.modOptions && (settings => {
+    if (isSkipped) return settings
+    const { plugin } = options.modOptions!
+    const { next, keep } = optionsOver(settings.pluginConfigs?.[plugin]?.options, options.modOptions!, options.modOptionsBefore)
+    const { pluginConfigs: stored, ...rest } = settings
+    const pluginConfigs = withPluginOptions(stored, plugin, next, keep)
+    return { ...rest, ...(pluginConfigs ? { pluginConfigs } : {}) }
+  }))
   const configs = updated.providers?.configs ?? {}
   const activeProviderId = updated.providers?.activeProviderId
+  if (isSkipped) return { ok: true, configs: redactProviderConfigsForUi(configs), activeProviderId, skipped: true }
+  const throughBefore = before?.webProfile
   const throughAfter = configs[payload.id]?.webProfile
   // Queued before anything is awaited: a sign-in landing next records after it.
   const released =
@@ -657,7 +796,7 @@ async function handleUpsert(
   // WebUI is told to refresh; broadcasting first lets the shell's
   // `providers.changed` → refreshModelCatalog race ahead of the broker update.
   ctx.onConfigsChanged?.(configs)
-  await ctx.publishToBroker?.({ configs, activeProviderId })
+  await publishConfigs(ctx, configs, activeProviderId, { id: payload.id, before })
   const uiConfigs = redactProviderConfigsForUi(configs)
   ctx.broadcastChanged?.({
     configs: uiConfigs,
@@ -665,31 +804,38 @@ async function handleUpsert(
     order: updated.providers?.order ?? [],
   })
   const after = configs[payload.id]
+  const secretsBefore = before?.secrets ?? {}
   const secretsAfter = after?.secrets ?? {}
   const secretsChanged = [...new Set([...Object.keys(secretsBefore), ...Object.keys(secretsAfter)])]
     .some(name => secretsBefore[name] !== secretsAfter[name])
-  const ownershipChanged = ownerBefore !== after?.modOwner
-    && (!!keyBefore || !!after?.apiKey || Object.keys(secretsBefore).length > 0 || Object.keys(secretsAfter).length > 0)
-  const baseUrlChanged = (baseUrlBefore ?? '') !== (after?.baseUrl ?? '')
-  if (isModProviderId(payload.id) && ((keyBefore ?? '') !== (after?.apiKey ?? '') || secretsChanged || ownershipChanged || baseUrlChanged)) {
+  const ownershipChanged = before?.modOwner !== after?.modOwner
+    && (!!before?.apiKey || !!after?.apiKey || Object.keys(secretsBefore).length > 0 || Object.keys(secretsAfter).length > 0)
+  const baseUrlChanged = (before?.baseUrl ?? '') !== (after?.baseUrl ?? '')
+  const isModEntryChanged = isModProviderId(payload.id)
+    && ((before?.apiKey ?? '') !== (after?.apiKey ?? '') || secretsChanged || ownershipChanged || baseUrlChanged)
+  if (options.modOptions || isModEntryChanged) {
     ctx.reloadPluginsOnAllSessions?.()
   }
   await released
   return { ok: true, configs: uiConfigs, activeProviderId }
 }
 
-async function handleRemove(
+export async function handleRemove(
   payload: ProvidersBridgeActionMap['remove']['payload'],
   ctx: ProvidersAdapterContext,
+  /** Asked inside the write; no removal when it says no. */
+  onlyIf?: (stored: NexusProviderConfig | undefined) => boolean,
 ): Promise<ProvidersBridgeActionMap['remove']['result']> {
   const idError = validateId(payload.id)
   if (idError) throw new Error(idError)
+  if (!onlyIf) endChecks(payload.id)
   // No-op short-circuit — same pattern as mcpSettings, so an
   // idempotent remove doesn't spam re-renders to every open tab.
   const { settings: current } = await readUserLayer(ctx.homeDir, ctx.fs)
   const currentConfigs = current.providers?.configs
   let hadCredentials = false
-  let throughBefore: ProviderWebProfileRef | undefined
+  let isSkipped = false
+  let before: NexusProviderConfig | undefined
   const wasActive = current.providers?.activeProviderId === payload.id
   if (
     (!currentConfigs || !(payload.id in currentConfigs))
@@ -702,10 +848,12 @@ async function handleRemove(
     }
   }
   const updated = await updateProvidersSettings(ctx.homeDir, ctx.fs, prev => {
+    isSkipped = onlyIf?.(prev?.configs?.[payload.id]) === false
+    if (isSkipped) return prev
     const nextConfigs = { ...(prev?.configs ?? {}) }
     const removed = nextConfigs[payload.id]
     hadCredentials = !!removed?.apiKey || Object.keys(removed?.secrets ?? {}).length > 0
-    throughBefore = removed?.webProfile
+    before = removed
     delete nextConfigs[payload.id]
     // Clear activeProviderId if it was pointing at the removed id so
     // the UI doesn't surface a dangling selection.
@@ -742,23 +890,15 @@ async function handleRemove(
   })
   const configs = updated.providers?.configs ?? {}
   const activeProviderId = updated.providers?.activeProviderId
-  const released = throughBefore ? releaseWebProfileAccount(ctx, throughBefore, configs) : undefined
+  if (isSkipped) return { ok: true, configs: redactProviderConfigsForUi(configs), activeProviderId }
+  const released = before?.webProfile ? releaseWebProfileAccount(ctx, before.webProfile, configs) : undefined
   // A removed override must revert the provider to official classification.
   publishProviderBaseUrlsFromConfigs(withLentBuiltInBaseUrls(configs))
   // Push to the broker FIRST (awaited) so it has the new config before the
   // WebUI is told to refresh; broadcasting first lets the shell's
   // `providers.changed` → refreshModelCatalog race ahead of the broker update.
   ctx.onConfigsChanged?.(configs)
-  // The broker merges a publish per provider and keeps one the publish leaves
-  // out, so a removed provider's named secrets (an OpenRouter management key)
-  // would outlive the removal. Name it with no secrets: the publish's secret
-  // mirror (config/providerSecrets.ts) turns that into `''` for each one it
-  // declares, which removes them.
-  const publishConfigs: Record<string, NexusProviderConfig> =
-    declaredSecretNames(getProviderDefinition(payload.id)).length > 0
-      ? { ...configs, [payload.id]: { secrets: {} } }
-      : configs
-  await ctx.publishToBroker?.({ configs: publishConfigs, activeProviderId })
+  await publishConfigs(ctx, configs, activeProviderId, { id: payload.id, before })
   const uiConfigs = redactProviderConfigsForUi(configs)
   ctx.broadcastChanged?.({
     configs: uiConfigs,
@@ -799,7 +939,7 @@ async function handleSetActive(
   // Publish to the broker FIRST (awaited), THEN notify the WebUI — see the
   // upsert handler + publishToBroker doc for the refresh-race rationale.
   ctx.onConfigsChanged?.(effectiveConfigs)
-  await ctx.publishToBroker?.({ configs: effectiveConfigs, activeProviderId })
+  await publishConfigs(ctx, effectiveConfigs, activeProviderId)
   const uiConfigs = redactProviderConfigsForUi(effectiveConfigs)
   ctx.broadcastChanged?.({
     configs: uiConfigs,
@@ -906,7 +1046,7 @@ export async function handleSetModelEntries(
   const parse = versionParser(payload.id)
   const requested = payload.defaultModel && ids.includes(payload.defaultModel) ? payload.defaultModel : undefined
   // Built from the config as stored at write time (see `derive`).
-  return handleUpsert({ id: payload.id, config: {} }, ctx, stored => {
+  return handleUpsert({ id: payload.id, config: {} }, ctx, { derive: stored => {
     const { apiKey: _key, hasApiKey: _flag, enabledModels: _legacy, ...rest } = stored
     const next: NexusProviderConfig = { ...modMarker(payload.id), ...rest, modelEntries: entries }
     const current = stored.defaultModel ?? stored.model
@@ -925,7 +1065,7 @@ export async function handleSetModelEntries(
       delete next.model
     }
     return next
-  })
+  } })
 }
 
 /** A provider mod's config carries its marker even when the first write to it
@@ -953,11 +1093,11 @@ export async function handleSetUserModels(
   if (!allowed) throw new Error(`${payload.id} does not accept models added by hand`)
   if (!Array.isArray(payload.models)) throw new Error('`models` must be an array')
   const models = sanitizeUserModels(payload.models, allowed.formats)
-  return handleUpsert({ id: payload.id, config: {} }, ctx, stored => {
+  return handleUpsert({ id: payload.id, config: {} }, ctx, { derive: stored => {
     const { apiKey: _key, hasApiKey: _flag, userModels: _old, ...rest } = stored
     const base = { ...modMarker(payload.id), ...rest }
     return models.length > 0 ? { ...base, userModels: models } : base
-  })
+  } })
 }
 
 /** `providers.dismissRemoved` — the user read the "models removed" notice. */
@@ -1079,10 +1219,7 @@ export async function handleModOptions(
  * plugin. The plugin's other options stay as they are; `setPluginOptions`
  * (the one writer of `pluginConfigs`) keeps the `keep` names' stored values.
  */
-export async function handleSetModOptions(
-  payload: ProvidersBridgeActionMap['setModOptions']['payload'],
-  ctx: ProvidersAdapterContext,
-): Promise<ProvidersBridgeActionMap['setModOptions']['result']> {
+export function checkModOptions(payload: ProvidersBridgeActionMap['setModOptions']['payload']): void {
   const pluginError = validatePluginId(payload?.plugin)
   if (pluginError) throw new Error(pluginError)
   if (!Array.isArray(payload.owned) || !payload.owned.every(n => typeof n === 'string' && n.length > 0)) {
@@ -1098,12 +1235,35 @@ export async function handleSetModOptions(
       throw new Error(`\`${name}\` is not an option this plugin's providers declare`)
     }
   }
-  const owned = new Set(payload.owned)
-  const keep = (payload.keep ?? []).filter(name => owned.has(name))
-  const current = (await getPluginConfigsMap({ homeDir: ctx.homeDir }, ctx.fs))[payload.plugin]?.options ?? {}
+}
+
+type StoredOptions = Readonly<Record<string, string | number | boolean | readonly string[]>>
+
+/**
+ * The plugin's options with the owned ones replaced, and the owned names whose stored
+ * value stays. With `before`, an option that is not as it was then is not owned.
+ */
+function optionsOver(
+  current: StoredOptions | undefined,
+  payload: ModOptionsWrite,
+  before?: StoredOptions,
+): { next: Record<string, string | number | boolean | readonly string[]>; keep: string[] } {
+  const isAsBefore = (name: string) => !before || JSON.stringify(current?.[name]) === JSON.stringify(before[name])
+  const owned = new Set(payload.owned.filter(isAsBefore))
   const next: Record<string, string | number | boolean | readonly string[]> = {}
-  for (const [name, value] of Object.entries(current)) if (!owned.has(name)) next[name] = value
-  for (const [name, value] of Object.entries(values)) if (owned.has(name)) next[name] = value
+  for (const [name, value] of Object.entries(current ?? {})) if (!owned.has(name)) next[name] = value
+  for (const [name, value] of Object.entries(payload.values)) if (owned.has(name)) next[name] = value
+  return { next, keep: (payload.keep ?? []).filter(name => owned.has(name)) }
+}
+
+export async function handleSetModOptions(
+  payload: ProvidersBridgeActionMap['setModOptions']['payload'],
+  ctx: ProvidersAdapterContext,
+  before?: StoredOptions,
+): Promise<ProvidersBridgeActionMap['setModOptions']['result']> {
+  checkModOptions(payload)
+  const current = (await getPluginConfigsMap({ homeDir: ctx.homeDir }, ctx.fs))[payload.plugin]?.options
+  const { next, keep } = optionsOver(current, payload, before)
   await setPluginOptions({ homeDir: ctx.homeDir }, ctx.fs, payload.plugin, next, keep)
   ctx.reloadPluginsOnAllSessions?.()
   return { ok: true }
@@ -1116,7 +1276,7 @@ function runSetModBaseUrl(
   return handleSetModBaseUrl(payload, {
     homeDir: ctx.homeDir,
     fs: ctx.fs,
-    rewrite: (id, derive) => handleUpsert({ id, config: {} }, ctx, derive, false),
+    rewrite: (id, derive) => handleUpsert({ id, config: {} }, ctx, { derive, promote: false }),
     ...(ctx.freshModelIds ? { relist: ctx.freshModelIds } : {}),
   })
 }
@@ -1128,6 +1288,7 @@ export const providersHandlers = {
   setActive: handleSetActive,
   setOrder: handleSetOrder,
   verify: handleVerify,
+  connect: handleConnect,
   modelFamilies: handleModelFamilies,
   setModelEntries: handleSetModelEntries,
   setUserModels: handleSetUserModels,
@@ -1177,6 +1338,12 @@ export async function handleProvidersBridgeRequest(
       case 'verify':
         result = await handleVerify(
           request.payload as ProvidersBridgeActionMap['verify']['payload'],
+          ctx,
+        )
+        break
+      case 'connect':
+        result = await handleConnect(
+          request.payload as ProvidersBridgeActionMap['connect']['payload'],
           ctx,
         )
         break

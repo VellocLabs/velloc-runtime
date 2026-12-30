@@ -62,7 +62,7 @@ describe('a provider mod editor\'s models section without a key', () => {
 
   it('a saved key the check rejected is not read as a missing key: the listing error and Retry show', async () => {
     const request = vi.fn(async (route: { action: string }) => {
-      if (route.action === 'verify') return { ok: false, errorCode: 'auth_invalid' }
+      if (route.action === 'connect') return { ok: false, errorCode: 'auth_invalid', kept: false }
       if (route.action === 'modelFamilies') return { ok: false, error: 'HTTP 401', families: [] }
       return { ok: true, options: {}, storedSensitive: [], configs: {} }
     })

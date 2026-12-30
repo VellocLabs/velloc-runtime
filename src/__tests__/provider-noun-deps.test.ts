@@ -220,33 +220,19 @@ describe('writeProviderSecrets', () => {
     storedSecrets: ['session_token'],
   } as NexusProviderConfig
 
-  it('sends the stored entry whole minus secret material, with only the new names', async () => {
+  it('sends the new names alone, over what is stored by then', async () => {
     const write = vi.fn(async () => {})
     const writer = createSecretWriter({ storedConfigOf: () => STORED, sources: () => ({ writeProviderConfig: write }) })
     await writer('mod.acme.zen', { refresh: 'rt-1', session_token: '' })
-    expect(write).toHaveBeenCalledTimes(1)
-    const [id, config] = write.mock.calls[0] as unknown as [string, NexusProviderConfig]
-    expect(id).toBe('mod.acme.zen')
-    expect(config).toEqual({
-      source: 'mod',
-      modVersion: '1.4.0',
-      account: 'ann@example.test',
-      credentialMode: 'anonymous',
-      baseUrl: 'https://self.example/v1',
-      enabledModels: ['a', 'b'],
-      modelEntries: [{ family: 'zen', version: 'latest' }],
-      lastVerification: { providerId: 'mod.acme.zen', verifiedAtMs: 5 },
-      secrets: { refresh: 'rt-1', session_token: '' },
-    })
-    expect(JSON.stringify(config)).not.toContain('SEALED')
-    // the stored object was not mutated
-    expect(STORED.apiKey).toBe('SEALED-KEY')
+    expect(write.mock.calls).toEqual([
+      ['mod.acme.zen', { secrets: { refresh: 'rt-1', session_token: '' } }, expect.objectContaining({ patch: true })],
+    ])
   })
 
   it('writes just the secrets for a provider with no stored entry', async () => {
     const write = vi.fn(async () => {})
     await createSecretWriter({ storedConfigOf: () => undefined, sources: () => ({ writeProviderConfig: write }) })('p', { a: 'b' })
-    expect(write).toHaveBeenCalledWith('p', { secrets: { a: 'b' } })
+    expect(write).toHaveBeenCalledWith('p', { secrets: { a: 'b' } }, expect.objectContaining({ patch: true }))
   })
 
   it('is refused as unsupported when the settings store is not connected', async () => {
@@ -272,11 +258,7 @@ describe('writeProviderSecrets', () => {
     expect(write).not.toHaveBeenCalled()
     await nouns.table.setSecrets!(call('setSecrets', [{ refresh: 'rt-2' }]))
     expect(write).toHaveBeenCalledTimes(1)
-    expect((write.mock.calls[0] as unknown as [string, NexusProviderConfig])[1]).toMatchObject({
-      source: 'mod',
-      account: 'ann@example.test',
-      secrets: { refresh: 'rt-2' },
-    })
+    expect((write.mock.calls[0] as unknown as [string, NexusProviderConfig])[1]).toEqual({ secrets: { refresh: 'rt-2' } })
   })
 })
 

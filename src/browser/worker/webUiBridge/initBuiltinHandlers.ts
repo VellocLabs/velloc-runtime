@@ -16,6 +16,7 @@ import { handleSkillsBridgeRequest } from '../../bridge/adapter/skillsBridgeAdap
 import {
   handleProvidersBridgeRequest,
   republishStoredProviderConfigs,
+  sealProviderApiKeys,
   makeBridgeSecretSealer,
   providersHandlers,
   type ProvidersAdapterContext,
@@ -52,9 +53,8 @@ import {
   fetchFreshModelIds,
   staleEntryIds,
   setRuntimeProviderConfigs,
+  listAfterCheck,
   verifyRuntimeProvider,
-  withDeclaredProviderHosts,
-  withRuntimeProviderBaseUrls,
   type RuntimeProvidersHost,
 } from '../../../models/drivers/runtimeProviders'
 import { NEXUS_DIR_NAME } from '../../../settings/settingSources'
@@ -62,7 +62,7 @@ import { clearProviderState, type ProviderHealthStore } from '../../../models/dr
 
 export const PROVIDER_HEALTH_FILE_NAME = 'provider-health.json'
 import { providerModelFamilies } from '../../../models/drivers/modelFamilies'
-import { withConcreteDefaultModels } from '../../../models/drivers/modelEntryCatalog'
+import { hostProviderConfigs } from '../../../models/drivers/hostProviderConfigs'
 import { getActiveSessionManager } from '../SharedWorkerSessionManager'
 import { discoverInstructionFiles } from '../../../memory/instructionFiles'
 import type { BrowserBridgeTransport } from '../../bridge/protocol/core'
@@ -70,9 +70,8 @@ import { createBridgeRoute } from '../../bridge/protocol/core'
 import { isWireError, wireError, type WireError } from '../../runtimeProtocol'
 import { resolveHomeDirViaBridgeShared } from '../../../utils/resolveHomeDirViaBridge'
 import { warnWhenLong } from '../../../utils/warnWhenLong'
-import { withProviderUserAgents } from '../../../config/providerUserAgent'
+import { checkCandidate, type CandidateHost } from './candidateCheck'
 import { sharedProviderRemoved } from '../../modelShare/sharedProvidersGate'
-import { withProviderSecretMirror } from '../../../config/providerSecrets'
 import { refreshBrokerProviderBaseUrls } from '../brokerProviderView'
 import {
   registerWebUiBridgeHandler,
@@ -669,6 +668,7 @@ function providersAdapterContext(
           // broker already reconfigured. Bound the wait (race a timer) so a
           // slow/hung host can't stall the save; the request resolves in a
           // few ms normally.
+          let isTaken = false
           await Promise.race([
             ctx.directBridge!
               .request({
@@ -676,15 +676,10 @@ function providersAdapterContext(
                 route: createBridgeRoute('model', 'publishProviderConfigs'),
                 payload: {
                   ...payload,
-                  configs: withConcreteDefaultModels(
-                    withDeclaredProviderHosts(
-                      withRuntimeProviderBaseUrls(
-                        withProviderSecretMirror(withProviderUserAgents(payload.configs)),
-                      ),
-                    ),
-                  ),
+                  configs: hostProviderConfigs(payload.configs),
                 },
               })
+              .then(response => { isTaken = response.ok })
               .catch(() => {})
               // The broker now holds the merged config; re-read its base
               // URLs so a PDF mention resolves against the endpoint the
@@ -699,6 +694,7 @@ function providersAdapterContext(
               setTimeout(resolve, PUBLISH_TO_BROKER_TIMEOUT_MS),
             ),
           ])
+          return isTaken
         }
       : undefined,
     // Runtime-only providers (OpenRouter, the Vercel AI Gateway) are probed
@@ -707,6 +703,19 @@ function providersAdapterContext(
     verifyRuntimeProvider: ctx.directBridge
       ? id => verifyRuntimeProvider(ctx.directBridge!, id)
       : undefined,
+    checkCandidate: ctx.directBridge ? asked => checkCandidate(candidateHost(ctx, settingsRoot), asked) : undefined,
+    hostHoldsKey: ctx.directBridge
+      ? async id => {
+          const answer = await ctx.directBridge!.request({
+            id: `list-providers-${crypto.randomUUID()}`,
+            route: createBridgeRoute('providerAuth', 'list'),
+            payload: {},
+          }).catch(() => undefined)
+          // Not told is not "none": a key that works may be there.
+          return !answer?.ok || !!answer.result.providers?.some(row => row.id === id && row.hasStoredApiKey)
+        }
+      : undefined,
+    listAfterCheck: ctx.directBridge ? id => listAfterCheck(ctx.directBridge!, id) : undefined,
     // Any provider's model families, for the settings page's "Add models".
     modelFamilies: ctx.directBridge
       ? (id, force) => providerModelFamilies(ctx.directBridge!, id, { force })
@@ -737,6 +746,21 @@ function providersAdapterContext(
   }
 }
 
+/** What a check of a connection that is not stored needs of the realm. */
+export function candidateHost(ctx: Pick<WebUiBridgeContext, 'fs' | 'directBridge'>, settingsRoot: string): CandidateHost {
+  const transport = ctx.directBridge!
+  return {
+    transport,
+    fs: ctx.fs,
+    homeDir: settingsRoot,
+    sealSecrets: async record => {
+      const seal = makeBridgeSecretSealer(req => transport.request(req), () => `seal-secret-${crypto.randomUUID()}`)
+      const { configs } = await sealProviderApiKeys({ check: { secrets: { ...record } } }, seal)
+      return configs.check!.secrets!
+    },
+  }
+}
+
 /** `resolveSettingsRoot` for callers that format errors as `Error`s: its refusal keeps its text. */
 async function settingsRootForProviders(ctx: WebUiBridgeContext): Promise<string> {
   try {
@@ -761,11 +785,13 @@ export function createRuntimeProvidersHost(ctx: WebUiBridgeContext): RuntimeProv
     async writeProviderConfig(providerId, config, options) {
       const settingsRoot = await settingsRootForProviders(ctx)
       await providersHandlers.upsert(
-        { id: providerId, config },
+        {
+          id: providerId,
+          config,
+          ...(options?.patch ? { patch: true } : {}),
+        },
         providersAdapterContext(ctx, settingsRoot),
-        undefined,
-        options?.promote ?? true,
-        options?.webProfile,
+        { promote: options?.promote, through: options?.webProfile, onlyIf: options?.onlyIf },
       )
     },
     async removeProviderConfig(providerId) {

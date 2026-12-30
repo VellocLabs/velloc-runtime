@@ -39,9 +39,16 @@ export type ProvidersBridgeActionMap = {
     payload: {
       id: string
       config: NexusProviderConfig
+      /** `config` holds only what changes, laid over the entry as stored at the write. */
+      patch?: boolean
+      /** The write is skipped unless this is the stored base URL then (`''`: none). */
+      onlyAt?: string
+      /** Written only while the stored key at its address is this `connectionId`; `''`: while none is stored. */
+      over?: string
     }
     result: {
       ok: true
+      skipped?: true
       /** Effective `configs` + `activeProviderId` after the upsert —
        *  saves the UI one round-trip. */
       configs: Record<string, NexusProviderConfig>
@@ -75,6 +82,36 @@ export type ProvidersBridgeActionMap = {
           message: string
           httpStatus?: number
         }
+  }
+  /**
+   * Check a connection of a provider verified in the runtime, and store it whole
+   * once the check passed. Absent fields are the stored ones. A stored
+   * connection stays when the check fails; `kept` says that a first one was
+   * stored unverified.
+   */
+  connect: {
+    payload: {
+      id: string
+      apiKey?: string
+      /** Without `apiKey`: the `connectionId` of the stored key to check with, as the asker saw it. Another one stored since is not sent anywhere. */
+      over?: string
+      /** `''`: the default address. Not for a provider mod. */
+      baseUrl?: string
+      trust?: 'trusted' | 'untrusted'
+      /** Named secrets entered with the key; `''` removes one. */
+      secrets?: Record<string, string>
+      /** Plugin options entered with the key. */
+      options?: {
+        plugin: string
+        owned: string[]
+        values: Record<string, string | number | boolean | string[]>
+        keep?: string[]
+      }
+    }
+    result:
+      | { ok: true; verifiedAtMs: number; connectionId?: string }
+      /** `isOutdated`: nothing was checked, for `over` is not the stored connection any more. */
+      | { ok: false; errorCode: string; message: string; httpStatus?: number; kept: boolean; isOutdated?: true }
   }
   modelFamilies: {
     payload: { id: string; force?: boolean }

@@ -6,6 +6,7 @@
 import type { MessageKey } from '../../browser/webview/i18n/messages/en'
 import type { BrowserBridgeTransport } from '../../browser/bridge/browserBridgeProtocol'
 import type { BrowserLlmModProvider } from '../../browser/bridge/protocol/nexus_llm'
+import type { ProviderCandidate } from '../../models/drivers/providerCandidate'
 import type { LocalizedText } from '../localizedText'
 import type { PlanUsageAmount, PlanUsageSnapshot } from '../../models/usage/planUsage'
 import type { ProviderModelFacts } from './modelFacts'
@@ -206,7 +207,12 @@ export type ProviderCodeListing = {
   verify?(
     transport: BrowserBridgeTransport,
     providerId: string,
-    options: { signal?: AbortSignal; core: () => Promise<ProviderVerifyResult> },
+    options: {
+      signal?: AbortSignal
+      core: () => Promise<ProviderVerifyResult>
+      /** What is checked in place of the stored credential. */
+      candidate?: ProviderCandidate
+    },
   ): Promise<ProviderVerifyResult>
   /** Usage through the module's `provider.usage` hook. Absent hook = none. */
   usage?: {

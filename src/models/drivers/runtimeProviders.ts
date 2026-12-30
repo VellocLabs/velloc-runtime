@@ -672,9 +672,17 @@ export async function refreshRuntimeProviderModels(
       // A listing that landed under the registered plugin version records it.
       const stamped = stampListingVersion(providerId, reconciled?.next)
       if (stamped && host) {
-        const { apiKey: _stored, hasApiKey: _flag, ...rest } = stamped
         configs = { ...configs, [providerId]: stamped }
-        await host.writeProviderConfig(providerId, rest)
+        // The listing's own fields alone: a key or an address written since stays.
+        const { modelEntries, enabledModels, defaultModel, model, modVersion } = stamped
+        await host.writeProviderConfig(
+          providerId,
+          {
+            modelEntries, enabledModels, defaultModel, model,
+            ...(stamped.source === 'mod' ? { modVersion } : {}),
+          },
+          { patch: true, onlyIf: stored => stored !== undefined },
+        )
       }
       return { ok: true, models, removed }
     } catch (error) {
@@ -1004,22 +1012,33 @@ export async function verifyRuntimeProvider(
   if (!verifiesInRuntime(providerId)) {
     return { ok: false, code: 'system_unexpected', message: `${providerId} is not a runtime provider` }
   }
+  const checked = configs[providerId]
   const result = await verifyProvider(transport, providerId)
   if (!result.ok) return result
   const verifiedAtMs = options.now ?? Date.now()
   if (host) {
-    const { apiKey: _stored, hasApiKey: _flag, ...rest } = configs[providerId] ?? {}
-    const stamped = { ...rest, lastVerification: { providerId, verifiedAtMs } }
-    configs = { ...configs, [providerId]: { ...configs[providerId], ...stamped } }
-    await host.writeProviderConfig(providerId, stamped)
+    const lastVerification = { providerId, verifiedAtMs }
+    // The stamp is about what was checked, not about what was stored since.
+    await host.writeProviderConfig(providerId, { lastVerification }, {
+      patch: true,
+      onlyIf: stored =>
+        stored?.apiKey === checked?.apiKey && (stored?.baseUrl ?? '') === (checked?.baseUrl ?? ''),
+    })
   }
-  // The key is proven: a slow listing goes on by itself, and is made known when it lands.
+  await listAfterCheck(transport, providerId)
+  return { ok: true, verifiedAtMs }
+}
+
+/**
+ * Refresh the listing after a check that passed; a first connection gets its
+ * models from it. A slow one goes on by itself, and is made known when it lands.
+ */
+export async function listAfterCheck(transport: BrowserBridgeTransport, providerId: string): Promise<void> {
   let isLate = false
   const listing = refreshRuntimeProviderModels(transport, providerId, { force: true, pickDefaults: true })
     .then(({ ok }) => { if (isLate && ok) return publishListingsChanged([providerId]) })
   await answerWithin(listing, VERIFY_LISTING_WAIT_MS, undefined)
   isLate = true
-  return { ok: true, verifiedAtMs }
 }
 
 /**

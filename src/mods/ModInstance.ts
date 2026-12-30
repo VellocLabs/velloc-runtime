@@ -44,6 +44,8 @@ export type ModCall = {
   /** The scope of the dispatch the calling hook was run for; `undefined` for a
    *  call made outside any hook. */
   readonly scope: unknown
+  /** The scope of the hook this call was detached from, once that hook has settled. */
+  readonly settledScope?: unknown
   /** Aborts when the calling hook's dispatch is abandoned. */
   readonly signal?: AbortSignal
 }
@@ -177,7 +179,11 @@ export class ModInstance {
   private readonly live = new Map<string, LiveInvocation>()
   /** The frames of recently settled invocations, for `$` calls made past
    *  their hook (detached work): oldest first, at most `SETTLED_FRAMES_KEPT`. */
-  private readonly settled = new Map<string, DispatchContext>()
+  private readonly settled = new Map<string, { context: DispatchContext; scope: unknown }>()
+
+  /** The settled scopes that say they are never forgotten (`isKept`): a call
+   *  that names one of them must not pass for a call without a scope. */
+  private readonly keptScopes = new Map<string, unknown>()
   /** The `$` calls being served, by call id: what `mod.cancelCall` aborts. */
   private readonly serving = new Map<string, AbortController>()
   /** The `$` calls that stream (`mod.callStream`), open until read to their
@@ -578,8 +584,9 @@ export class ModInstance {
    *  skip, so detached work feeding itself still meets `MAX_DISPATCH_DEPTH`.
    *  Not the dispatch's call count: a timer may outlive it by any number of
    *  calls. */
-  private keepSettledFrame(invocationId: string, context: DispatchContext): void {
-    this.settled.set(invocationId, settledFrameOf(context))
+  private keepSettledFrame(invocationId: string, { context, scope }: HookFrame): void {
+    this.settled.set(invocationId, { context: settledFrameOf(context), scope })
+    if ((scope as { isKept?: true } | undefined)?.isKept) this.keptScopes.set(invocationId, scope)
     if (this.settled.size > SETTLED_FRAMES_KEPT) this.settled.delete(this.settled.keys().next().value!)
   }
 
@@ -587,7 +594,7 @@ export class ModInstance {
    *  settled frame, else the plugin's own at depth 1. */
   private contextOf(invocationId: string | undefined, invocation: LiveInvocation | undefined): DispatchContext {
     if (invocation) return invocation.call.context
-    const kept = invocationId ? this.settled.get(invocationId) : undefined
+    const kept = invocationId ? this.settled.get(invocationId)?.context : undefined
     return kept ?? { origin: { plugin: this.options.plugin, tier: this.options.tier }, depth: 1 }
   }
 
@@ -630,7 +637,7 @@ export class ModInstance {
       const done = (): void => {
         clearTimeout(lingering)
         this.live.delete(invocationId)
-        this.keepSettledFrame(invocationId, call.context)
+        this.keepSettledFrame(invocationId, call)
         call.signal.removeEventListener('abort', onAbort)
         // After this run's own settlement has been handed on.
         queueMicrotask(() => this.goIfRetired())
@@ -706,7 +713,7 @@ export class ModInstance {
       ended = how
       clearTimeout(lingering)
       this.live.delete(invocationId)
-      this.keepSettledFrame(invocationId, call.context)
+      this.keepSettledFrame(invocationId, call)
       call.signal.removeEventListener('abort', onAbort)
       queueMicrotask(() => this.goIfRetired())
       // The chain closes the streams the hook left open (it knows which one
@@ -978,6 +985,7 @@ export class ModInstance {
             args: msg.args ?? [],
             context: this.contextOf(msg.invocationId, invocation),
             scope: invocation?.call.scope,
+            ...(!invocation && msg.invocationId ? { settledScope: this.keptScopes.get(msg.invocationId) ?? this.settled.get(msg.invocationId)?.scope } : {}),
             signal,
           })
         // The clock stops while a `$` call is in flight — a `$.clock` wait

@@ -181,6 +181,10 @@ export type NexusProviderConfig = {
    *  is stored for this provider. Never persisted; a value sent back on
    *  upsert is ignored. */
   hasApiKey?: boolean
+  /** UI view only, beside `hasApiKey`: tells the stored key at its address
+   *  from any other. Says nothing about the key, and holds for this run of
+   *  the runtime. Never persisted; ignored on upsert. */
+  connectionId?: string
   /**
    * Named secrets beyond the API key (`ProviderDefinition.secrets` — e.g.
    * OpenRouter's `management_key`), stored sealed like `apiKey`; requests
@@ -331,6 +335,11 @@ export type ProviderConfigWriteOptions = {
   /** The sign-in service's word on `webProfile`: a value sets it, `null`
    *  drops it. Absent: the stored one stays. */
   webProfile?: ProviderWebProfileRef | null
+  /** The config holds only what changes, laid over the entry as stored at the
+   *  write; a field given as undefined goes. */
+  patch?: boolean
+  /** Asked with the entry as stored at the write; `false` leaves it alone. */
+  onlyIf?: (stored: NexusProviderConfig | undefined) => boolean
 }
 
 /**

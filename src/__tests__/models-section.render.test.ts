@@ -64,17 +64,17 @@ const catalog: BrowserLlmCatalog = {
 type Calls = {
   /** The host's DRAFT-key probe (`providerAuth.verify`). */
   verify: number
-  /** The runtime's stored-key probe (`providers.verify`). */
-  runtimeVerify: number
+  /** The runtime's check of a connection, stored once it passed (`providers.connect`). */
+  connect: number
   upsert: number
   setActive: number
   remove: number
 }
 
 function makeHarness(initialConfigs: Record<string, NexusProviderConfig> = {}) {
-  const calls: Calls = { verify: 0, runtimeVerify: 0, upsert: 0, setActive: 0, remove: 0 }
-  const upserts: { id: string; config: NexusProviderConfig }[] = []
-  const order: string[] = []
+  const calls: Calls = { verify: 0, connect: 0, upsert: 0, setActive: 0, remove: 0 }
+  const upserts: { id: string; config: NexusProviderConfig; patch?: boolean; onlyAt?: string }[] = []
+  const connects: Array<NexusProviderConfig & { id: string }> = []
   let configs: Record<string, NexusProviderConfig> = { ...initialConfigs }
   // A `providers.changed` broadcast the test raises by hand: nothing orders it against `providers.list` responses,
   // so one raised by an earlier write can arrive after a later write. Every subscriber hears it.
@@ -125,16 +125,15 @@ function makeHarness(initialConfigs: Record<string, NexusProviderConfig> = {}) {
     request: vi.fn(
       async (
         route: { action: string },
-        payload: { id?: string; config?: NexusProviderConfig },
+        payload: { id?: string; config?: NexusProviderConfig; patch?: boolean; onlyAt?: string },
       ) => {
         switch (route.action) {
           case 'list':
             return { configs, activeProviderId }
           case 'upsert':
             calls.upsert += 1
-            order.push('upsert')
-            upserts.push({ id: payload.id!, config: payload.config! })
-            configs = { ...configs, [payload.id!]: payload.config! }
+            upserts.push({ ...payload, id: payload.id!, config: payload.config! })
+            configs = { ...configs, [payload.id!]: { ...(payload.patch ? configs[payload.id!] : {}), ...payload.config! } }
             activeProviderId = activeProviderId ?? payload.id
             return { ok: true, configs, activeProviderId }
           case 'remove': {
@@ -149,10 +148,18 @@ function makeHarness(initialConfigs: Record<string, NexusProviderConfig> = {}) {
             calls.setActive += 1
             activeProviderId = payload.id
             return { ok: true, configs, activeProviderId }
-          case 'verify':
-            calls.runtimeVerify += 1
-            order.push('verify')
+          case 'connect': {
+            calls.connect += 1
+            const { id, ...connection } = payload as NexusProviderConfig & { id: string }
+            connects.push({ id, ...connection })
+            configs = { ...configs, [id]: { ...configs[id], ...connection, lastVerification: { providerId: id, verifiedAtMs: 456 } } }
+            activeProviderId = activeProviderId ?? id
+            // The runtime tells of the write before the check's listing is in and the request is answered.
+            emitProvidersChanged(Object.fromEntries(Object.entries(configs).map(([each, { apiKey, ...rest }]) =>
+              [each, apiKey ? { ...rest, hasApiKey: true } : rest])))
+            await new Promise(resolve => setTimeout(resolve, 20))
             return { ok: true, verifiedAtMs: 456 }
+          }
           default:
             return {}
         }
@@ -166,7 +173,7 @@ function makeHarness(initialConfigs: Record<string, NexusProviderConfig> = {}) {
     },
   } as unknown as NexusSettingsBridge
 
-  return { calls, upserts, order, transport, bridge, emitProvidersChanged }
+  return { calls, upserts, connects, transport, bridge, emitProvidersChanged }
 }
 
 type BridgeRequestMock = Mock<(route: { action: string }, payload: unknown) => Promise<any>>
@@ -406,7 +413,7 @@ describe('ModelsSection auto-connect', () => {
   })
 
   it('shows the per-provider default base URL, has no Save button, and auto-connects on key entry', async () => {
-    const { calls, upserts, order, transport, bridge } = makeHarness()
+    const { calls, upserts, connects, transport, bridge } = makeHarness()
 
     render(
       createElement(
@@ -426,18 +433,17 @@ describe('ModelsSection auto-connect', () => {
     // Bug 2: no explicit Save button.
     expect(screen.queryByRole('button', { name: /^save$/i })).toBeNull()
 
-    // Bug 2 + 4b: typing a key auto-connects and promotes active. openai is
-    // verified in the runtime, which can only send a STORED key: the typed
-    // key is saved first, then probed — never sent as a draft to the host.
+    // Typing a key auto-connects and promotes active. A provider verified in
+    // the runtime is checked and stored there, in one request.
     const keyInput = await screen.findByPlaceholderText('Enter your API key')
     fireEvent.change(keyInput, { target: { value: 'sk-test' } })
 
-    await waitFor(() => expect(calls.runtimeVerify).toBeGreaterThan(0), {
+    await waitFor(() => expect(calls.connect).toBeGreaterThan(0), {
       timeout: 3000,
     })
     await waitFor(() => expect(calls.setActive).toBeGreaterThan(0))
-    expect(order.slice(0, 2)).toEqual(['upsert', 'verify'])
-    expect(upserts[0]!.config.apiKey).toBe('sk-test')
+    expect(connects[0]!.apiKey).toBe('sk-test')
+    expect(upserts, 'the page writes nothing itself').toEqual([])
     expect(calls.verify).toBe(0)
   })
 
@@ -489,7 +495,7 @@ describe('ModelsSection auto-connect', () => {
     expect(upserts[1]!.config.trust).toBe('trusted')
   })
 
-  it('a trust flip never carries a typed, unverified key or keeps the old verification for it', async () => {
+  it('a trust flip carries nothing but the marker, for the stored address alone', async () => {
     const verified = { providerId: 'openai', verifiedAtMs: 1 }
     const { calls, upserts, transport, bridge } = makeHarness({
       openai: { hasApiKey: true, lastVerification: verified },
@@ -508,13 +514,11 @@ describe('ModelsSection auto-connect', () => {
     fireEvent.change(keyInput, { target: { value: 'sk-unverified' } })
     fireEvent.click(toggle)
     await waitFor(() => expect(calls.upsert).toBeGreaterThanOrEqual(1))
-    expect(upserts[0]!.config.trust).toBe('untrusted')
-    expect(upserts[0]!.config.apiKey).toBeUndefined()
-    expect(upserts[0]!.config.lastVerification).toEqual(verified)
+    expect(upserts[0]).toEqual({ id: 'openai', config: { trust: 'untrusted' }, patch: true, onlyAt: '' })
   })
 
   it('a Base URL edit on a connected provider saves through the probe although the key field is empty', async () => {
-    const { calls, upserts, transport, bridge } = makeHarness({
+    const { connects, transport, bridge } = makeHarness({
       openai: {
         hasApiKey: true,
         baseUrl: 'https://api.openai.com/v1',
@@ -532,13 +536,9 @@ describe('ModelsSection auto-connect', () => {
     await openProviderSettings('openai')
     const baseUrl = await screen.findByTestId('models-base-url')
     fireEvent.change(baseUrl, { target: { value: 'https://api.openai.com/v2' } })
-    await waitFor(() => expect(calls.runtimeVerify).toBeGreaterThan(0), { timeout: 3000 })
-    await waitFor(() =>
-      expect(upserts.some(u => u.config.baseUrl === 'https://api.openai.com/v2')).toBe(true),
-    )
-    const saved = upserts.find(u => u.config.baseUrl === 'https://api.openai.com/v2')!
-    // Absent key = keep the stored one; `""` would clear it.
-    expect(saved.config.apiKey).toBeUndefined()
+    await waitFor(() => expect(connects).toHaveLength(1), { timeout: 3000 })
+    // No key named: the stored one is checked at the new address.
+    expect(connects[0]).toEqual({ id: 'openai', baseUrl: 'https://api.openai.com/v2', trust: 'trusted' })
   })
 
   /**
@@ -586,14 +586,14 @@ describe('ModelsSection auto-connect', () => {
     expect(keyInput.dataset.state).toBeUndefined()
   })
 
-  it('does not keep a refused key after a first check that nobody answered', async () => {
-    const { calls, upserts, transport, bridge } = makeHarness()
+  it('takes a key back into the form when it was turned down, and tries that same one no more by itself', async () => {
+    const { calls, upserts, transport, bridge, emitProvidersChanged } = makeHarness()
     const request = bridge.request as unknown as BridgeRequestMock
     const passThrough = request.getMockImplementation()!
-    const answers = ['network_error', 'auth_unauthorized']
     request.mockImplementation(async (route, payload) => {
-      if (route.action !== 'verify') return passThrough(route, payload)
-      return { ok: false, errorCode: answers[calls.runtimeVerify++] }
+      if (route.action !== 'connect') return passThrough(route, payload)
+      calls.connect += 1
+      return { ok: false, errorCode: 'auth_unauthorized', kept: false }
     })
     sealKeysInResponses(bridge)
     render(
@@ -605,14 +605,29 @@ describe('ModelsSection auto-connect', () => {
     )
     await addProviderFromMenu(`models-provider-select-option-${catalog.providers[0]!.id}`)
     expect(screen.queryByText('No provider configured'), 'no state to tell yet').toBeNull()
-    const keyInput = await screen.findByTestId('models-api-key')
-    fireEvent.change(keyInput, { target: { value: 'sk-one' } })
-    await waitFor(() => expect(calls.runtimeVerify).toBe(1), { timeout: 3000 })
-    await waitFor(() => expect(upserts).toHaveLength(1))
-    fireEvent.change(keyInput, { target: { value: 'sk-two' } })
-    await waitFor(() => expect(calls.runtimeVerify).toBe(2), { timeout: 3000 })
-    await waitFor(() => expect(calls.remove, 'and nothing of the tries stays').toBe(1))
-    expect((keyInput as HTMLInputElement).isConnected, 'the form stays open').toBe(true)
+    const keyInput = (await screen.findByTestId('models-api-key')) as HTMLInputElement
+    vi.useFakeTimers()
+    try {
+      const pass = () => act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+      fireEvent.change(keyInput, { target: { value: 'sk-one' } })
+      await pass()
+      expect(calls.connect).toBe(1)
+      expect(keyInput.value, 'there to be corrected').toBe('sk-one')
+      act(() => emitProvidersChanged({}))
+      await pass()
+      expect(calls.connect, 'another change asks nobody again').toBe(1)
+      fireEvent.change(keyInput, { target: { value: 'sk-two' } })
+      await pass()
+      expect(calls.connect).toBe(2)
+      fireEvent.change(keyInput, { target: { value: '' } })
+      fireEvent.change(keyInput, { target: { value: 'sk-two' } })
+      await pass()
+      expect(calls.connect, 'entered anew, it is').toBe(3)
+      expect(upserts).toEqual([])
+      expect(keyInput.isConnected, 'the form stays open').toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('ends a check that nobody answers, so that the next one runs', async () => {
@@ -620,7 +635,7 @@ describe('ModelsSection auto-connect', () => {
     const request = bridge.request as unknown as BridgeRequestMock
     const passThrough = request.getMockImplementation()!
     request.mockImplementation((route, payload) =>
-      route.action === 'verify' && calls.runtimeVerify++ === 0 ? new Promise(() => {}) : passThrough(route, payload))
+      route.action === 'connect' && calls.connect++ === 0 ? new Promise(() => {}) : passThrough(route, payload))
     sealKeysInResponses(bridge)
     render(
       createElement(
@@ -657,9 +672,9 @@ describe('ModelsSection auto-connect', () => {
     const request = bridge.request as unknown as BridgeRequestMock
     const passThrough = request.getMockImplementation()!
     request.mockImplementation(async (route, payload) => {
-      if (route.action === 'verify') {
-        calls.runtimeVerify += 1
-        return { ok: false, errorCode: 'auth_invalid_key' }
+      if (route.action === 'connect') {
+        calls.connect += 1
+        return { ok: false, errorCode: 'auth_invalid_key', kept: false }
       }
       return passThrough(route, payload)
     })
@@ -673,8 +688,8 @@ describe('ModelsSection auto-connect', () => {
     )
     await openProviderSettings('openai')
     fireEvent.change(await screen.findByTestId('models-api-key'), { target: { value: 'sk-bad' } })
-    await waitFor(() => expect(calls.runtimeVerify).toBeGreaterThan(0), { timeout: 3000 })
-    await waitFor(() => expect(calls.upsert).toBeGreaterThan(0))
+    await waitFor(() => expect(calls.connect).toBeGreaterThan(0), { timeout: 3000 })
+    expect(calls.upsert).toBe(0)
     await waitFor(() => expect(screen.getByTestId('models-api-key-state').dataset.state).toBe('saved'))
     expect(screen.queryByTestId('models-api-key-replaced')).toBeNull()
   })
@@ -719,180 +734,249 @@ describe('ModelsSection auto-connect', () => {
     await waitFor(() => expect(box().checked).toBe(true))
   })
 
-  /**
-   * The URL-derived flip writes on its own, once per crossing, carrying the stored base URL.
-   */
-  it('persists the URL-derived flip without waiting for a credential change', async () => {
-    const { calls, upserts, transport, bridge } = makeHarness({
-      openai: {
-        hasApiKey: true,
-        baseUrl: 'https://api.openai.com/v1',
-        lastVerification: { providerId: 'openai', verifiedAtMs: 1 },
-      },
-    })
-
-    render(
-      createElement(
-        SettingsBridgeContext.Provider,
-        { value: bridge },
-        createElement(ModelsSection, { catalog, transport }),
-      ),
-    )
-    await openProviderSettings('openai')
-
-    const baseUrl = await screen.findByTestId('models-base-url')
-    fireEvent.change(baseUrl, { target: { value: 'https://relay.example.test/v1' } })
-
-    await waitFor(() => expect(calls.upsert).toBe(1))
-    expect(upserts[0]!.config.trust).toBe('untrusted')
-    // The half-typed URL must NOT ride along: the base URL has its own save
-    // path, which waits for a complete, verifiable form.
-    expect(upserts[0]!.config.baseUrl).toBe('https://api.openai.com/v1')
-    // No probe and no promotion — trust is not a credential.
-    expect(calls.verify).toBe(0)
-    expect(calls.setActive).toBe(0)
-
-    // Typing on within the same verdict writes nothing further.
-    fireEvent.change(baseUrl, { target: { value: 'https://relay.example.test/v2' } })
-    await new Promise(resolve => setTimeout(resolve, 50))
-    expect(calls.upsert).toBe(1)
-
-    // And the write must not eat the URL being typed. Every write here ends
-    // in `reload()`, which used to reseed the form from the stored config —
-    // so the trust marker landed and the half-typed URL vanished from the
-    // field beside it.
-    expect((baseUrl as HTMLInputElement).value).toBe('https://relay.example.test/v2')
-  })
-
-  it('never carries a key still being typed into the URL-derived trust write', async () => {
-    const { calls, upserts, transport, bridge } = makeHarness({
-      openai: {
-        hasApiKey: true,
-        baseUrl: 'https://api.openai.com/v1',
-        lastVerification: { providerId: 'openai', verifiedAtMs: 1 },
-      },
-    })
-
-    render(
-      createElement(
-        SettingsBridgeContext.Provider,
-        { value: bridge },
-        createElement(ModelsSection, { catalog, transport }),
-      ),
-    )
-    await openProviderSettings('openai')
-
-    // A new key half-pasted over a connected provider's stored one…
-    const apiKey = await screen.findByTestId('models-api-key')
-    fireEvent.change(apiKey, { target: { value: 'sk-ab' } })
-    // …then the URL edit flips the derived trust and writes on its own.
-    const baseUrl = await screen.findByTestId('models-base-url')
-    fireEvent.change(baseUrl, { target: { value: 'https://relay.example.test/v1' } })
-
-    await waitFor(() => expect(upserts.some(u => u.config.trust === 'untrusted')).toBe(true))
-    const trustWrite = upserts.find(u => u.config.trust === 'untrusted')!
-    // Absent = keep the stored key; the fragment must not replace it.
-    expect(trustWrite.config.apiKey).toBeUndefined()
-    expect(calls.upsert).toBeGreaterThan(0)
-  })
-
-  /**
-   * The flip must survive an out-of-order snapshot (an earlier write's response landing after a later one).
-   */
-  it('writes the URL-derived flip even when a stale snapshot puts the old trust back', async () => {
-    // The flip is a DOWNGRADE (vendor -> relay): only an 'untrusted' marker is
-    // written ahead of the URL itself (see the test below for the upgrade).
-    const stored: NexusProviderConfig = {
-      hasApiKey: true,
-      baseUrl: OPENAI_BASE_URL,
-      trust: 'untrusted',
-      lastVerification: { providerId: 'openai', verifiedAtMs: 1 },
-    }
-    const { calls, upserts, transport, bridge, emitProvidersChanged } =
-      makeHarness({ openai: stored })
-
-    render(
-      createElement(
-        SettingsBridgeContext.Provider,
-        { value: bridge },
-        createElement(ModelsSection, { catalog, transport }),
-      ),
-    )
-    await openProviderSettings('openai')
-
-    // The user ticks the box: an explicit 'trusted' reaches disk.
-    const box = await screen.findByTestId('models-trust-official')
-    fireEvent.click(box)
-    await waitFor(() => expect(calls.upsert).toBe(1))
-    expect(upserts[0]!.config.trust).toBe('trusted')
-
-    // …and then a broadcast carrying the state from BEFORE that write arrives.
-    await act(async () => {
-      emitProvidersChanged({ openai: stored })
-    })
-
-    // Now the URL moves to a relay, which derives 'untrusted' — a real flip
-    // away from the value just enforced.
-    const baseUrl = screen.getByTestId('models-base-url')
-    fireEvent.change(baseUrl, { target: { value: 'https://relay.example.test/v1' } })
-
-    await waitFor(() => expect(calls.upsert).toBe(2))
-    expect(upserts[1]!.config.trust).toBe('untrusted')
-    // The immediate marker write (against the stored URL), not the
-    // auto-connect save of the typed one that follows it.
-    expect(upserts[1]!.config.baseUrl).toBe(OPENAI_BASE_URL)
-    // And the stale snapshot must not resurface in the control either.
-    await waitFor(() =>
-      expect((screen.getByTestId('models-trust-official') as HTMLInputElement).checked).toBe(false),
-    )
-  })
-
-  /**
-   * The URL-derived write lands against the STORED base
-   * URL, so an upgrade derived from the vendor URL typed over a stored relay
-   * paired the relay with an explicit 'trusted' — and a failed probe or an
-   * abandoned edit left it on disk, where a teammate spawn reads it.
-   */
-  it('never pairs the stored relay URL with a trust derived from the typed vendor URL', async () => {
+  /** A marker speaks for one address, so it reaches disk with that address and never before. */
+  describe('the marker of an address that is not saved yet', () => {
+    const ID = catalog.providers[0]!.id
     const RELAY = 'https://relay.example.test/v1'
-    const { upserts, transport, bridge } = makeHarness({
-      openai: {
-        hasApiKey: true,
-        baseUrl: RELAY,
-        lastVerification: { providerId: 'openai', verifiedAtMs: 1 },
-      },
+    const open = async (stored: NexusProviderConfig, refuse = false) => {
+      const harness = makeHarness({ openai: { hasApiKey: true, lastVerification: { providerId: 'openai', verifiedAtMs: 1 }, ...stored } })
+      const request = harness.bridge.request as unknown as BridgeRequestMock
+      const passThrough = request.getMockImplementation()!
+      request.mockImplementation(async (route, payload) => {
+        if (!refuse || route.action !== 'connect') return passThrough(route, payload)
+        harness.connects.push(payload as never)
+        return { ok: false, errorCode: 'network_timeout', kept: false }
+      })
+      render(
+        createElement(
+          SettingsBridgeContext.Provider,
+          { value: harness.bridge },
+          createElement(ModelsSection, { catalog, transport: harness.transport }),
+        ),
+      )
+      await openProviderSettings('openai')
+      await screen.findByTestId('models-base-url')
+      return {
+        ...harness,
+        address: screen.getByTestId('models-base-url') as HTMLInputElement,
+        key: screen.getByTestId('models-api-key') as HTMLInputElement,
+        box: () => screen.getByTestId('models-trust-official') as HTMLInputElement,
+      }
+    }
+    const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } })
+
+    it.each([[OPENAI_BASE_URL, RELAY, false], [RELAY, OPENAI_BASE_URL, true]])('goes from %s to %s with it', async (from, to, isOfficial) => {
+      const { address, box, connects, upserts } = await open({ baseUrl: from })
+      expect(box().checked).toBe(!isOfficial)
+      type(address, to)
+      expect(box().checked, 'the box follows the typed address').toBe(isOfficial)
+      await waitFor(() => expect(connects).toHaveLength(1), { timeout: 3000 })
+      expect(connects[0]).toEqual({ id: 'openai', baseUrl: to, trust: isOfficial ? 'trusted' : 'untrusted' })
+      expect(upserts).toEqual([])
     })
 
-    render(
-      createElement(
-        SettingsBridgeContext.Provider,
-        { value: bridge },
-        createElement(ModelsSection, { catalog, transport }),
-      ),
-    )
-    await openProviderSettings('openai')
-
-    const box = () =>
-      screen.getByTestId('models-trust-official') as HTMLInputElement
-    await screen.findByTestId('models-trust-official')
-    expect(box().checked).toBe(false)
-
-    fireEvent.change(screen.getByTestId('models-base-url'), {
-      target: { value: OPENAI_BASE_URL },
+    it('waits for the address when the box is ticked beside it, and goes with it', async () => {
+      const { address, box, connects, upserts } = await open({ baseUrl: OPENAI_BASE_URL })
+      type(address, RELAY)
+      fireEvent.click(box())
+      expect(box().checked).toBe(true)
+      await waitFor(() => expect(connects).toHaveLength(1), { timeout: 3000 })
+      expect(connects[0]).toMatchObject({ baseUrl: RELAY, trust: 'trusted' })
+      expect(upserts, 'never the stored address').toEqual([])
     })
-    // The box follows the typed URL…
-    await waitFor(() => expect(box().checked).toBe(true))
-    // …and the 'trusted' reaches disk only together with that URL (the
-    // auto-connect save), never as a marker on the stored relay.
-    await waitFor(() =>
-      expect(upserts.some(u => u.config.baseUrl === OPENAI_BASE_URL)).toBe(true),
-      { timeout: 3000 },
-    )
-    expect(
-      upserts.some(u => u.config.baseUrl === RELAY && u.config.trust === 'trusted'),
-    ).toBe(false)
-    const urlSave = upserts.find(u => u.config.baseUrl === OPENAI_BASE_URL)!
-    expect(urlSave.config.trust).toBe('trusted')
+
+    it('is worked out from the address last typed, also after the key', async () => {
+      const { address, key, connects } = await open({ baseUrl: OPENAI_BASE_URL, trust: 'trusted' })
+      type(key, 'sk-new')
+      type(address, RELAY)
+      await waitFor(() => expect(connects).toHaveLength(1), { timeout: 3000 })
+      expect(connects[0]).toEqual({ id: 'openai', apiKey: 'sk-new', baseUrl: RELAY, trust: 'untrusted' })
+    })
+
+    it('is the one of the box when that changed during the check', async () => {
+      const { address, box, bridge, connects, upserts } = await open({ baseUrl: OPENAI_BASE_URL })
+      const request = bridge.request as unknown as BridgeRequestMock
+      const passThrough = request.getMockImplementation()!
+      let release = () => {}
+      request.mockImplementation(async (route, payload) => {
+        if (route.action === 'connect') await new Promise<void>(resolve => { release = resolve })
+        return passThrough(route, payload)
+      })
+      type(address, RELAY)
+      await waitFor(() => expect(request.mock.calls.some(([route]) => route.action === 'connect')).toBe(true), { timeout: 3000 })
+      fireEvent.click(box())
+      await act(async () => release())
+      await waitFor(() => expect(upserts).toEqual([{ id: ID, config: { trust: 'trusted' }, patch: true, onlyAt: RELAY }]))
+      expect(connects[0]!.trust).toBe('untrusted')
+      expect(box().checked).toBe(true)
+    })
+
+    it('is kept for the provider also when a check ends unanswered and its connection is stored late', async () => {
+      const { address, box, bridge, upserts } = await open({ baseUrl: OPENAI_BASE_URL })
+      const request = bridge.request as unknown as BridgeRequestMock
+      const passThrough = request.getMockImplementation()!
+      let giveUp: (() => void) | undefined
+      let asked: Parameters<typeof passThrough> | undefined
+      request.mockImplementation(async (route, payload) => {
+        if (route.action !== 'connect') return passThrough(route, payload)
+        asked = [route, payload]
+        await new Promise<void>(resolve => { giveUp = resolve })
+        return { ok: false, errorCode: 'network_timeout', kept: false }
+      })
+      type(address, RELAY)
+      await waitFor(() => expect(giveUp).toBeDefined(), { timeout: 3000 })
+      fireEvent.click(box())
+      await act(async () => giveUp!())
+      await act(async () => { await passThrough(...asked!) })
+      await waitFor(() => expect(upserts).toEqual([{ id: ID, config: { trust: 'trusted' }, patch: true, onlyAt: RELAY }]))
+    })
+
+    it('is kept while the form is left and opened again during the check', async () => {
+      const { address, box, bridge, upserts } = await open({ baseUrl: OPENAI_BASE_URL })
+      const request = bridge.request as unknown as BridgeRequestMock
+      const passThrough = request.getMockImplementation()!
+      let release: (() => void) | undefined
+      request.mockImplementation(async (route, payload) => {
+        if (route.action === 'connect') await new Promise<void>(resolve => { release = resolve })
+        return passThrough(route, payload)
+      })
+      type(address, RELAY)
+      await waitFor(() => expect(release).toBeDefined(), { timeout: 3000 })
+      fireEvent.click(box())
+      fireEvent.click(screen.getByText('Providers'))
+      await openProviderSettings(ID)
+      await act(async () => release!())
+      await waitFor(() => expect(upserts).toEqual([{ id: ID, config: { trust: 'trusted' }, patch: true, onlyAt: RELAY }]))
+    })
+
+    it('is kept for the address being checked while another is typed', async () => {
+      const { address, box, bridge, upserts } = await open({ baseUrl: OPENAI_BASE_URL })
+      const request = bridge.request as unknown as BridgeRequestMock
+      const passThrough = request.getMockImplementation()!
+      let release: (() => void) | undefined
+      request.mockImplementation(async (route, payload) => {
+        if (route.action === 'connect' && !release) await new Promise<void>(resolve => { release = resolve })
+        return passThrough(route, payload)
+      })
+      type(address, RELAY)
+      await waitFor(() => expect(release).toBeDefined(), { timeout: 3000 })
+      fireEvent.click(box())
+      type(address, OPENAI_BASE_URL)
+      fireEvent.click(box())
+      type(address, `${RELAY}/other`)
+      await act(async () => release!())
+      await waitFor(() => expect(upserts).toContainEqual({ id: ID, config: { trust: 'trusted' }, patch: true, onlyAt: RELAY }))
+    })
+
+    it('is written as soon as its address is stored, before the check has answered', async () => {
+      const { address, box, bridge, upserts } = await open({ baseUrl: OPENAI_BASE_URL })
+      const request = bridge.request as unknown as BridgeRequestMock
+      const passThrough = request.getMockImplementation()!
+      let isAsked = false
+      let store: (() => void) | undefined
+      request.mockImplementation(async (route, payload) => {
+        if (route.action !== 'connect') return passThrough(route, payload)
+        isAsked = true
+        await new Promise<void>(resolve => { store = resolve })
+        await passThrough(route, payload)
+        return new Promise(() => {})
+      })
+      type(address, RELAY)
+      await waitFor(() => expect(isAsked).toBe(true), { timeout: 3000 })
+      fireEvent.click(box())
+      await act(async () => store!())
+      await waitFor(() => expect(upserts).toEqual([{ id: ID, config: { trust: 'trusted' }, patch: true, onlyAt: RELAY }]))
+      await waitFor(() => expect(box().checked).toBe(true))
+    })
+
+    it('is the one written by itself once the address is stored, while the check is still answering', async () => {
+      const { address, box, bridge, upserts } = await open({ baseUrl: OPENAI_BASE_URL })
+      const request = bridge.request as unknown as BridgeRequestMock
+      const passThrough = request.getMockImplementation()!
+      let release: (() => void) | undefined
+      request.mockImplementation(async (route, payload) => {
+        const answer = await passThrough(route, payload)
+        if (route.action === 'connect') await new Promise<void>(resolve => { release = resolve })
+        return answer
+      })
+      type(address, RELAY)
+      await waitFor(() => expect(release).toBeDefined(), { timeout: 3000 })
+      expect(box().checked).toBe(false)
+      fireEvent.click(box())
+      const written = [{ id: ID, config: { trust: 'trusted' }, patch: true, onlyAt: RELAY }]
+      await waitFor(() => expect(upserts).toEqual(written))
+      await act(async () => release!())
+      await act(() => new Promise(resolve => setTimeout(resolve, 100)))
+      expect(upserts).toEqual(written)
+      expect(box().checked).toBe(true)
+    })
+
+    it('is not that of the address before, on the way there and back', async () => {
+      const { address, box, connects, upserts } = await open({ baseUrl: RELAY, trust: 'untrusted' })
+      for (const [count, to] of [OPENAI_BASE_URL, RELAY].entries()) {
+        type(address, to)
+        await waitFor(() => expect(connects).toHaveLength(count + 1), { timeout: 3000 })
+        await act(() => new Promise(resolve => setTimeout(resolve, 100)))
+      }
+      expect(connects.map(connect => connect.trust)).toEqual(['trusted', 'untrusted'])
+      expect(upserts, 'nobody ticked the box').toEqual([])
+      expect(box().checked).toBe(false)
+    })
+
+    it('has its own write beside a new key alone, which does not carry it', async () => {
+      const { box, key, connects, upserts } = await open({ baseUrl: OPENAI_BASE_URL, trust: 'trusted' })
+      fireEvent.click(box())
+      await waitFor(() => expect(upserts).toHaveLength(1))
+      // The reload that follows the write is in.
+      await act(() => new Promise(resolve => setTimeout(resolve, 100)))
+      type(key, 'sk-new')
+      await waitFor(() => expect(connects).toHaveLength(1), { timeout: 3000 })
+      expect(connects[0]).toEqual({ id: ID, apiKey: 'sk-new', baseUrl: OPENAI_BASE_URL })
+      expect(upserts).toEqual([{ id: ID, config: { trust: 'untrusted' }, patch: true, onlyAt: OPENAI_BASE_URL }])
+    })
+
+    it('is written also beside a stored address with a space at its end', async () => {
+      const { box, upserts } = await open({ baseUrl: `${RELAY} `, trust: 'trusted' })
+      fireEvent.click(box())
+      await waitFor(() => expect(upserts).toEqual([{ id: ID, config: { trust: 'untrusted' }, patch: true, onlyAt: `${RELAY} ` }]))
+    })
+
+    it('is the stored one again when the stored address is', async () => {
+      const { address, box } = await open({ baseUrl: OPENAI_BASE_URL, trust: 'untrusted' })
+      type(address, RELAY)
+      type(address, OPENAI_BASE_URL)
+      expect(box().checked).toBe(false)
+    })
+
+    it.each(['', ' '])('never leaves the stored key with an address typed for another, the field at "%s"', async emptied => {
+      const { address, key, box, connects } = await open({ baseUrl: OPENAI_BASE_URL }, true)
+      type(address, RELAY)
+      type(key, 'sk-theirs')
+      await waitFor(() => expect(connects).toHaveLength(1), { timeout: 3000 })
+      await screen.findAllByText('Failed')
+      expect(address.value, 'a key still typed keeps its address').toBe(RELAY)
+      type(key, emptied)
+      await act(() => new Promise(resolve => setTimeout(resolve, 1500)))
+      expect(connects, 'the stored key is not tried there').toHaveLength(1)
+      expect([address.value, box().checked]).toEqual([RELAY, false])
+      type(key, 'sk-theirs-again')
+      await waitFor(() => expect(connects).toHaveLength(2), { timeout: 3000 })
+      expect(connects[1]).toMatchObject({ apiKey: 'sk-theirs-again', baseUrl: RELAY, trust: 'untrusted' })
+    })
+
+    it.each(['fails', 'finds another address'])('goes back in the box when its write %s', async how => {
+      const { bridge, box } = await open({ baseUrl: OPENAI_BASE_URL })
+      const request = bridge.request as unknown as BridgeRequestMock
+      const passThrough = request.getMockImplementation()!
+      request.mockImplementation(async (route, payload) => {
+        if (route.action !== 'upsert') return passThrough(route, payload)
+        if (how === 'fails') throw new Error('held by another program')
+        return { ok: true, configs: {}, skipped: true }
+      })
+      fireEvent.click(box())
+      expect(box().checked).toBe(false)
+      await waitFor(() => expect(box().checked).toBe(true))
+    })
   })
 
   /**
@@ -905,7 +989,7 @@ describe('ModelsSection auto-connect', () => {
       baseUrl: OPENAI_BASE_URL,
       lastVerification: { providerId: 'openai', verifiedAtMs: 1 },
     }
-    const { calls, upserts, transport, bridge, emitProvidersChanged } =
+    const { calls, upserts, connects, transport, bridge, emitProvidersChanged } =
       makeHarness({ openai: stored })
 
     render(
@@ -950,12 +1034,12 @@ describe('ModelsSection auto-connect', () => {
     )
 
     // …and the URL derivation compares against that same answer, so pointing
-    // the provider at a relay still writes the flip.
+    // the provider at a relay still flips it.
     fireEvent.change(screen.getByTestId('models-base-url'), {
       target: { value: 'https://relay.example.test/v1' },
     })
-    await waitFor(() => expect(calls.upsert).toBe(2))
-    expect(upserts[1]!.config.trust).toBe('untrusted')
+    await waitFor(() => expect(connects).toHaveLength(1), { timeout: 3000 })
+    expect(connects[0]!.trust).toBe('untrusted')
   })
 
   /**
@@ -1324,7 +1408,7 @@ function makeCustomProviderHarness(opts: { redactedKey?: boolean } = {}) {
     request: vi.fn(
       async (
         route: { action: string },
-        payload: { id?: string; config?: NexusProviderConfig },
+        payload: { id?: string; config?: NexusProviderConfig; patch?: boolean; onlyAt?: string },
       ) => {
         switch (route.action) {
           case 'list':

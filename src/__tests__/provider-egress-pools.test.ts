@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 
+import type { ProviderCandidate } from '../models/drivers/providerCandidate'
 import { readRequestPlan } from '../models/drivers/providerRequestPlan'
 import type { ProviderNounCall } from '../mods/provider/ProviderModRuntime'
 import type { ProviderModRuntime } from '../mods/provider/ProviderModRuntime'
@@ -15,6 +16,7 @@ import { EGRESS_MAX, EGRESS_POOL_MAX_MEMBERS, checkProviderEgress } from '../mod
 import {
   POOL_MEMBER_URL_MAX_LENGTH,
   ProviderEgressPoolRegistry,
+  egressMemberLookup,
   providerEgressPools,
   proxyHostOfMember,
 } from '../mods/provider/providerEgressPools'
@@ -208,12 +210,28 @@ describe('$.provider.setEgress', () => {
     })
     const call = async (...args: unknown[]): Promise<unknown> =>
       nouns.table.setEgress!({ plugin: 'acme', noun: 'provider', method: 'setEgress', args, providers: [ID] } as unknown as ProviderNounCall)
-    return { call, registry }
+    return { call, registry, nouns }
   }
 
   it('fills a declared pool', async () => {
     const { call, registry } = setup({ pool: POOL })
     await call('pool', [{ id: 'p0', url: 'http://203.0.113.7:8080' }])
+    expect(registry.ids(ID, 'pool')).toEqual(['p0'])
+  })
+
+  it('leaves the pool in use alone while a connection is checked that is not stored', async () => {
+    const { nouns, registry } = setup({ pool: POOL })
+    const later: Array<() => void> = []
+    const candidate = { providerId: ID, isOver: () => false, isStored: () => false, whenStored: (apply: () => void) => { later.push(apply) } }
+    const call = { plugin: 'acme', noun: 'provider', method: 'setEgress', args: ['pool', [{ id: 'p0', url: 'http://203.0.113.7:8080' }]], providers: [ID], scope: { provider: ID, candidate } }
+    await nouns.table.setEgress!(call as unknown as ProviderNounCall)
+    expect(registry.ids(ID, 'pool')).toEqual([])
+    const inCheck = egressMemberLookup(ID, { pool: POOL }, candidate as unknown as ProviderCandidate)
+    expect(inCheck('pool', 'p0'), 'the check itself uses them').toMatchObject({ url: 'http://203.0.113.7:8080' })
+    expect(egressMemberLookup(ID, { pool: POOL })('pool', 'p0')).toBeUndefined()
+    call.args = ['pool', [{ id: 'bad', url: 'nonsense' }]]
+    await expect(nouns.table.setEgress!(call as unknown as ProviderNounCall)).rejects.toThrow(TypeError)
+    for (const apply of later) apply()
     expect(registry.ids(ID, 'pool')).toEqual(['p0'])
   })
 

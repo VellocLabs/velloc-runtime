@@ -525,7 +525,8 @@ async function readLayerForWrite(
 /**
  * Read-modify-write one top-level section; the updater returns the next value
  * (`undefined` clears it). Other sections are preserved; no write when
- * equivalent. The read bypasses the cache. Throws `SettingsUnreadableError`
+ * equivalent. `also` may change other sections in the same write; it gets the
+ * settings with this one replaced. The read bypasses the cache. Throws `SettingsUnreadableError`
  * and writes nothing when the file exists but its content is unknown.
  */
 export async function updateSectionInSource<K extends keyof NexusSettingsV1>(
@@ -534,6 +535,7 @@ export async function updateSectionInSource<K extends keyof NexusSettingsV1>(
   fs: RuntimeFs,
   section: K,
   updater: (prev: NexusSettingsV1[K]) => NexusSettingsV1[K],
+  also?: (settings: NexusSettingsV1) => NexusSettingsV1,
 ): Promise<NexusSettingsV1> {
   if (section === 'version') {
     throw new Error(
@@ -547,7 +549,7 @@ export async function updateSectionInSource<K extends keyof NexusSettingsV1>(
       const before = settings[section]
       const after = updater(before)
 
-      if (jsonEquals(before, after)) {
+      if (!also && jsonEquals(before, after)) {
         return settings
       }
 
@@ -555,7 +557,7 @@ export async function updateSectionInSource<K extends keyof NexusSettingsV1>(
       // The settings module's normalize step (on read) re-validates the
       // shape; we don't have a write-side schema validator yet, so the
       // caller is trusted to pass a well-shaped value.
-      const next: NexusSettingsV1 = {
+      let next: NexusSettingsV1 = {
         ...settings,
         version: NEXUS_SETTINGS_VERSION,
         [section]: after,
@@ -566,6 +568,10 @@ export async function updateSectionInSource<K extends keyof NexusSettingsV1>(
       // semantic from absent).
       if (after === undefined) {
         delete next[section]
+      }
+      if (also) {
+        next = also(next)
+        if (jsonEquals(settings, next)) return settings
       }
       await setSettingsForSource(source, ctx, fs, next)
       return next
@@ -911,8 +917,9 @@ export async function updateProvidersSettingsInSource(
   updater: (
     prev: NexusSettingsV1['providers'],
   ) => NexusSettingsV1['providers'],
+  also?: (settings: NexusSettingsV1) => NexusSettingsV1,
 ): Promise<NexusSettingsV1> {
-  return updateSectionInSource(source, ctx, fs, 'providers', updater)
+  return updateSectionInSource(source, ctx, fs, 'providers', updater, also)
 }
 
 /**
@@ -927,15 +934,16 @@ export function runInUserSettingsTurn<T>(
   return enqueueSettingsUpdate(layerFilePath('userSettings', { homeDir }), task)
 }
 
-/** Read-modify-write the `providers` section in `userSettings`. */
+/** Read-modify-write the `providers` section in `userSettings`; `also` as in `updateSectionInSource`. */
 export function updateProvidersSettings(
   homeDir: string,
   fs: RuntimeFs,
   updater: (
     prev: NexusSettingsV1['providers'],
   ) => NexusSettingsV1['providers'],
+  also?: (settings: NexusSettingsV1) => NexusSettingsV1,
 ): Promise<NexusSettingsV1> {
-  return updateProvidersSettingsInSource('userSettings', { homeDir }, fs, updater)
+  return updateProvidersSettingsInSource('userSettings', { homeDir }, fs, updater, also)
 }
 
 /** Sparse patch over the flat auto-memory keys. A boolean / string sets the

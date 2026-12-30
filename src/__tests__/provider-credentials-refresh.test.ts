@@ -289,7 +289,7 @@ describe('sign-out', () => {
         await writeGate.promise
         r.writes.push(config)
         const { secrets: _secrets, ...rest } = config
-        r.configs[id] = rest
+        r.configs[id] = { ...r.configs[id], ...rest }
       } }) as never,
     })
     r.service.startLogin(ID)

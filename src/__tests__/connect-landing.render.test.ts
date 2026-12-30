@@ -89,7 +89,7 @@ describe('the Models page opened for a session without a model', () => {
 it('does not count a provider as usable while the check of its key outlives the form', async () => {
   let answer: (result: { ok: boolean }) => void = () => {}
   const request = vi.fn((route: { action: string }) =>
-    route.action === 'verify'
+    route.action === 'connect'
       ? new Promise(resolve => { answer = resolve })
       : Promise.resolve({ ok: true, options: {}, storedSensitive: [], configs: {}, families: [] }))
   const { unmount } = render(h(ModProviderEditor, {
@@ -103,48 +103,11 @@ it('does not count a provider as usable while the check of its key outlives the 
   }))
   fireEvent.change(await screen.findByTestId('mod-prompt-api_key'), { target: { value: 'sk-typed' } })
   fireEvent.submit(screen.getByTestId('mod-prompt-form'))
-  await vi.waitFor(() => expect(request.mock.calls.some(([route]) => route.action === 'verify')).toBe(true))
+  await vi.waitFor(() => expect(request.mock.calls.some(([route]) => route.action === 'connect')).toBe(true))
   unmount()
   expect(connectModelState().unproven).toEqual(['mod.acme.main'])
   await act(async () => answer({ ok: true }))
   expect(connectModelState().unproven).toEqual([])
-})
-
-describe('a key that the provider answers', () => {
-  const typeKey = async (errorCode: string, saved: NexusProviderConfig | undefined, secrets: { name: string; label: string }[] = []) => {
-    const request = vi.fn(async (route: { action: string }, _payload?: unknown) =>
-      route.action === 'verify' ? { ok: false, errorCode } : { ok: true, options: {}, storedSensitive: [], configs: {}, families: [] })
-    render(h(ModProviderEditor, {
-      provider: loose<BrowserLlmProvider>({
-        ...provider('mod.acme.main'),
-        mod: { state: 'ready', plugin: 'acme', version: '1.0.0', configId: 'acme@inline', displayName: 'Acme AI', credentialMethods: ['apiKey'], secrets },
-      }),
-      saved,
-      bridge: loose<NexusSettingsBridge>({ request, subscribeEvents: () => () => {} }),
-      onChanged: async () => {},
-    }))
-    fireEvent.change(await screen.findByTestId('mod-prompt-api_key'), { target: { value: 'sk-typed' } })
-    fireEvent.submit(screen.getByTestId('mod-prompt-form'))
-    await screen.findByTestId('mod-verify-failed')
-    await act(async () => {})
-    const after = request.mock.calls.slice(request.mock.calls.findIndex(([route]) => route.action === 'verify') + 1)
-    return after.filter(([route]) => route.action === 'upsert' || route.action === 'remove')
-      .map(([route, payload]) => [route.action, JSON.stringify(payload ?? {}).includes('"apiKey":""')])
-  }
-
-  it('is taken out again when it is turned down, and only then', async () => {
-    expect(await typeKey('auth_unauthorized', undefined)).toEqual([['remove', false]])
-    cleanup()
-    expect(await typeKey('auth_unauthorized', { credentialMode: 'anonymous' })).toEqual([['upsert', true]])
-    cleanup()
-    expect(await typeKey('auth_unauthorized', undefined, [{ name: 'account', label: 'Account' }]), 'what else was entered stays').toEqual([['upsert', true]])
-    cleanup()
-    expect(await typeKey('auth_forbidden', undefined)).toEqual([])
-    cleanup()
-    expect(await typeKey('auth_unauthorized', { hasApiKey: true }), 'after one that was never answered').toEqual([['upsert', true]])
-    cleanup()
-    expect(await typeKey('auth_unauthorized', { hasApiKey: true, lastVerification: { providerId: 'mod.acme.main', verifiedAtMs: 1 } }), 'one that replaced a working one').toEqual([])
-  })
 })
 
 it('names the step on the model button while nothing can be picked, and goes there', () => {

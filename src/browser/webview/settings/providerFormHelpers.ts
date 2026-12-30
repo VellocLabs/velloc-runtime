@@ -137,7 +137,7 @@ export function isProviderFormDirty(
 ): boolean {
   return (
     (form.apiKey ?? "") !== (saved?.apiKey ?? "") ||
-    (form.baseUrl ?? "") !== (saved?.baseUrl ?? "")
+    (form.baseUrl ?? "").trim() !== (saved?.baseUrl ?? "").trim()
   );
 }
 

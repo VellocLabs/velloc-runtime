@@ -85,7 +85,7 @@ describe('providersHandlers.list', () => {
     // The WebUI view carries `hasApiKey`, never the stored key.
     expect(result.configs).toEqual({
       openai: {
-        hasApiKey: true,
+        hasApiKey: true, connectionId: expect.any(String),
         baseUrl: 'https://api.openai.com',
         defaultModel: 'gpt-4o',
       },
@@ -109,7 +109,7 @@ describe('providersHandlers.upsert', () => {
     )
     expect(result.ok).toBe(true)
     expect(result.configs.anthropic).toEqual({
-      hasApiKey: true,
+      hasApiKey: true, connectionId: expect.any(String),
       defaultModel: 'claude-sonnet-4-6',
     })
     // First configured provider auto-promotes to active (as the C++
@@ -248,7 +248,7 @@ describe('providersHandlers.upsert', () => {
     )
     expect(broadcastChanged).toHaveBeenCalledTimes(1)
     expect(broadcastChanged).toHaveBeenCalledWith({
-      configs: { openai: { hasApiKey: true } },
+      configs: { openai: { hasApiKey: true, connectionId: expect.any(String) } },
       activeProviderId: 'openai',
       // Every write carries the display order, `[]` while unset.
       order: [],
@@ -427,9 +427,9 @@ describe('providersHandlers.remove', () => {
     await providersHandlers.remove({ id: 'openrouter' }, { homeDir: HOME, fs, publishToBroker })
     const published = publishToBroker.mock.calls[0]![0].configs
     expect(withProviderSecretMirror(published).openrouter?.secrets).toEqual({ management_key: '' })
-    // A provider that declares no secrets is simply left out, as before.
+    // So must it for the key and the address.
     await providersHandlers.remove({ id: 'anthropic' }, { homeDir: HOME, fs, publishToBroker })
-    expect(publishToBroker.mock.calls[1]![0].configs).not.toHaveProperty('anthropic')
+    expect(publishToBroker.mock.calls[1]![0].configs.anthropic).toEqual({ apiKey: '' })
   })
 
   it('clears activeProviderId when it was pointing at the removed id', async () => {
@@ -467,7 +467,7 @@ describe('providersHandlers.remove', () => {
       { id: 'phantom' },
       { homeDir: HOME, fs, broadcastChanged },
     )
-    expect(result.configs).toEqual({ openai: { hasApiKey: true } })
+    expect(result.configs).toEqual({ openai: { hasApiKey: true, connectionId: expect.any(String) } })
     expect(broadcastChanged).not.toHaveBeenCalled()
     expect(files.get(SETTINGS_PATH)!.length).toBe(sizeBefore)
   })
@@ -792,7 +792,7 @@ describe('providersHandlers custom providers', () => {
     const listed = await providersHandlers.list({ homeDir: HOME, fs })
     const { apiKey, ...redacted } = CUSTOM
     expect(listed.configs['custom-abc-provider'])
-      .toEqual(apiKey ? { ...redacted, hasApiKey: true } : redacted)
+      .toEqual(apiKey ? { ...redacted, hasApiKey: true, connectionId: expect.any(String) } : redacted)
   })
 
   it('notifies onConfigsChanged before the broker publish', async () => {
@@ -914,7 +914,7 @@ describe('providersHandlers.upsert — named secrets', () => {
     expect(isSealedSecret(onDisk().secrets.management_key)).toBe(true)
     expect(JSON.stringify(onDisk())).not.toContain('sk-or-mgmt')
     // The WebUI learns the NAME only.
-    expect(stored.configs.openrouter).toEqual({ hasApiKey: true, storedSecrets: ['management_key'] })
+    expect(stored.configs.openrouter).toEqual({ hasApiKey: true, connectionId: expect.any(String), storedSecrets: ['management_key'] })
     expect(publishToBroker.mock.calls[0]![0].configs.openrouter.secrets.management_key)
       .toBe(onDisk().secrets.management_key)
 
@@ -922,7 +922,7 @@ describe('providersHandlers.upsert — named secrets', () => {
     // keeps the secret — and survives a reload from disk.
     wipeSettingsMemos()
     await providersHandlers.upsert(
-      { id: 'openrouter', config: { baseUrl: 'https://openrouter.ai/api/v1', storedSecrets: ['management_key'], hasApiKey: true } },
+      { id: 'openrouter', config: { baseUrl: 'https://openrouter.ai/api/v1', storedSecrets: ['management_key'], hasApiKey: true, connectionId: expect.any(String) } },
       ctx,
     )
     expect(isSealedSecret(onDisk().secrets.management_key)).toBe(true)
@@ -1068,9 +1068,9 @@ describe('providersHandlers.upsert — sealing', () => {
     // The broker (native) gets the sealed key…
     expect(publishToBroker.mock.calls[0]?.[0].configs.openai.apiKey).toBe(stored.apiKey)
     // …the WebUI never gets any form of it.
-    expect(result.configs.openai).toEqual({ hasApiKey: true, baseUrl: 'https://x.test' })
+    expect(result.configs.openai).toEqual({ hasApiKey: true, connectionId: expect.any(String), baseUrl: 'https://x.test' })
     expect(broadcastChanged.mock.calls[0]?.[0].configs.openai).toEqual({
-      hasApiKey: true,
+      hasApiKey: true, connectionId: expect.any(String),
       baseUrl: 'https://x.test',
     })
   })
@@ -1086,7 +1086,7 @@ describe('providersHandlers.upsert — sealing', () => {
     // The Models page saves its (key-less) form back with only baseUrl edited,
     // echoing the `hasApiKey` view field it was handed.
     await providersHandlers.upsert(
-      { id: 'openai', config: { hasApiKey: true, baseUrl: 'https://y.test' } },
+      { id: 'openai', config: { hasApiKey: true, connectionId: expect.any(String), baseUrl: 'https://y.test' } },
       { homeDir: HOME, fs, encryptSecret: seal },
     )
     const second = JSON.parse(files.get(SETTINGS_PATH)!).providers.configs.openai

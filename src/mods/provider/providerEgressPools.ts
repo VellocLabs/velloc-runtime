@@ -23,6 +23,7 @@ import type {
   ProviderEgressPool,
   ProviderEgressPools,
 } from '../../models/drivers/providerEgress'
+import type { ProviderCandidate } from '../../models/drivers/providerCandidate'
 import { HOST_NAME, SCHEMES, SOCKS5_NO_CREDENTIALS } from './providerEgressManifest'
 
 export const POOL_MEMBER_URL_MAX_LENGTH = 512
@@ -122,11 +123,30 @@ export class ProviderEgressPoolRegistry {
 /** This realm's registry: one runtime serves one set of providers. */
 export const providerEgressPools = new ProviderEgressPoolRegistry()
 
+/** The pools a check filled for the connection it checks; the ones in use stay as they are. */
+const checkedPools = new WeakMap<ProviderCandidate, { registry: ProviderEgressPoolRegistry; filled: Set<string> }>()
+
+export function setCheckedPool(candidate: ProviderCandidate, pool: string, declared: ProviderEgressPool, members: unknown): void {
+  const checked = checkedPools.get(candidate) ?? { registry: new ProviderEgressPoolRegistry(), filled: new Set<string>() }
+  checked.registry.set(candidate.providerId, pool, declared, members)
+  checked.filled.add(pool)
+  checkedPools.set(candidate, checked)
+}
+
 /**
  * Security: the member lookup for one provider. Only a pool `pools` declares
  * is read, and only that provider's members in it; anything else answers none.
+ * For a `candidate`, a pool its check filled is read as filled there.
  */
-export function egressMemberLookup(providerId: string, pools: ProviderEgressPools): ProviderEgressMemberLookup {
-  return (pool, member) =>
-    Object.prototype.hasOwnProperty.call(pools, pool) ? providerEgressPools.member(providerId, pool, member, pools[pool]!) : undefined
+export function egressMemberLookup(
+  providerId: string,
+  pools: ProviderEgressPools,
+  candidate?: ProviderCandidate,
+): ProviderEgressMemberLookup {
+  return (pool, member) => {
+    if (!Object.prototype.hasOwnProperty.call(pools, pool)) return undefined
+    const checked = candidate && checkedPools.get(candidate)
+    const registry = checked?.filled.has(pool) ? checked.registry : providerEgressPools
+    return registry.member(providerId, pool, member, pools[pool]!)
+  }
 }

@@ -21,11 +21,11 @@ import type { ModsUserConfig } from "../../../runtimeProtocol";
 import { useLocale, useT } from "../../i18n";
 import type { NexusSettingsBridge } from "../../nexusSettingsBridge";
 import {
+  providersConnect,
   providersModOptions,
   providersRemove,
   providersSetModOptions,
   providersUpsert,
-  providersVerify,
 } from "../clients";
 import {
   API_KEY_PROMPT_KEY,
@@ -93,7 +93,7 @@ const PROBLEM_KEY = {
 /**
  * The editor of a provider a plugin adds, drawn from the catalog row's `mod` field
  * alone. Every write starts from the STORED entry (`providers.upsert` replaces it
- * whole). A saved key is checked at once (`providers.verify`); a failed check reads
+ * whole). A new key is checked before it is saved (`providers.connect`); a failed check reads
  * as failed, not connected.
  */
 export function ModProviderEditor({
@@ -194,6 +194,8 @@ function PluginMissing({
   );
 }
 
+type EnteredConnection = Omit<Parameters<typeof providersConnect>[1], "id" | "baseUrl" | "trust">;
+
 function ReadyEditor({
   provider,
   saved,
@@ -282,25 +284,25 @@ function ReadyEditor({
   const [verifyFailed, setVerifyFailed] = React.useState<string | null>(null);
   // The person may go on elsewhere before the check answers.
   const isLeft = React.useRef(false);
-  /** Check the stored key. Resolves with the error code of a failure, else null. */
-  const verifyKey = async (): Promise<string | null> => {
-    let code: string | null = null;
-    try {
-      const res = await providersVerify(bridge, providerId);
-      if (!res.ok) code = res.errorCode || "system_unexpected";
-    } catch {
-      code = "system_unexpected";
-    }
-    setVerifyFailed(code);
-    if (isLeft.current && isKeyRejection(code)) noteKeyRejected(providerId);
-    // A first key the vendor turns down is taken out again; any other stays, unchecked.
-    if (isKeyRejection(code) && !saved?.lastVerification) {
-      // What else was entered with it stays.
-      await (saved || (mod.secrets ?? []).length > 0
-        ? providersUpsert(bridge, providerId, { ...modProviderConfig(stored), apiKey: "" })
-        : providersRemove(bridge, providerId));
-    }
-    return code;
+  /** What is stored works, whatever key is typed. */
+  const worksWithoutTyped = !!saved?.lastVerification || saved?.credentialMode === "anonymous" || holdsModSignIn(saved);
+  // The key was taken out of the field while it was checked.
+  const isKeyEmptied = React.useRef(false);
+  // Counts the resets, so that a check begun before one says nothing after it.
+  const resets = React.useRef(0);
+  /**
+   * Check a new key with what was entered beside it, and store it all once the
+   * check passed. A stored connection stays when it did not. Null: reset meanwhile.
+   */
+  const connect = async (entered: EnteredConnection): Promise<{ failure: string | null; isStored: boolean } | null> => {
+    const resetsBefore = resets.current;
+    isKeyEmptied.current = false;
+    const res = await providersConnect(bridge, { id: providerId, ...entered });
+    const failure = res.ok ? null : res.errorCode || "system_unexpected";
+    if (resets.current !== resetsBefore) return null;
+    setVerifyFailed(isKeyEmptied.current && worksWithoutTyped ? null : failure);
+    if (isLeft.current && isKeyRejection(failure)) noteKeyRejected(providerId);
+    return { failure, isStored: res.ok || res.kept };
   };
   const [saving, setSaving] = React.useState(false);
   React.useEffect(() => {
@@ -385,7 +387,8 @@ function ReadyEditor({
     await providersUpsert(
       bridge,
       providerId,
-      modProviderConfig(stored, { secrets: { [secretName]: value } }),
+      { ...(saved ? {} : stored), secrets: { [secretName]: value } },
+      { patch: true },
     );
   };
 
@@ -409,6 +412,7 @@ function ReadyEditor({
   const resetConnection = async () => {
     if (resetBusy) return;
     setResetOpen(false);
+    resets.current++;
     setResetBusy(true);
     setResetError(null);
     try {
@@ -609,7 +613,12 @@ function ReadyEditor({
         }}
         buildBase={(change) => modProviderConfig(stored, change)}
         saveSecret={saveSecret}
-        verifyKey={verifyKey}
+        connect={connect}
+        onKeyEmptied={() => {
+          // The error is about the typed key.
+          isKeyEmptied.current = true;
+          if (worksWithoutTyped) setVerifyFailed(null);
+        }}
         onBusy={setSaving}
         t={t}
       />
@@ -756,7 +765,8 @@ function ModProviderForm({
   onSaved,
   buildBase,
   saveSecret,
-  verifyKey,
+  connect,
+  onKeyEmptied,
   onBusy,
   t,
 }: {
@@ -783,8 +793,9 @@ function ModProviderForm({
   }) => NexusProviderConfig;
   /** Store one named credential; `""` removes it. */
   saveSecret: (name: string, value: string) => Promise<void>;
-  /** Check the stored key; the error code of a failure, else null. */
-  verifyKey: () => Promise<string | null>;
+  /** Check and store a new key; the error code of a failure, and whether it is stored. Null: reset meanwhile. */
+  connect: (entered: EnteredConnection) => Promise<{ failure: string | null; isStored: boolean } | null>;
+  onKeyEmptied: () => void;
   /** A save with its key check runs. */
   onBusy: (busy: boolean) => void;
   t: ReturnType<typeof useT>;
@@ -848,6 +859,7 @@ function ModProviderForm({
   const setAnswer = (key: string, value: string) => {
     setAnswers((prev) => ({ ...prev, [key]: value }));
     setDone(false);
+    if (key === API_KEY_PROMPT_KEY && value.trim() === "") onKeyEmptied();
   };
   const setSetting = (name: string, value: string | boolean) => {
     setSettingsDraft((prev) => ({ ...prev, [name]: value }));
@@ -880,41 +892,52 @@ function ModProviderForm({
     onBusy(true);
     setFailed(null);
     try {
-      // The named credentials go first: the key's write is the one that
-      // leaves the keyless mode, and it has the last word on the entry.
-      for (const [name, value] of Object.entries(writes.secrets)) await saveSecret(name, value);
-      if (writes.credentials) {
-        await providersUpsert(
-          bridge,
-          providerId,
-          buildBase({
-            ...(writes.credentials.apiKey !== undefined ? { apiKey: writes.credentials.apiKey } : {}),
-            secrets: writes.credentials.secrets,
-            credentialMode: null,
-          }),
-        );
-        if (writes.credentials.ownedOptions.length > 0 && configId) {
-          await providersSetModOptions(bridge, {
+      const { apiKey } = writes.credentials ?? {};
+      const settings = writes.settings && configId
+        ? {
+            owned: writes.settings.owned,
+            values: writes.settings.values as Record<string, string | number | boolean | string[]>,
+            keep: writes.settings.keep,
+          }
+        : undefined;
+      const owned = [...(writes.credentials?.ownedOptions ?? []), ...(settings?.owned ?? [])];
+      const options = configId && owned.length > 0
+        ? {
             plugin: configId,
-            owned: writes.credentials.ownedOptions,
-            values: writes.credentials.options,
-          });
-        }
-      }
-      if (writes.settings && configId) {
-        await providersSetModOptions(bridge, {
-          plugin: configId,
-          owned: writes.settings.owned,
-          values: writes.settings.values as Record<string, string | number | boolean | string[]>,
-          ...(writes.settings.keep.length > 0 ? { keep: writes.settings.keep } : {}),
+            owned,
+            values: { ...writes.credentials?.options, ...settings?.values },
+            ...(settings && settings.keep.length > 0 ? { keep: settings.keep } : {}),
+          }
+        : undefined;
+      const secrets = { ...writes.secrets, ...writes.credentials?.secrets };
+      let checked: string | null | undefined;
+      let isStored = true;
+      if (apiKey !== undefined) {
+        const answer = await connect({
+          apiKey,
+          ...(Object.keys(secrets).length > 0 ? { secrets } : {}),
+          ...(options ? { options } : {}),
         });
-        settingsBaseline.current = { ...settingsDraft };
+        if (!answer) return;
+        ({ failure: checked, isStored } = answer);
+      } else {
+        for (const [name, value] of Object.entries(writes.secrets)) await saveSecret(name, value);
+        if (writes.credentials) {
+          await providersUpsert(
+            bridge,
+            providerId,
+            buildBase({ secrets: writes.credentials.secrets, credentialMode: null }),
+          );
+        }
+        if (options) await providersSetModOptions(bridge, options);
       }
-      setAnswers({});
-      setSecretEdits({});
-      setTouched(false);
-      // A new key is stored first, then checked; the editor shows a failure.
-      const checked = writes.credentials?.apiKey !== undefined ? await verifyKey() : undefined;
+      // What was not stored stays in the form, to be corrected.
+      if (isStored) {
+        if (settings) settingsBaseline.current = { ...settingsDraft };
+        setAnswers({});
+        setSecretEdits({});
+        setTouched(false);
+      }
       setDone(checked === undefined || checked === null);
       await onSaved(checked, writes.credentials !== undefined || Object.keys(writes.secrets).length > 0);
     } catch (error) {

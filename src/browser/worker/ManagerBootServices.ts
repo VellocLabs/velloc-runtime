@@ -27,12 +27,9 @@ import { setCustomProviderRecords } from '../../config/customProviderRegistry'
 import {
   publishListingsChanged,
   setRuntimeProviderConfigs,
-  withDeclaredProviderHosts,
-  withRuntimeProviderBaseUrls,
 } from '../../models/drivers/runtimeProviders'
-import { withProviderUserAgents } from '../../config/providerUserAgent'
-import { withProviderSecretMirror } from '../../config/providerSecrets'
-import { withConcreteDefaultModels } from '../../models/drivers/modelEntryCatalog'
+import { hostProviderConfigs } from '../../models/drivers/hostProviderConfigs'
+import { blankLeftCandidates } from './webUiBridge/candidateCheck'
 import type { NexusProviderConfig } from '../../settings/settingsTypes'
 import { publishProviderBaseUrlsFromConfigs } from '../../models/endpoints/endpointTrust'
 import { refreshBrokerProviderBaseUrls } from './brokerProviderView'
@@ -561,6 +558,7 @@ export class ManagerBootServices {
       return
     }
     let transport: DirectPortBridgeTransport = attached
+    void blankLeftCandidates({ transport, fs: this.getManagerFs(), homeDir })
     try {
       // First run: give a profile with no provider the keyless OpenCode Zen
       // free tier. Best-effort and once per profile; ahead of the load so
@@ -628,11 +626,7 @@ export class ManagerBootServices {
         id: this.host.createBridgeRequestId(),
         route: createBridgeRoute('model', 'publishProviderConfigs'),
         payload: {
-          configs: withConcreteDefaultModels(
-            withDeclaredProviderHosts(
-              withRuntimeProviderBaseUrls(withProviderSecretMirror(withProviderUserAgents(configs))),
-            ),
-          ),
+          configs: hostProviderConfigs(configs),
           ...(providers?.activeProviderId
             ? { activeProviderId: providers.activeProviderId }
             : {}),

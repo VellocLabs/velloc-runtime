@@ -13,6 +13,7 @@ import type { PlanUsageSnapshot } from '../../models/usage/planUsage'
 import { parseUsageAnswer, parseVerifyAnswer } from './providerAnswers'
 import { PROVIDER_EVENTS, type ProviderEventName } from './providerEvents'
 import { parseModelsAnswer } from './providerModelsAnswer'
+import type { ProviderCandidate } from '../../models/drivers/providerCandidate'
 import type { ProviderModRuntime } from './ProviderModRuntime'
 import type { Peer } from './nouns/providerPeersTypes'
 import { noteRouterListing } from './routerRelisting'
@@ -27,7 +28,10 @@ export type ProviderCodeCallDeps = {
   /** The provider has credentials (or the person chose anonymous). */
   connected: (providerId: string) => boolean
   /** The provider's settings values for `e.settings`. Absent or failing: `{}`. */
-  settings?: (providerId: string) => Promise<Record<string, unknown>> | Record<string, unknown>
+  settings?: (
+    providerId: string,
+    candidate?: ProviderCandidate,
+  ) => Promise<Record<string, unknown>> | Record<string, unknown>
   /** The provider's base URL, against which a row's `wire.baseUrl` is held. */
   baseUrl: (providerId: string) => string | undefined
   report: (line: string) => void
@@ -73,9 +77,12 @@ export function providerCodeCalls(deps: ProviderCodeCallDeps): ProviderCodeCalls
     return signal ? AbortSignal.any([signal, timeout]) : timeout
   }
 
-  const settingsOf = async (providerId: string): Promise<Record<string, unknown>> => {
+  const settingsOf = async (
+    providerId: string,
+    candidate?: ProviderCandidate,
+  ): Promise<Record<string, unknown>> => {
     try {
-      return (await deps.settings?.(providerId)) ?? {}
+      return (await deps.settings?.(providerId, candidate)) ?? {}
     } catch (error) {
       deps.report(`${providerId}: its settings could not be read for the provider module: ${errorText(error)}`)
       return {}
@@ -83,8 +90,8 @@ export function providerCodeCalls(deps: ProviderCodeCallDeps): ProviderCodeCalls
   }
 
   /** `e.baseUrl`: the base URL in force (the stored override, else the manifest's default). */
-  const baseUrlOf = (providerId: string): { baseUrl?: string } => {
-    const baseUrl = deps.baseUrl(providerId)
+  const baseUrlOf = (providerId: string, candidate?: ProviderCandidate): { baseUrl?: string } => {
+    const baseUrl = candidate ? candidate.baseUrl : deps.baseUrl(providerId)
     return baseUrl ? { baseUrl } : {}
   }
 
@@ -118,7 +125,7 @@ export function providerCodeCalls(deps: ProviderCodeCallDeps): ProviderCodeCalls
   }
 
   const verify: ProviderCodeCalls['verify'] = async (_transport, providerId, options) => {
-    const { core } = options
+    const { core, candidate } = options
     const runtime = deps.runtime()
     if (!runtime) return core()
     let coreAnswer: { value: ProviderVerifyResult } | undefined
@@ -131,8 +138,12 @@ export function providerCodeCalls(deps: ProviderCodeCallDeps): ProviderCodeCalls
       const outcome = await runtime.call<ProviderVerifyResult>(
         providerId,
         'provider.verify',
-        { settings: await settingsOf(providerId), ...baseUrlOf(providerId) },
-        { signal: bounded('provider.verify', options.signal), core: viaCore },
+        { settings: await settingsOf(providerId, candidate), ...baseUrlOf(providerId, candidate) },
+        {
+          signal: bounded('provider.verify', options.signal),
+          core: viaCore,
+          ...(candidate ? { candidate } : {}),
+        },
       )
       // No hook, or one that did not answer: the core probe.
       if (!outcome.raised) return await core()

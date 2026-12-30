@@ -334,7 +334,7 @@ describe('the stored fingerprint', () => {
     const second = await providersHandlers.upsert({ id: KEYED, config: { source: 'mod', apiKey: KEY_A, secretFingerprint: 'forged' } }, ctx)
     expect(onDisk()[KEYED].secretFingerprint).toBe(`fp(${KEYED}|${KEY_A.length})`)
     expect(JSON.stringify([first, second, await providersHandlers.list(ctx)])).not.toContain('secretFingerprint')
-    expect(redactProviderConfigsForUi({ p: { apiKey: SEALED, secretFingerprint: 'x' } })).toEqual({ p: { hasApiKey: true } })
+    expect(redactProviderConfigsForUi({ p: { apiKey: SEALED, secretFingerprint: 'x' } })).toEqual({ p: { hasApiKey: true, connectionId: expect.any(String) } })
   })
 
   it('stays with the key through a write that sends none, changes with a new key, and goes with a cleared one', async () => {

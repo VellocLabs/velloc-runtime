@@ -896,7 +896,6 @@ describe('runtime provider listing, entries and catalog rows', () => {
     expect(writes).toEqual([{
       id: 'openrouter',
       config: {
-        baseUrl: '',
         modelEntries: [{ family: 'anthropic/claude-sonnet-*', version: '5.5', id: 'anthropic/claude-sonnet-5.5' }],
         defaultModel: 'anthropic/claude-sonnet-*@5.5',
       },
@@ -1139,7 +1138,6 @@ describe('runtime provider listing, entries and catalog rows', () => {
       {
         id: 'openrouter',
         config: {
-          lastVerification: { providerId: 'openrouter', verifiedAtMs: NOW },
           modelEntries: [
             { family: 'anthropic/claude-haiku-*', version: 'latest', id: 'anthropic/claude-haiku-4.5' },
             { family: 'anthropic/claude-sonnet-*', version: 'latest', id: 'anthropic/claude-sonnet-5.5' },
@@ -1165,7 +1163,7 @@ describe('runtime provider listing, entries and catalog rows', () => {
     // One write — the stamp. A built-in's entries resolve against its curated
     // rows, so the listing reconciles nothing and picks nothing.
     expect(writes).toEqual([
-      { id: 'anthropic', config: { modelEntries: entries, lastVerification: { providerId: 'anthropic', verifiedAtMs: NOW } } },
+      { id: 'anthropic', config: { lastVerification: { providerId: 'anthropic', verifiedAtMs: NOW } } },
     ])
     expect(opens[0]).toMatchObject({ method: 'GET', headers: expect.objectContaining({ 'x-api-key': '{{secret:api_key}}' }) })
     const refused = scriptedHost({ [LIST]: { status: 401, body: '{"error":{"message":"invalid x-api-key"}}' } })

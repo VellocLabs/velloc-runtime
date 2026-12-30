@@ -25,17 +25,23 @@ import './builtinDrivers'
 import { extractApiErrorMessage } from './hostCallOptions'
 import { createModelProvider, mergeHeaders, ProviderConfigError } from './modelProvider'
 import { resolveProviderSpec } from './driverRegistry'
+import { assertChecking, type ProviderCandidate } from './providerCandidate'
 
 /** A listing is a few hundred KB (OpenRouter: ~0.8 MB for 464 models). */
 const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024
 
-function documentRequest(providerId: string, path: string) {
+function documentRequest(providerId: string, path: string, candidate?: ProviderCandidate) {
   // The catalog wire only: a per-session override is a test seam for model
   // calls, not a different provider. A provider with documents speaks a
   // wire, so its documents carry its codec's auth and its spec's headers.
   const spec = resolveProviderSpec(providerId)
   if (!spec) throw new ProviderConfigError(`provider ${providerId} has no runtime wire`)
-  return createModelProvider(spec).documentRequest(path)
+  if (!candidate) return createModelProvider(spec).documentRequest(path)
+  assertChecking(candidate)
+  // Never the stored address: the candidate's key goes to its own.
+  const baseUrl = spec.baseUrl ?? candidate.baseUrl
+  if (!baseUrl) throw new ProviderConfigError(`provider ${providerId} has no address`)
+  return createModelProvider({ ...spec, baseUrl }).documentRequest(path, candidate.hasKey)
 }
 
 type DocumentRequest = ReturnType<typeof documentRequest>
@@ -68,13 +74,15 @@ export async function getProviderDocument(
     anonymous?: boolean
     /** Over the request's own headers (`ProviderDocumentSource.headers`). */
     headers?: Record<string, string>
+    /** Sent with this candidate's credential, to its address. */
+    candidate?: ProviderCandidate
   } = {},
 ): Promise<{ status: number; bodyText: string }> {
-  const request = options.anonymous
-    ? withoutSecrets(documentRequest(providerId, path))
-    : documentRequest(providerId, path)
+  const whole = documentRequest(providerId, path, options.candidate)
+  const request = options.anonymous ? withoutSecrets(whole) : whole
   const stream = await openRawProviderStream(transport, {
     providerId,
+    ...(options.candidate ? { entryId: options.candidate.entryId } : {}),
     url: request.url,
     method: 'GET',
     headers: mergeHeaders(request.headers, options.headers),
@@ -142,14 +150,14 @@ export async function listProviderModels(
 }
 
 /**
- * Does the STORED key work? A GET on the definition's probe path (else its
+ * Does the STORED key work, or the `candidate`'s in its place? A GET on the definition's probe path (else its
  * listing), judged by status alone: 2xx = valid, 401 / 403 = the key is
  * wrong. Never rejects.
  */
 export async function verifyProvider(
   transport: BrowserBridgeTransport,
   providerId: string,
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal; candidate?: ProviderCandidate } = {},
 ): Promise<ProviderVerifyResult> {
   const definition = getProviderDefinition(providerId)
   const core = () => probeStoredKey(transport, providerId, options)
@@ -167,7 +175,7 @@ const PROBE_MS = 30_000
 async function probeStoredKey(
   transport: BrowserBridgeTransport,
   providerId: string,
-  options: { signal?: AbortSignal },
+  options: { signal?: AbortSignal; candidate?: ProviderCandidate },
 ): Promise<ProviderVerifyResult> {
   const definition = getProviderDefinition(providerId)
   const path = definition?.verify?.path ?? definition?.models?.path ?? '/models'
@@ -177,6 +185,7 @@ async function probeStoredKey(
     const { status, bodyText } = await getProviderDocument(transport, providerId, path, {
       signal,
       maxBytes: 1024 * 1024,
+      ...(options.candidate ? { candidate: options.candidate } : {}),
     })
     if (status >= 200 && status < 300) return { ok: true }
     return {
