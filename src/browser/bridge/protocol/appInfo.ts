@@ -101,6 +101,17 @@ export type AppInfoBridgeActionMap = {
     payload: Record<string, never>
     result: { code?: string }
   }
+  /**
+   * Who is using the models this computer shares (F-47): for each person, how
+   * many milliseconds from now they still count, above 0 and at most 30
+   * minutes. Each call takes the place of the one before; the host asks before
+   * it quits while an entry has not run out. For a host that lists
+   * `appInfo.setSharedModelUsers`.
+   */
+  setSharedModelUsers: {
+    payload: { remainingMs: number[] }
+    result: { ok: true }
+  }
   /** Host-pushed event, not a request: an account link waits to be taken. */
   onAccountLinkArrived: {
     payload: Record<string, never>

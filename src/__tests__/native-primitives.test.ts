@@ -480,6 +480,15 @@ describe('appInfo', () => {
     expect(older.requests).toHaveLength(0)
   })
 
+  it('setSharedModelUsers says how long each person counts, and only to a host that lists it', async () => {
+    const fake = make(() => ok({ ok: true }), { capabilities: [], primitives: ['appInfo.setSharedModelUsers'] })
+    await fake.primitives.appInfo.setSharedModelUsers([1000, 2000])
+    expect(fake.requests[0].payload).toEqual({ remainingMs: [1000, 2000] })
+    const older = make(() => ok({}), { capabilities: [], primitives: ['appInfo.takeShareInvite'] })
+    await expect(older.primitives.appInfo.setSharedModelUsers([])).rejects.toSatisfy(isNativePrimitiveUnsupported)
+    expect(older.requests).toHaveLength(0)
+  })
+
   it('purgeRenderCaches is unsupported on a host that does not list it', async () => {
     const fake = make(() => ok({}), {
       capabilities: ['fs'],

@@ -41,7 +41,9 @@ import {
   type ModelSharingState,
   type SharingProblem,
 } from './modelSharingState'
+import type { ModelUser } from './sharer/modelUsers'
 import type { ProfileName, SharerView } from './sharer/sharerView'
+import { sayModelUsers } from './usersToHost'
 
 /** A running half. `dispose` stops it at once and resolves when it has written everything. */
 export type ModelShareHalf = {
@@ -52,6 +54,7 @@ export type ModelShareHalf = {
   /** Serves the actions in `HALF_ACTIONS`. */
   act?(action: string, payload: unknown): Promise<unknown>
   view?(): SharerView
+  users?(): ModelUser[]
   /** The Full name in the profile is this now. */
   nameChanged?(fullName: string): void
 }
@@ -106,6 +109,8 @@ export type ModelShareGate = {
   /** Hands one action to the running half; rejects while none runs, as while sharing is off. */
   act(action: string, payload: unknown): Promise<unknown>
   status(): ModelShareStatus
+  /** Who is using the shared models now; nobody while no half runs. */
+  users(): ModelUser[]
   /** This computer's key in use, which may be the one it was; null: none. */
   keyInUse(keyId: string | null): void
   /** The Full name in the profile is this now: the one invites say. */
@@ -245,6 +250,7 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
   return {
     status,
     state,
+    users: () => half?.users?.() ?? [],
     settled: () => work,
     async boot() {
       if (disposed || currentUiChannel() !== 'beta') return
@@ -349,7 +355,10 @@ export function registerModelShareGate(
 ): ModelShareGate {
   const gate = createModelShareGate({
     ...deps,
-    onState: () => broker.publish(MODEL_SHARING_TOPIC, gate.state(), { type: MODEL_SHARING_EVENT }),
+    onState: () => {
+      broker.publish(MODEL_SHARING_TOPIC, gate.state(), { type: MODEL_SHARING_EVENT })
+      sayModelUsers(gate.users)
+    },
     start: async (changed, lost) => {
       const { startSharerHalf } = await import('./sharer/sharerHalf')
       return startSharerHalf(() => deps.context(), {
@@ -401,5 +410,11 @@ export function registerModelShareGate(
       return gate.setOn(on, noticeRead)
     },
   })
-  return gate
+  return {
+    ...gate,
+    dispose() {
+      gate.dispose()
+      sayModelUsers(gate.users)
+    },
+  }
 }
