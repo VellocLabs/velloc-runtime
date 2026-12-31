@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { DirectPortBridgeTransport } from '../browser/bridge/DirectPortBridgeTransport'
 import type { BrowserHostManifest } from '../browser/bridge/protocol/manifest'
 import { followKeyInUse, onKeyInUse } from '../browser/deviceKey/keyInUse'
+import { SET_SERVING_PRIMITIVE, followServingHost, sayServing } from '../browser/modelShare/servingToHost'
 import { SET_USERS_PRIMITIVE, followUsersHost } from '../browser/modelShare/usersToHost'
 import { RuntimeHub, type RuntimeHubHost } from '../browser/runtimeHub/RuntimeHub'
 import { ManagerBootServices, type ManagerBootServicesHost } from '../browser/worker/ManagerBootServices'
@@ -21,6 +22,8 @@ const NO_HOST = { transport: () => null, manifest: () => null, createRequestId: 
 afterEach(() => {
   followKeyInUse(NO_HOST)
   followUsersHost(NO_HOST)
+  followServingHost(NO_HOST)
+  sayServing(() => null)
 })
 
 it('the boot services tell the key of the port that is attached', async () => {
@@ -38,22 +41,24 @@ it('the boot services tell the key of the port that is attached', async () => {
   stop()
 })
 
-it('the boot services tell the port that is attached who uses the models', async () => {
+it('the boot services tell the port that is attached who uses the models, and that they are shared', async () => {
+  sayServing(() => true)
   const asked: string[] = []
   const transport = fakePtyHost({
     answer: ({ route }) => {
       asked.push(`${route.capability}.${route.action}`)
-      return route.action === 'setSharedModelUsers' ? ok({ ok: true }) : undefined
+      return route.capability === 'appInfo' ? ok({ ok: true }) : undefined
     },
   }).transport as unknown as DirectPortBridgeTransport
   const services = new ManagerBootServices({
-    getDirectBridgeTransport: () => transport, getHostManifest: () => ({ capabilities: ['fs'], primitives: [SET_USERS_PRIMITIVE] }),
+    getDirectBridgeTransport: () => transport, getHostManifest: () => ({ capabilities: ['fs'], primitives: [SET_USERS_PRIMITIVE, SET_SERVING_PRIMITIVE] }),
     createBridgeRequestId: () => 'r', getHomeDir: () => null, getSessionCwd: () => undefined, storageRoot: () => null,
     isAnySessionBusy: () => false, trace: () => {}, scheduleSummary: () => {},
   } as unknown as ManagerBootServicesHost)
   services.onDirectTransportAttached(transport)
   await settle()
   expect(asked).toContain('appInfo.setSharedModelUsers')
+  expect(asked).toContain('appInfo.setServingSharedModels')
 })
 
 it('the hub hands it to what this person shares and to what is shared with them, until it ends', async () => {

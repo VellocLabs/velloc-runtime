@@ -55,6 +55,7 @@ import type {
 import type { RoutineCoordinator } from './RoutineCoordinator'
 import { followKeyInUse } from '../deviceKey/keyInUse'
 import { followAccountLinks } from '../account/accountLinks'
+import { followServingHost } from '../modelShare/servingToHost'
 import { followUsersHost } from '../modelShare/usersToHost'
 import { followShareInvites } from '../modelShare/waitingInvite'
 import { installRuntimeRenderCache } from '../../renderCache/runtimeRenderCache'
@@ -348,6 +349,7 @@ export class ManagerBootServices {
     followAccountLinks(host)
     followKeyInUse(host)
     followUsersHost(host)
+    followServingHost(host)
   }
 
   private installRenderCache(): void {

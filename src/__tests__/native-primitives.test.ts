@@ -489,6 +489,15 @@ describe('appInfo', () => {
     expect(older.requests).toHaveLength(0)
   })
 
+  it('setServingSharedModels says whether models are shared, and only to a host that lists it', async () => {
+    const fake = make(() => ok({ ok: true }), { capabilities: [], primitives: ['appInfo.setServingSharedModels'] })
+    await fake.primitives.appInfo.setServingSharedModels(true)
+    expect(fake.requests[0].payload).toEqual({ serving: true })
+    const older = make(() => ok({}), { capabilities: [], primitives: ['appInfo.setSharedModelUsers'] })
+    await expect(older.primitives.appInfo.setServingSharedModels(true)).rejects.toSatisfy(isNativePrimitiveUnsupported)
+    expect(older.requests).toHaveLength(0)
+  })
+
   it('purgeRenderCaches is unsupported on a host that does not list it', async () => {
     const fake = make(() => ok({}), {
       capabilities: ['fs'],

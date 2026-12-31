@@ -40,4 +40,6 @@ export type ModelSharingState = ModelShareStatus & {
   resumed: readonly string[]
   /** Null while the half does not run, as with sharing off. */
   sharing: SharerView | null
+  /** The client keeps the app up after its last window closes for as long as something is shared. Absent: the background setting alone decides. */
+  staysRunning?: true
 }

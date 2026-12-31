@@ -105,7 +105,7 @@ describe('what a session may ask of the host', () => {
       ['network', 'httpRequest', { url: 'https://account.velloc.app/v1/account', accountSecrets: true }],
       ['network', 'streamOpen', { url: 'https://account.velloc.app/v1/account', accountSecrets: true }],
       ['appInfo', 'takeAccountLink', {}], ['appInfo', 'takeShareInvite', {}], ['appInfo', 'getDeviceCode', { audience: 'a' }],
-      ['appInfo', 'setSharedModelUsers', { remainingMs: [1] }],
+      ['appInfo', 'setSharedModelUsers', { remainingMs: [1] }], ['appInfo', 'setServingSharedModels', { serving: true }],
     ]
     for (const [capability, action, payload] of refused) ask(capability, action, payload)
     await expect.poll(() => responses().length).toBe(refused.length)

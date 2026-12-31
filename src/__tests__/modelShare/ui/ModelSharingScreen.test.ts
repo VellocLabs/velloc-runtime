@@ -232,6 +232,13 @@ describe('the status line', () => {
     await press('model-sharing-open-general')
     expect(openSettings).toHaveBeenCalledWith('general')
   })
+
+  it('does not say so on a client that stays for what is shared, also with every share paused', async () => {
+    prefs.getSystemPrefs.mockResolvedValue({ backgroundModeEnabled: false, launcherEnabled: false })
+    await open({ shares: [share({ paused: true })] }, {}, { staysRunning: true })
+    expect(prefs.getSystemPrefs).toHaveBeenCalled()
+    expect(screen.queryByTestId('model-sharing-open-general')).toBeNull()
+  })
 })
 
 describe('the people on the list', () => {

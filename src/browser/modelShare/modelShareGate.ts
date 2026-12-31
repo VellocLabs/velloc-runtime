@@ -44,6 +44,7 @@ import {
 import type { ModelUser } from './sharer/modelUsers'
 import type { DialBudget } from './dialBudget'
 import type { ProfileName, SharerView } from './sharer/sharerView'
+import { hostStaysForSharing, sayServing } from './servingToHost'
 import { sayModelUsers } from './usersToHost'
 
 /** A running half. `dispose` stops it at once and resolves when it has written everything. */
@@ -112,6 +113,12 @@ export type ModelShareGate = {
   status(): ModelShareStatus
   /** Who is using the shared models now; nobody while no half runs. */
   users(): ModelUser[]
+  /**
+   * Sharing runs with a share that is neither paused nor over, whether or not anybody is connected. One at its total
+   * limit counts: a last reply may still run, and people are told why there is no other. Null: not known yet, as until
+   * the half has started.
+   */
+  serving(): boolean | null
   /** This computer's key in use, which may be the one it was; null: none. */
   keyInUse(keyId: string | null): void
   /** The Full name in the profile is this now: the one invites say. */
@@ -240,18 +247,24 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
     stop(true)
     void reconcile()
   }
+  const serving = (): boolean | null => {
+    // On, and the half has neither started nor failed: it is about to start.
+    if (disposed || on === null || (wanted() && !half && phase !== 'failed')) return null
+    return half?.view?.().shares?.some(({ paused, ended }) => !paused && !ended) ?? false
+  }
   const state = (): ModelSharingState => {
     const sharing = half?.view?.() ?? null
     // Before the relay is reached nobody can use the models yet.
     const back = sharing?.relay === 'online' ? sharing.shares : []
     const resumed = back.filter(({ id, paused, ended }) => broughtBack.includes(id) && !paused && !ended).map(({ label }) => label)
-    return { ...status(), noticeRead, resumed, problem, sharing }
+    return { ...status(), noticeRead, resumed, problem, sharing, ...(hostStaysForSharing() ? { staysRunning: true as const } : {}) }
   }
 
   return {
     status,
     state,
     users: () => half?.users?.() ?? [],
+    serving,
     settled: () => work,
     async boot() {
       if (disposed || currentUiChannel() !== 'beta') return
@@ -363,6 +376,7 @@ export function registerModelShareGate(
     onState: () => {
       broker.publish(MODEL_SHARING_TOPIC, gate.state(), { type: MODEL_SHARING_EVENT })
       sayModelUsers(gate.users)
+      sayServing(gate.serving)
     },
     start: async (changed, lost) => {
       const [{ startSharerHalf }, { createDialBudget }, { userIssuerFor }] = await Promise.all([

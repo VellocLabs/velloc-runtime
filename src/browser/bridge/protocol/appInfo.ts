@@ -112,6 +112,16 @@ export type AppInfoBridgeActionMap = {
     payload: { remainingMs: number[] }
     result: { ok: true }
   }
+  /**
+   * Whether this computer serves shared models, connected people or not. While
+   * it does, the host keeps running without a window and the system awake. The
+   * last call holds for 2 minutes after the port closed. For a host that lists
+   * `appInfo.setServingSharedModels`.
+   */
+  setServingSharedModels: {
+    payload: { serving: boolean }
+    result: { ok: true }
+  }
   /** Host-pushed event, not a request: an account link waits to be taken. */
   onAccountLinkArrived: {
     payload: Record<string, never>

@@ -44,7 +44,7 @@ export const NEXUS_DIRECT_BRIDGE_CAPABILITIES: ReadonlySet<BrowserBridgeCapabili
 
 /** What `appInfo` hands out or is told for this person's sharing (F-47) and account (F-48). */
 const RUNTIME_ONLY_APP_INFO: ReadonlySet<string> = new Set([
-  'takeAccountLink', 'takeShareInvite', 'getDeviceCode', 'setSharedModelUsers',
+  'takeAccountLink', 'takeShareInvite', 'getDeviceCode', 'setSharedModelUsers', 'setServingSharedModels',
 ])
 
 /**

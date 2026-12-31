@@ -258,7 +258,7 @@ function StatusLines({
       </>
     ) : status.kind === 'problem' || status.kind === 'failed' ? null
     : !state.on ? null
-    : inBackground === false ? (
+    : inBackground === false && !state.staysRunning ? (
       <>
         {t('modelSharing.backgroundOffHint')}
         {next('modelSharing.openGeneral', () => onOpenSettings('general'), 'model-sharing-open-general')}

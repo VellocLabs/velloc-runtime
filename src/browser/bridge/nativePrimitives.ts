@@ -862,6 +862,11 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
       requireListed('appInfo.setSharedModelUsers')
       await send('appInfo.setSharedModelUsers', 'appInfo', 'setSharedModelUsers', { remainingMs })
     },
+    /** Whether models are shared from here, for which the host keeps running and the system awake (F-47). */
+    async setServingSharedModels(serving: boolean): Promise<void> {
+      requireListed('appInfo.setServingSharedModels')
+      await send('appInfo.setServingSharedModels', 'appInfo', 'setServingSharedModels', { serving })
+    },
   }
 
   /**
