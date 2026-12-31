@@ -12,8 +12,8 @@
  *
  * Version 1, by place:
  *   0  the kind of caller (`kindOf`)
- *   1  always 0
- *   2  always 0: which requests belong together is not told
+ *   1  always 0: a conversation has no number here
+ *   2  always 0: nor has a loop under it
  *   3  messages
  *   4  bytes of text in them
  *   5  bytes of tool results
