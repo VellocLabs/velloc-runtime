@@ -87,13 +87,14 @@ function Row({ source, state }: { source: AccountSource; state: AccountState }) 
   const extra = identity ? handleOf(identity) : name === '' ? '' : t('account.signIn')
   return (
     <Popover open={open && visible} onOpenChange={setOpen}>
-      {/* It ends under the divider, which stands inside the resize handle; the peek has no handle. */}
-      <div ref={bar} className={cn('relative isolate -me-0.5 flex h-[47px] shrink-0 items-center border-t in-data-peek-from:me-0', !byKeys && NO_FRAME)} data-testid="account-row" data-signed-in={isIn}>
+      {/* It ends under the divider, which stands inside the resize handle; the peek has no handle.
+          The window's edge covers about 1 px of its foot, which the padding makes up for. */}
+      <div ref={bar} className={cn('relative isolate -me-0.5 flex h-[46px] shrink-0 items-center border-t pb-px in-data-peek-from:me-0', !byKeys && NO_FRAME)} data-testid="account-row" data-signed-in={isIn}>
         <PopoverTrigger asChild>
           <button
             ref={button}
             type="button"
-            className={cn('flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 text-start text-sm outline-none before:absolute before:inset-0 before:-z-10 hover:before:bg-highlight', byKeys && 'focus:before:focus-ring-inset')}
+            className={cn('flex h-full min-w-0 flex-1 items-center gap-2 ps-4 pe-2.5 text-start text-sm outline-none before:absolute before:inset-0 before:-z-10 hover:before:bg-highlight', byKeys && 'focus:before:focus-ring-inset')}
             data-testid="account-row-button"
           >
             <AccountAvatar conn={source.conn} name={waiting ? '' : name} account={account} />

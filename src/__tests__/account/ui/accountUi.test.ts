@@ -272,6 +272,12 @@ describe('the row at the foot of the sidebar', () => {
     }
   })
 
+  it('keeps its content off the edge of the window and above the part the edge covers', async () => {
+    await accountRig(signedIn).show(row)
+    expect([...screen.getByTestId('account-row').classList]).toEqual(expect.arrayContaining(['h-[46px]', 'pb-px', 'items-center']))
+    expect([...screen.getByTestId('account-row-button').classList]).toEqual(expect.arrayContaining(['ps-4', 'pe-2.5']))
+  })
+
   it('frames what has the focus only for a person who uses the keyboard', async () => {
     await accountRig(signedIn).show(row)
     const quiet = (id: string) => screen.getByTestId(id).className.includes(NO_FRAME)
