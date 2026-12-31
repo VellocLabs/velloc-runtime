@@ -7,7 +7,7 @@ import {
 import { mostInput } from '../../../browser/modelShare/bill/expected'
 import { HISTORY_LIMITS, bookText, createShareHistory, outdated, recordText, type HistoryFiles, type ShareHistory } from '../../../browser/modelShare/bill/history'
 import { lineBytes, lineHash, traceBytes, traceHash } from '../../../browser/modelShare/bill/lines'
-import { createReplyCount, kindOf, placesThatDiffer, requestNumbers, sameStart, traceOf } from '../../../browser/modelShare/bill/trace'
+import { createReplyCount, kindOf, placesThatDiffer, requestNumbers, traceOf } from '../../../browser/modelShare/bill/trace'
 import type { DeviceKey } from '../../../browser/deviceKey/deviceKey'
 import { billed, changeLedger, firstOpen, isSignatureDue, readLedger, statementOf, takeSlip, takeSlipOf, type ShareLedger } from '../../../browser/modelShare/sharer/ledger'
 import { standingOf } from '../../../browser/modelShare/sharer/people'
@@ -184,11 +184,6 @@ describe('a trace', () => {
     expect(count.numbers(true)).toEqual([6, 3, callBytes, 8, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1, 6, 12])
     expect(count.bytes()).toBe(6 + 3 + callBytes)
     expect(count.numbers(false)[13]).toBe(0)
-  })
-
-  it('tells how much two requests begin alike', () => {
-    const bytes = (text: string): Uint8Array => new TextEncoder().encode(text)
-    expect([sameStart(bytes('abcd'), bytes('abxd')), sameStart(bytes('ab'), bytes('abc')), sameStart(bytes(''), bytes('a'))]).toEqual([2, 2, 0])
   })
 
   it('is compared by the sharer in the places it can work out itself', () => {

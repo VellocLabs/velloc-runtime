@@ -57,10 +57,10 @@ afterEach(async () => {
 })
 
 type Run = { events: DriverStreamEvent[]; ended: Promise<void>; abort: AbortController }
-const ask = (content = 'Hello', requestContext?: { sessionId?: string; agentId?: string; purpose: 'turn'; querySource: string }): Run => {
+const ask = (content = 'Hello', requestContext?: { sessionId?: string; agentId?: string; purpose: 'turn'; querySource: string }, systemPrompt?: string[]): Run => {
   const abort = new AbortController()
   const run: Run = { events: [], abort, ended: Promise.resolve() }
-  run.ended = consumer.service.source.run({ providerId: id, model: MODEL_ROW, messages: [{ role: 'user', content }], ...(requestContext ? { requestContext } : {}) }, MODEL_ROW, {
+  run.ended = consumer.service.source.run({ providerId: id, model: MODEL_ROW, messages: [{ role: 'user', content }], ...(systemPrompt ? { systemPrompt } : {}), ...(requestContext ? { requestContext } : {}) }, MODEL_ROW, {
     signal: abort.signal, checkOutgoing: () => undefined, answered: () => undefined, push: events => void run.events.push(...events),
   })
   return run
@@ -346,7 +346,8 @@ describe('while bills stop nothing', () => {
   })
 
   it('a slip says what the person\u2019s side saw of the call, and nothing of what was said', async () => {
-    const run = ask('Hello', { sessionId: 'session-1', agentId: 'agent-2', purpose: 'turn', querySource: 'agent_tool' })
+    const system = 'x'.repeat(1_000)
+    const run = ask('Hello', { sessionId: 'session-1', agentId: 'agent-2', purpose: 'turn', querySource: 'agent_tool' }, [system])
     ;(await call(0)).push([textDelta('Hi'), { ...usageDelta(10, 2), delta: { stop_reason: 'end_turn' } }], true)
     await run.ended
     await until(() => expect(book().slips).toHaveLength(1))
@@ -358,14 +359,15 @@ describe('while bills stop nothing', () => {
     // One message of five bytes, and a reply of two that ended by itself and came whole.
     expect([trace.n[3], trace.n[4], trace.n[18], trace.n[30], trace.n[31]]).toEqual([1, 5, 2, 1, 1])
     expect(tookMs).toBeGreaterThanOrEqual(firstMs)
-    // The next request begins like the one before.
-    const next = ask('Hello again', { sessionId: 'session-1', purpose: 'turn', querySource: 'sdk' })
+    expect([trace.n[12], trace.n[17]]).toEqual([1_000, 0])
+    // The next request has the same system text, which is shared whole with the quotes around it.
+    const next = ask('Hello again', { sessionId: 'session-1', purpose: 'turn', querySource: 'sdk' }, [system])
     ;(await call(1)).push([textDelta('Hi'), usageDelta(10, 2)], true)
     await next.ended
     await until(() => expect(book().seq).toBe(2))
     const second = book().slips.at(-1)!.trace.n
     expect(second.slice(0, 3)).toEqual([1, 0, 0])
-    expect(second[17]).toBeGreaterThan(0)
+    expect(second[17]).toBe(1_002)
   })
 
   it('every line is kept with its slip on both sides, and the sharer notes that it counted the same', async () => {

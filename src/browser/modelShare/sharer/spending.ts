@@ -2,10 +2,10 @@
  * Contract: what the shared models have cost and what the two limits leave: a
  * person's for the day and their share's for all time
  * (F-47), as pure functions. Costs are whole millionths of a US dollar, which
- * is what a token count times a price per million tokens gives; limits are
+ * is what a token count times a price per million tokens gives, rounded up; limits are
  * hundredths of a US cent. A day is one of this machine's local calendar.
  */
-import { DEFAULT_PRICE, MICROS_PER_UNIT, costMicros, rateOf, rateText, type EffectivePrice, type ModelPrice, type SharePrice, type TokenCounts } from '../bill/price'
+import { DEFAULT_PRICE, MICROS_PER_UNIT, costMicros, rateOf, rateText, tokensWithin, type EffectivePrice, type ModelPrice, type SharePrice, type TokenCounts } from '../bill/price'
 import { DAILY_ALLOWANCE_MAX, halfOf } from './limits'
 import { identityOf, personKeyOf, type ShareCredential, type ShareRules, type ShareState } from './shareState'
 
@@ -158,7 +158,7 @@ export function reserve(
   ]
   const outputWithin = (left: number): number => {
     if (left <= 0 || left < input) return -1
-    return perOutput === 0 ? Infinity : Math.floor((left - input) / perOutput)
+    return tokensWithin(perOutput, left - input)
   }
   let output = request.maxOutputTokens
   let crowded = false
@@ -169,5 +169,5 @@ export function reserve(
     output = Math.min(output, free)
   }
   if (crowded) return { ok: false, refusal: 'busy' }
-  return { ok: true, maxOutputTokens: output, micros: input + Math.ceil(output * perOutput) }
+  return { ok: true, maxOutputTokens: output, micros: costMicros(request.price, { ...prompt, output }) }
 }

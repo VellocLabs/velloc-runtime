@@ -6,6 +6,7 @@ import {
 } from '../../../browser/modelShare/sharer/sharedModels'
 import { rebuildSpending, rebuildTotals } from '../../../browser/modelShare/sharer/sharerHalf'
 import { readShareState, type ShareRules, type ShareState } from '../../../browser/modelShare/sharer/shareState'
+import { tokensWithin } from '../../../browser/modelShare/bill/price'
 import { DEFAULT_PRICE, addCost, costMicros, dayOf, isSpendingMissing, limitReached, reserve, spentToday, usedPercentOf, withRebuilt } from '../../../browser/modelShare/sharer/spending'
 import { readInvite } from '../../../browser/modelShare/invite/inviteCode'
 import { NOW, at, credential, facts, freshState, shared, sharedModel, sourceOf } from './fixtures'
@@ -183,6 +184,29 @@ describe('the two limits', () => {
     const tokens = { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }
     expect(costMicros(PRICE, tokens)).toBe(22)
     expect(costMicros({ ...PRICE, cacheWrite: 10 }, tokens)).toBe(29)
+  })
+
+  it('rounds up exactly, and only when there is a fraction', () => {
+    const cost = (input: number, output: number, cacheRead: number) => costMicros(DEFAULT_PRICE, { input, output, cacheRead, cacheWrite: 0 })
+    // 105.9 + 1225.2 + 196.9, which as fractions add up to a little more than 1528.
+    expect(cost(706, 2042, 19_690)).toBe(1528)
+    expect([cost(707, 2042, 19_690), cost(0, 0, 1), cost(0, 0, 100), cost(0, 0, 0)]).toEqual([1529, 1, 1, 0])
+    // Every whole amount stays what it is.
+    for (let count = 100; count <= 200_000; count += 100) expect(cost(count, count, count)).toBe((count / 100) * 76)
+    // More than a fraction can hold to the unit.
+    expect(costMicros({ input: 0.3, output: 0, cacheRead: 0 }, { input: 9_007_199_254_740_990, output: 0, cacheRead: 0, cacheWrite: 0 })).toBe(2_702_159_776_422_297)
+    expect(costMicros({ input: 1_000_000, output: 0, cacheRead: 0 }, { input: 1_000_000_000, output: 0, cacheRead: 0, cacheWrite: 0 })).toBe(1e15)
+  })
+
+  it('finds as many tokens as an amount pays for, and no more', () => {
+    const price = { input: 0, output: 0.6, cacheRead: 0 }
+    const costOf = (output: number) => costMicros(price, { input: 0, output, cacheRead: 0, cacheWrite: 0 })
+    for (const micros of [1, 3, 100, 1_528, 6_000_000]) {
+      const most = tokensWithin(price.output, micros)
+      expect(costOf(most)).toBeLessThanOrEqual(micros)
+      expect(costOf(most + 1)).toBeGreaterThan(micros)
+    }
+    expect([tokensWithin(0.6, 0), tokensWithin(0, 5)]).toEqual([0, Infinity])
   })
 
   it('lowers the output to what is left, and refuses when that is too little', async () => {

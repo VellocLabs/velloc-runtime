@@ -28,7 +28,9 @@
  *  14  bytes of their definitions
  *  15  the thinking tier asked for (`tierOf`)
  *  16  the cap on the reply's tokens; 0: none
- *  17  bytes at the start that are the same as in a request sent before
+ *  17  bytes at the start of the system text, the tools and the messages that
+ *      are the same as in an earlier request for the same model
+ *      (`consumer/sharedStart.ts`); 0: there is none
  *  18  bytes of the reply's text
  *  19  bytes of thinking that was shown
  *  20  bytes of tool names and arguments
@@ -139,14 +141,6 @@ export function requestNumbers(request: unknown): number[] {
     images, systemBytes, offered.length, offered.length === 0 ? 0 : jsonBytes(offered), tierOf(thinkingTier),
     Number.isSafeInteger(maxOutputTokens) && (maxOutputTokens as number) > 0 ? (maxOutputTokens as number) : 0,
   ]
-}
-
-/** How many bytes `a` and `b` begin alike with. */
-export function sameStart(a: Uint8Array, b: Uint8Array): number {
-  const most = Math.min(a.byteLength, b.byteLength)
-  let at = 0
-  while (at < most && a[at] === b[at]) at += 1
-  return at
 }
 
 /** Counts a reply as its chunks come. */

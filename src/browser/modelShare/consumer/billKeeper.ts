@@ -48,7 +48,7 @@ export type BillKeeperPorts = {
 export type BilledRequest = {
   /** What the sharer bills it under. */
   id: string
-  /** It is about to go out. `same`: how many bytes it begins alike with one sent before. */
+  /** It is about to go out. `same`: how many bytes of it begin alike with an earlier one (`sharedStart.ts`). */
   sent(same: number): void
   /** More of its reply came; `isWhole`: that was its end. */
   got(chunks: readonly ModelShareChunk[], isWhole: boolean): void

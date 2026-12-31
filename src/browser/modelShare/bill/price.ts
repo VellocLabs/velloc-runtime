@@ -1,4 +1,4 @@
-/** Contract: what tokens cost, worked out the same way by both sides of model sharing (F-47). Costs are whole millionths of a US dollar. */
+/** Contract: what tokens cost, worked out the same way by both sides of model sharing (F-47). Costs are whole millionths of a US dollar, rounded up. */
 
 /** Millionths of a dollar in a hundredth of a cent, the unit of limits. */
 export const MICROS_PER_UNIT = 100
@@ -57,14 +57,30 @@ export function readRateText(text: string | undefined): CountedRate | null {
   return { input, output, cacheRead, cacheWrite, above }
 }
 
+const RATE_UNITS = 1_000_000
+
+/** A price as whole millionths of a dollar for a million tokens, which is what costs are worked out from and slips are signed over. */
+export const rateUnits = (rate: number): number => Math.round(rate * RATE_UNITS)
+
+/** What is no number of tokens counts as none. */
+const whole = (count: number): bigint => (Number.isFinite(count) && count > 0 ? BigInt(Math.ceil(count)) : 0n)
+
+/** In whole numbers throughout: a sum of fractions can come out a little too high, and would then be rounded up by one. */
 export function costMicros(price: ModelPrice, tokens: TokenCounts): number {
-  const rate = rateOf(price, tokens)
-  return Math.ceil(
-    tokens.input * rate.input +
-      tokens.output * rate.output +
-      tokens.cacheRead * rate.cacheRead +
-      tokens.cacheWrite * (rate.cacheWrite ?? rate.input),
-  )
+  const { input, output, cacheRead, cacheWrite = input } = rateOf(price, tokens)
+  const counted: [count: number, rate: number][] = [
+    [tokens.input, input], [tokens.output, output], [tokens.cacheRead, cacheRead], [tokens.cacheWrite, cacheWrite],
+  ]
+  const units = counted.reduce((sum, [count, rate]) => sum + whole(count) * BigInt(rateUnits(rate)), 0n)
+  const per = BigInt(RATE_UNITS)
+  return Number((units + per - 1n) / per)
+}
+
+/** How many tokens at `rate` cost no more than `micros`. */
+export function tokensWithin(rate: number, micros: number): number {
+  const units = rateUnits(rate)
+  if (units === 0) return Infinity
+  return micros > 0 ? Number((BigInt(Math.floor(micros)) * BigInt(RATE_UNITS)) / BigInt(units)) : 0
 }
 
 export const samePrice = (a: EffectivePrice, b: EffectivePrice): boolean =>

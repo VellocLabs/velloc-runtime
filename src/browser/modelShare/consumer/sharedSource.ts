@@ -19,7 +19,6 @@
  * whole of it are what the egress check sees, also when only a change is sent.
  */
 import type { SharedModelExchange, SharedModelSource } from '../../../models/drivers/sharedModelStream'
-import { sameStart } from '../bill/trace'
 import type { RequestBases } from '../delta/requestBases'
 import { requestBase } from '../delta/requestDelta'
 import { noteSharingUsed } from '../sharingUse'
@@ -31,6 +30,7 @@ import { PiecesInterrupted, sendRequest, type Outgoing } from './requestSender'
 import { writeShareRequest } from './requestWriter'
 import { createSendingLine } from './sendingLine'
 import { createReplyReader } from './sharedReply'
+import { createSharedStarts } from './sharedStart'
 import type { LiveConnection, SharerConnection } from './sharerConnection'
 import { LinkError } from './relayDial'
 import type { SharedProviderRecord } from './sharedProviders'
@@ -66,6 +66,7 @@ type BilledOutgoing = Outgoing & { providerId: string; billed: BilledRequest }
 export function createSharedSource(ports: SharedSourcePorts): SharedModelSource {
   const inLine = createSendingLine()
   const { bills } = ports
+  const starts = createSharedStarts()
   /** The statement each connection has brought to its sharer, who does not say what is wrong with one. */
   const shown = new WeakMap<LiveConnection, string>()
   const statementFor = async (live: LiveConnection, providerId: string): Promise<string | undefined> => {
@@ -169,6 +170,8 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
   /** Sends the request with the slips the sharer has not taken; asked to sign first, does that and asks again. */
   const startSigned = async (live: LiveConnection, outgoing: BilledOutgoing, signal: AbortSignal) => {
     const { providerId } = outgoing
+    // Asked again after signing it is the same request.
+    const start = starts.measure(outgoing.person, outgoing.request)
     for (let signings = 0; ; signings += 1) {
       const signed = await bills.toSend(providerId)
       outgoing.user = await statementFor(live, providerId)
@@ -176,10 +179,10 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       if (bills.isDisputed(providerId)) return { ok: false as const, refusal: 'bill_disputed' as const }
       if (signings > SIGNINGS_MAX) return { ok: false as const, refusal: 'busy' as const }
       outgoing.signed = signed
-      // Asked again after signing it is the same request, which the sharer may have kept by then.
-      if (signings === 0) outgoing.billed.sent(ports.bases.of(outgoing.person).reduce((most, base) => Math.max(most, sameStart(base.encoded, outgoing.whole.encoded)), 0))
+      if (signings === 0) outgoing.billed.sent(start.same)
       const answer = await sendRequest(live, outgoing, ports.bases, signal)
       if (outgoing.user !== undefined && answer && (!('ok' in answer) || answer.ok)) shown.set(live, outgoing.user)
+      if (answer && 'ok' in answer && answer.ok) start.taken()
       if (!answer || !('signFirst' in answer)) return answer
       await bills.take(providerId, answer.signFirst)
     }
