@@ -4721,7 +4721,7 @@ export const fr: Messages = {
   'account.picture.upload': 'Importer une photo…',
   'account.picture.useProvider': 'Utiliser ma photo {service}',
   'account.picture.remove': 'Supprimer la photo',
-  'account.picture.rule': 'JPG ou PNG de 2 Mo maximum.',
+  'account.picture.rule': 'JPG ou PNG de 20 Mo maximum.',
   'account.fold': 'Méthodes de connexion et appareils',
   'account.methods.title': 'Méthodes de connexion',
   'account.methods.connected': 'Associé',

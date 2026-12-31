@@ -4622,7 +4622,7 @@ export const ja: Messages = {
   'account.picture.upload': '写真をアップロード…',
   'account.picture.useProvider': '{service} の写真を使う',
   'account.picture.remove': '写真を削除',
-  'account.picture.rule': '2 MB までの JPG または PNG。',
+  'account.picture.rule': '20 MB までの JPG または PNG。',
   'account.fold': 'サインイン方法とデバイス',
   'account.methods.title': 'サインイン方法',
   'account.methods.connected': '接続済み',

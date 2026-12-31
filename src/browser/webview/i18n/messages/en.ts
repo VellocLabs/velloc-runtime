@@ -4763,7 +4763,7 @@ export const en = {
   'account.picture.upload': 'Upload a picture…',
   'account.picture.useProvider': 'Use my {service} picture',
   'account.picture.remove': 'Remove picture',
-  'account.picture.rule': 'Use a JPG or PNG up to 2 MB.',
+  'account.picture.rule': 'Use a JPG or PNG up to 20 MB.',
   'account.fold': 'Sign-in methods and devices',
   'account.methods.title': 'Sign-in methods',
   'account.methods.connected': 'Connected',

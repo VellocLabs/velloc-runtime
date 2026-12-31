@@ -591,6 +591,14 @@ describe('uploading a picture', () => {
     expect(sent(bad)).toEqual([['pickPicture', {}]])
     expect(screen.getByTestId('account-problem')).toBeTruthy()
   })
+
+  it('says the same of a picture that cannot be opened', async () => {
+    vi.stubGlobal('createImageBitmap', async () => { throw new Error('The source image could not be decoded.') })
+    const rig = accountRig(signedIn, { pickPicture: { ok: true, type: 'image/png', data: btoa('broken') } })
+    await press(rig)
+    await vi.waitFor(() => expect(screen.getByTestId('account-problem').textContent).toBe('Use a JPG or PNG up to 20 MB.'))
+    expect(sent(rig)).toEqual([['pickPicture', {}]])
+  })
 })
 
 it('takes the middle of a picture', () => {

@@ -18,9 +18,11 @@ export const isAccountProvider = (value: unknown): value is AccountProvider =>
 export const ATTEMPT_MS = 10 * 60_000
 /** The longest name an account may have, in characters. */
 export const ACCOUNT_NAME_MAX = 40
-/** A picture's width and height, and the most bytes it may have. */
+/** The width and height of the picture that is sent, and the most bytes it may have. */
 export const PICTURE_SIDE = 256
 export const PICTURE_MAX_BYTES = 2 * 1024 * 1024
+/** The most bytes of the file a picture is made from. It stays on this computer. */
+export const PICTURE_FILE_MAX_BYTES = 20 * 1024 * 1024
 
 export type AccountIdentity = {
   provider: AccountProvider

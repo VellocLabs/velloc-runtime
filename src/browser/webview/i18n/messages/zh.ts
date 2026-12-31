@@ -4561,7 +4561,7 @@ export const zh: Messages = {
   'account.picture.upload': '上传图片…',
   'account.picture.useProvider': '使用我的 {service} 头像',
   'account.picture.remove': '移除头像',
-  'account.picture.rule': '请使用不超过 2 MB 的 JPG 或 PNG。',
+  'account.picture.rule': '请使用不超过 20 MB 的 JPG 或 PNG。',
   'account.fold': '登录方式和设备',
   'account.methods.title': '登录方式',
   'account.methods.connected': '已连接',

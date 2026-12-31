@@ -4697,7 +4697,7 @@ export const de: Messages = {
   'account.picture.upload': 'Bild hochladen…',
   'account.picture.useProvider': 'Mein {service}-Bild verwenden',
   'account.picture.remove': 'Bild entfernen',
-  'account.picture.rule': 'JPG oder PNG mit höchstens 2 MB.',
+  'account.picture.rule': 'JPG oder PNG mit höchstens 20 MB.',
   'account.fold': 'Anmeldemethoden und Geräte',
   'account.methods.title': 'Anmeldemethoden',
   'account.methods.connected': 'Verbunden',

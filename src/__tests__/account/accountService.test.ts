@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { bytesToBase64 } from '../../browser/bridge/nativePrimitives'
-import { ATTEMPT_MS, PICTURE_MAX_BYTES, type AccountDevice } from '../../browser/account/accountState'
+import { ATTEMPT_MS, PICTURE_FILE_MAX_BYTES, PICTURE_MAX_BYTES, type AccountDevice } from '../../browser/account/accountState'
 import { UNDER_WAY_MS } from '../../browser/account/accountKeys'
 import { ASK_EVERY_MS, CHECK_EVERY_MS } from '../../browser/account/accountService'
 import { renewStatement } from '../../browser/modelShare/statementRenewal'
@@ -1269,11 +1269,25 @@ describe('the picture', () => {
     expect(await pc.act('pickPicture')).toEqual({ ok: true, type: 'image/png', data: bytesToBase64(PNG) })
     pc.picks = new TextEncoder().encode('<svg>')
     expect(await pc.act('pickPicture')).toEqual(refused('bad_picture'))
-    const large = new Uint8Array(PICTURE_MAX_BYTES + 1)
-    large.set(PNG)
-    pc.picks = large
-    expect(await pc.act('pickPicture')).toEqual(refused('bad_picture'))
     expect(pc.state().account?.picture).toBeNull()
+  })
+
+  it('may be made from a file of up to 20 MB, but is sent with 2 MB at most', async () => {
+    const ofSize = (size: number): Uint8Array => {
+      const file = new Uint8Array(size)
+      file.set(PNG)
+      return file
+    }
+    expect([PICTURE_FILE_MAX_BYTES, PICTURE_MAX_BYTES]).toEqual([20 * 1024 * 1024, 2 * 1024 * 1024])
+    pc.picks = ofSize(PICTURE_FILE_MAX_BYTES)
+    const picked = await pc.act('pickPicture') as { ok: boolean; data?: string }
+    expect(picked.ok).toBe(true)
+    // Compared by length: a mismatch would print the whole file.
+    expect(picked.data?.length).toBe(Math.ceil(PICTURE_FILE_MAX_BYTES / 3) * 4)
+    pc.picks = ofSize(PICTURE_FILE_MAX_BYTES + 1)
+    expect(await pc.act('pickPicture')).toEqual(refused('bad_picture'))
+    expect(await pc.act('setPicture', { data: bytesToBase64(ofSize(PICTURE_MAX_BYTES + 1)) })).toEqual(refused('bad_picture'))
+    expect(await pc.act('setPicture', { data: bytesToBase64(ofSize(PICTURE_MAX_BYTES)) })).toEqual({ ok: true })
   })
 
   it('is not for an account that was signed in while the dialog was open', async () => {

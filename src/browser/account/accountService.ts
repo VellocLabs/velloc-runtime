@@ -25,7 +25,7 @@ import {
   accountName, isTypedCode, newVerifier, pictureType, readAccount, readDevices, readServicePage, readSession, readWho, type SessionAnswer,
 } from './accountProtocol'
 import {
-  ACCOUNT_PROBLEMS, ATTEMPT_MS, PICTURE_MAX_BYTES, isAccountProvider,
+  ACCOUNT_PROBLEMS, ATTEMPT_MS, PICTURE_FILE_MAX_BYTES, PICTURE_MAX_BYTES, isAccountProvider,
   type Account, type AccountAnswer, type AccountAttempt, type AccountDevice, type AccountNews, type AccountNotice, type AccountProblem,
   type AccountProvider, type AccountState, type LinkFailure, type PageToOpen, type PickedPicture,
 } from './accountState'
@@ -878,7 +878,7 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     if (!file) return DONE
     // The dialog can be open for long: the picture is for the account that the person saw.
     if (saved?.account.id !== mine) return failure('other_account')
-    if (file.size > PICTURE_MAX_BYTES) return failure('bad_picture')
+    if (file.size > PICTURE_FILE_MAX_BYTES) return failure('bad_picture')
     const bytes = await file.read()
     const type = pictureType(bytes)
     return type ? { ok: true, type, data: bytesToBase64(bytes) } : failure('bad_picture')

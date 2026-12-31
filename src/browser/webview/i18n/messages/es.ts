@@ -4696,7 +4696,7 @@ export const es: Messages = {
   'account.picture.upload': 'Subir una foto…',
   'account.picture.useProvider': 'Usar mi foto de {service}',
   'account.picture.remove': 'Quitar foto',
-  'account.picture.rule': 'Use un JPG o PNG de hasta 2 MB.',
+  'account.picture.rule': 'Use un JPG o PNG de hasta 20 MB.',
   'account.fold': 'Métodos de inicio de sesión y dispositivos',
   'account.methods.title': 'Métodos de inicio de sesión',
   'account.methods.connected': 'Conectado',

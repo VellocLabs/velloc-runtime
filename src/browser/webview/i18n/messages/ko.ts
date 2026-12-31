@@ -4610,7 +4610,7 @@ export const ko: Messages = {
   'account.picture.upload': '사진 업로드…',
   'account.picture.useProvider': '내 {service} 사진 사용',
   'account.picture.remove': '사진 제거',
-  'account.picture.rule': '2MB 이하의 JPG 또는 PNG.',
+  'account.picture.rule': '20MB 이하의 JPG 또는 PNG.',
   'account.fold': '로그인 방법 및 기기',
   'account.methods.title': '로그인 방법',
   'account.methods.connected': '연결됨',
