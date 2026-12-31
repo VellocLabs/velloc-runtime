@@ -12,8 +12,11 @@ import type { FromPeerPage, PeerRequest, ToPeerPage } from './peerWire'
 
 /** An address found later than this is not waited for. */
 const GATHER_MS = 1_500
+/** Left for further addresses once every network's public IPv4 one is known: a STUN server that is silent holds nothing up. */
+const MORE_MS = 100
 /** Descriptions exchanged and both sides trying included. */
 const OPEN_MS = 20_000
+const IPV4 = /^[\d.]+$/
 /** A way that is interrupted often comes back by itself. The runtime gives up sooner when something waits for it. */
 const INTERRUPTED_MS = 30_000
 /** For what is still to be sent when it is closed. */
@@ -70,6 +73,17 @@ export function servePeer(
         if (from.iceGatheringState === 'complete') resolve()
       }
       from.addEventListener('icegatheringstatechange', look)
+      // IPv4 only: the other side may have no IPv6. A browser that hides local addresses gives names, and uses one network.
+      const local = new Set<string>()
+      const mapped = new Set<string>()
+      const isEnough = (): boolean => mapped.size > 0 && [...local].every(address => mapped.has(address))
+      from.addEventListener('icecandidate', ({ candidate }) => {
+        if (!candidate?.address || !IPV4.test(candidate.address)) return
+        if (candidate.type === 'host' && candidate.protocol === 'udp') local.add(candidate.address)
+        if (candidate.type !== 'srflx') return
+        mapped.add(candidate.relatedAddress ?? '')
+        if (isEnough()) setTimeout(() => isEnough() && resolve(), MORE_MS)
+      })
       setTimeout(resolve, GATHER_MS)
       look()
     })

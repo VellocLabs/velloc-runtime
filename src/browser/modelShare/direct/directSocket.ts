@@ -13,8 +13,12 @@ import type { SocketSurface } from '../../runtimeTransport'
 import { hasDirectPage, onPageLost, openPeerPort } from './directPage'
 import { isDescription, withTriedCandidates, type FromPeerPage, type ToPeerPage } from './peerWire'
 
-/** Run by the company that runs the relay, so nobody new learns an address from it. */
-const STUN = ['stun:stun.cloudflare.com:3478']
+/**
+ * All are asked at once, and each learns this computer's public address. The
+ * first belongs to the company that runs the relay. The other two answer in
+ * mainland China, are run by others, and may go away without notice.
+ */
+const STUN = ['stun:stun.cloudflare.com:3478', 'stun:stun.hitv.com:3478', 'stun:stun.chat.bilibili.com:3478']
 /** A development relay on this machine: nothing leaves it. */
 export const stunFor = (relayBase: string): readonly string[] => (relayBase.startsWith('wss://') ? STUN : [])
 

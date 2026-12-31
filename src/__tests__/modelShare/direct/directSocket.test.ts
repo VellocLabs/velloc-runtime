@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dropDirectPage, hasDirectPage, onPageThere, setDirectPage } from '../../../browser/modelShare/direct/directPage'
 import { giveUpWhenAwaited, openDirect, reachDirectly, stunFor, whenOpen, type DirectConnection } from '../../../browser/modelShare/direct/directSocket'
 import { PART_BYTES, createPartJoiner, partsOf } from '../../../browser/modelShare/direct/parts'
-import { isDescription, withTriedCandidates } from '../../../browser/modelShare/direct/peerWire'
+import { servePeer } from '../../../browser/modelShare/direct/peerPage'
+import { isDescription, withTriedCandidates, type FromPeerPage } from '../../../browser/modelShare/direct/peerWire'
 import type { SocketSurface } from '../../../browser/runtimeTransport'
 import { until } from '../channel/harness'
 import { PeerNet } from './fakePeers'
@@ -59,11 +60,108 @@ describe('a description from the other computer', () => {
     const many = Array.from({ length: 60 }, (_, index) => line(`192.168.1.${index + 1}`)).join('')
     expect(withTriedCandidates(data + many).match(/a=candidate/g)).toHaveLength(24)
   })
+
+  it('keeps every address when each of three servers sees another one, on several networks', () => {
+    const networks = [1, 2, 3, 4, 5, 6].map(network => line(`192.168.${network}.5`) + line(`192.168.${network}.5`, 'tcp') +
+      [1, 2, 3].map(server => line(`203.0.${network}.${server}`).replace('typ host', `typ srflx raddr 192.168.${network}.5 rport 50000`)).join(''))
+    const full = data + networks.join('')
+    expect(isDescription(full)).toBe(true)
+    expect(withTriedCandidates(full).match(/typ srflx/g)).toHaveLength(18)
+  })
 })
 
-it('asks no server for addresses behind a development relay', () => {
+it('asks no server for addresses behind a development relay, and these three otherwise', () => {
   expect(stunFor('ws://127.0.0.1:8787')).toEqual([])
-  expect(stunFor('wss://relay.velloc.app')).toHaveLength(1)
+  expect(stunFor('wss://relay.velloc.app')).toEqual([
+    'stun:stun.cloudflare.com:3478', 'stun:stun.hitv.com:3478', 'stun:stun.chat.bilibili.com:3478',
+  ])
+})
+
+describe('a description is given', () => {
+  /** A connection whose addresses are found when the test says so. */
+  class Gathering extends EventTarget {
+    iceGatheringState = 'gathering'
+    connectionState = 'new'
+    localDescription = { sdp: 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n' }
+    createDataChannel = (): EventTarget => new EventTarget()
+    setLocalDescription = async (): Promise<void> => undefined
+    close = (): void => undefined
+    finds(type: string, address: string, relatedAddress: string | null = null): void {
+      this.localDescription = { sdp: `${this.localDescription.sdp}a=candidate:1 1 udp 1 ${address} 50000 typ ${type}\r\n` }
+      this.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: { type, address, relatedAddress, protocol: 'udp' } }))
+    }
+    completes(): void {
+      this.iceGatheringState = 'complete'
+      this.dispatchEvent(new Event('icegatheringstatechange'))
+    }
+  }
+
+  const gather = async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const peer = new Gathering()
+    const { port1, port2 } = new MessageChannel()
+    const given: string[] = []
+    port1.onmessage = ({ data }: MessageEvent<FromPeerPage>) => void (data.t === 'description' && given.push(data.sdp))
+    servePeer(port2, { type: 'peer.open', stun: ['stun:one', 'stun:silent'] }, () => peer as never)
+    const passes = async (ms: number): Promise<string[]> => {
+      await vi.advanceTimersByTimeAsync(ms)
+      for (let turn = 0; turn < 3; turn += 1) await new Promise(resolve => setImmediate(resolve))
+      return given
+    }
+    ends = () => port1.close()
+    expect(await passes(0)).toEqual([])
+    return { peer, passes }
+  }
+  let ends = (): void => undefined
+  afterEach(() => {
+    ends()
+    vi.useRealTimers()
+  })
+
+  it('soon after the first public IPv4 address, though another server is silent', async () => {
+    const { peer, passes } = await gather()
+    peer.finds('host', '192.168.1.5')
+    peer.finds('srflx', '203.0.113.7', '192.168.1.5')
+    expect(await passes(50)).toEqual([])
+    peer.finds('srflx', '203.0.113.8', '192.168.1.5')
+    expect(await passes(50)).toHaveLength(1)
+    expect((await passes(5_000))[0]).toMatch(/203\.0\.113\.7[^]*203\.0\.113\.8/)
+    expect(await passes(0)).toHaveLength(1)
+  })
+
+  it('soon after it as well when the browser hides the local address', async () => {
+    const { peer, passes } = await gather()
+    peer.finds('host', '0a1b2c3d-1234-4abc-8def-0123456789ab.local')
+    peer.finds('srflx', '203.0.113.7', '0.0.0.0')
+    expect(await passes(100)).toHaveLength(1)
+  })
+
+  it('with the public address of every network, however late the second one comes', async () => {
+    const { peer, passes } = await gather()
+    peer.finds('host', '10.8.0.2')
+    peer.finds('host', '192.168.1.5')
+    peer.finds('srflx', '198.51.100.9', '10.8.0.2')
+    expect(await passes(400)).toEqual([])
+    peer.finds('srflx', '203.0.113.7', '192.168.1.5')
+    expect((await passes(100))[0]).toMatch(/198\.51\.100\.9[^]*203\.0\.113\.7/)
+  })
+
+  it('at once when every server has answered', async () => {
+    const { peer, passes } = await gather()
+    peer.finds('srflx', '203.0.113.7')
+    peer.completes()
+    expect(await passes(0)).toHaveLength(1)
+  })
+
+  it.each([
+    ['only addresses of the local network are known', 'host', '192.168.1.5'],
+    ['the only public address is an IPv6 one', 'srflx', '2001:db8::5'],
+  ])('after 1.5 seconds when %s', async (_, type, address) => {
+    const { peer, passes } = await gather()
+    peer.finds(type, address)
+    expect(await passes(1_400)).toEqual([])
+    expect(await passes(100)).toHaveLength(1)
+  })
 })
 
 describe('two computers', () => {
