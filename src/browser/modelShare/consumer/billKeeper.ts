@@ -25,6 +25,8 @@ const NO_LIMIT = 1_000_000_000
 const TAKE_TRIES = 3
 /** Calls that are remembered until their line comes. */
 const CALLS_MAX = 400
+/** Lines about requests this side does not know that are kept of one sharer, who could make up any number of them. */
+const UNKNOWN_KEPT = 400
 /** Slips one message carries; the rest go with the next. */
 const SLIPS_SENT = 50
 
@@ -88,6 +90,8 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
   const taking = new Map<string, Promise<void>>()
   /** By request. One that is not here any more is not known. */
   const calls = new Map<string, Call>()
+  /** By sharer: how many such lines were kept. */
+  const unknown = new Map<string, number>()
   let disposed = false
 
   const bookOf = (id: string): BillBook | undefined => ports.record(id)?.bills
@@ -168,7 +172,14 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
       for (const refusal of refusals) ports.log(`[sharedProviders] bill: not accepted, and signed for as refused: ${refusal}`)
       for (const { id: request } of book.asked) if (!next.asked.some(asked => asked.id === request)) calls.delete(request)
       if (next !== book) ports.save(id, next)
-      for (const [line, slip] of made) ports.history?.add(statement.created, line, slip)
+      for (const [line, slip] of made) {
+        if (!book.asked.some(asked => asked.id === line.id)) {
+          const kept = unknown.get(id) ?? 0
+          if (kept >= UNKNOWN_KEPT) continue
+          unknown.set(id, kept + 1)
+        }
+        ports.history?.add(statement.created, line, slip)
+      }
       return
     }
     ports.log('[sharedProviders] bill: a statement was not taken while requests came and went; the next one has its lines')

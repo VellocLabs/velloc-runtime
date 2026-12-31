@@ -8,11 +8,12 @@
  * nothing to compare with (`unchecked`); neither is signed for.
  *
  * A day has a file of its own, and a full one is followed by the next. Files
- * older than a month are removed.
+ * older than a month are removed, and the oldest when there are too many.
  *
  * Security: what is kept is what a slip holds, and nothing of a request or a
  * reply beyond that. The files are the user's own, under the folder of the key
- * they belong to.
+ * they belong to. The other side decides how many rows come and how long they
+ * are, so what all files take together is limited.
  */
 import { base64UrlEncode } from '../base64url'
 import type { BillLine, BillParties, Slip } from './bill'
@@ -34,10 +35,18 @@ export type ShareHistory = {
   add(created: number, line: BillLine, slip: Slip, note?: SlipNote): void
   /** Resolves when everything added so far is on disk, or could not be put there. */
   settled(): Promise<void>
+  /** The same, and nothing is written after it: the folder may be deleted then. */
+  close(): Promise<void>
 }
 
-export type HistoryLimits = { fileBytes: number; keepDays: number; writeAfterMs: number }
-export const HISTORY_LIMITS: HistoryLimits = { fileBytes: 512 * 1024, keepDays: 30, writeAfterMs: 2_000 }
+/** What the names of a side's files begin with. */
+export type HistorySide = 'sharer' | 'consumer'
+
+/** `files`: how many each side keeps, whatever their age. */
+export type HistoryLimits = { fileBytes: number; files: number; keepDays: number; writeAfterMs: number }
+export const HISTORY_LIMITS: HistoryLimits = { fileBytes: 512 * 1024, files: 200, keepDays: 30, writeAfterMs: 2_000 }
+/** Rows that wait for a disk that takes none. */
+const WAITING_MAX = 1_000
 
 const NO_TICKET = base64UrlEncode(new Uint8Array(16))
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -54,88 +63,88 @@ export function recordText(k: number, line: BillLine, slip: Slip, note: SlipNote
 export const bookText = (k: number, { consumer, sharer, place }: BillParties, created: number): string =>
   JSON.stringify({ book: { k, pair: 0, consumer, sharer, place, ticket: NO_TICKET, created } })
 
-/**
- * `side`: what the files' names begin with. `now`: unix milliseconds.
- */
-export function createShareHistory(
-  files: HistoryFiles, side: 'sharer' | 'consumer', now: () => number, log: (message: string) => void, limits: HistoryLimits = HISTORY_LIMITS,
-): ShareHistory {
-  const NAME = new RegExp(`^${side}-(\\d{4}-\\d\\d-\\d\\d)-(\\d{1,6})\\.jsonl$`)
-  /** The file that is written to now. */
-  let open: { day: string; part: number; lines: string[]; bytes: number; books: Map<string, number> } | null = null
-  let waiting: string[] = []
-  let work: Promise<void> = Promise.resolve()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let isTidy = false
+/** The files of one side among `names`, the oldest first. */
+function filesOf(side: HistorySide, names: readonly string[]): { name: string; day: string; part: number }[] {
+  const pattern = new RegExp(`^${side}-(\\d{4}-\\d\\d-\\d\\d)-(\\d{1,6})\\.jsonl$`)
+  return names
+    .flatMap(name => {
+      const found = pattern.exec(name)
+      return found ? [{ name, day: found[1]!, part: Number(found[2]) }] : []
+    })
+    .sort((a, b) => (a.day === b.day ? a.part - b.part : a.day < b.day ? -1 : 1))
+}
 
-  const nameOf = (day: string, part: number): string => `${side}-${day}-${part}.jsonl`
+/** The names of one side's files that are not kept any more: those of too long ago, and the oldest of too many. */
+export function outdated(side: HistorySide, names: readonly string[], nowMs: number, { keepDays, files }: Pick<HistoryLimits, 'keepDays' | 'files'> = HISTORY_LIMITS): string[] {
+  const oldest = dayOf(nowMs - keepDays * DAY_MS)
+  const own = filesOf(side, names)
+  return own.filter(({ day }, at) => day < oldest || at < own.length - files).map(({ name }) => name)
+}
 
-  /** Removes what is too old, once. */
-  const tidy = async (names: readonly string[]): Promise<void> => {
-    if (isTidy) return
-    isTidy = true
-    const oldest = dayOf(now() - limits.keepDays * DAY_MS)
-    for (const name of names) {
-      const day = NAME.exec(name)?.[1]
-      if (day !== undefined && day < oldest) await files.remove(name).catch(() => undefined)
+/** The bills that `text` announces, with their numbers. */
+function booksIn(text: string): Map<string, number> {
+  const books = new Map<string, number>()
+  for (const line of text.split('\n')) {
+    if (!line.startsWith('{"book":')) continue
+    try {
+      const { book } = JSON.parse(line) as { book: BillParties & { k: number; created: number } }
+      if (Number.isSafeInteger(book.k)) books.set(bookKey(book, book.created), book.k)
+    } catch {
+      // A line that cannot be read announces nothing.
     }
   }
+  return books
+}
 
-  /** The file for `day`: the last one of that day while it has room, else the next. */
-  const openFor = async (day: string): Promise<NonNullable<typeof open>> => {
-    if (open?.day === day && open.bytes < limits.fileBytes) return open
-    if (open?.day === day) return (open = { day, part: open.part + 1, lines: [], bytes: 0, books: new Map() })
+/**
+ * `now`: unix milliseconds. The file is read again for every write, so what
+ * another runtime of the same key added meanwhile stays. Rows that could not
+ * be written are tried again with the next one.
+ */
+export function createShareHistory(
+  files: HistoryFiles, side: HistorySide, now: () => number, log: (message: string) => void, limits: HistoryLimits = HISTORY_LIMITS,
+): ShareHistory {
+  const waiting: { created: number; line: BillLine; slip: Slip; note: SlipNote }[] = []
+  let work: Promise<void> = Promise.resolve()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let closed = false
+
+  /** Writes as many of the waiting rows as the file of today has room for. */
+  const writeSome = async (): Promise<void> => {
+    const today = dayOf(now())
     const names = await files.list()
-    await tidy(names)
-    const part = names.reduce((most, name) => {
-      const found = NAME.exec(name)
-      return found?.[1] === day ? Math.max(most, Number(found[2])) : most
-    }, 0)
-    if (part === 0) return (open = { day, part: 1, lines: [], bytes: 0, books: new Map() })
-    const text = (await files.read(nameOf(day, part))) ?? ''
-    if (text.length >= limits.fileBytes) return (open = { day, part: part + 1, lines: [], bytes: 0, books: new Map() })
-    const lines = text.split('\n').filter(line => line !== '')
-    const books = new Map<string, number>()
-    for (const line of lines) {
-      if (!line.startsWith('{"book":')) continue
-      try {
-        const { book } = JSON.parse(line) as { book: BillParties & { k: number; created: number } }
-        books.set(bookKey(book, book.created), book.k)
-      } catch {
-        // A line that cannot be read announces nothing.
+    const last = filesOf(side, names).findLast(({ day }) => day === today)
+    const found = last ? ((await files.read(last.name)) ?? '') : ''
+    const isFull = found.length >= limits.fileBytes
+    const name = `${side}-${today}-${(last?.part ?? 1) + (isFull ? 1 : 0)}.jsonl`
+    let text = isFull ? '' : found
+    if (text === '') {
+      for (const old of outdated(side, [...names.filter(one => one !== name), name], now(), limits)) await files.remove(old).catch(() => undefined)
+    } else if (!text.endsWith('\n')) text += '\n'
+    const books = booksIn(text)
+    let written = 0
+    for (const { created, line, slip, note } of waiting) {
+      if (text.length >= limits.fileBytes) break
+      const parties: BillParties = { consumer: slip.consumer, sharer: slip.sharer, place: slip.place }
+      const key = bookKey(parties, created)
+      let k = books.get(key)
+      if (k === undefined) {
+        k = Math.max(0, ...books.values()) + 1
+        books.set(key, k)
+        text += `${bookText(k, parties, created)}\n`
       }
+      text += `${recordText(k, line, slip, note)}\n`
+      written += 1
     }
-    return (open = { day, part, lines, bytes: text.length, books })
+    await files.write(name, text)
+    waiting.splice(0, written)
   }
 
   const write = async (): Promise<void> => {
-    const added = waiting
-    waiting = []
-    if (added.length === 0) return
     try {
-      let file = await openFor(dayOf(now()))
-      for (const entry of added) {
-        const { key, book, record } = JSON.parse(entry) as { key: string; book: [BillParties, number]; record: [BillLine, Slip, SlipNote] }
-        if (file.bytes >= limits.fileBytes) {
-          await files.write(nameOf(file.day, file.part), `${file.lines.join('\n')}\n`)
-          file = await openFor(file.day)
-        }
-        let k = file.books.get(key)
-        const lines: string[] = []
-        if (k === undefined) {
-          k = file.books.size + 1
-          file.books.set(key, k)
-          lines.push(bookText(k, ...book))
-        }
-        lines.push(recordText(k, ...record))
-        file.lines.push(...lines)
-        file.bytes += lines.reduce((sum, line) => sum + line.length + 1, 0)
-      }
-      await files.write(nameOf(file.day, file.part), `${file.lines.join('\n')}\n`)
+      while (waiting.length > 0) await writeSome()
     } catch (error) {
-      // What is in memory may not be what is on disk any more.
-      open = null
-      log(`[modelShare] history: ${added.length} records could not be written: ${String(error)}`)
+      log(`[modelShare] history: ${waiting.length} rows could not be written: ${String(error)}`)
     }
   }
 
@@ -148,10 +157,16 @@ export function createShareHistory(
 
   return {
     add(created, line, slip, note = null) {
-      const parties: BillParties = { consumer: slip.consumer, sharer: slip.sharer, place: slip.place }
-      waiting.push(JSON.stringify({ key: bookKey(parties, created), book: [parties, created], record: [line, slip, note] }))
+      if (closed) return
+      // Only the last ones to come are given up, since the first may be on their way to the disk.
+      if (waiting.length >= WAITING_MAX) return log('[modelShare] history: a row was given up, too many wait')
+      waiting.push({ created, line, slip, note })
       timer ??= setTimeout(() => void flush(), limits.writeAfterMs)
     },
     settled: flush,
+    close() {
+      closed = true
+      return flush()
+    },
   }
 }

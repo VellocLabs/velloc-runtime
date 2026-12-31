@@ -7,8 +7,9 @@
  * would have stopped a request is only logged, and so is a line a person does
  * not accept.
  *
- * Security: a slip whose signature does not check out is dropped, and its line
- * stays without one.
+ * Security: a slip whose signature does not check out is dropped with those
+ * that came after it, and its line stays without one. Only a slip that could
+ * be taken has its signature checked, so sending many costs this side nothing.
  */
 import { BILLS_ENFORCED, REFUSED, isSignedBy, type BillStatement, type Slip } from '../bill/bill'
 import type { ShareHistory, SlipNote } from '../bill/history'
@@ -48,16 +49,28 @@ export function createRequestBills(
     return differs.length > 0 ? { differs } : null
   }
 
-  const check = async (credentialId: string, slip: Slip): Promise<void> => {
-    const consumer = ports.credential(credentialId)?.deviceKey
-    if (!consumer || !(await isSignedBy({ consumer, sharer: ports.fingerprint, place: credentialId }, slip))) return
+  /** False when none of the slips after it is to be looked at. */
+  const check = async (credentialId: string, slip: Slip): Promise<boolean> => {
+    const credential = ports.credential(credentialId)
+    if (!credential) return false
+    const { deviceKey: consumer, ledger: before } = credential
+    if (!before && !enforced) {
+      ports.log('[modelShare] bill: signed for, and not known here')
+      return false
+    }
+    if (before) {
+      const from = before.signed?.seq ?? 0
+      const isOpen = slip.seq === from + 1 || slip.seq > from + before.lines.length
+      if (slip.created !== before.created || slip.seq <= from || !isOpen) return true
+    }
+    if (!consumer || !(await isSignedBy({ consumer, sharer: ports.fingerprint, place: credentialId }, slip))) return false
     const line = firstOpen(ports.credential(credentialId)?.ledger ?? null)
     const hash = line && line.seq === slip.seq ? await lineHash(line) : null
     // Another computer may have taken the place while that was checked.
-    if (ports.credential(credentialId)?.deviceKey !== consumer) return
+    if (ports.credential(credentialId)?.deviceKey !== consumer) return false
     const { ledger } = ports.credential(credentialId)!
     if (!ledger) ports.log('[modelShare] bill: signed for, and not known here')
-    if (!ledger && !enforced) return
+    if (!ledger && !enforced) return false
     const step = (state: ShareState): ShareState => takeSlipOf(state, credentialId, slip, hash, enforced)
     // That it is lost is shown in the list.
     saved(ledger ? ports.keep(step) : ports.apply(step))
@@ -67,6 +80,7 @@ export function createRequestBills(
       if (slip.state === REFUSED) ports.log(`[modelShare] bill: reply ${slip.seq} is not accepted (${slip.reason}), ${line.micros} millionths of a dollar`)
     } else if (ledger && !now) ports.log(`[modelShare] bill: reply ${slip.seq} is signed for and not here; the next reply begins a new bill`)
     else if (ledger && line?.seq === slip.seq && slip.created === ledger.created) ports.log(`[modelShare] bill: what was signed for reply ${slip.seq} is not what is here`)
+    return true
   }
 
   return {
@@ -82,7 +96,11 @@ export function createRequestBills(
     async take(credentialId, slips) {
       // In the order of their lines: each is taken for the first line that has none.
       for (const slip of [...slips].sort((a, b) => a.seq - b.seq)) {
-        await check(credentialId, slip).catch(error => ports.log(`[modelShare] bill: could not be checked: ${String(error)}`))
+        const goesOn = await check(credentialId, slip).catch(error => {
+          ports.log(`[modelShare] bill: could not be checked: ${String(error)}`)
+          return false
+        })
+        if (!goesOn) return
       }
     },
   }

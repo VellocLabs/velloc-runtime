@@ -667,7 +667,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
             markUsed(addCost(state, ports.now(), identity, micros), Math.floor(ports.now() / 1000), caller.credentialId),
             caller.credentialId,
             // Not on the bill of a computer that took this one's place. While nobody has to sign, a bill whose lines get no slips makes way for a new one, so that no statement grows for ever.
-            ledger => ports.credential(caller.credentialId)?.deviceKey !== device ? ledger : billed(!bills.enforced && (ledger?.lines.length ?? 0) >= UNSIGNED_LINES ? null : ledger, ports.now(), { id: billId, row: request.row, parts, started: startedMs, ended: ports.now(), request: hash, reply: stream.replyBytes }),
+            ledger => ports.credential(caller.credentialId)?.deviceKey !== device ? ledger : billed(!bills.enforced && (ledger?.lines.length ?? 0) >= UNSIGNED_LINES ? null : ledger, Math.max(ports.now(), (ledger?.created ?? 0) + 1), { id: billId, row: request.row, parts, started: startedMs, ended: ports.now(), request: hash, reply: stream.replyBytes }),
           ))
         stream.ended = true
         wake(stream)

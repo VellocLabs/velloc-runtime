@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   SHARE_REQUEST_LIMITS,
@@ -864,7 +864,7 @@ describe('a slip that comes by itself', () => {
   it('is taken for the first line that has none, and kept with the line and a note of what was counted differently here', async () => {
     const key = await newDeviceKey()
     const kept: { created: number; line: BillLine; slip: Slip; note: SlipNote }[] = []
-    const history: ShareHistory = { add: (created, line, slip, note = null) => void kept.push({ created, line, slip, note }), settled: async () => undefined }
+    const history: ShareHistory = { add: (created, line, slip, note = null) => void kept.push({ created, line, slip, note }), settled: async () => undefined, close: async () => undefined }
     world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) }, history })
     const parties = { consumer: key.publicText, sharer: world.fingerprint, place: world.ada.credentialId }
     const ledger = () => world.state.credentials[0]!.ledger!
@@ -903,6 +903,35 @@ describe('a slip that comes by itself', () => {
     // The same again is for nothing.
     await world.requests.sign(world.ada, { signed: slips })
     expect(kept).toHaveLength(3)
+  })
+
+  it('has its signature checked only when it could be taken, and the first that does not check out ends it', async () => {
+    const key = await newDeviceKey()
+    world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) } })
+    for (const index of [0, 1, 2]) {
+      const id = await started()
+      world.provider.calls[index]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+      await wholeOf(id)
+      await until(() => expect(world.state.credentials[0]!.ledger?.lines).toHaveLength(index + 1))
+    }
+    const { created, lines } = world.state.credentials[0]!.ledger!
+    const parties = { consumer: key.publicText, sharer: world.fingerprint, place: world.ada.credentialId }
+    const half = { state: ACCEPTED, reason: 0, firstMs: 0, tookMs: 0, trace: NO_TRACE }
+    const [first, second, third] = await Promise.all(lines.map(line => signSlip(key, parties, created, line, half, NOW))) as [Slip, Slip, Slip]
+    const verify = vi.spyOn(crypto.subtle, 'verify')
+    try {
+      // Another bill's, and those that wait for the first.
+      await world.requests.sign(world.ada, { signed: [{ ...first, created: created + 1 }, ...Array.from({ length: 50 }, () => third)] })
+      expect(verify).toHaveBeenCalledTimes(0)
+      await world.requests.sign(world.ada, { signed: Array.from({ length: 50 }, () => ({ ...first, signature: second.signature })) })
+      expect(verify).toHaveBeenCalledTimes(1)
+      expect(world.state.credentials[0]!.ledger).toMatchObject({ signed: null })
+      await world.requests.sign(world.ada, { signed: [first, second, third] })
+      expect(verify).toHaveBeenCalledTimes(4)
+      expect(world.state.credentials[0]!.ledger).toMatchObject({ signed: { seq: 3 }, lines: [] })
+    } finally {
+      verify.mockRestore()
+    }
   })
 
   it('for a line further on than any here makes way for a new bill while nothing hangs on it', async () => {

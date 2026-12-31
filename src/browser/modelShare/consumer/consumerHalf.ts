@@ -34,7 +34,7 @@ import { DeviceKeyError, type DeviceKey, type DeviceKeys, type KeySlots } from '
 import { ACCOUNT_FILE, ACCOUNT_UNREADABLE_FILE, readNote } from '../../account/savedAccount'
 import { onReturn } from '../networkReturn'
 import { createShareHistory, type HistoryFiles } from '../bill/history'
-import { historyFilesOver } from '../historyFiles'
+import { dropOldHistory, historyFilesOver } from '../historyFiles'
 import { stateFilesOver, type StateFiles } from '../stateFiles'
 import { renewStatement } from '../statementRenewal'
 import { isStatementLive } from '../userStatement'
@@ -167,7 +167,8 @@ export async function startConsumerHalf(
   }
 
   const historyOf = options.historyFiles ?? (options.files ? null : (id: string) => historyFilesOver(context, id))
-  const historyFiles = keyId === undefined || !historyOf ? null : historyOf(keyId)
+  const history = keyId === undefined || !historyOf ? null : createShareHistory(historyOf(keyId), 'consumer', () => Date.now(), log)
+  if (!options.files) void dropOldHistory(context, Date.now()).catch(error => log(`[sharedProviders] removing old history failed: ${String(error)}`))
   const service = createSharedProvidersService({
     store,
     keys: { current: () => only(keys.current()), obtain: () => only(keys.obtain()) },
@@ -181,7 +182,7 @@ export async function startConsumerHalf(
     openDirect: options.openDirect ?? (() => reachDirectly(options.relay.base)),
     onReturn,
     onPageThere,
-    ...(historyFiles ? { history: createShareHistory(historyFiles, 'consumer', () => Date.now(), log) } : {}),
+    ...(history ? { history } : {}),
     ...(options.budget ? { budget: options.budget } : {}),
     ...(options.onPersonActive ? { onPersonActive: options.onPersonActive } : {}),
     log,
@@ -347,7 +348,7 @@ export async function startConsumerHalf(
       clearTimeout(late)
       // What the closed connections still tell of their last requests is written too.
       await new Promise(resolve => setTimeout(resolve, 0))
-      await store.close()
+      await Promise.all([store.close(), history?.close()])
     },
   }
 }

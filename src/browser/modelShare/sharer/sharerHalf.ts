@@ -243,13 +243,14 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
   const checkKey = async (): Promise<void> => {
     if ((await isKeyLost(keys, store.key.fingerprint)) && !stopped) deps.onKeyLost?.()
   }
+  const history = createShareHistory(historyFilesOver(context, store.key.fingerprint), 'sharer', () => Date.now(), log)
   const running = createSharingHub({
     store,
     runtimeVersion: deps.runtimeVersion,
     models,
     send,
     record: (row, via) => recordRequest(row, via),
-    history: createShareHistory(historyFilesOver(context, store.key.fingerprint), 'sharer', () => Date.now(), log),
+    history,
     ...(deps.userIssuer ? { userIssuer: deps.userIssuer } : {}),
     ...(deps.relay ? { answerDirect: offer => openDirect(stunFor(deps.relay!.base), offer) } : {}),
     onKnocks: hashes => relay?.setKnocks(hashes),
@@ -348,7 +349,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
       clearTimeout(telling)
       clearTimeout(later)
       relay?.stop()
-      return running.dispose().finally(() => store.close())
+      return running.dispose().finally(() => Promise.all([store.close(), history.close()]))
     },
   }
 }

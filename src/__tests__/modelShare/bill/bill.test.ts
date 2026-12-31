@@ -5,7 +5,7 @@ import {
   ACCEPTED, NO_TRACE, REFUSED, isSignedBy, readSlip, readStatement, signSlip, type BillLine, type BillParties, type Slip, type SlipHalf,
 } from '../../../browser/modelShare/bill/bill'
 import { mostInput } from '../../../browser/modelShare/bill/expected'
-import { bookText, createShareHistory, recordText, type HistoryFiles } from '../../../browser/modelShare/bill/history'
+import { HISTORY_LIMITS, bookText, createShareHistory, outdated, recordText, type HistoryFiles, type ShareHistory } from '../../../browser/modelShare/bill/history'
 import { lineBytes, lineHash, traceBytes, traceHash } from '../../../browser/modelShare/bill/lines'
 import { createReplyCount, kindOf, originOf, placesThatDiffer, requestNumbers, sameStart, traceOf } from '../../../browser/modelShare/bill/trace'
 import type { DeviceKey } from '../../../browser/deviceKey/deviceKey'
@@ -347,7 +347,7 @@ describe('the lines kept with their slips', () => {
       },
     }
   }
-  const quick = { fileBytes: 512 * 1024, keepDays: 30, writeAfterMs: 5 }
+  const quick = { ...HISTORY_LIMITS, writeAfterMs: 5 }
   const rowsOf = (text: string): Record<string, unknown>[] => text.trim().split('\n').map(row => JSON.parse(row) as Record<string, unknown>)
 
   it('are one JSON object to a row: the bill once, then each line with what the person said of it and their signature', async () => {
@@ -407,7 +407,7 @@ describe('the lines kept with their slips', () => {
     expect(stored.has(`sharer-${new Date(now).toISOString().slice(0, 10)}-1.jsonl`)).toBe(true)
   })
 
-  it('says what could not be written, and goes on', async () => {
+  it('says what could not be written, and writes it with the next one', async () => {
     const { files, stored } = memory()
     const logged: string[] = []
     let fails = true
@@ -420,7 +420,44 @@ describe('the lines kept with their slips', () => {
     fails = false
     history.add(CREATED, ledger.lines[1]!, await slipFor(ledger, 2))
     await history.settled()
+    expect(rowsOf([...stored.values()][0]!).map(row => (row.a as BillLine | undefined)?.seq)).toEqual([undefined, 1, 2])
+  })
+
+  it('stay when another runtime of the same key writes too, each bill under one number', async () => {
+    const { files, stored } = memory()
+    const [one, other] = [0, 1].map(() => createShareHistory(files, 'sharer', () => CREATED, () => undefined, quick)) as [ShareHistory, ShareHistory]
+    const ledger = ledgerOf(10, 20, 30)
+    const slips = await Promise.all([1, 2, 3].map(seq => slipFor(ledger, seq)))
+    one.add(CREATED, ledger.lines[0]!, slips[0]!)
+    await one.settled()
+    other.add(CREATED + 5, ledger.lines[1]!, slips[1]!)
+    await other.settled()
+    one.add(CREATED, ledger.lines[2]!, slips[2]!)
+    await one.settled()
+    const rows = rowsOf([...stored.values()][0]!)
+    expect(rows.map(row => ('book' in row ? `book ${(row.book as { k: number }).k}` : `line ${(row.a as BillLine).seq} of ${String(row.k)}`)))
+      .toEqual(['book 1', 'line 1 of 1', 'book 2', 'line 2 of 2', 'line 3 of 1'])
+  })
+
+  it('are on the disk once it is closed, and nothing is written after that', async () => {
+    const { files, stored, writes } = memory()
+    const history = createShareHistory(files, 'sharer', () => CREATED, () => undefined, { ...quick, writeAfterMs: 60_000 })
+    const ledger = ledgerOf(10, 20)
+    history.add(CREATED, ledger.lines[0]!, await slipFor(ledger, 1))
+    await history.close()
     expect(rowsOf([...stored.values()][0]!)).toHaveLength(2)
+    history.add(CREATED, ledger.lines[1]!, await slipFor(ledger, 2))
+    await history.settled()
+    expect(writes).toHaveLength(1)
+  })
+
+  it('take no more than so many files, whatever the other side sends', () => {
+    const day = new Date(CREATED).toISOString().slice(0, 10)
+    const names = Array.from({ length: 12 }, (_, at) => `consumer-${day}-${at + 1}.jsonl`)
+    const limits = { keepDays: 30, files: 10 }
+    expect(outdated('consumer', [...names].reverse(), CREATED, limits)).toEqual(names.slice(0, 2))
+    expect(outdated('sharer', names, CREATED, limits)).toEqual([])
+    expect(outdated('consumer', ['shared-providers.json', `consumer-${day}-1.jsonl.tmp`], CREATED + 90 * DAY, limits)).toEqual([])
   })
 })
 

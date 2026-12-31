@@ -5,6 +5,7 @@ import { ACCEPTED, NO_TRACE, REFUSED, type BillLine, type BillStatement, type Sl
 import type { ShareHistory, SlipNote } from '../../../browser/modelShare/bill/history'
 import { lineHash } from '../../../browser/modelShare/bill/lines'
 import { costMicros } from '../../../browser/modelShare/bill/price'
+import { createBillKeeper } from '../../../browser/modelShare/consumer/billKeeper'
 import { NEW_BOOK, acceptDisputed, takeStatement, withAsked, type Seen, type SeenCall } from '../../../browser/modelShare/consumer/billBook'
 import { changeLedger, type ShareLedger } from '../../../browser/modelShare/sharer/ledger'
 import { agreedPrices } from '../../../browser/modelShare/consumer/sharedProviders'
@@ -26,7 +27,7 @@ type Kept = { created: number; line: BillLine; slip: Slip; note: SlipNote }
 /** What each side kept of the lines with their slips. */
 let kept: { sharer: Kept[]; consumer: Kept[] }
 const keeping = (rows: Kept[]): ShareHistory =>
-  ({ add: (created, line, slip, note = null) => void rows.push({ created, line, slip, note }), settled: async () => undefined })
+  ({ add: (created, line, slip, note = null) => void rows.push({ created, line, slip, note }), settled: async () => undefined, close: async () => undefined })
 
 const meet = async (enforceBills = true, model: Parameters<typeof sharerRig>[3] = {}): Promise<void> => {
   kept = { sharer: [], consumer: [] }
@@ -465,6 +466,21 @@ describe('while bills stop nothing', () => {
     await exchange()
     expect(book()).toMatchObject({ created, dispute: null, seq: 2, micros: 14, refused: 1, refusedMicros: 14, slips: [{ seq: 1, state: REFUSED, reason: 1 }, { seq: 2, state: ACCEPTED }] })
   })
+
+  it('a sharer who makes up lines without end fills no disk: each has its slip, and only so many are kept', async () => {
+    const rows: Kept[] = []
+    const keeper = createBillKeeper({
+      record: of => consumer.store.get(of), save: (of, bills) => void consumer.store.update(of, { bills }), key: () => consumer.keys.current(),
+      now: () => 1_800_000_000, log: () => undefined, history: keeping(rows), enforce: false,
+    })
+    for (const created of [1, 2, 3]) {
+      const lines = Array.from({ length: 300 }, (_, at) => ({ seq: at + 1, id: mint(16), row: mint(16), parts: [], micros: 0, started: 1, ended: 1, request: mint(32), reply: 0 }))
+      await keeper.take(id, { created, signed: null, lines })
+      expect(book()).toMatchObject({ created, seq: 300 })
+    }
+    expect(rows).toHaveLength(400)
+    keeper.dispose()
+  }, 20_000)
 
   it('a bill that is lost, and one that nobody signs, keep nobody waiting', async () => {
     await exchange()
