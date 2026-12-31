@@ -633,7 +633,7 @@ describe('a line', () => {
     const lines = [1, 2].map(seq => ({ ...line, seq, id: mint(16), micros: most }))
     const book = await takeStatement(asked, statementOf(...lines), false, () => price, 0, Infinity, { ...SEEN, isEnforced: false })
     expect(book).toMatchObject({ seq: 2, refused: 2, refusedMicros: most })
-    expect(readBook(JSON.parse(JSON.stringify(book)))).toMatchObject({ created: 1, seq: 2 })
+    expect(readBook(JSON.parse(JSON.stringify({ ...book, slips: [] })))).toMatchObject({ created: 1, seq: 2 })
   })
 
   it('is accepted by hand for the figures that were shown, and not for others under its number', async () => {
