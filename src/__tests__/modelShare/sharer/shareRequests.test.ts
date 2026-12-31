@@ -905,6 +905,17 @@ describe('a slip that comes by itself', () => {
     expect(kept).toHaveLength(3)
   })
 
+  it('is a bill of the earlier form from an older app: the request is served all the same, and the bill by itself changes nothing', async () => {
+    const id = await started()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await wholeOf(id)
+    const { created } = world.state.credentials[0]!.ledger!
+    const earlier = { consumer: mint(65), sharer: world.fingerprint, place: world.ada.credentialId, created, seq: 1, micros: 11, at: NOW, signature: mint(64) }
+    await expect(world.requests.sign(world.ada, { signed: earlier })).rejects.toMatchObject({ code: 'bad_payload' })
+    expect(await world.requests.start(world.ada, { id: mint(16), request: ask(), signed: earlier })).toMatchObject({ ok: true })
+    expect(world.state.credentials[0]).toMatchObject({ billLost: false, ledger: { signed: null, lines: [{ seq: 1 }] } })
+  })
+
   it('has its signature checked only when it could be taken, and the first that does not check out ends it', async () => {
     const key = await newDeviceKey()
     world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) } })

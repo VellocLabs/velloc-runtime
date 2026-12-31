@@ -467,6 +467,20 @@ describe('while bills stop nothing', () => {
     expect(book()).toMatchObject({ created, dispute: null, seq: 2, micros: 14, refused: 1, refusedMicros: 14, slips: [{ seq: 1, state: REFUSED, reason: 1 }, { seq: 2, state: ACCEPTED }] })
   })
 
+  it('the statement of an older app, whose lines say less, gets no slip and keeps no request waiting', async () => {
+    const statement = (): unknown => {
+      const { created, lines } = ledger()!
+      return { created, signed: null, lines: lines.map(({ seq, id, row, parts, micros }) => ({ seq, id, row, parts, micros })) }
+    }
+    // What the older app states, as it goes out with the end of a reply.
+    await askOnce(10)
+    await forge(() => statement() as ShareLedger)
+    const runs = [await askOnce(10), await askOnce(10)]
+    expect(runs.map(run => run.events.at(-1)?.type)).toEqual(['finish', 'finish'])
+    expect(book()).toMatchObject({ dispute: null, refused: 0 })
+    expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1 }, { seq: 2 }, { seq: 3 }] })
+  })
+
   it('a sharer who makes up lines without end fills no disk: each has its slip, and only so many are kept', async () => {
     const rows: Kept[] = []
     const keeper = createBillKeeper({
