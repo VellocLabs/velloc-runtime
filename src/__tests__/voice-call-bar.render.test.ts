@@ -259,6 +259,7 @@ describe('where a hidden session sends', () => {
       voiceCallSession,
       sessionActionsFor: (id: string) => ({ submitComposerMessage: `to ${id}`, interrupt: `stop ${id}`, adoptDefaultSelection: `heal ${id}` }),
       handleAdoptDefaultSelection: 'heal the viewed session',
+      handleUseDefaultModel: 'use the default in the viewed session',
       submitComposerMessage: 'to the viewed session',
       interrupt: 'stop the viewed session',
       sessionStates: new Map(),
@@ -282,12 +283,15 @@ describe('where a hidden session sends', () => {
     expect(props.interrupt).toBe('stop talking')
     expect(props.sendSessionId).toBe('talking')
     expect(props.onAdoptDefaultSelection).toBe('heal talking')
+    expect(props.onUseDefaultModel).toBe('heal talking')
     // It is still a hidden thread.
     expect(props.activeSessionId).toBe('viewed')
   })
 
   it('the session on screen heals its model as before, talking or not', () => {
     expect(threadProps('viewed', 'viewed').onAdoptDefaultSelection).toBe('heal the viewed session')
+    expect(threadProps('viewed', 'viewed').onUseDefaultModel).toBe('use the default in the viewed session')
+    expect(threadProps('hidden', null).onUseDefaultModel).toBeUndefined()
   })
 
   it('any other hidden session still sends nothing of its own', () => {

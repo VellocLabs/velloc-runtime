@@ -2043,6 +2043,16 @@ export const de: Messages = {
   'thread.sharedBusyRetry': 'Warten auf {product} bei {name}…',
   'thread.providerRequestFailed': 'Anfrage an den Anbieter fehlgeschlagen',
   'thread.tryAgain': 'Erneut versuchen',
+  'thread.missingModel.title': 'Das Modell dieser Sitzung ist nicht mehr verfügbar',
+  'thread.missingModel.withDefault':
+    'Der Anbieter wurde entfernt oder deaktiviert, daher wurde die Anfrage nicht gesendet. Fahre mit deinem Standardmodell {model} fort oder wähle ein anderes.',
+  'thread.missingModel.withoutDefault':
+    'Der Anbieter wurde entfernt oder deaktiviert, daher wurde die Anfrage nicht gesendet. Wähle oder verbinde ein Modell, um fortzufahren.',
+  'thread.missingModel.readyTitle': 'Die Anfrage wurde nicht gesendet',
+  'thread.missingModel.ready':
+    'Ihr Modell war nicht verfügbar. Setze fort, um mit {model} weiterzumachen.',
+  'thread.missingModel.useDefault': 'Standardmodell verwenden',
+  'thread.missingModel.switching': 'Wird gewechselt …',
   'thread.openModelSettings': 'Modelleinstellungen öffnen',
   'thread.compactedConversation': 'Unterhaltung verdichtet',
   'thread.savedMemory': 'Erinnerung gespeichert',

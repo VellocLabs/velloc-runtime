@@ -27,6 +27,7 @@ import { traceLine } from '../../utils/debugLog'
 import { resolveProviderSpec } from './driverRegistry'
 import type { ProviderSpec } from './driverTypes'
 import { ProviderConfigError, type ModelProvider } from './modelProvider'
+import { missingRouteTargetMessage } from '../../utils/missingProvider'
 import { verdictOfFailure, type FailureEvent } from './providerClassify'
 import { recordProviderVerdict } from './providerHealthLedger'
 import { OUTCOME_CALL_FIELD } from './providerOutcome'
@@ -233,7 +234,7 @@ export function routeCall(
   function legFor(target: RouteTarget): RouteLeg {
     const model = resolveModelId(target.provider, target.model)
     const spec = resolveProviderSpec(target.provider, deps.runtimeConfig, model)
-    if (!spec) throw new ProviderConfigError(`no runtime driver serves the provider ${target.provider}`)
+    if (!spec) throw new ProviderConfigError(missingRouteTargetMessage(target.provider))
     // The tier the call asked for is written by the target's own mapper. The
     // caller's open outcome call is the router's, so each target's stream
     // tells its own provider how its request ended.

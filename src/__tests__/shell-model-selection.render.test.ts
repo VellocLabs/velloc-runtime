@@ -45,6 +45,8 @@ function shell(current: BrowserLlmSelection | undefined, usable: Record<string, 
   })
   return {
     setModelSelection,
+    useDefaultModel: (selection: BrowserLlmSelection) => hook.result.current.handleUseDefaultModel(selection),
+    pickerOpens: () => hook.result.current.modelPickerOpenToken,
     now: ({ usable: next }: Now) => hook.rerender({ catalog: catalogOf(next) }),
     /** As the shell does when the settings page closes. */
     leaveSettings: (next: Record<string, boolean>) => {
@@ -65,6 +67,13 @@ describe('a session whose chosen model cannot be used right now', () => {
     now({ usable: { mine: false, other: true } })
     now({ usable: { mine: true, other: true } })
     expect(setModelSelection).not.toHaveBeenCalled()
+  })
+
+  it('takes the default on request, without opening the picker', () => {
+    const { setModelSelection, useDefaultModel, pickerOpens } = shell(CHOSEN, { other: true })
+    act(() => useDefaultModel({ providerId: 'other', modelId: 'm' }))
+    expect(setModelSelection).toHaveBeenCalledWith({ providerId: 'other', modelId: 'm' })
+    expect(pickerOpens()).toBe(0)
   })
 
   it('keeps it when the settings are closed and other models can be used', () => {

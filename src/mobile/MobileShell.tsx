@@ -465,6 +465,7 @@ export function MobileShell(props: MobileShellProps): ReactNode {
     sessionCardsPopoverOpen: false,
     closeSessionCardsPopover: undefined,
     handleAdoptDefaultSelection: clients.setModelSelection,
+    handleUseDefaultModel: clients.setModelSelection,
     handleChooseModel,
     handleSessionSelectModel,
     handleSetAutoCompactWindow,

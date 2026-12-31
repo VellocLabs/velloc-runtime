@@ -2104,6 +2104,16 @@ export const en = {
   'thread.sharedBusyRetry': 'Waiting for {name}\'s {product}…',
   'thread.providerRequestFailed': 'Provider request failed',
   'thread.tryAgain': 'Try again',
+  'thread.missingModel.title': 'This session\'s model is no longer available',
+  'thread.missingModel.withDefault':
+    'Its provider was removed or turned off, so the request was not sent. Continue with your default model, {model}, or choose another.',
+  'thread.missingModel.withoutDefault':
+    'Its provider was removed or turned off, so the request was not sent. Choose or connect a model to continue.',
+  'thread.missingModel.readyTitle': 'The request was not sent',
+  'thread.missingModel.ready':
+    'Its model was not available. Resume to continue with {model}.',
+  'thread.missingModel.useDefault': 'Use default model',
+  'thread.missingModel.switching': 'Switching…',
   'thread.openModelSettings': 'Open model settings',
   'thread.compactedConversation': 'Compacted conversation',
   'thread.savedMemory': 'Saved memory',

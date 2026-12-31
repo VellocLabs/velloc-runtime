@@ -2045,6 +2045,16 @@ export const fr: Messages = {
   'thread.sharedBusyRetry': 'En attente de {product} chez {name}…',
   'thread.providerRequestFailed': 'Échec de la requête au fournisseur',
   'thread.tryAgain': 'Réessayer',
+  'thread.missingModel.title': 'Le modèle de cette session n\'est plus disponible',
+  'thread.missingModel.withDefault':
+    'Son fournisseur a été supprimé ou désactivé ; la requête n\'a donc pas été envoyée. Continuez avec votre modèle par défaut, {model}, ou choisissez-en un autre.',
+  'thread.missingModel.withoutDefault':
+    'Son fournisseur a été supprimé ou désactivé ; la requête n\'a donc pas été envoyée. Choisissez ou connectez un modèle pour continuer.',
+  'thread.missingModel.readyTitle': 'La requête n\'a pas été envoyée',
+  'thread.missingModel.ready':
+    'Son modèle n\'était pas disponible. Reprenez pour continuer avec {model}.',
+  'thread.missingModel.useDefault': 'Utiliser le modèle par défaut',
+  'thread.missingModel.switching': 'Changement…',
   'thread.openModelSettings': 'Ouvrir les paramètres des modèles',
   'thread.compactedConversation': 'Conversation compactée',
   'thread.savedMemory': 'Mémoire enregistrée',

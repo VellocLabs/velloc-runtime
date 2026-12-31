@@ -237,6 +237,10 @@ export type AssistantUiThreadProps = {
    * model picker.
    */
   onAdoptDefaultSelection?: (selection: BrowserLlmSelection) => void
+  /** What a new session starts on; null or unusable: the catalog's default. */
+  defaultModel?: BrowserLlmSelection | null
+  /** Give this session `selection`, as the person asked on the card of a turn whose model is gone (F-12). */
+  onUseDefaultModel?: (selection: BrowserLlmSelection) => void
   /** Open the model picker, where it is this session's. */
   onChooseModel?: () => void
   /**

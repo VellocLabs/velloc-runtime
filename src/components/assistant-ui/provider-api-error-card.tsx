@@ -8,6 +8,8 @@ import { storedKeyProblemOf } from "@/utils/storedKeyProblem";
 import { maskingRefusalOf } from "@/utils/maskingRefusal";
 import { SHARED_FAILURE_CODE, sharedFailureOf } from "@/utils/sharedProviderFailure";
 import { SharedFailureCard } from "@/components/assistant-ui/shared-failure-card";
+import { isMissingProvider } from "@/utils/missingProvider";
+import { MissingModelCard } from "@/components/assistant-ui/missing-model-card";
 import { rawStreamProblemOf, rawStreamProblemSummaryKey } from "@/utils/rawStreamProblem";
 import { providerDeclaredMessage, providerErrorSummaryKey, showsProviderRetrySummary, streamAnomalyHintKey } from './composer-logic';
 
@@ -98,6 +100,10 @@ export const ProviderApiErrorCard: FC = () => {
         retry={{ run: handleTryAgain, disabled: !retryPrompt || retrying, running: retrying }}
       />
     );
+  }
+
+  if (isMissingProvider(details)) {
+    return <MissingModelCard retryPrompt={retryPrompt} />;
   }
 
   return (

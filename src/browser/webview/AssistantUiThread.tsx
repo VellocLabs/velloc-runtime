@@ -276,6 +276,8 @@ export const AssistantUiThread = memo(function AssistantUiThread({
   runtimeConnection,
   onAdoptDefaultSelection,
   onChooseModel,
+  defaultModel,
+  onUseDefaultModel,
   onSelectSessionModel,
   onSetAutoCompactWindow,
   loadContextPanel,
@@ -350,6 +352,8 @@ export const AssistantUiThread = memo(function AssistantUiThread({
       runtimeConnection={runtimeConnection}
       onAdoptDefaultSelection={onAdoptDefaultSelection}
       onChooseModel={readOnly ? undefined : onChooseModel}
+      defaultModel={defaultModel}
+      onUseDefaultModel={readOnly ? undefined : onUseDefaultModel}
       onSelectSessionModel={readOnly ? undefined : onSelectSessionModel}
       onSetAutoCompactWindow={readOnly ? undefined : onSetAutoCompactWindow}
       loadContextPanel={loadContextPanel}
@@ -423,6 +427,8 @@ function InteractiveAssistantUiThread({
   runtimeConnection,
   onAdoptDefaultSelection,
   onChooseModel,
+  defaultModel,
+  onUseDefaultModel,
   onSelectSessionModel,
   onSetAutoCompactWindow,
   loadContextPanel,
@@ -499,6 +505,10 @@ function InteractiveAssistantUiThread({
     onStartSideChat,
     onChooseModel,
     openSettings,
+    configuredCatalog,
+    sendSessionId,
+    defaultModel,
+    onUseDefaultModel,
   })
   // Draft text to put back into the composer after a send was intercepted by
   // the adopt-default path in `onNew` (the runtime has already cleared the

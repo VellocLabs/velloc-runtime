@@ -229,5 +229,6 @@ export function useShellModelSelection({
   return {
     handleTopbarSelectModel, handleSessionSelectModel, handleSetAutoCompactWindow,
     modelPickerOpenToken, handleAdoptDefaultSelection, handleChooseModel, topbarSelection, routeMember,
+    handleUseDefaultModel: healActiveSessionSelection,
   }
 }

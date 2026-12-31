@@ -74,6 +74,8 @@ export interface ShellSessionThreadInputs {
   closeSessionCardsPopover: ThreadProps['onSessionCardsPopoverClose']
   handleAdoptDefaultSelection: ThreadProps['onAdoptDefaultSelection']
   handleChooseModel: ThreadProps['onChooseModel']
+  globalDefaultSelection?: ThreadProps['defaultModel']
+  handleUseDefaultModel: ThreadProps['onUseDefaultModel']
   handleSessionSelectModel: ThreadProps['onSelectSessionModel']
   handleSetAutoCompactWindow: ThreadProps['onSetAutoCompactWindow']
   loadContextPanelForSession: ThreadProps['loadContextPanel']
@@ -113,6 +115,7 @@ export function renderShellSessionThread(
     handleOpenSettings, handleOpenPluginSettings, modPanesDocked, sessionCardsDocked,
     sessionCardsFit, sessionCardsPopoverOpen, closeSessionCardsPopover,
     handleAdoptDefaultSelection, handleChooseModel, handleSessionSelectModel,
+    globalDefaultSelection, handleUseDefaultModel,
     handleSetAutoCompactWindow, loadContextPanelForSession, pickFolder, handleSelectProjectFolder, handleOpenProjectFolder,
     handleChatInstead,
     handleRevealProjectFolder, sessionDraftBySessionId, composerInsert, handleComposerEdit,
@@ -220,6 +223,8 @@ export function renderShellSessionThread(
                 // Beside or behind the shown session it heals its own model, never that session's.
                 onAdoptDefaultSelection={sessionId === activeSessionId ? handleAdoptDefaultSelection : bound?.adoptDefaultSelection ?? handleAdoptDefaultSelection}
                 onChooseModel={sessionId === activeSessionId && !mount.lightControls ? handleChooseModel : undefined}
+                defaultModel={globalDefaultSelection}
+                onUseDefaultModel={sessionId === activeSessionId ? handleUseDefaultModel : bound?.adoptDefaultSelection}
                 onSelectSessionModel={mount.lightControls ? undefined : handleSessionSelectModel}
                 onSetAutoCompactWindow={handleSetAutoCompactWindow}
                 loadContextPanel={loadContextPanelForSession}

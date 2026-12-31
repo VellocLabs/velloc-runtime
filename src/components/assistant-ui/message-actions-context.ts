@@ -1,5 +1,17 @@
 import { createContext, useContext } from 'react'
 
+/** What a turn refused for want of its model can go on with (F-12). */
+export type ModelRecovery = {
+  /** The session's model by name, while it is usable. */
+  currentModel?: string
+  /** The default model by name, where this session can take it. */
+  defaultModel?: string
+  /** Switch this session to the default model, then resume the refused turn. */
+  takeDefault?: (retryPrompt: string) => void
+  /** From the press until the turn is resumed or the switch is given up. */
+  isSwitching: boolean
+}
+
 /**
  * Per-message custom actions that aren't built-in assistant-ui primitives.
  * Provided by `AssistantUiThread` (bound to its session) and consumed by the
@@ -38,6 +50,7 @@ export type MessageActionsContextValue = {
   onRetryProviderApiError?: (prompt: string) => void | Promise<boolean | void>
   /** Open the model picker for this thread's session; absent where the picker is another session's. */
   onChooseModel?: () => void
+  modelRecovery?: ModelRecovery
   /** Open Settings at the providers. */
   onOpenModelSettings?: () => void
   /** Open the folder chooser that continues this chat in a Code session. */

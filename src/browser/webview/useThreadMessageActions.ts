@@ -5,6 +5,8 @@ import { resolvePromptCutForToolCall } from '../../sessions/sessionStore'
 import type { ContinueInCodeFolder } from './sessionMessageCallbacks'
 import { PROVIDER_API_ERROR_RESUME_PROMPT, resolveProviderApiErrorRetryAction } from './assistantUiAdapter'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
+import type { BrowserLlmCatalog } from '../bridge/browserBridgeProtocol'
+import { useModelRecovery } from './useModelRecovery'
 
 /** The per-message actions (fork, rewind, edit, retry, Continue in Code) and the refs a reply's fork cut reads. */
 export function useThreadMessageActions({
@@ -21,6 +23,10 @@ export function useThreadMessageActions({
   onStartSideChat,
   onChooseModel,
   openSettings,
+  configuredCatalog,
+  sendSessionId,
+  defaultModel,
+  onUseDefaultModel,
 }: {
   state: AssistantUiThreadProps['state']
   readOnly: boolean
@@ -35,6 +41,10 @@ export function useThreadMessageActions({
   onStartSideChat: AssistantUiThreadProps['onStartSideChat']
   onChooseModel: AssistantUiThreadProps['onChooseModel']
   openSettings: AssistantUiThreadProps['openSettings']
+  configuredCatalog: BrowserLlmCatalog | null | undefined
+  sendSessionId: AssistantUiThreadProps['sendSessionId']
+  defaultModel: AssistantUiThreadProps['defaultModel']
+  onUseDefaultModel: AssistantUiThreadProps['onUseDefaultModel']
 }) {
   // "Try again" on the ProviderApiErrorCard. When the failed turn is already
   // persisted (the normal case — the card's retryPrompt is derived from the
@@ -44,7 +54,9 @@ export function useThreadMessageActions({
   const handleRetryProviderApiError = useCallback(
     async (retryPrompt: string): Promise<boolean | void> => {
       if (readOnly) return
+      // No text to send again (the prompt carried an attachment): only a resume is possible.
       if (
+        !retryPrompt ||
         resolveProviderApiErrorRetryAction(
           state.transcriptMessages,
           retryPrompt,
@@ -58,6 +70,14 @@ export function useThreadMessageActions({
     },
     [state.transcriptMessages, submitActionMessage, submitPrompt],
   )
+  const modelRecovery = useModelRecovery({
+    state,
+    catalog: configuredCatalog,
+    defaultModel,
+    onUseDefaultModel,
+    sendSessionId,
+    resume: handleRetryProviderApiError,
+  })
   // "Continue in Code": the offer card opens this folder chooser; a chosen
   // folder forks the chat at the prompt behind the offer. Offers taken in this
   // window fold their cards. (F-17)
@@ -107,6 +127,7 @@ export function useThreadMessageActions({
       onStartSideChat: readOnly ? undefined : onStartSideChat,
       onRetryProviderApiError: readOnly || archived ? undefined : handleRetryProviderApiError,
       onChooseModel: archived ? undefined : onChooseModel,
+      modelRecovery: readOnly || archived ? undefined : modelRecovery,
       onOpenModelSettings:
         readOnly || !openSettings
           ? undefined
@@ -125,6 +146,7 @@ export function useThreadMessageActions({
       onEditFromMessage,
       handleRetryProviderApiError,
       onChooseModel,
+      modelRecovery,
       openSettings,
       onContinueInCode,
       handleRequestContinueInCode,

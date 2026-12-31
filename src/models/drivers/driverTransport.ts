@@ -25,6 +25,7 @@ import { routeCall } from './providerRouteResolution'
 import { routerRoutesProblem } from './runtimeProviders'
 import { getProviderDefinition } from '../../config/nexusModelConfig/providers'
 import { isSharedProviderId } from '../../config/sharedProviderId'
+import { missingProviderMessage } from '../../utils/missingProvider'
 
 
 type Envelope = { id: string; route: unknown; ok: boolean; result?: unknown; error?: unknown }
@@ -130,7 +131,7 @@ export function withModelProviders(
       if (isSharedProviderId(request.providerId)) {
         const source = sharedModelSource()
         if (!source || !getProviderDefinition(request.providerId)) {
-          throw new ProviderConfigError(`the shared provider ${request.providerId} is not available`)
+          throw new ProviderConfigError(missingProviderMessage(request.providerId, true))
         }
         if (!request.model || request.model === 'inherit') {
           throw new ProviderConfigError(`the shared provider ${request.providerId} needs an explicit model`)
@@ -140,7 +141,7 @@ export function withModelProviders(
       }
       const spec = resolveProviderSpec(request.providerId, runtimeConfig, request.model)
       if (!spec) {
-        throw new ProviderConfigError(`no runtime driver serves the provider ${request.providerId ?? '(none)'}`)
+        throw new ProviderConfigError(missingProviderMessage(request.providerId, false))
       }
       if (!request.model || request.model === 'inherit') {
         throw new ProviderConfigError(`the ${spec.format} provider ${spec.id} needs an explicit model`)
