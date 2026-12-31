@@ -664,11 +664,11 @@ export class AgentRuntimeBoot {
     // Retries while the host shell is still coming up (see the ladder).
     void this.resolveProjectBranchAtInit(scope)
 
-    // PHASE 2 — slow path, in background. Only fires if we don't
-    // already have a catalog. When it lands, reconcile the model
-    // selection (the persisted choice might have been disabled in
-    // settings) and emit a state push so the UI's model picker
-    // populates without blocking the session render.
+    // PHASE 2 — slow path, in background. Without a catalog yet, reconcile
+    // the model selection when it lands (the persisted choice might have been
+    // disabled in settings); one the payload brought is only replaced. Either
+    // way a state push fills the UI's model picker without blocking the
+    // session render.
     scope.models.startBackgroundCatalogFetch(
       payload,
       {

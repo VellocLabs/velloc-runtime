@@ -6,6 +6,7 @@ import type {
 } from './workerProtocol'
 import type { SessionWorkerInboundMessage } from './sharedWorkerProtocol'
 import type { PreparedWorkerStorage } from './SessionStorageCoordinator'
+import { refreshSessionCatalog } from './sessionCatalogRefresh'
 import { isTeammateSessionId } from '../../utils/sidechainStoragePaths'
 
 type WorkerInitMessage = Extract<
@@ -487,6 +488,8 @@ export class SessionInitOrchestrator {
         sessionId,
         payload: snapshot,
       })
+      // Not every change of the catalog is announced (a sign-in on the host is not).
+      refreshSessionCatalog(existing)
     } else {
       // UI-ready split: the build is still in flight, but the transcript may
       // already be readable. Replay the `worker.uiReady` + `worker.messages`

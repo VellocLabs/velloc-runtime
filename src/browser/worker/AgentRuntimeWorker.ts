@@ -649,7 +649,8 @@ export class AgentRuntimeWorker {
       case 'worker.refreshModelCatalog':
         await this.runWithRuntime(
           () => this.scopeModels.refreshCatalog(),
-          { emitStateAfter: true },
+          // The runtime sends this unasked: an error would count as one of a background run.
+          { emitStateAfter: true, onMissing: 'ignore' },
         )
         return
 

@@ -19,6 +19,7 @@ import { createFileViewerWindow } from '../runtimeHub/fileViewerWindow'
 import { createDirectoryOfferDeps } from '../../customize/directoryOfferHost'
 import { getWebUiBridgeHandler } from './webUiBridge/registry'
 import { initBuiltinWebUiBridgeHandlers } from './webUiBridge/initBuiltinHandlers'
+import { refreshUnwatchedCatalogs } from './sessionCatalogRefresh'
 import { hostEnvironmentOf } from './sessionOpenComposer'
 import { NEXUS_INTERFACE_VERSION } from '../bridge/protocol/interfaceVersion'
 import { refreshTraceGates, takePublishedEnvironment } from './liveTraceGates'
@@ -67,6 +68,7 @@ export function createRuntimeHub(manager: SharedWorkerSessionManager): RuntimeHu
       manager.applyAgentSettingsToAllSessions(config),
     reloadPluginsOnAllSessions: () => manager.reloadPluginsOnAllSessions(),
     reloadModsOnAllSessions: () => manager.reloadModsOnAllSessions(),
+    onProvidersChanged: () => refreshUnwatchedCatalogs(manager.sessions.values()),
     whenSessionIdle: (sessionId, signal, onWaiting) => manager.idleWaiters.wait(sessionId, signal, onWaiting),
     submitToSession: (sessionId, payload) => {
       if (!manager.sessions.has(sessionId) || !manager.runtimeSessionSurface) return false

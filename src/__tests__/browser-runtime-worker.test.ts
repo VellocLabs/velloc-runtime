@@ -1727,6 +1727,13 @@ describe('AgentRuntimeWorker — resume projectRoot restore', () => {
     expect(hostTransportChanged).toHaveBeenCalledTimes(1)
   })
 
+  it('worker.refreshModelCatalog says nothing while no runtime is built', async () => {
+    const emitted: unknown[] = []
+    const worker = new AgentRuntimeWorker({ emit: m => emitted.push(m) })
+    await worker.receiveFrame({ type: 'worker.refreshModelCatalog' } as never)
+    expect(emitted).toEqual([])
+  })
+
   it('worker.refreshModelCatalog keeps the existing catalog when the host returns null', async () => {
     const { worker, emitted, w } = makeWorkerWithCatalog(async () => null)
     await worker.receiveFrame({ type: 'worker.refreshModelCatalog' } as never)

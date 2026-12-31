@@ -1008,9 +1008,8 @@ export function MultiSessionShell({
   useEffect(() => {
     // Only propagate a POPULATED catalog to the shared/new-session seed. An
     // empty `{providers:[]}` (host mid-init) must never become the seed: a new
-    // session adopts `initialModelCatalog` and then SKIPS its Phase-2 refetch
-    // (`if (!this.modelCatalog)`), so an empty seed would durably blank that
-    // session's picker until something else refreshed it.
+    // session shows `initialModelCatalog` until its own read of the catalog
+    // lands, so an empty seed would blank that session's picker meanwhile.
     if (!activeCatalog || activeCatalog.providers.length === 0) {
       return
     }

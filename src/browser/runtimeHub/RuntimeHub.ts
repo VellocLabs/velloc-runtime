@@ -138,6 +138,8 @@ export type RuntimeHubHost = {
   reloadPluginsOnAllSessions(): void
   /** Reload every session's mods whose module text changed (F-25). */
   reloadModsOnAllSessions?(): void
+  /** The providers or their models changed, after every client was told. A new order alone is no change. */
+  onProvidersChanged?(): void
   /** Settles once `sessionId` runs no turn (at once when it runs none); rejects when `signal` aborts. */
   whenSessionIdle?(sessionId: string, signal?: AbortSignal, onWaiting?: () => void): Promise<void>
   /** Submit to a session the runtime holds; false when it holds none. */
@@ -825,6 +827,9 @@ export class RuntimeHub {
     if (!isLegacyWebUiCapability(route.capability)) return
     if (route.capability === 'profile') this.namesChanged(payload.values)
     this.broker.publish(topic.settings(route.capability), payload, { type: route.action })
+    if (route.capability === 'providers' && (route.action as string) === 'changed' && payload.reason !== 'order') {
+      this.host.onProvidersChanged?.()
+    }
   }
 
   /** The person's names are also what the account and the invites of model sharing say. */

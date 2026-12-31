@@ -445,6 +445,8 @@ export class AgentModelController {
    * Start Phase 2 of model initialization without blocking worker.ready.
    * The controller owns both the catalog operation and its submit-gate
    * promise, keeping that state inside the per-runtime scope.
+   * A catalog the init payload brought is used at once and read again behind
+   * it: the page's copy may be older than the last change of the providers.
    */
   startBackgroundCatalogFetch(
     payload: AgentRuntimeWorkerInitPayload,
@@ -452,6 +454,11 @@ export class AgentModelController {
     isStale: () => boolean,
   ): void {
     if (this.catalog) {
+      void this.refreshCatalog(isStale)
+        .then(() => {
+          if (!isStale()) this.host.emitState()
+        })
+        .catch(error => this.reportCatalogFailure(error))
       return
     }
     const catalogPromise = this.fetchAndReconcileCatalog(
@@ -462,12 +469,7 @@ export class AgentModelController {
       // Never store a rejectable promise: a first submit waits on this
       // operation. A late reconcile failure is a degraded-catalog condition,
       // not a turn error.
-      this.host.emitDebugLog(
-        'warn',
-        `[NexusModelCatalog] background reconcile failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      )
+      this.reportCatalogFailure(error)
     })
     this.initPromise = catalogPromise
     void catalogPromise.finally(() => {
@@ -482,17 +484,27 @@ export class AgentModelController {
     })
   }
 
+  private reportCatalogFailure(error: unknown): void {
+    this.host.emitDebugLog(
+      'warn',
+      `[NexusModelCatalog] background reconcile failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    )
+  }
+
   /**
    * Focus-driven catalog re-fetch (`worker.refreshModelCatalog`). Adopts only a populated catalog, and
    * seeds an engine selection if none exists, so the next Send never goes out as 'inherit'.
    */
-  async refreshCatalog(): Promise<void> {
+  async refreshCatalog(isStale?: () => boolean): Promise<void> {
     const runtime = this.currentRuntime()
     if (!runtime) {
       return
     }
     try {
       const nextCatalog = await runtime.hostBridge.getModelCatalog()
+      if (isStale?.()) return
       // Only adopt a POPULATED catalog: a real catalog always lists every registered provider, so an
       // empty/null result means "host not ready", and adopting it would blank the picker.
       if (nextCatalog && nextCatalog.providers.length > 0) {

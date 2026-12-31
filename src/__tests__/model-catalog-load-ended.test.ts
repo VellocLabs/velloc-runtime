@@ -72,3 +72,31 @@ describe('a catalog load that gives no catalog', () => {
     expect(controller.getCatalogLoadEnded()).toBe(false)
   })
 })
+
+describe('a catalog that came with the init payload', () => {
+  const catalogOf = (...ids: string[]) =>
+    ({ providers: ids.map(id => ({ id, label: id, iconSvg: '', enabled: true, models: [] })) }) as never
+
+  it('is used at once, and replaced by what the host has now, with a state push', async () => {
+    const now = catalogOf('acme', 'shared.1')
+    const { controller, emitState } = rig(async () => now)
+    controller.setCatalog(catalogOf('acme'))
+    controller.startBackgroundCatalogFetch({} as never, {} as never, () => false)
+    expect(controller.getCatalog()?.providers.map(provider => provider.id)).toEqual(['acme'])
+
+    await settle()
+    expect(controller.getCatalog()).toBe(now)
+    expect(emitState).toHaveBeenCalled()
+  })
+
+  it('stays when the host cannot be asked or the scope was replaced', async () => {
+    for (const [read, stale] of [[async () => { throw new Error('host away') }, false], [async () => catalogOf('other'), true]] as const) {
+      const { controller } = rig(read)
+      const seed = catalogOf('acme')
+      controller.setCatalog(seed)
+      controller.startBackgroundCatalogFetch({} as never, {} as never, () => stale)
+      await settle()
+      expect(controller.getCatalog()).toBe(seed)
+    }
+  })
+})
