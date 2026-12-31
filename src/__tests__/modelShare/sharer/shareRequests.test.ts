@@ -887,7 +887,7 @@ describe('a slip that comes by itself', () => {
       await until(() => expect(ledger().lines.some(line => line.id === id)).toBe(true))
       const count = createReplyCount()
       for (const part of world.parts) if (part.id === id) for (const chunk of part.chunks) count.add(chunk)
-      return { line: ledger().lines.find(line => line.id === id)!, trace: traceOf({ kind: 1, session: 5, loop: 0 }, requestNumbers(ask()), 0, count.numbers(true)) }
+      return { line: ledger().lines.find(line => line.id === id)!, trace: traceOf(1, requestNumbers(ask()), 0, count.numbers(true)) }
     }
     const slipFor = (line: BillLine, trace: Trace): Promise<Slip> =>
       signSlip(key, parties, ledger().created, line, { state: ACCEPTED, reason: 0, firstMs: 1, tookMs: 2, trace }, NOW)

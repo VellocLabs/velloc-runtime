@@ -177,7 +177,7 @@ describe('someone who does not sign', () => {
     await exchange(RANGE + 1, long(RANGE))
     const calls = sharer.provider.calls.length
     const save = consumer.store.update.bind(consumer.store)
-    consumer.store.update = (row, patch) => save(row, patch.bills ? { ...patch, bills: { ...NEW_BOOK, asked: patch.bills.asked, salt: patch.bills.salt } } : patch)
+    consumer.store.update = (row, patch) => save(row, patch.bills ? { ...patch, bills: { ...NEW_BOOK, asked: patch.bills.asked } } : patch)
     await save(id, { bills: NEW_BOOK })
     const run = ask()
     await run.ended
@@ -353,22 +353,18 @@ describe('while bills stop nothing', () => {
     const [{ trace, firstMs, tookMs }] = book().slips as [Slip]
     expect(trace.v).toBe(1)
     expect(trace.n).toHaveLength(34)
-    // A sub-agent's turn, in a conversation and a loop that each have a number.
-    expect(trace.n[0]).toBe(2)
-    expect(trace.n[1]).toBeGreaterThan(0)
-    expect(trace.n[2]).toBeGreaterThan(0)
-    expect(trace.n[1]).not.toBe(trace.n[2])
+    // A sub-agent's turn; of which conversation and which agent is not told.
+    expect(trace.n.slice(0, 3)).toEqual([2, 0, 0])
     // One message of five bytes, and a reply of two that ended by itself and came whole.
     expect([trace.n[3], trace.n[4], trace.n[18], trace.n[30], trace.n[31]]).toEqual([1, 5, 2, 1, 1])
     expect(tookMs).toBeGreaterThanOrEqual(firstMs)
-    expect(JSON.stringify(book().slips)).not.toContain('session-1')
-    // The next request of the same conversation has the same number, and begins like the one before.
+    // The next request begins like the one before.
     const next = ask('Hello again', { sessionId: 'session-1', purpose: 'turn', querySource: 'sdk' })
     ;(await call(1)).push([textDelta('Hi'), usageDelta(10, 2)], true)
     await next.ended
     await until(() => expect(book().seq).toBe(2))
     const second = book().slips.at(-1)!.trace.n
-    expect([second[0], second[1], second[2]]).toEqual([1, trace.n[1], 0])
+    expect(second.slice(0, 3)).toEqual([1, 0, 0])
     expect(second[17]).toBeGreaterThan(0)
   })
 

@@ -79,11 +79,9 @@ export type BillBook = {
   slips: readonly Slip[]
   /** The line the person took the sharer's figures for, until it has its slip. */
   byHand: BillLine | null
-  /** What the numbers that stand for this side's conversations are made with; null until the first request. */
-  salt: string | null
 }
 
-export const NEW_BOOK: BillBook = { created: null, seq: 0, micros: 0, refused: 0, refusedMicros: 0, asked: [], dispute: null, slips: [], byHand: null, salt: null }
+export const NEW_BOOK: BillBook = { created: null, seq: 0, micros: 0, refused: 0, refusedMicros: 0, asked: [], dispute: null, slips: [], byHand: null }
 
 /** Requests whose fate was never told are forgotten beyond this many. */
 const ASKED_MAX = 200
@@ -202,7 +200,7 @@ export async function takeStatement(
 }
 
 /** The book for a bill the sharer began after losing the one before. */
-export const begunAgain = (book: BillBook): BillBook => ({ ...NEW_BOOK, asked: book.asked, salt: book.salt })
+export const begunAgain = (book: BillBook): BillBook => ({ ...NEW_BOOK, asked: book.asked })
 
 /** The person takes the sharer's figures for the disputed reply: its line gets a slip that accepts it. */
 export function acceptDisputed(book: BillBook): BillBook {
@@ -217,7 +215,6 @@ type Dict = Record<string, unknown>
 const isDict = (value: unknown): value is Dict => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
 const REASONS = Object.keys(REASON_IDS) as DisputeReason[]
-const SALT = /^[A-Za-z0-9_-]{22}$/
 
 function readAsked(raw: unknown): AskedReply | null {
   if (!isDict(raw)) return null
@@ -238,7 +235,7 @@ function readDispute(raw: unknown): BillDispute | null {
 /** One that cannot be read starts anew: the sharer's next statement has the last slip it took. */
 export function readBook(raw: unknown): BillBook {
   if (!isDict(raw)) return NEW_BOOK
-  const { created, seq, micros, refused, refusedMicros, byHand, salt } = raw
+  const { created, seq, micros, refused, refusedMicros, byHand } = raw
   const asked = readAll(raw.asked, ASKED_MAX, readAsked)
   const slips = readAll(raw.slips, SLIPS_MAX, readSlip)
   if (!(created === null || isCreated(created)) || !asked || !slips) return NEW_BOOK
@@ -247,6 +244,5 @@ export function readBook(raw: unknown): BillBook {
     created, seq, micros, refused, refusedMicros, asked, slips,
     dispute: BILLS_ENFORCED ? readDispute(raw.dispute) : null,
     byHand: BILLS_ENFORCED ? readLine(byHand) : null,
-    salt: typeof salt === 'string' && SALT.test(salt) ? salt : null,
   }
 }

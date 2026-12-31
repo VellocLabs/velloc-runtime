@@ -7,7 +7,7 @@ import {
 import { mostInput } from '../../../browser/modelShare/bill/expected'
 import { HISTORY_LIMITS, bookText, createShareHistory, outdated, recordText, type HistoryFiles, type ShareHistory } from '../../../browser/modelShare/bill/history'
 import { lineBytes, lineHash, traceBytes, traceHash } from '../../../browser/modelShare/bill/lines'
-import { createReplyCount, kindOf, originOf, placesThatDiffer, requestNumbers, sameStart, traceOf } from '../../../browser/modelShare/bill/trace'
+import { createReplyCount, kindOf, placesThatDiffer, requestNumbers, sameStart, traceOf } from '../../../browser/modelShare/bill/trace'
 import type { DeviceKey } from '../../../browser/deviceKey/deviceKey'
 import { billed, changeLedger, firstOpen, isSignatureDue, readLedger, statementOf, takeSlip, takeSlipOf, type ShareLedger } from '../../../browser/modelShare/sharer/ledger'
 import { standingOf } from '../../../browser/modelShare/sharer/people'
@@ -152,20 +152,6 @@ describe('a trace', () => {
     expect([kindOf('model_share'), kindOf(undefined), kindOf('toString')]).toEqual([0, 0, 0])
   })
 
-  it('names a conversation and a loop by numbers that tell nothing, the same for one sharer and other for the next', async () => {
-    const source = { sessionId: 'session-1', agentId: 'agent-7', querySource: 'agent_tool' }
-    const origin = await originOf('salt-a', source)
-    expect(origin.kind).toBe(2)
-    expect(origin).toEqual(await originOf('salt-a', source))
-    expect(origin.session).toBeGreaterThan(0)
-    expect(origin.session).toBeLessThan(2 ** 48)
-    expect(origin.loop).not.toBe(origin.session)
-    const other = await originOf('salt-b', source)
-    expect([other.session, other.loop]).not.toEqual([origin.session, origin.loop])
-    expect(await originOf('salt-a', { querySource: 'periodic_tidy' })).toEqual({ kind: 7, session: 0, loop: 0 })
-    expect(await originOf('salt-a', undefined)).toEqual({ kind: 0, session: 0, loop: 0 })
-  })
-
   it('counts a request: its messages, its text, what its tools brought back since the model spoke last, and what was asked for', () => {
     expect(requestNumbers(ask)).toEqual([
       // Six messages; "Hi \u4f60", "ok" and "x"; the three results as JSON.
@@ -207,17 +193,20 @@ describe('a trace', () => {
 
   it('is compared by the sharer in the places it can work out itself', () => {
     const [request, reply] = [requestNumbers(ask), createReplyCount().numbers(true)]
-    const trace = traceOf({ kind: 1, session: 5, loop: 0 }, request, 40, reply)
+    const trace = traceOf(1, request, 40, reply)
     expect(trace.n).toHaveLength(34)
+    expect(trace.n.slice(0, 3)).toEqual([1, 0, 0])
     expect(placesThatDiffer(trace, request, reply)).toEqual([])
-    // Where it came from, what it has in common with another and whether it came whole are the consumer\u2019s to say.
-    expect(placesThatDiffer(traceOf({ kind: 9, session: 1, loop: 2 }, request, 0, reply), request, createReplyCount().numbers(false))).toEqual([])
+    // The kind of caller, what it has in common with another and whether it came whole are the consumer\u2019s to say.
+    expect(placesThatDiffer(traceOf(9, request, 0, reply), request, createReplyCount().numbers(false))).toEqual([])
+    // A number that would tell which requests belong together does not belong in it.
+    expect(placesThatDiffer({ v: 1, n: trace.n.map((count, at) => (at === 1 || at === 2 ? 7 : count)) }, request, reply)).toEqual([1, 2])
     const more = request.map((count, at) => (at === 1 ? count + 1 : count))
     expect(placesThatDiffer(trace, more, reply)).toEqual([4])
     const longer = reply.map((count, at) => (at === 0 || at === 15 ? count + 1 : count))
     expect(placesThatDiffer(trace, request, longer)).toEqual([18, 33])
     // Of a reply that did not come to its end, only the request is looked at.
-    expect(placesThatDiffer(traceOf({ kind: 1, session: 5, loop: 0 }, request, 0, createReplyCount().numbers(false)), more, longer)).toEqual([4])
+    expect(placesThatDiffer(traceOf(1, request, 0, createReplyCount().numbers(false)), more, longer)).toEqual([4])
     expect(placesThatDiffer({ v: 2, n: trace.n }, request, reply)).toBeNull()
     expect(placesThatDiffer(NO_TRACE, request, reply)).toBeNull()
   })

@@ -1,6 +1,6 @@
 /**
  * Contract: what is told of one call to a shared model besides its tokens
- * (F-47): where the request came from, how large its parts were, and what the
+ * (F-47): what kind of caller it came from, how large its parts were, and what the
  * reply did, as a list of numbers under a version. The consumer writes it on
  * its slip from the request it sent and the reply it got; the sharer works out
  * the same numbers from what it took and passed on, to say where the two do
@@ -11,9 +11,9 @@
  * meaning is another version.
  *
  * Version 1, by place:
- *   0  where the request came from (`kindOf`)
- *   1  the conversation it belongs to, as a number that says nothing else; 0: none
- *   2  the loop under that conversation, likewise; 0: the conversation's own
+ *   0  the kind of caller (`kindOf`)
+ *   1  always 0
+ *   2  always 0: which requests belong together is not told
  *   3  messages
  *   4  bytes of text in them
  *   5  bytes of tool results
@@ -46,14 +46,13 @@
  *  32  bytes of the edits' scripts
  *  33  bytes of the edits' data
  */
-import { base64UrlEncode } from '../base64url'
-import { source, utf8 } from '../bytes'
+import { utf8 } from '../bytes'
 import type { ModelShareChunk } from '../wire'
 import type { Trace } from './bill'
 
 export const TRACE_VERSION = 1
-/** Where the numbers of a request, of what it has in common with an earlier one, and of a reply begin. */
-const REQUEST_AT = 3
+/** Where the kind of caller is, what a request has in common with an earlier one, and where the numbers of a reply begin. */
+const KIND_AT = 0
 const SAME_AT = 17
 const REPLY_AT = 18
 /** The place that says whether the reply came to its end. */
@@ -102,33 +101,6 @@ type Dict = Record<string, unknown>
 const isDict = (value: unknown): value is Dict => typeof value === 'object' && value !== null && !Array.isArray(value)
 const bytesOf = (text: unknown): number => (typeof text === 'string' ? utf8(text).byteLength : 0)
 const jsonBytes = (value: unknown): number => bytesOf(JSON.stringify(value))
-const TAG_BYTES = 6
-
-/** Where a request came from, as its trace says it. */
-export type Origin = { kind: number; session: number; loop: number }
-export const NO_ORIGIN: Origin = { kind: 0, session: 0, loop: 0 }
-
-/**
- * A number that stands for `id` with this `salt` and tells nothing of it.
- *
- * Security: the salt is the consumer's own and differs for every sharer, so
- * the same conversation has another number with each of them.
- */
-async function tagOf(salt: string, id: string | undefined): Promise<number> {
-  if (!id) return 0
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', source(utf8(`${salt}\n${id}`))))
-  const tag = hash.subarray(0, TAG_BYTES).reduce((sum, byte) => sum * 256 + byte, 0)
-  return tag === 0 ? 1 : tag
-}
-
-export async function originOf(
-  salt: string, context: { sessionId?: string; agentId?: string; querySource?: string } | undefined,
-): Promise<Origin> {
-  if (!context) return NO_ORIGIN
-  return { kind: kindOf(context.querySource), session: await tagOf(salt, context.sessionId), loop: await tagOf(salt, context.agentId) }
-}
-
-export const newSalt = (): string => base64UrlEncode(crypto.getRandomValues(new Uint8Array(16)))
 
 /** The numbers of a request in the closed format, places 3 to 16. One that is not in that format counts for what of it is. */
 export function requestNumbers(request: unknown): number[] {
@@ -244,24 +216,24 @@ export function createReplyCount(): ReplyCount {
   }
 }
 
-/** The trace of one call. `same`: place 17. */
-export const traceOf = (origin: Origin, request: readonly number[], same: number, reply: readonly number[]): Trace =>
-  ({ v: TRACE_VERSION, n: [origin.kind, origin.session, origin.loop, ...request, same, ...reply] })
+/** The trace of one call. `kind`: place 0; `same`: place 17. */
+export const traceOf = (kind: number, request: readonly number[], same: number, reply: readonly number[]): Trace =>
+  ({ v: TRACE_VERSION, n: [kind, 0, 0, ...request, same, ...reply] })
 
 /**
  * The places where a trace of this version says something else than what was
- * worked out here from the same request and reply. Where it came from and what
+ * worked out here from the same request and reply. What it came from and what
  * it has in common with an earlier request cannot be worked out here, and of a
  * reply that did not come to its end only the request is looked at. Null: the
  * trace is of a version, or a length, that this side cannot read.
  */
 export function placesThatDiffer(trace: Trace, request: readonly number[], reply: readonly number[]): number[] | null {
   if (trace.v !== TRACE_VERSION || trace.n.length !== LENGTH) return null
-  const own = [...trace.n.slice(0, REQUEST_AT), ...request, trace.n[SAME_AT]!, ...reply]
+  const own = [trace.n[KIND_AT]!, 0, 0, ...request, trace.n[SAME_AT]!, ...reply]
   const isWhole = trace.n[WHOLE_AT] === 1
   const differs: number[] = []
-  for (let at = REQUEST_AT; at < LENGTH; at += 1) {
-    if (at === SAME_AT || at === WHOLE_AT || (at >= REPLY_AT && !isWhole)) continue
+  for (let at = 0; at < LENGTH; at += 1) {
+    if (at === KIND_AT || at === SAME_AT || at === WHOLE_AT || (at >= REPLY_AT && !isWhole)) continue
     if (own[at] !== trace.n[at]) differs.push(at)
   }
   return differs

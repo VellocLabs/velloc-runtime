@@ -266,7 +266,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       const request = JSON.parse(text) as Record<string, unknown>
       const whole = await requestBase(body)
       if (exchange.signal.aborted) return
-      const billed = bills.begin(providerId, row, request, whole.hash, payload.requestContext)
+      const billed = bills.begin(providerId, row, request, whole.hash, payload.requestContext?.querySource)
       if (!billed) return finish({ failure: 'bill_disputed' })
       const outgoing: BilledOutgoing = { person: record.credentialId, row, request, whole, id: billed.id, providerId, billed }
 

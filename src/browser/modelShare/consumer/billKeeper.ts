@@ -12,7 +12,7 @@ import { BILLS_ENFORCED, isSignedBy, readStatement, signSlip, type BillLine, typ
 import { mostInput } from '../bill/expected'
 import type { ShareHistory } from '../bill/history'
 import { MICROS_PER_UNIT, unsignedMax } from '../bill/price'
-import { NO_ORIGIN, createReplyCount, newSalt, originOf, requestNumbers, traceOf, type Origin } from '../bill/trace'
+import { createReplyCount, kindOf, requestNumbers, traceOf } from '../bill/trace'
 import type { ModelShareChunk } from '../wire'
 import { acceptDisputed, begunAgain, takeStatement, withAsked, withoutAsked, type AgreedPrice, type BillBook, type Seen, type SeenCall } from './billBook'
 import type { DeviceKey } from '../../deviceKey/deviceKey'
@@ -44,9 +44,6 @@ export type BillKeeperPorts = {
   enforce?: boolean
 }
 
-/** Who asked for a request, as the runtime knows it. */
-export type RequestSource = { sessionId?: string; agentId?: string; querySource?: string }
-
 /** One request under way. */
 export type BilledRequest = {
   /** What the sharer bills it under. */
@@ -62,8 +59,8 @@ export type BilledRequest = {
 }
 
 export type BillKeeper = {
-  /** `hash`: that of the request's JSON. Null while the sharer's figures are disputed: nothing is sent then. */
-  begin(providerId: string, row: string, request: Record<string, unknown>, hash: string, source?: RequestSource): BilledRequest | null
+  /** `hash`: that of the request's JSON; `querySource`: the caller's tag. Null while the sharer's figures are disputed: nothing is sent then. */
+  begin(providerId: string, row: string, request: Record<string, unknown>, hash: string, querySource?: string): BilledRequest | null
   /** Once every statement that came is checked: the slips the sharer has not taken, to send along; none when that takes too long. */
   toSend(providerId: string): Promise<readonly Slip[] | undefined>
   /** What the sharer states, as it came. */
@@ -75,7 +72,7 @@ export type BillKeeper = {
 }
 
 type Call = {
-  origin: Promise<Origin>
+  kind: number
   request: readonly number[]
   same: number
   reply: ReturnType<typeof createReplyCount>
@@ -111,7 +108,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
   const priceOf = ({ prices }: SharedProviderRecord) => (row: string): AgreedPrice => prices[row]
 
   /** What was seen of every call a statement may name, worked out before it is checked. */
-  const seenCalls = async (lines: readonly BillLine[]): Promise<Map<string, SeenCall>> => {
+  const seenCalls = (lines: readonly BillLine[]): Map<string, SeenCall> => {
     const seen = new Map<string, SeenCall>()
     for (const { id } of lines) {
       const call = calls.get(id)
@@ -123,7 +120,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
         isOpen: !call.isWhole && !call.isOver,
         firstMs: span(call.firstAt),
         tookMs: span(call.endedAt),
-        trace: traceOf(await call.origin, call.request, call.same, call.reply.numbers(call.isWhole)),
+        trace: traceOf(call.kind, call.request, call.same, call.reply.numbers(call.isWhole)),
       })
     }
     return seen
@@ -142,7 +139,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
       const book = now.bills
       const dailyAllowance = now.offer?.dailyAllowance
       const lineMax = dailyAllowance === undefined ? Infinity : dailyAllowance * MICROS_PER_UNIT
-      const known = await seenCalls(statement.lines)
+      const known = seenCalls(statement.lines)
       const step = async (from: BillBook, uncheckedMax: number): Promise<{ book: BillBook; refusals: string[]; made: [BillLine, Slip][] }> => {
         const refusals: string[] = []
         const made: [BillLine, Slip][] = []
@@ -207,17 +204,16 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
   }
 
   return {
-    begin(providerId, row, request, hash, source) {
+    begin(providerId, row, request, hash, querySource) {
       const record = ports.record(providerId)
       if (!record || record.bills.dispute) return null
       const id = base64UrlEncode(crypto.getRandomValues(new Uint8Array(16)))
       const offered = record.offer?.models.find(model => model.row === row)
       const { maxOutputTokens } = request as { maxOutputTokens?: number }
       const output = Math.min(maxOutputTokens ?? offered?.defaultOutputTokens ?? NO_LIMIT, offered?.maxOutputTokens ?? NO_LIMIT)
-      const salt = record.bills.salt ?? newSalt()
-      change(providerId, book => withAsked({ ...book, salt }, { id, row, input: mostInput(request), output, request: hash, at: ports.now() * 1000 }))
+      change(providerId, book => withAsked(book, { id, row, input: mostInput(request), output, request: hash, at: ports.now() * 1000 }))
       const call: Call = {
-        origin: originOf(salt, source).catch(() => NO_ORIGIN),
+        kind: kindOf(querySource),
         request: requestNumbers(request),
         same: 0,
         reply: createReplyCount(),
