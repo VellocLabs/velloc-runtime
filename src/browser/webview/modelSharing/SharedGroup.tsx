@@ -3,7 +3,7 @@
  * link holds, how it runs, and what can be done about it and about each person.
  */
 import { BoxIcon, CalendarClockIcon, GaugeIcon, UsersIcon, WalletIcon, type LucideIcon } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -32,6 +32,8 @@ type Asking =
   | { kind: 'edit' | 'remove'; person: PersonView }
   | { kind: 'again'; person: PersonView; computer: ComputerView }
   | { kind: 'delete'; share: ShareView }
+
+const EMPTY_PICTURE_URL = `${import.meta.env.BASE_URL}model_sharing_192.png`
 
 /** What the menu of a person can add for today, in dollars. */
 const QUICK_ADDS = [1, 3]
@@ -87,6 +89,16 @@ export function SharedGroup({
   const noRoom = shares.length >= SHARES_MAX ? t('modelSharing.shares.atMax', { max: SHARES_MAX }) : null
   const edited = openShare !== null && openShare !== 'new' ? shares.find(share => share.id === openShare.id) : undefined
   const close = (): void => setAsking(null)
+
+  const createRef = useRef<HTMLButtonElement>(null)
+  const wasCreating = useRef(false)
+  useEffect(() => {
+    // The button that opened the dialog is gone once the first link was made in it.
+    if (wasCreating.current && openShare === null && document.activeElement === document.body) {
+      createRef.current?.focus({ preventScroll: true })
+    }
+    wasCreating.current = openShare === 'new'
+  }, [openShare])
 
   /** `place` says what came of it. */
   const copyInvite = (place: string, id: string, linkOnly = false): Promise<boolean> =>
@@ -234,6 +246,19 @@ export function SharedGroup({
   const editedPerson = asking?.kind === 'edit' ? roster.find(person => person.id === asking.person.id) : undefined
   const editedShare = shares.find(share => share.id === editedPerson?.share)
 
+  const createButton = (
+    <Button
+      ref={createRef}
+      size="sm"
+      disabled={noRoom !== null}
+      aria-describedby={noRoom ? 'model-sharing-invite-about' : undefined}
+      onClick={() => setOpenShare('new')}
+      data-testid="model-sharing-invite"
+    >
+      {t('modelSharing.shares.create')}
+    </Button>
+  )
+
   return (
     <section data-testid="model-sharing-shares">
       <div className="mb-2.5 flex flex-wrap items-center gap-3">
@@ -241,15 +266,7 @@ export function SharedGroup({
           <h2 className="font-semibold text-base leading-normal">{t('modelSharing.shares.title')}</h2>
           <p id="model-sharing-invite-about" className="text-muted-foreground text-sm">{noRoom ?? t('modelSharing.shares.description')}</p>
         </div>
-        <Button
-          size="sm"
-          disabled={noRoom !== null}
-          aria-describedby={noRoom ? 'model-sharing-invite-about' : undefined}
-          onClick={() => setOpenShare('new')}
-          data-testid="model-sharing-invite"
-        >
-          {t('modelSharing.shares.create')}
-        </Button>
+        {shares.length > 0 ? createButton : null}
       </div>
       <ActFailure failed={failed} />
       {shares.length > 0 ? (
@@ -262,7 +279,19 @@ export function SharedGroup({
           ) : null}
         </>
       ) : (
-        <p className="rounded-[14px] border p-[22px] text-center text-muted-foreground text-sm">{t('modelSharing.shares.empty')}</p>
+        <div className="flex flex-col items-center gap-3.5 rounded-[14px] border px-[22px] py-8 text-center" data-testid="model-sharing-empty">
+          {/* Its lines are black: on a dark page it needs a light ground. */}
+          <img
+            src={EMPTY_PICTURE_URL}
+            alt=""
+            width={96}
+            height={96}
+            draggable={false}
+            className="size-24 dark:rounded-2xl dark:bg-foreground dark:p-2.5"
+          />
+          <p className="text-muted-foreground text-sm">{t('modelSharing.shares.empty')}</p>
+          {createButton}
+        </div>
       )}
       {openShare === 'new' || edited ? (
         <ShareDialog

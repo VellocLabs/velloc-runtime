@@ -627,6 +627,40 @@ const KEY = 'acme-acme-large-2031'
 const list = (...models: object[]) => ({ listModels: { models } })
 const isDisabled = (testId: string) => (screen.getByTestId(testId) as HTMLButtonElement).disabled
 
+describe('before the first invite link', () => {
+  it('shows a picture, what to do and the one button for it, until there is a link', async () => {
+    const { conn } = await open({ roster: [], shares: [] })
+    const empty = screen.getByTestId('model-sharing-empty')
+    const picture = empty.querySelector('img')!
+    expect(picture.getAttribute('src')).toContain('model_sharing_192.png')
+    expect(picture.getAttribute('alt')).toBe('')
+    expect(empty.textContent).toContain('No invite links yet.')
+    expect(empty.contains(screen.getByTestId('model-sharing-invite'))).toBe(true)
+    conn.publish(sharing())
+    expect(screen.queryByTestId('model-sharing-empty')).toBeNull()
+    expect(screen.getByTestId('model-sharing-invite')).toBeTruthy()
+  })
+
+  it('leaves the focus on the button in its new place once the first link is made', async () => {
+    const { conn } = await open({ roster: [], shares: [] }, list(model()))
+    screen.getByTestId('model-sharing-invite').focus()
+    await press('model-sharing-invite')
+    conn.publish(sharing())
+    fireEvent.keyDown(screen.getByTestId('model-sharing-invite-dialog'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('model-sharing-invite-dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('model-sharing-invite')))
+  })
+
+  it('does not take the focus when the dialog of a link that is there closes', async () => {
+    await open({}, list(model()))
+    const focused = vi.spyOn(screen.getByTestId('model-sharing-invite'), 'focus')
+    await fromMenu('s1', 'edit')
+    fireEvent.keyDown(screen.getByTestId('model-sharing-edit-dialog'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('model-sharing-edit-dialog')).toBeNull())
+    expect(focused).not.toHaveBeenCalled()
+  })
+})
+
 describe('creating an invite', () => {
   const dialog = async (patch: Partial<SharerView> = {}, answers: Record<string, unknown> = {}) => {
     const opened = await open({ roster: [], shares: [], ...patch }, { ...list(model()), createShare: MADE, ...answers })
