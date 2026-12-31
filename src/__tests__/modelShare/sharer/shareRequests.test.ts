@@ -653,6 +653,16 @@ describe('what a stream costs', () => {
     expect(world.state.credentials[0]!.ledger).toMatchObject({ created: NOW * 1000, signed: null, lines: [{ seq: 1, id: stream }] })
   })
 
+  it('begins a bill that is told from the one before as the later one, also when the clock went back', async () => {
+    const lines = Array.from({ length: 100 }, (_, at) => ({ seq: at + 1, id: mint(16), row: world.row, parts: [], micros: 0, started: NOW, ended: NOW, request: mint(32), reply: 0 }))
+    const created = NOW * 1000 + 60_000
+    world.state = changeLedger(world.state, world.ada.credentialId, () => ({ created, signed: null, lines }))
+    const stream = await started()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await wholeOf(stream)
+    await until(() => expect(world.state.credentials[0]!.ledger).toMatchObject({ created: created + 1, lines: [{ seq: 1, id: stream }] }))
+  })
+
   it('is nothing when the provider turned it away, and the consumer learns only the kind', async () => {
     const stream = await started()
     world.provider.calls[0]!.push([{ type: 'error', error: { type: 'auth', message: 'key sk-secret of acme', httpStatus: 401 } }], true)

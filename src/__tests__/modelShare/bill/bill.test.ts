@@ -12,6 +12,7 @@ import type { DeviceKey } from '../../../browser/deviceKey/deviceKey'
 import { billed, changeLedger, firstOpen, isSignatureDue, readLedger, statementOf, takeSlip, takeSlipOf, type ShareLedger } from '../../../browser/modelShare/sharer/ledger'
 import { standingOf } from '../../../browser/modelShare/sharer/people'
 import type { ModelShareChunk } from '../../../browser/modelShare/wire'
+import { until } from '../channel/harness'
 import { newDeviceKey } from '../../deviceKey/memoryKeys'
 import { NOW, credential, freshState, mint, shared } from '../sharer/fixtures'
 
@@ -421,6 +422,22 @@ describe('the lines kept with their slips', () => {
     history.add(CREATED, ledger.lines[1]!, await slipFor(ledger, 2))
     await history.settled()
     expect(rowsOf([...stored.values()][0]!).map(row => (row.a as BillLine | undefined)?.seq)).toEqual([undefined, 1, 2])
+  })
+
+  it('are written once the disk takes them again, also when so many waited that some were given up', async () => {
+    const { files, stored } = memory()
+    let fails = true
+    const flaky: HistoryFiles = { ...files, write: async (name, text) => (fails ? Promise.reject(new Error('disk')) : files.write(name, text)) }
+    const history = createShareHistory(flaky, 'sharer', () => CREATED, () => undefined, { ...quick, fileBytes: 10 * 1024 * 1024 })
+    const ledger = ledgerOf(10)
+    const slip = await slipFor(ledger, 1)
+    for (let row = 0; row < 1_000; row += 1) history.add(CREATED, ledger.lines[0]!, slip)
+    await history.settled()
+    fails = false
+    // The row itself has no room any more; those that wait are written by it.
+    history.add(CREATED, ledger.lines[0]!, slip)
+    await until(() => expect(stored.size).toBe(1))
+    expect(rowsOf([...stored.values()][0]!)).toHaveLength(1_001)
   })
 
   it('stay when another runtime of the same key writes too, each bill under one number', async () => {

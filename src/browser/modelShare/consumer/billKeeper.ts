@@ -55,6 +55,8 @@ export type BilledRequest = {
   sent(same: number): void
   /** More of its reply came; `isWhole`: that was its end. */
   got(chunks: readonly ModelShareChunk[], isWhole: boolean): void
+  /** Nothing more of its reply is taken, however it ended. */
+  over(): void
   /** The sharer did not take it. */
   refused(): void
 }
@@ -78,6 +80,7 @@ type Call = {
   same: number
   reply: ReturnType<typeof createReplyCount>
   isWhole: boolean
+  isOver: boolean
   /** Unix milliseconds; 0 until it happened. */
   sentAt: number
   firstAt: number
@@ -117,6 +120,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
       seen.set(id, {
         bytes: call.reply.bytes(),
         isWhole: call.isWhole,
+        isOpen: !call.isWhole && !call.isOver,
         firstMs: span(call.firstAt),
         tookMs: span(call.endedAt),
         trace: traceOf(await call.origin, call.request, call.same, call.reply.numbers(call.isWhole)),
@@ -218,6 +222,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
         same: 0,
         reply: createReplyCount(),
         isWhole: false,
+        isOver: false,
         sentAt: 0,
         firstAt: 0,
         endedAt: 0,
@@ -231,6 +236,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
         sent(same) {
           call.same = same
           call.sentAt = Date.now()
+          call.isOver = false
         },
         got(chunks, isWhole) {
           const at = Date.now()
@@ -238,6 +244,9 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
           if (call.firstAt === 0 && call.reply.bytes() > 0) call.firstAt = at
           call.isWhole = isWhole
           call.endedAt = at
+        },
+        over() {
+          call.isOver = true
         },
         refused() {
           calls.delete(id)

@@ -176,7 +176,8 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       if (bills.isDisputed(providerId)) return { ok: false as const, refusal: 'bill_disputed' as const }
       if (signings > SIGNINGS_MAX) return { ok: false as const, refusal: 'busy' as const }
       outgoing.signed = signed
-      outgoing.billed.sent(ports.bases.of(outgoing.person).reduce((most, base) => Math.max(most, sameStart(base.encoded, outgoing.whole.encoded)), 0))
+      // Asked again after signing it is the same request, which the sharer may have kept by then.
+      if (signings === 0) outgoing.billed.sent(ports.bases.of(outgoing.person).reduce((most, base) => Math.max(most, sameStart(base.encoded, outgoing.whole.encoded)), 0))
       const answer = await sendRequest(live, outgoing, ports.bases, signal)
       if (outgoing.user !== undefined && answer && (!('ok' in answer) || answer.ok)) shown.set(live, outgoing.user)
       if (!answer || !('signFirst' in answer)) return answer
@@ -225,6 +226,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       return { failure: failure === 'sharer_offline' && live.way === 'direct' ? 'direct_lost' : failure }
     } finally {
       sent.reply?.stop()
+      outgoing.billed.over()
       // Not received to its end: the sharer need not go on.
       if (isTaken && sent.reply && !sent.reply.isWhole()) {
         // Other conversations go on over the same connection, however long this takes.

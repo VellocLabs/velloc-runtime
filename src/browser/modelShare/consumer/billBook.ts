@@ -77,8 +77,8 @@ export type BillBook = {
   dispute: BillDispute | null
   /** The slips the sharer has not said it took, the oldest first. */
   slips: readonly Slip[]
-  /** The number of the line the person took the sharer's figures for, until it has its slip. */
-  byHand: number | null
+  /** The line the person took the sharer's figures for, until it has its slip. */
+  byHand: BillLine | null
   /** What the numbers that stand for this side's conversations are made with; null until the first request. */
   salt: string | null
 }
@@ -97,8 +97,8 @@ export const withoutAsked = (book: BillBook, id: string): BillBook => ({ ...book
 /** What a model was agreed to cost; null: a router's, which is not known beforehand; undefined: it was never offered. */
 export type AgreedPrice = ModelPrice | null | undefined
 
-/** What this side saw of one call. `bytes`: of the reply so far; `isWhole`: that is all of it. */
-export type SeenCall = { bytes: number; isWhole: boolean; firstMs: number; tookMs: number; trace: Trace }
+/** What this side saw of one call. `bytes`: of the reply so far; `isWhole`: that is all of it; `isOpen`: more of it may come. */
+export type SeenCall = { bytes: number; isWhole: boolean; isOpen: boolean; firstMs: number; tookMs: number; trace: Trace }
 
 /** What this side saw of the replies, to hold a statement against, and how a line gets its slip. */
 export type Seen = {
@@ -113,6 +113,12 @@ export type Seen = {
   /** Told of every line whose slip says that it is refused. */
   refused?(reason: DisputeReason, line: BillLine): void
 }
+
+/** Security: the sharer states the amounts, and a sum that is no whole number any more could not be read back. */
+const sumOf = (a: number, b: number): number => Math.min(a + b, Number.MAX_SAFE_INTEGER)
+
+/** Both were built by `readLine`, so the same line has the same text. */
+const isSameLine = (a: BillLine | null, b: BillLine): boolean => a !== null && JSON.stringify(a) === JSON.stringify(b)
 
 /** A sharer's clock and this one's tell the same length of time this closely. */
 const TIME_SLACK_MS = 60_000
@@ -158,18 +164,21 @@ export async function takeStatement(
     if (book.dispute) break
     // One that has its slip gets no other; one further on waits for those before it.
     if (line.seq !== book.seq + 1) continue
+    const call = seen.call(line.id)
+    // Another reply can bring the line before the end of this one is here, and a slip says how it ended.
+    if (call?.isOpen) break
     const asked = book.asked.find(({ id }) => id === line.id)
     let reason = problemOf(line, asked, priceOf(line.row), lineMax, seen)
     if (reason === 'unknown_request' && !asked && line.micros === partsMicros(line.parts) && line.micros <= unchecked) {
       unchecked -= line.micros
       reason = null
     }
-    if (reason && book.byHand === line.seq) reason = null
+    // Security: for these figures only, not for others stated under the same number later.
+    if (reason && isSameLine(book.byHand, line)) reason = null
     if (reason && seen.isEnforced) {
       book = { ...book, dispute: { reason, line, most: asked ? { input: asked.input, output: asked.output } : null } }
       break
     }
-    const call = seen.call(line.id)
     const slip = await seen.slip(line, {
       state: reason ? REFUSED : ACCEPTED,
       reason: reason ? REASON_IDS[reason] : 0,
@@ -182,11 +191,11 @@ export async function takeStatement(
     book = {
       ...withoutAsked(book, line.id),
       seq: line.seq,
-      micros: book.micros + (reason ? 0 : line.micros),
+      micros: sumOf(book.micros, reason ? 0 : line.micros),
       refused: book.refused + (reason ? 1 : 0),
-      refusedMicros: book.refusedMicros + (reason ? line.micros : 0),
+      refusedMicros: sumOf(book.refusedMicros, reason ? line.micros : 0),
       slips: [...book.slips, slip].slice(-SLIPS_MAX),
-      byHand: book.byHand === line.seq ? null : book.byHand,
+      byHand: book.byHand?.seq === line.seq ? null : book.byHand,
     }
   }
   return book
@@ -199,7 +208,7 @@ export const begunAgain = (book: BillBook): BillBook => ({ ...NEW_BOOK, asked: b
 export function acceptDisputed(book: BillBook): BillBook {
   const { dispute } = book
   if (!dispute) return book
-  return { ...book, dispute: null, byHand: dispute.line.seq === book.seq + 1 ? dispute.line.seq : book.byHand }
+  return { ...book, dispute: null, byHand: dispute.line.seq === book.seq + 1 ? dispute.line : book.byHand }
 }
 
 // ---- reading back ----------------------------------------------------------------
@@ -237,7 +246,7 @@ export function readBook(raw: unknown): BillBook {
   return {
     created, seq, micros, refused, refusedMicros, asked, slips,
     dispute: BILLS_ENFORCED ? readDispute(raw.dispute) : null,
-    byHand: BILLS_ENFORCED && isCount(byHand) ? byHand : null,
+    byHand: BILLS_ENFORCED ? readLine(byHand) : null,
     salt: typeof salt === 'string' && SALT.test(salt) ? salt : null,
   }
 }

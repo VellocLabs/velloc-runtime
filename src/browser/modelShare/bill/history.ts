@@ -98,8 +98,9 @@ function booksIn(text: string): Map<string, number> {
 
 /**
  * `now`: unix milliseconds. The file is read again for every write, so what
- * another runtime of the same key added meanwhile stays. Rows that could not
- * be written are tried again with the next one.
+ * another runtime of the same key added before stays; of two writes in the
+ * same moment the last one counts. Rows that could not be written are tried
+ * again with the next one.
  */
 export function createShareHistory(
   files: HistoryFiles, side: HistorySide, now: () => number, log: (message: string) => void, limits: HistoryLimits = HISTORY_LIMITS,
@@ -159,8 +160,9 @@ export function createShareHistory(
     add(created, line, slip, note = null) {
       if (closed) return
       // Only the last ones to come are given up, since the first may be on their way to the disk.
-      if (waiting.length >= WAITING_MAX) return log('[modelShare] history: a row was given up, too many wait')
-      waiting.push({ created, line, slip, note })
+      if (waiting.length < WAITING_MAX) waiting.push({ created, line, slip, note })
+      else log('[modelShare] history: a row was given up, too many wait')
+      // Also then: the disk may take them by now.
       timer ??= setTimeout(() => void flush(), limits.writeAfterMs)
     },
     settled: flush,

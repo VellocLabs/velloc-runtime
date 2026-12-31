@@ -6,7 +6,7 @@ import type { ShareHistory, SlipNote } from '../../../browser/modelShare/bill/hi
 import { lineHash } from '../../../browser/modelShare/bill/lines'
 import { costMicros } from '../../../browser/modelShare/bill/price'
 import { createBillKeeper } from '../../../browser/modelShare/consumer/billKeeper'
-import { NEW_BOOK, acceptDisputed, takeStatement, withAsked, type Seen, type SeenCall } from '../../../browser/modelShare/consumer/billBook'
+import { NEW_BOOK, acceptDisputed, readBook, takeStatement, withAsked, type Seen, type SeenCall } from '../../../browser/modelShare/consumer/billBook'
 import { changeLedger, type ShareLedger } from '../../../browser/modelShare/sharer/ledger'
 import { agreedPrices } from '../../../browser/modelShare/consumer/sharedProviders'
 import { viewOf } from '../../../browser/modelShare/consumer/sharedProvidersState'
@@ -481,6 +481,25 @@ describe('while bills stop nothing', () => {
     expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1 }, { seq: 2 }, { seq: 3 }] })
   })
 
+  it.each(['comes to its end', 'is broken off'])('a reply whose line another one brings has its slip once it %s', async how => {
+    const rows: Kept[] = []
+    const keeper = createBillKeeper({
+      record: of => consumer.store.get(of), save: (of, bills) => void consumer.store.update(of, { bills }), key: () => consumer.keys.current(),
+      now: () => 1_800_000_000, log: () => undefined, history: keeping(rows), enforce: false,
+    })
+    const request = mint(32)
+    const call = keeper.begin(id, MODEL_ROW, { row: MODEL_ROW, messages: [] }, request, undefined)!
+    call.sent(0)
+    const statement = { created: 1, signed: null, lines: [{ seq: 1, id: call.id, row: MODEL_ROW, parts: [], micros: 0, started: 1, ended: 1, request, reply: 0 }] }
+    await keeper.take(id, statement)
+    expect(rows).toEqual([])
+    if (how === 'is broken off') call.over()
+    else call.got([], true)
+    await keeper.take(id, statement)
+    expect(rows).toHaveLength(1)
+    keeper.dispose()
+  })
+
   it('a sharer who makes up lines without end fills no disk: each has its slip, and only so many are kept', async () => {
     const rows: Kept[] = []
     const keeper = createBillKeeper({
@@ -512,7 +531,7 @@ const NOW_MS = 1_800_000_000_000
 const slipOf = (line: BillLine, half: SlipHalf): Slip =>
   ({ consumer: 'C', sharer: 'S', place: 'P', created: 1, seq: line.seq, ...half, line: `line ${line.seq}`, at: 0, signature: 'x' })
 const SEEN: Seen = { isEnforced: true, now: NOW_MS, call: () => undefined, slip: async (line, half) => slipOf(line, half) }
-const seenCall = (patch: Partial<SeenCall>): SeenCall => ({ bytes: 0, isWhole: true, firstMs: 0, tookMs: 0, trace: NO_TRACE, ...patch })
+const seenCall = (patch: Partial<SeenCall>): SeenCall => ({ bytes: 0, isWhole: true, isOpen: false, firstMs: 0, tookMs: 0, trace: NO_TRACE, ...patch })
 const sent = (input: number, output: number) => {
   const [reply, row, request] = [mint(16), mint(16), mint(32)]
   const asked = withAsked(NEW_BOOK, { id: reply, row, input, output, request, at: NOW_MS - 2_000 })
@@ -601,6 +620,28 @@ describe('a line', () => {
     // The person takes the sharer's figures for it: it gets a slip that accepts it, and the next line its own.
     const accepted = await takeStatement(acceptDisputed(stopped), statementOf(...lines), false, () => price, 0, Infinity, SEEN)
     expect(accepted).toMatchObject({ dispute: null, byHand: null, seq: 2, micros: 29, slips: [{ seq: 1, state: ACCEPTED }, { seq: 2, state: ACCEPTED }] })
+  })
+
+  it('waits for its slip until its own reply is over, when that of another brings it first', async () => {
+    const take = (isOpen: boolean) => takeStatement(asked, statementOf(line), false, () => price, 0, Infinity, { ...SEEN, isEnforced: false, call: () => seenCall({ isWhole: !isOpen, isOpen, bytes: isOpen ? 1 : 10 }) })
+    expect(await take(true)).toMatchObject({ seq: 0, slips: [], asked: [{ id: line.id }] })
+    expect(await take(false)).toMatchObject({ seq: 1, slips: [{ state: ACCEPTED }], asked: [] })
+  })
+
+  it('cannot state an amount that makes the record unreadable', async () => {
+    const most = Number.MAX_SAFE_INTEGER
+    const lines = [1, 2].map(seq => ({ ...line, seq, id: mint(16), micros: most }))
+    const book = await takeStatement(asked, statementOf(...lines), false, () => price, 0, Infinity, { ...SEEN, isEnforced: false })
+    expect(book).toMatchObject({ seq: 2, refused: 2, refusedMicros: most })
+    expect(readBook(JSON.parse(JSON.stringify(book)))).toMatchObject({ created: 1, seq: 2 })
+  })
+
+  it('is accepted by hand for the figures that were shown, and not for others under its number', async () => {
+    const dear = { ...line, micros: 99 }
+    const disputed = await takeStatement(asked, statementOf(dear), false, () => price, 0, Infinity, SEEN)
+    const accepted = acceptDisputed(disputed)
+    expect(await takeStatement(accepted, statementOf(dear), false, () => price, 0, Infinity, SEEN)).toMatchObject({ seq: 1, dispute: null, byHand: null })
+    expect(await takeStatement(accepted, statementOf({ ...dear, micros: 999 }), false, () => price, 0, Infinity, SEEN)).toMatchObject({ seq: 0, slips: [], dispute: { reason: 'sum' } })
   })
 
   it('has one slip: stated again it gets no other, and the slip is kept until the sharer shows that it has it', async () => {
