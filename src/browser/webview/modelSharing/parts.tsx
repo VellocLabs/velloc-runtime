@@ -35,8 +35,8 @@ export function useNow(): number {
   return now
 }
 
-/** The one column of the sharer's dialogs. */
-export const DIALOG_CLASS = 'max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-[520px] grid-cols-[minmax(0,1fr)] gap-3.5 overflow-y-auto rounded-2xl p-5 [&_[data-slot=dialog-title]]:text-[17px] [&_[data-slot=dialog-title]]:leading-snug [&_[data-slot=dialog-header]]:text-start'
+/** The one column of the sharer's dialogs; a title ends before the X in the corner. */
+export const DIALOG_CLASS = 'max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-[520px] grid-cols-[minmax(0,1fr)] gap-3.5 overflow-y-auto rounded-2xl p-5 [&_[data-slot=dialog-title]]:text-[17px] [&_[data-slot=dialog-title]]:leading-snug [&_[data-slot=dialog-title]]:pe-6 [&_[data-slot=dialog-header]]:text-start'
 
 export function Fold({ title, titleId, children, testId, className, open, onOpenChange }: {
   title: string
