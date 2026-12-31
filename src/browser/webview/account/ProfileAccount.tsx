@@ -4,13 +4,13 @@
  * computers and their data. Both render nothing off the beta channel, and a
  * connection that may not change the account itself gets no control for it.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
-import { ACCOUNT_CAPABILITY, ACCOUNT_PROVIDERS, type AccountDevice, type AccountProvider, type AccountState } from '../../account/accountState'
+import { ACCOUNT_CAPABILITY, ACCOUNT_PROVIDERS, type AccountDevice, type AccountProvider, type AccountState, type PickedPicture } from '../../account/accountState'
 import { useLocale, useT } from '../i18n'
 import { cn } from '@/lib/utils'
 import { Fold } from '../modelSharing/parts'
@@ -21,7 +21,7 @@ import {
 import { ConfirmDialog } from './ConfirmDialog'
 import { IdentityLine } from './IdentityLine'
 import { NO_FRAME, useByKeys } from './lastInput'
-import { PICTURE_TYPES, pictureFrom } from './pictureFile'
+import { pictureFrom } from './pictureFile'
 import { ProviderMark } from './ProviderMark'
 import { LearnMore, LinkButton, Problem, SignInButtons, StoredList, WaitingHelp } from './SignInParts'
 import { askAccount, useAccount, useAccountAct, type AccountSource } from './useAccount'
@@ -110,34 +110,24 @@ function PictureMenu({ source, state: { account } }: Shown) {
   const t = useT()
   const { act, busy, problem } = useAccountAct(source.conn)
   const [unusable, setUnusable] = useState(false)
-  const file = useRef<HTMLInputElement>(null)
-  const upload = async (picked: File | undefined): Promise<void> => {
-    if (!picked) return
-    const data = await pictureFrom(picked)
+  const upload = async (): Promise<void> => {
+    setUnusable(false)
+    const picked = await act<PickedPicture>('pickPicture')
+    if (!picked?.type || !picked.data) return
+    const data = await pictureFrom({ type: picked.type, data: picked.data })
     setUnusable(data === null)
     if (data !== null) await act('setPicture', { data })
   }
   const shownProblem = unusable ? 'bad_picture' : problem
   return (
     <div className="relative">
-      <input
-        ref={file}
-        type="file"
-        accept={PICTURE_TYPES.join(',')}
-        className="hidden"
-        onChange={event => {
-          void upload(event.target.files?.[0])
-          event.target.value = ''
-        }}
-        data-testid="account-picture-file"
-      />
       <DropdownMenuPrimitive.Root>
         <DropdownMenuPrimitive.Trigger asChild>
           <Button variant="outline" size="sm" disabled={busy !== null} data-testid="account-change-picture">{t('account.picture.change')}</Button>
         </DropdownMenuPrimitive.Trigger>
         <DropdownMenuPrimitive.Portal>
           <DropdownMenuPrimitive.Content align="end" sideOffset={4} className="z-50 w-60 overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md outline-none">
-            <DropdownMenuPrimitive.Item className={ITEM} onSelect={() => file.current?.click()} data-testid="account-picture-upload">{t('account.picture.upload')}</DropdownMenuPrimitive.Item>
+            <DropdownMenuPrimitive.Item className={ITEM} onSelect={() => void upload()} data-testid="account-picture-upload">{t('account.picture.upload')}</DropdownMenuPrimitive.Item>
             {account?.identities.map(({ provider }) => (
               <DropdownMenuPrimitive.Item key={provider} className={ITEM} onSelect={() => { setUnusable(false); void act('providerPicture', { provider }) }} data-testid={`account-picture-${provider}`}>
                 {t('account.picture.useProvider', { service: providerName(provider, t) })}

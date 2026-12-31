@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
 import type { BrowserBridgeTransport } from '../../browser/bridge/browserBridgeProtocol'
-import { hostHttp, hostTokens } from '../../browser/account/accountHost'
+import { hostHttp, hostTokens, pickPictureFile } from '../../browser/account/accountHost'
 import { followAccountLinks, onAccountLink, takeAccountLink } from '../../browser/account/accountLinks'
 import { followShareInvites } from '../../browser/modelShare/waitingInvite'
 
@@ -76,6 +76,28 @@ it('names the token in the request and never holds it', async () => {
   await expect(http({ method: 'GET', path: '/', headers: {}, token: 'access' })).rejects.toMatchObject({ code: 'access_expired' })
   await expect(http({ method: 'GET', path: '/', headers: {}, token: 'refresh' })).rejects.toMatchObject({ code: 'signed_out' })
   await expect(http({ method: 'GET', path: '/', headers: {} })).rejects.toMatchObject({ code: 'unreachable' })
+})
+
+it('lets the person choose a picture in the dialog of the host, and reads it only when asked', async () => {
+  const answers: Record<string, unknown> = {
+    'ui.pickAttachmentFiles': { ok: true, result: { paths: ['C:\\me.png', 'C:\\two.png'], canceled: false } },
+    'fs.stat': { ok: true, result: { size: 3 } },
+    'fs.readFile': { ok: true, result: new Uint8Array([1, 2, 3]) },
+  }
+  const asked: Array<[string, unknown]> = []
+  const context = () => ({ host: { request: async (route: Request['route'], payload: unknown) => {
+    const name = `${route.capability}.${route.action}`
+    asked.push([name, payload])
+    return answers[name]
+  } } }) as never
+  const file = await pickPictureFile(context)
+  expect(file?.size).toBe(3)
+  expect(asked).toEqual([['ui.pickAttachmentFiles', { extensions: ['jpg', 'jpeg', 'png'] }], ['fs.stat', { path: 'C:\\me.png' }]])
+  expect(await file?.read()).toEqual(new Uint8Array([1, 2, 3]))
+  answers['ui.pickAttachmentFiles'] = { ok: true, result: { paths: [], canceled: true } }
+  expect(await pickPictureFile(context)).toBeNull()
+  answers['ui.pickAttachmentFiles'] = { ok: false, error: { code: 'UI_ERROR', message: 'a file dialog is already open' } }
+  await expect(pickPictureFile(context)).rejects.toThrow('already open')
 })
 
 it('says that the client is too old for it', async () => {

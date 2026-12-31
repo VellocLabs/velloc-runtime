@@ -5,7 +5,9 @@
 import { getProductName } from '../../branding/productName'
 import { hostFacts } from '../bridge/hostFacts'
 import { NativePrimitiveError, createNativePrimitives, isNativePrimitiveUnsupported, type NativePrimitives } from '../bridge/nativePrimitives'
+import { createBridgeRoute } from '../bridge/browserBridgeProtocol'
 import type { BridgeSecretName } from '../bridge/protocol/secrets'
+import type { PickAttachmentFilesResult } from '../bridge/protocol/ui'
 import { DeviceKeyError } from '../deviceKey/deviceKey'
 import { isDisplayText } from '../modelShare/invite/inviteBody'
 import { dropKeyData, keyHasShares } from '../modelShare/keyData'
@@ -15,6 +17,7 @@ import { thisComputersKeySlots } from '../modelShare/thisComputersKeys'
 import { onSharingUsed, sharingUsedAt } from '../modelShare/sharingUse'
 import { onStatementRenewal } from '../modelShare/statementRenewal'
 import { readyShareHost } from '../modelShare/waitingInvite'
+import { callHostFs, hostOf } from '../runtimeHub/hostFs'
 import type { RuntimeContext } from '../runtimeHub/types'
 import { AccountError, type AccountClientPorts, type TokenName, type TokenStore } from './accountClient'
 import { onAccountLink, takeAccountLink } from './accountLinks'
@@ -98,6 +101,21 @@ export function hostHttp(origin: string, tokens: TokenStore): AccountClientPorts
   }
 }
 
+const PICTURE_EXTENSIONS = ['jpg', 'jpeg', 'png']
+
+/**
+ * The host's file dialog: a page inside the client cannot open one itself. It lets the person choose several files, of
+ * which the first is taken, and any type.
+ */
+export async function pickPictureFile(context: () => RuntimeContext): ReturnType<AccountPorts['pickPicture']> {
+  const answer = await hostOf(context()).request(createBridgeRoute('ui', 'pickAttachmentFiles'), { extensions: PICTURE_EXTENSIONS })
+  if (!answer.ok) throw new Error(`the file dialog did not open: ${answer.error.message}`)
+  const path = (answer.result as PickAttachmentFilesResult).paths[0]
+  if (path === undefined) return null
+  const { size } = await callHostFs<{ size: number }>(hostOf(context()), 'stat', { path })
+  return { size, read: () => callHostFs<Uint8Array>(hostOf(context()), 'readFile', { path }) }
+}
+
 const fact = (text: string | undefined): string | null => {
   const cut = Array.from(text?.trim() ?? '').slice(0, FACT_MAX).join('')
   return isDisplayText(cut, FACT_MAX) ? cut : null
@@ -143,6 +161,7 @@ export function accountPorts({ origin, context, profile, openBrowser, sharing, l
     sharingUsedAt,
     onSharingUsed,
     onStatementRenewal,
+    pickPicture: () => pickPictureFile(context),
     dropFiles: keyId => dropKeyData(context, keyId),
     profile,
     device: () => ({ name: fact(hostFacts().hostName) ?? system() ?? getProductName(), os: system() ?? getProductName() }),

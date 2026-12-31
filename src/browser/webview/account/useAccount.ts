@@ -52,12 +52,14 @@ export function useAccount(): { source: AccountSource; state: AccountState } | n
 
 /** The service is asked by the runtime, which waits this long at most in all. */
 const ANSWER_MS = 90_000
+/** The person takes the time they want in a file dialog. */
+const deadlineOf = (action: AccountAction): number => (action === 'pickPicture' ? 0 : ANSWER_MS)
 
 export const askAccount = async <T extends object = object>(
   conn: AccountConnection, action: AccountAction, payload: object = {},
 ): Promise<AccountAnswer<T>> => {
   try {
-    return await conn.request<AccountAnswer<T>>(`${ACCOUNT_CAPABILITY}.${action}`, payload, { timeoutMs: ANSWER_MS })
+    return await conn.request<AccountAnswer<T>>(`${ACCOUNT_CAPABILITY}.${action}`, payload, { timeoutMs: deadlineOf(action) })
   } catch {
     return { ok: false, reason: 'failed' }
   }

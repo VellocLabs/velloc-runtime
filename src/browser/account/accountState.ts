@@ -120,7 +120,7 @@ export type AccountAnswer<T extends object = object> = ({ ok: true } & T) | { ok
 
 export const ACCOUNT_ACTIONS = [
   'signIn', 'cancel', 'openAgain', 'enterCode', 'retry', 'renewKey', 'signOut', 'refresh', 'noticeSeen',
-  'devices', 'revokeDevice', 'picture', 'setPicture', 'providerPicture', 'removePicture', 'link', 'unlink', 'deleteAccount',
+  'devices', 'revokeDevice', 'picture', 'pickPicture', 'setPicture', 'providerPicture', 'removePicture', 'link', 'unlink', 'deleteAccount',
 ] as const
 export type AccountAction = (typeof ACCOUNT_ACTIONS)[number]
 
@@ -131,6 +131,9 @@ export type AccountAction = (typeof ACCOUNT_ACTIONS)[number]
 export const DEVICE_ACTIONS: ReadonlySet<AccountAction> = new Set([
   'signIn', 'cancel', 'openAgain', 'enterCode', 'retry', 'renewKey', 'signOut', 'refresh', 'noticeSeen', 'picture',
 ])
+
+/** What `pickPicture` answers besides: the file the person chose, as base64. Nothing when they chose none. */
+export type PickedPicture = { type?: 'image/jpeg' | 'image/png'; data?: string }
 
 /** What an answer has besides for a device that opens the sign-in page itself. */
 export type PageToOpen = { page?: string }

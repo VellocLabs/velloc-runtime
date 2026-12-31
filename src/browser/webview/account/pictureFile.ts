@@ -1,8 +1,7 @@
 /** Contract: a picture the person picked, made what the account takes (F-48): the middle square, 256 x 256. */
-import { bytesToBase64 } from '../../bridge/nativePrimitives'
-import { PICTURE_MAX_BYTES, PICTURE_SIDE } from '../../account/accountState'
-
-export const PICTURE_TYPES = ['image/jpeg', 'image/png'] as const
+import { base64ToBytes, bytesToBase64 } from '../../bridge/nativePrimitives'
+import { PICTURE_SIDE, type PickedPicture } from '../../account/accountState'
+import { source } from '../../modelShare/bytes'
 
 /** The largest square in the middle of a picture of this size. */
 export function middleSquare(width: number, height: number): { x: number; y: number; side: number } {
@@ -11,11 +10,9 @@ export function middleSquare(width: number, height: number): { x: number; y: num
 }
 
 /** Base64 of the picture to send; null when the file is not one that can be used. */
-export async function pictureFrom(file: File): Promise<string | null> {
-  const type = PICTURE_TYPES.find(known => known === file.type)
-  if (!type || file.size > PICTURE_MAX_BYTES) return null
+export async function pictureFrom({ type, data }: Required<PickedPicture>): Promise<string | null> {
   try {
-    const image = await createImageBitmap(file)
+    const image = await createImageBitmap(new Blob([source(base64ToBytes(data))], { type }))
     const { x, y, side } = middleSquare(image.width, image.height)
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = PICTURE_SIDE

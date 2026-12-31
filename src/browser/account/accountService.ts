@@ -27,7 +27,7 @@ import {
 import {
   ACCOUNT_PROBLEMS, ATTEMPT_MS, PICTURE_MAX_BYTES, isAccountProvider,
   type Account, type AccountAnswer, type AccountAttempt, type AccountDevice, type AccountNews, type AccountNotice, type AccountProblem,
-  type AccountProvider, type AccountState, type LinkFailure, type PageToOpen,
+  type AccountProvider, type AccountState, type LinkFailure, type PageToOpen, type PickedPicture,
 } from './accountState'
 import { jittered } from '../modelShare/dialBudget'
 import { isOffline, onReturn } from '../modelShare/networkReturn'
@@ -76,6 +76,8 @@ export type AccountPorts = Omit<AccountKeysPorts, 'log'> & {
   onSharingUsed?(listener: (isAwaited: boolean) => Promise<boolean>): () => void
   /** Calls back when an invite is accepted here and the statement of the user id has run out. Returns how to stop it. */
   onStatementRenewal?(renew: () => Promise<void>): () => void
+  /** Lets the person choose a picture file on this computer; null when they choose none. */
+  pickPicture(): Promise<{ size: number; read(): Promise<Uint8Array> } | null>
   profile: ProfileNamesPort
   /** This computer, as the other computers of the account show it. */
   device(): { name: string; os: string }
@@ -869,6 +871,19 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     return { ok: true, type: picture.type, data: picture.data } as AccountAnswer
   }
 
+  /** The file as it is: the window makes of it what `setPicture` takes. */
+  const pickPicture = async (): Promise<AccountAnswer<PickedPicture>> => {
+    const mine = saved?.account.id
+    const file = await ports.pickPicture()
+    if (!file) return DONE
+    // The dialog can be open for long: the picture is for the account that the person saw.
+    if (saved?.account.id !== mine) return failure('other_account')
+    if (file.size > PICTURE_MAX_BYTES) return failure('bad_picture')
+    const bytes = await file.read()
+    const type = pictureType(bytes)
+    return type ? { ok: true, type, data: bytesToBase64(bytes) } : failure('bad_picture')
+  }
+
   const setPicture = async (data: unknown): Promise<AccountAnswer> => {
     if (typeof data !== 'string' || data.length > PICTURE_MAX_BYTES * 1.4) return failure('bad_picture')
     const bytes = base64ToBytes(data)
@@ -959,6 +974,7 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
         await ask({ method: 'POST', path: `/v1/devices/${id}/revoke` })
         return DONE
       case 'picture': return readPicture(id)
+      case 'pickPicture': return pickPicture()
       case 'setPicture': return setPicture(payload.data)
       case 'providerPicture':
         if (!isAccountProvider(provider)) return failure('failed')

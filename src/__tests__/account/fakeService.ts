@@ -222,6 +222,8 @@ export function computer(service: FakeService, names: ProfileNames = { fullName:
     settingsBusy: false,
     opened: [] as string[],
     link: null as string | null,
+    picks: null as Uint8Array | null,
+    whilePicking: null,
     logs: [] as string[],
     service: null as AccountService | null,
     /** The browser opened a link of ours. */
@@ -280,6 +282,10 @@ export function computer(service: FakeService, names: ProfileNames = { fullName:
         sharingUsedAt,
         onSharingUsed,
         onStatementRenewal,
+        pickPicture: async () => {
+          await pc.whilePicking?.()
+          return pc.picks && { size: pc.picks.byteLength, read: async () => pc.picks! }
+        },
         profile: { read: async () => ({ ...pc.names }), write: async patch => {
           if (pc.settingsBusy) throw new Error('busy')
           Object.assign(pc.names, patch)
@@ -318,6 +324,10 @@ export type Computer = {
   settingsBusy: boolean
   opened: string[]
   link: string | null
+  /** The file the person chooses in the dialog. */
+  picks: Uint8Array | null
+  /** What happens while the dialog is open. */
+  whilePicking: (() => Promise<void>) | null
   logs: string[]
   service: AccountService | null
   openLink(code: string): void

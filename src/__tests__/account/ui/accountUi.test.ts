@@ -19,6 +19,7 @@ import { ProfileAccountFold, ProfileAccountRow } from '../../../browser/webview/
 import { EMPTY_MOD_CONTRIBUTIONS } from '../../../browser/runtimeProtocol/modContributions'
 import { clearModContributions, setModContributions } from '../../../browser/webview/mods/modContributionsView'
 import { CODE_AFTER_MS } from '../../../browser/webview/account/SignInParts'
+import { askAccount, type AccountConnection } from '../../../browser/webview/account/useAccount'
 import { account, accountRig, signedIn, signedOut, waiting } from './rig'
 
 beforeEach(() => __setUiChannelForTest('beta'))
@@ -550,6 +551,46 @@ it('says a time in short', () => {
   const now = Date.now()
   expect(lastUsedText(now - 1000, now, 'en')).toBe('today')
   expect(lastUsedText(now - 3 * 86_400_000, now, 'en')).toBe('3 days ago')
+})
+
+describe('uploading a picture', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+  const press = async (rig: ReturnType<typeof accountRig>) => {
+    await rig.show(createElement(ProfileAccountRow))
+    await act(async () => { fireEvent.keyDown(screen.getByTestId('account-change-picture'), { key: 'Enter' }) })
+    await click('account-picture-upload')
+  }
+  const sent = (rig: ReturnType<typeof accountRig>) => rig.asked.filter(([action]) => action !== 'refresh')
+
+  it('asks the runtime for the file, and sends the square made of it', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 400, height: 300, close() {} }))
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage() {} } as never)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(done => done(new Blob(['small'])))
+    const rig = accountRig(signedIn, { pickPicture: { ok: true, type: 'image/png', data: btoa('large') } })
+    await press(rig)
+    await vi.waitFor(() => expect(sent(rig)).toEqual([['pickPicture', {}], ['setPicture', { data: btoa('small') }]]))
+  })
+
+  it('waits for the person as long as the dialog is open, and for nothing else', async () => {
+    const request = vi.fn(async () => ({ ok: true }))
+    const conn = { request } as unknown as AccountConnection
+    await askAccount(conn, 'pickPicture')
+    await askAccount(conn, 'setPicture')
+    expect(request).toHaveBeenNthCalledWith(1, 'account.pickPicture', {}, { timeoutMs: 0 })
+    expect(request).toHaveBeenNthCalledWith(2, 'account.setPicture', {}, { timeoutMs: 90_000 })
+  })
+
+  it('sends nothing when no file was chosen, and says why one cannot be used', async () => {
+    const none = accountRig(signedIn)
+    await press(none)
+    expect(sent(none)).toEqual([['pickPicture', {}]])
+    expect(screen.queryByTestId('account-problem')).toBeNull()
+    cleanup()
+    const bad = accountRig(signedIn, { pickPicture: { ok: false, reason: 'bad_picture' } })
+    await press(bad)
+    expect(sent(bad)).toEqual([['pickPicture', {}]])
+    expect(screen.getByTestId('account-problem')).toBeTruthy()
+  })
 })
 
 it('takes the middle of a picture', () => {

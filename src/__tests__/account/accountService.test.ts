@@ -1263,6 +1263,29 @@ describe('the picture', () => {
     expect(pc.state().account?.picture).toBeNull()
   })
 
+  it('is chosen from the files of the computer, which changes nothing yet', async () => {
+    expect(await pc.act('pickPicture')).toEqual({ ok: true })
+    pc.picks = PNG
+    expect(await pc.act('pickPicture')).toEqual({ ok: true, type: 'image/png', data: bytesToBase64(PNG) })
+    pc.picks = new TextEncoder().encode('<svg>')
+    expect(await pc.act('pickPicture')).toEqual(refused('bad_picture'))
+    const large = new Uint8Array(PICTURE_MAX_BYTES + 1)
+    large.set(PNG)
+    pc.picks = large
+    expect(await pc.act('pickPicture')).toEqual(refused('bad_picture'))
+    expect(pc.state().account?.picture).toBeNull()
+  })
+
+  it('is not for an account that was signed in while the dialog was open', async () => {
+    pc.picks = PNG
+    pc.whilePicking = async () => {
+      await pc.act('signOut', { agreed: true })
+      another()
+      await pc.signIn()
+    }
+    expect(await pc.act('pickPicture')).toEqual(refused('other_account'))
+  })
+
   it('can be the one of a provider', async () => {
     expect(await pc.act('providerPicture', { provider: 'github' })).toEqual({ ok: true })
     expect(pc.state().account?.picture?.id).toBe('of-github')
