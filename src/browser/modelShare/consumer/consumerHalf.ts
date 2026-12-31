@@ -9,6 +9,7 @@
  * those of another key. Stopping it takes the providers out of the lists again and
  * deletes nothing.
  */
+import { currentUiChannel } from '../../../branding/updateChannels'
 import { reapplyProviderCatalog } from '../../../config/customProviderRegistry'
 import type { ProviderDefinition } from '../../../config/nexusModelConfig/providerDefinition'
 import { setSharedProviderDefinitions } from '../../../config/nexusModelConfig/providers'
@@ -30,8 +31,11 @@ import type { RuntimeContext } from '../../runtimeHub/types'
 import { wireError } from '../../runtimeProtocol'
 import type { SocketSurface } from '../../runtimeTransport'
 import { DeviceKeyError, type DeviceKey, type DeviceKeys, type KeySlots } from '../../deviceKey/deviceKey'
+import { ACCOUNT_FILE, ACCOUNT_UNREADABLE_FILE, readNote } from '../../account/savedAccount'
 import { onReturn } from '../networkReturn'
 import { stateFilesOver, type StateFiles } from '../stateFiles'
+import { renewStatement } from '../statementRenewal'
+import { isStatementLive } from '../userStatement'
 import type { SharedProvidersHalf } from '../sharedProvidersGate'
 import { canMakeDeviceCode, makeDeviceCode } from '../deviceCode'
 import type { DialBudget } from '../dialBudget'
@@ -50,6 +54,9 @@ import {
 import { createSharedProvidersService, type SharedProvidersPorts } from './sharedProvidersService'
 import { isKeyFailure, viewOf, viewWithoutKey, type KeyFailure } from './sharedProvidersState'
 
+/** Longest that accepting an invite waits for the account service; less than `LAST_CHANGE_MS`, so that stopping sees the end of it. */
+const STATEMENT_WAIT_MS = 4_000
+
 export type ConsumerHalfOptions = {
   relay: { base: string; createSocket(url: string): SocketSurface }
   publish(): void
@@ -59,6 +66,9 @@ export type ConsumerHalfOptions = {
   keys?: DeviceKeys
   slots?: Pick<KeySlots, 'inUse' | 'list'>
   openDirect?: SharedProvidersPorts['openDirect']
+  /** What is remembered of the account that the key belongs to. */
+  accountFiles?(keyId: string): Pick<StateFiles, 'read'>
+  statementWaitMs?: number
   onPersonActive?: SharedProvidersPorts['onPersonActive']
   /** Another key is in use, or the one that could not be told when this began can be now: a half that has it is to take the place of this one. */
   onKeyTold?(keyId: string): void
@@ -137,6 +147,21 @@ export async function startConsumerHalf(
   const shownUsage = new Map<string, string>()
   let disposed = false
 
+  /** Signing in is there on the beta channel only. */
+  const userStatement = async (renews = false): Promise<string | null> => {
+    if (keyId === undefined || currentUiChannel() !== 'beta') return null
+    const files = options.accountFiles?.(keyId) ?? stateFilesOver(context, keyId, ACCOUNT_FILE, ACCOUNT_UNREADABLE_FILE)
+    const { saved } = await readNote(files)
+    if (saved?.fingerprint !== keyId) return null
+    const { userStatement: statement } = saved
+    if (statement !== null && isStatementLive(statement, (options.now ?? Date.now)() / 1000)) return statement
+    if (!renews) return null
+    let late: ReturnType<typeof setTimeout> | undefined
+    const isWaitOver = new Promise<void>(resolve => (late = setTimeout(resolve, options.statementWaitMs ?? STATEMENT_WAIT_MS)))
+    await Promise.race([renewStatement(), isWaitOver]).finally(() => clearTimeout(late))
+    return userStatement()
+  }
+
   const service = createSharedProvidersService({
     store,
     keys: { current: () => only(keys.current()), obtain: () => only(keys.obtain()) },
@@ -145,6 +170,7 @@ export async function startConsumerHalf(
     writeEntry: writeSharedProviderEntry,
     onChange: () => options.publish(),
     system: thisComputer,
+    userStatement,
     device: { available: canMakeDeviceCode, codeFor: makeDeviceCode },
     openDirect: options.openDirect ?? (() => reachDirectly(options.relay.base)),
     onReturn,

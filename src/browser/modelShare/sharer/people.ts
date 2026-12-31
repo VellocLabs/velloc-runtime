@@ -4,14 +4,20 @@
  * it was. `now` is Unix seconds; `random(n)` gives n random bytes as base64url.
  *
  * There can be `SHARES_MAX` shares, with `PEOPLE_LIMIT_MAX` people in each:
- * credentials that have not ended and the free places. A change is refused
- * only when it would raise that count above the limit.
+ * those with a credential that has not ended, and the free places. A change is
+ * refused only when it would raise that count above the limit.
+ *
+ * A credential is one computer. The computers of a share whose account is the
+ * same are one person's: they take one place and have one allowance.
+ *
+ * Security: an account id gets here only after `readUserStatement` found it
+ * signed for the key that the connection proved.
  */
 import { isDisplayText, readAsks } from '../invite/inviteBody'
 import { isComplete, NO_SHARE_INFO, readShareInfo, SHARE_NAME_MAX, type RedeemRequest, type ShareRefusal, type ShareTier } from '../wire'
-import { DAILY_ALLOWANCE_MAX, INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, SHARES_MAX, WINDOW_LIMITS } from './limits'
-import { countedDay, dayEndOf, extraOn } from './spending'
-import { CLOSED_BILLS_MAX, PLACES_MAX, type SharedModel, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
+import { COMPUTERS_KEPT_MAX, COMPUTERS_MAX, DAILY_ALLOWANCE_MAX, FURTHER_COMPUTERS_MAX, INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, SHARES_MAX, WINDOW_LIMITS } from './limits'
+import { countedDay, dayEndOf, extraOn, spentToday } from './spending'
+import { CLOSED_BILLS_MAX, personKeyOf, PLACES_MAX, type SharedModel, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
 
 /** How long someone who was revoked is still told so. */
 export const ENDED_ANSWER_SECONDS = 24 * 3600
@@ -43,9 +49,9 @@ export const shareOf = (state: ShareState, id: string): ShareRules | null =>
 /** What a credential may do now. Ended comes before expired, and both before the two that keep a connection. */
 export type Standing = 'usable' | Extract<ShareRefusal, 'paused' | 'revoked' | 'expired'>
 
-/** Paused in person or with the whole share. */
+/** Paused by itself, with its person or with the whole share. */
 const isHeld = (state: ShareState, credential: ShareCredential): boolean =>
-  credential.paused || credential.billLost || shareOf(state, credential.share)?.paused !== false
+  credential.paused || credential.computerPaused || credential.billLost || shareOf(state, credential.share)?.paused !== false
 
 export function standingOf(state: ShareState, credential: ShareCredential, now: number): Standing {
   if (hasEnded(credential)) return 'revoked'
@@ -68,8 +74,10 @@ export function peopleIn(state: ShareState, shareId: string, now: number): numbe
   const mine = state.credentials.filter(credential => credential.share === shareId)
   // Someone who ended counts again from the moment they are invited back.
   const counted = mine.filter(credential => !hasEnded(credential) || openReplacement(state, credential.id, now) !== undefined)
-  return counted.length + share.places - share.used
+  return peopleOf(counted) + share.places - share.used
 }
+
+const peopleOf = (credentials: readonly ShareCredential[]): number => new Set(credentials.map(({ person }) => person)).size
 
 function withinLimit(before: ShareState, after: ShareState, shareId: string, now: number): boolean {
   const count = peopleIn(after, shareId, now)
@@ -85,6 +93,15 @@ function withCredential(state: ShareState, id: string, patch: Partial<ShareCrede
     credentials: state.credentials.map(credential => (credential.id === id ? { ...credential, ...patch } : credential)),
   }
 }
+
+/** What a person has of their own is written to all their computers alike. */
+function withPerson(state: ShareState, person: string, patch: Partial<Pick<ShareCredential, 'name' | 'nameTyped' | 'ownAllowance' | 'extra' | 'paused'>>): ShareState {
+  return { ...state, credentials: state.credentials.map(credential => (credential.person === person ? { ...credential, ...patch } : credential)) }
+}
+
+const computersOf = (state: ShareState, person: string): ShareCredential[] => state.credentials.filter(credential => credential.person === person)
+const otherComputersOf = (state: ShareState, { id, person }: ShareCredential): ShareCredential[] =>
+  computersOf(state, person).filter(credential => credential.id !== id)
 
 function withInvite(state: ShareState, id: string, patch: Partial<ShareInvite>): ShareState {
   return { ...state, invites: state.invites.map(invite => (invite.id === id ? { ...invite, ...patch } : invite)) }
@@ -164,15 +181,15 @@ const liveShare = (state: ShareState, id: string): (ShareInvite & { rules: Share
 }
 
 /**
- * Someone stopped or taken off the list who may know the link of `share` as it
- * is now, or null: they joined by it, or were in the share while it was that
- * one, when it may have been sent to them as well.
+ * Someone stopped or taken off the list, or with a computer that was replaced,
+ * who may know the link of `share` as it is now, or null: they joined by it, or
+ * were in the share while it was that one, when it may have been sent to them
+ * as well.
  */
 export const linkKnownTo = (state: ShareState, share: Pick<ShareInvite, 'id' | 'knock'>): ShareCredential | null =>
   state.credentials.find(credential =>
     credential.share === share.id &&
-    (credential.status === 'revoked' || credential.paused || (credential.status === 'left' && credential.hidden)) &&
-    (credential.joinedBy === share.knock || credential.knownLink === share.knock)) ?? null
+    (isStoppedWith(credential, share.knock) || credential.replacedLink === share.knock)) ?? null
 
 export type ShareEdit = Partial<ShareDraft> & { models?: readonly SharedModel[] }
 
@@ -257,9 +274,11 @@ export function invitedBy(state: ShareState, ctx: ShareContext, id: string): Cha
 }
 
 /**
- * A new one-place invite that redeems onto an existing person, ended or not.
- * Name, allowance and usage stay; someone who was stopped can use the models again with it. The old computer's key and knock value are
- * gone from this moment, whether or not the invite is ever redeemed.
+ * A new one-place invite that redeems onto an existing person, ended or not,
+ * in the place of the computer `credentialId`. Name, allowance and usage stay;
+ * someone who was stopped can use the models again with it. The old computer's
+ * key and knock value are gone from this moment, whether or not the invite is
+ * ever redeemed, and the share's link as it is now adds no computer to the person.
  */
 export function replaceDevice(state: ShareState, ctx: ShareContext, credentialId: string): Change<ShareInvite> {
   const credential = credentialOf(state, credentialId)
@@ -267,6 +286,7 @@ export function replaceDevice(state: ShareState, ctx: ShareContext, credentialId
   if (!credential || !share) return refused('not_found')
   const { sharingEnds, tier, dailyAllowance } = share
   if (sharingEnds !== 0 && sharingEnds <= ctx.now) return refused('wrong_state')
+  if (isSomebodyElse(state, credential)) return refused('wrong_state')
   const invite: ShareInvite = {
     ...freshLink(ctx, sharingEnds),
     id: ctx.random(16),
@@ -280,9 +300,17 @@ export function replaceDevice(state: ShareState, ctx: ShareContext, credentialId
     forCredential: credentialId,
     rules: null,
   }
-  const cleared = withCredential(withoutReplacements(state, credentialId), credentialId, { deviceKey: null, knock: null, paused: false, ...withoutBill(credential) })
+  const cleared = withPerson(
+    withCredential(withoutReplacements(state, credentialId), credentialId, {
+      deviceKey: null, knock: null, computerPaused: false, ...withoutBill(credential), replacedLink: share.knock,
+    }),
+    credential.person,
+    // Of a person with others in use, a new link for one says nothing about their pause.
+    { paused: credential.paused && otherComputersOf(state, credential).some(other => isCurrent(state, other, ctx.now)) },
+  )
   const next = { ...cleared, invites: [...cleared.invites, invite] }
-  if (!withinLimit(state, next, share.id, ctx.now)) return refused('people_limit')
+  const isOneMore = !isCurrent(state, credential, ctx.now) && !hasRoomForComputer(state, otherComputersOf(state, credential), ctx.now)
+  if (isOneMore || !withinLimit(state, next, share.id, ctx.now)) return refused('people_limit')
   return { ok: true, state: next, value: invite }
 }
 
@@ -311,22 +339,134 @@ function freeName(state: ShareState, name: string): string {
   }
 }
 
+// ---- one person's computers ------------------------------------------------------
+
+/** Stopped for good by the sharer; who only left can come back. */
+const isBanned = ({ status, hidden }: ShareCredential): boolean => status === 'revoked' || (status === 'left' && hidden)
+
+/** The computers in the share that are signed in to this account and may be joined by another one. */
+const computersWith = (state: ShareState, share: string, userId: string): ShareCredential[] =>
+  state.credentials.filter(credential => credential.share === share && credential.user?.id === userId && !isBanned(credential))
+
+/** Stopped or taken off the list, they may know the link with this knock value. */
+const isStoppedWith = (credential: ShareCredential, knock: string): boolean =>
+  (isBanned(credential) || credential.paused || credential.computerPaused) && (credential.joinedBy === knock || credential.knownLink === knock)
+
 /**
- * Redeems one place for the computer that proved to have `deviceKey`. The same
+ * Security: whether a computer of this account was replaced while the share had
+ * the link with this knock value. It knows the link, which adds no computer to
+ * the person from then on, whatever key and statement come with it.
+ */
+const isLinkOfReplaced = (state: ShareState, { share, user }: ShareCredential, knock: string): boolean =>
+  state.credentials.some(other => other.share === share && other.user?.id === user?.id && other.replacedLink === knock)
+
+/** The account of this ended row belongs to another person of the share by now. */
+const isSomebodyElse = (state: ShareState, { share, person, user }: ShareCredential): boolean =>
+  user !== null && computersWith(state, share, user.id).some(other => other.person !== person)
+
+/** A person's, and one that is to come back by an open invite. */
+const isCurrent = (state: ShareState, credential: ShareCredential, now: number): boolean =>
+  !hasEnded(credential) || openReplacement(state, credential.id, now) !== undefined
+
+/** Whether the person with these computers can have one more. The first one always has room: people are limited apart. */
+function hasRoomForComputer(state: ShareState, computers: readonly ShareCredential[], now: number): boolean {
+  const current = computers.filter(credential => isCurrent(state, credential, now)).length
+  if (current === 0 || current >= COMPUTERS_MAX) return current === 0
+  const all = state.credentials.filter(credential => isCurrent(state, credential, now))
+  return all.length - peopleOf(all) < FURTHER_COMPUTERS_MAX
+}
+
+/** Whether one more computer, which came by the link with this knock value, can belong to the person with these. */
+const canBeOfPerson = (state: ShareState, theirs: readonly ShareCredential[], knock: string, now: number): boolean =>
+  computersOf(state, theirs[0]!.person).length < COMPUTERS_KEPT_MAX &&
+  hasRoomForComputer(state, theirs, now) &&
+  !isLinkOfReplaced(state, theirs[0]!, knock)
+
+/** The same for one that has no place. Security: a link known to a stopped computer of theirs brings none in that way. */
+const canJoin = (state: ShareState, theirs: readonly ShareCredential[], knock: string, now: number): boolean =>
+  canBeOfPerson(state, theirs, knock, now) &&
+  !state.credentials.some(other => other.share === theirs[0]!.share && other.user?.id === theirs[0]!.user!.id && isStoppedWith(other, knock))
+
+/** With a place that is free again, nobody who was stopped and no computer that was replaced may take it by the link they still know. */
+function withFreedPlace(state: ShareState, ctx: ShareContext, shareId: string): ShareState {
+  const share = state.invites.find(({ id }) => id === shareId)
+  if (!share || share.used === 0) return state
+  const next = withInvite(state, shareId, { used: share.used - 1 })
+  return linkKnownTo(next, share) !== null ? withInvite(next, shareId, freshSecrets(ctx)) : next
+}
+
+/**
+ * The computer is signed in to the account `userId`. One whose account is known
+ * already keeps it. Is the account somebody's of the same share, the two become
+ * one person: the name of who joined first stays, what was used and what was
+ * added for today add up, the lower allowance of their own holds, a pause of
+ * either holds for both, and a place is free again if the share has room for
+ * somebody new. With too many computers, or joined by a link that adds none to
+ * them, they stay two, and this one stays without an account.
+ *
+ * `before`: what the share's room is measured by, when the computer has only just come back in `state`.
+ */
+export function identify(state: ShareState, ctx: ShareContext, credentialId: string, userId: string, before: ShareState = state): ShareState {
+  const credential = credentialOf(state, credentialId)
+  if (!credential || credential.user || hasEnded(credential)) return state
+  const user = { id: userId, checkedAt: ctx.now }
+  const others = computersWith(state, credential.share, userId)
+  if (others.length === 0) return withCredential(state, credentialId, { user })
+  if (!canBeOfPerson(state, others, credential.joinedBy, ctx.now)) return state
+
+  const { person } = others[0]!
+  const nowMs = ctx.now * 1000
+  const first = [credential, ...others].reduce((one, other) => (other.joinedAt < one.joinedAt ? other : one))
+  const own = [credential, others[0]!].flatMap(({ ownAllowance }) => (ownAllowance === null ? [] : [ownAllowance]))
+  const extra = Math.min(DAILY_ALLOWANCE_MAX, extraOn(credential, nowMs) + extraOn(others[0]!, nowMs))
+  const joined = withPerson(withCredential(state, credentialId, { user, person }), person, {
+    name: first.name,
+    nameTyped: first.nameTyped,
+    ownAllowance: own.length === 0 ? null : Math.min(...own),
+    extra: extra === 0 ? null : { day: countedDay(state, nowMs), amount: extra },
+    paused: credential.paused || others[0]!.paused || isAllPaused(others),
+  })
+  const merged = withMergedDay(joined, personKeyOf(credential), personKeyOf(others[0]!))
+  const freed = withFreedPlace(merged, ctx, credential.share)
+  return withinLimit(before, freed, credential.share, ctx.now) ? freed : merged
+}
+
+/** What `from` used on the day that is kept is `to`'s. */
+function withMergedDay(state: ShareState, from: string, to: string): ShareState {
+  const { spending } = state
+  if (!spending || !Object.hasOwn(spending.people, from)) return state
+  const { [from]: cost = 0, ...people } = spending.people
+  return { ...state, spending: { ...spending, people: { ...people, [to]: (Object.hasOwn(people, to) ? people[to]! : 0) + cost } } }
+}
+
+/**
+ * Contract: redeems one place for the computer that proved to have `deviceKey`. The same
  * computer redeeming the same invite again gets its own credential back and
  * takes no further place, also when none is left. Who left is let in again
  * that way, with the bill and the allowance they had. Who was revoked, or left
  * and was taken off the list, is not let in by the link they knew; with one
  * made since, they join like anybody else.
+ *
+ * `userId`: the account that computer is signed in to, or null. A further
+ * computer of somebody who is in the share joins them and needs no free place;
+ * one that cannot join them (`canJoin`) is refused, also with places left.
+ * Who comes by an invite for one person's computer is that person, whatever
+ * account they show, if theirs is known.
  */
 export function redeemPlace(
   state: ShareState,
   ctx: ShareContext,
   inviteId: string,
   deviceKey: string,
-  request: RedeemRequest,
+  request: Omit<RedeemRequest, 'user'>,
+  userId: string | null = null,
 ): { state: ShareState; value: Redeemed } {
   const refuse = (refusal: ShareRefusal) => ({ state, value: { ok: false as const, refusal } })
+  /** Answers the computer as it is with its account, when that was not known yet. */
+  const taken = (next: ShareState, id: string) => {
+    const known = userId === null ? next : identify(next, ctx, id, userId, state)
+    return { state: known, value: { ok: true as const, credential: credentialOf(known, id)! } }
+  }
   const invite = state.invites.find(({ id }) => id === inviteId)
   if (!invite || !isOpen(invite, ctx.now)) return refuse('invite_invalid')
 
@@ -337,8 +477,11 @@ export function redeemPlace(
     ?? mine.find(({ status, hidden }) => status === 'left' && !hidden)
     ?? mine.find(({ joinedBy }) => joinedBy === invite.knock)
   const isBack = own?.status === 'left' && !own.hidden
-  if (own && !isBack) return hasEnded(own) ? refuse('revoked') : { state, value: { ok: true, credential: own } }
-  if (!own && invite.used >= invite.places) return refuse('no_places_left')
+  if (own && !isBack) return hasEnded(own) ? refuse('revoked') : taken(state, own.id)
+  const account = userId === null || own || invite.forCredential !== null ? [] : computersWith(state, inviteId, userId)
+  if (account[0]?.paused || isAllPaused(account)) return refuse('paused')
+  if (account.length > 0 && !canJoin(state, account, invite.knock, ctx.now)) return refuse('no_places_left')
+  if (!own && account.length === 0 && invite.used >= invite.places) return refuse('no_places_left')
   if (rulesOf(state, invite)?.paused !== false) return refuse('paused')
 
   // Also for an invite given out before the share asked for this: it does not say so.
@@ -348,18 +491,18 @@ export function redeemPlace(
     deviceKey, knock: ctx.random(16), inviteId, joinedBy: invite.knock, knownLink: null, redeemedAt: ctx.now, info, infoTakenBack: false,
   }
   if (own) {
-    const credential: ShareCredential = { ...own, ...device, ownName: request.name ?? own.ownName, status: 'active', endedAt: 0, isNew: true }
-    const next = withCredential(state, own.id, credential)
-    // The share may be full without them by now.
-    return withinLimit(state, next, own.share, ctx.now) ? { state: next, value: { ok: true, credential } } : refuse('no_places_left')
+    if (!hasRoomForComputer(state, otherComputersOf(state, own), ctx.now)) return refuse('no_places_left')
+    const next = withCredential(state, own.id, { ...device, ownName: request.name ?? own.ownName, status: 'active', endedAt: 0, isNew: true })
+    const back = taken(next, own.id)
+    // The share may be full without them by now, unless they are somebody who is in it.
+    return withinLimit(state, back.state, own.share, ctx.now) ? back : refuse('no_places_left')
   }
-  const taken = withInvite(state, inviteId, { used: invite.used + 1 })
+  const counted = account.length > 0 ? state : withInvite(state, inviteId, { used: invite.used + 1 })
 
   if (invite.forCredential !== null) {
     const person = credentialOf(state, invite.forCredential)
-    if (!person) return refuse('invite_invalid')
-    const credential: ShareCredential = {
-      ...person,
+    if (!person || isSomebodyElse(state, person)) return refuse('invite_invalid')
+    return taken(withCredential(counted, person.id, {
       ...device,
       ...withoutBill(person),
       ownName: request.name ?? person.ownName,
@@ -367,28 +510,32 @@ export function redeemPlace(
       endedAt: 0,
       hidden: false,
       sharingEnds: invite.sharingEnds,
-    }
-    return { state: withCredential(taken, person.id, credential), value: { ok: true, credential } }
+    }), person.id)
   }
 
   const several = invite.places > 1
   const asked = request.name ?? (several ? undefined : invite.label)
   if (asked === undefined) return refuse('name_needed')
+  const id = ctx.random(16)
+  const [first] = account
   const credential: ShareCredential = {
-    id: ctx.random(16),
+    id,
+    person: first?.person ?? id,
+    user: userId === null ? null : { id: userId, checkedAt: ctx.now },
     kind: 'invite',
-    name: freeName(state, asked),
-    nameTyped: request.name !== undefined,
+    name: first?.name ?? freeName(state, asked),
+    nameTyped: first?.nameTyped ?? request.name !== undefined,
     ownName: request.name ?? null,
     isNew: true,
     share: inviteId,
     tier: invite.tier,
     dailyAllowance: invite.dailyAllowance,
-    ownAllowance: null,
-    extra: null,
+    ownAllowance: first?.ownAllowance ?? null,
+    extra: first?.extra ?? null,
     total: 0,
     status: 'active',
     paused: false,
+    computerPaused: false,
     sharingEnds: invite.sharingEnds,
     joinedAt: ctx.now,
     lastUsedAt: 0,
@@ -397,12 +544,12 @@ export function redeemPlace(
     ledger: null,
     billLost: false,
     closedBills: [],
+    replacedLink: null,
     ...device,
   }
-  return {
-    state: { ...taken, credentials: [...taken.credentials, credential] },
-    value: { ok: true, credential },
-  }
+  const next = { ...counted, credentials: [...counted.credentials, credential] }
+  // Who left and comes back with another computer counts again.
+  return withinLimit(state, next, inviteId, ctx.now) ? { state: next, value: { ok: true, credential } } : refuse('no_places_left')
 }
 
 // ---- people ------------------------------------------------------------------
@@ -425,6 +572,8 @@ function withoutKnownLink(state: ShareState, ctx: ShareContext, { id, share }: S
     ? withCredential(withInvite(state, share, freshSecrets(ctx)), id, { knownLink: null })
     : withCredential(state, id, { knownLink: invite.knock })
 }
+const withoutLinkOf = (state: ShareState, ctx: ShareContext, computers: readonly ShareCredential[]): ShareState =>
+  computers.reduce((next, computer) => withoutKnownLink(next, ctx, computer), state)
 
 /** Someone who left still knows the link. Otherwise, revoking who has ended only withdraws an invite made to bring them back. */
 export function revoke(state: ShareState, ctx: ShareContext, credentialId: string): Change {
@@ -459,22 +608,40 @@ export type PersonEdit = {
   paused?: boolean
 }
 
-/** All of it or nothing. Holds from their next request. */
-export function changePerson(state: ShareState, ctx: ShareContext, credentialId: string, edit: PersonEdit): Change {
-  const credential = credentialOf(state, credentialId)
-  if (!credential || credential.hidden) return refused('not_found')
+/** `person`: the id their computers name them by. All of it or nothing. Holds from their next request, on every computer. */
+export function changePerson(state: ShareState, ctx: ShareContext, person: string, edit: PersonEdit): Change {
+  const listed = computersOf(state, person).filter(({ hidden }) => !hidden)
+  const [credential] = listed
+  if (!credential) return refused('not_found')
   const { name, allowance, extraToday, paused } = edit
-  if (hasEnded(credential) && (allowance !== undefined || extraToday !== undefined || paused !== undefined)) return refused('wrong_state')
+  if (listed.every(hasEnded) && (allowance !== undefined || extraToday !== undefined || paused !== undefined)) return refused('wrong_state')
   if (name !== undefined && !isDisplayText(name, SHARE_NAME_MAX)) return refused('bad_value')
   if (allowance !== undefined && allowance !== null && !isAllowance(allowance)) return refused('bad_value')
   if (extraToday !== undefined && !isAllowance(extraToday)) return refused('bad_value')
-  const known = paused === true && !credential.paused ? withoutKnownLink(state, ctx, credential) : state
-  return done(withCredential(known, credentialId, {
+  let next = paused === true && !credential.paused ? withoutLinkOf(state, ctx, listed) : state
+  // With each of them stopped by itself the person is shown as stopped, and goes on with all of them.
+  if (paused === false && isAllPaused(listed)) for (const { id } of listed) next = withCredential(next, id, { computerPaused: false })
+  return done(withPerson(next, person, {
     ...(name !== undefined && name !== credential.name ? { name, nameTyped: false } : {}),
     ...(allowance !== undefined ? { ownAllowance: allowance } : {}),
     ...(extraToday !== undefined ? { extra: extraToday === 0 ? null : { day: countedDay(state, ctx.now * 1000), amount: extraToday } } : {}),
     ...(paused !== undefined ? { paused } : {}),
   }))
+}
+
+/** Whether every computer the person still has is stopped by itself. */
+export function isAllPaused(computers: readonly ShareCredential[]): boolean {
+  const current = computers.filter(computer => !hasEnded(computer))
+  return current.length > 0 && current.every(({ computerPaused }) => computerPaused)
+}
+
+/** Stops one computer of a person, or lets it go on; the others are not touched. */
+export function pauseComputer(state: ShareState, ctx: ShareContext, credentialId: string, paused: boolean): Change {
+  const credential = credentialOf(state, credentialId)
+  if (!credential || credential.hidden) return refused('not_found')
+  if (hasEnded(credential)) return refused('wrong_state')
+  const next = paused && !credential.computerPaused ? withoutKnownLink(state, ctx, credential) : state
+  return done(withCredential(next, credentialId, { computerPaused: paused }))
 }
 
 const isAllowance = (value: number): boolean => Number.isInteger(value) && value >= 0 && value <= DAILY_ALLOWANCE_MAX
@@ -501,8 +668,21 @@ export const markSeen = (state: ShareState): ShareState =>
     ? { ...state, credentials: state.credentials.map(credential => (credential.isNew ? { ...credential, isNew: false } : credential)) }
     : state
 
-/** Ends what they may use, for good, and takes them off the list. The row stays for what the usage log says of them. */
-export function removePerson(state: ShareState, ctx: ShareContext, credentialId: string): Change {
+/** The same for every computer of a person. */
+export function removePerson(state: ShareState, ctx: ShareContext, person: string): Change {
+  const computers = computersOf(state, person)
+  if (computers.length === 0) return refused('not_found')
+  let next = state
+  for (const { id } of computers.filter(({ hidden }) => !hidden)) {
+    const removed = removeComputer(next, ctx, id)
+    if (!removed.ok) return removed
+    next = removed.state
+  }
+  return done(next)
+}
+
+/** Ends what a computer may use, for good, and takes it off the list. The row stays for what the usage log says of it. */
+export function removeComputer(state: ShareState, ctx: ShareContext, credentialId: string): Change {
   const ended = revoke(state, ctx, credentialId)
   return ended.ok ? done(withCredential(ended.state, credentialId, { hidden: true, isNew: false, info: NO_SHARE_INFO })) : ended
 }

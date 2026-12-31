@@ -36,8 +36,9 @@ beforeEach(async () => {
   empty = await freshState()
 })
 
+/** Each computer is signed in as somebody else. */
 const join = (state: ShareState, id: string, seed: number, name: string | null = `P${seed}`, now = NOW) => {
-  const redeemed = redeemPlace(state, at(now), id, deviceKeyText(seed), { ...(name === null ? {} : { name }) })
+  const redeemed = redeemPlace(state, at(now), id, deviceKeyText(seed), { ...(name === null ? {} : { name }) }, `user-${seed}`)
   if (!redeemed.value.ok) throw new Error(redeemed.value.refusal)
   return { state: redeemed.state, person: redeemed.value.credential }
 }
@@ -524,7 +525,9 @@ describe('pausing and ending one person', () => {
     const { state, share, person } = withPerson(empty)
     const replaced = must(replaceDevice(state, at(NOW), person.id))
     const moved = join(replaced.state, replaced.value.id, 2)
-    expect(linkKnownTo(moved.state, share)).toBeNull()
+    // The old one knows the link.
+    expect(linkKnownTo(moved.state, share)?.id).toBe(person.id)
+    expect(shareIn(must(changeShare(moved.state, at(NOW), share.id, { places: 2 })).state, share.id).knock).not.toBe(share.knock)
     const stopped = must(revoke(moved.state, at(NOW), person.id)).state
     expect(linkKnownTo(stopped, share)?.id).toBe(person.id)
     const wider = shareIn(must(changeShare(stopped, at(NOW), share.id, { places: 2 })).state, share.id)

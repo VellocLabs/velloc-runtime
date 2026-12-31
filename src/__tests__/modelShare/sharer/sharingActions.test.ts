@@ -66,6 +66,17 @@ it('tells the name given with a new share, and none that was refused', async () 
 })
 
 describe('acting on a person', () => {
+  it('stops, lets on and deletes one computer', async () => {
+    const id = await join()
+    expect(await act('pauseComputer', { id, paused: true })).toEqual({ ok: true })
+    expect(person(id)).toMatchObject({ computerPaused: true, paused: false })
+    expect(await act('pauseComputer', { id, paused: false })).toEqual({ ok: true })
+    expect(person(id).computerPaused).toBe(false)
+    expect(await act('removeComputer', { id })).toEqual({ ok: true })
+    expect(person(id)).toMatchObject({ status: 'revoked', hidden: true })
+    expect(await act('pauseComputer', { id, paused: true })).toEqual({ ok: false, reason: 'not_found' })
+  })
+
   it('changes what was sent and nothing else', async () => {
     const id = await join()
     const before = person(id)
@@ -84,7 +95,20 @@ describe('acting on a person', () => {
     const id = await join()
     await act('changePerson', { id, allowance: 12_345 })
     const { link } = await act('inviteAgain', { id })
-    expect(await readInvite(link as string, NOW)).toMatchObject({ result: 'ok', invite: { snapshot: { dailyAllowance: 12_345 } } })
+    expect(await readInvite(link as string, NOW)).toMatchObject({ result: 'ok', invite: { snapshot: { dailyAllowance: 12_345, isFixed: true } } })
+  })
+
+  it('says in a link whether its allowance is halved for who is not signed in', async () => {
+    const isFixed = async (link: unknown) => {
+      const read = await readInvite(link as string, NOW)
+      return read.result === 'ok' ? read.invite.snapshot.isFixed === true : null
+    }
+    const { link } = await share({ places: 3 })
+    expect(await isFixed(link)).toBe(false)
+    const id = await join()
+    expect(await isFixed((await act('inviteAgain', { id })).link)).toBe(false)
+    state = { ...state, credentials: state.credentials.map(row => ({ ...row, user: { id: 'mia', checkedAt: NOW } })) }
+    expect(await isFixed((await act('inviteAgain', { id })).link)).toBe(true)
   })
 
   it('takes someone off the list in one step, whoever they are', async () => {

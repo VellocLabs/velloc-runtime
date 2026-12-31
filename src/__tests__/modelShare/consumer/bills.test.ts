@@ -24,7 +24,8 @@ let id: string
 const meet = async (enforceBills = true, model: Parameters<typeof sharerRig>[3] = {}): Promise<void> => {
   sharer = await sharerRig({}, undefined, enforceBills, model)
   consumer = await consumerRig(sharer, { timeouts: TIMES, enforceBills })
-  id = await addShared(sharer, consumer)
+  // Not signed in, so three dollars of the six are theirs.
+  id = await addShared(sharer, consumer, { dailyAllowance: 60_000 })
 }
 /** The signatures that go back by themselves do not arrive. */
 const loseSignatures = (): void => {

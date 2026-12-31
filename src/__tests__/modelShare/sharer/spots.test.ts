@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   endReply,
   fitSpots,
+  mergeSpots,
   releaseSpots,
   takeSpot,
   type SpotRules,
@@ -55,6 +56,21 @@ describe('after the count was lowered', () => {
     const table = [busy('a', 'r'), busy('b', 'r')]
     expect(takeSpot(table, rules(0, 1), 'c', 'r')).toBeNull()
     expect(names(takeSpot(table, rules(0, 1), 'b', 'r2'))).toEqual(['a', 'b'])
+  })
+})
+
+describe('two that turn out to be one person', () => {
+  const table: SpotTable = [busy('a', 'r1'), idle('b', 700), idle('c', 300)]
+
+  it('have one spot with the replies of both, which leaves one free', () => {
+    const merged = mergeSpots(table, name => (name === 'a' ? 'b' : name))
+    expect(merged).toEqual([{ identity: 'b', replies: ['r1'], idleSince: 700 }, idle('c', 300)])
+    expect(names(takeSpot(merged, rules(400, 3), 'd', 'r2'))).toEqual(['b', 'c', 'd'])
+    expect(endReply(merged, 900, 'b', 'r1')[0]).toEqual(idle('b', 900))
+  })
+
+  it('leave the table as it is while nobody is somebody else', () => {
+    expect(mergeSpots(table, name => name)).toBe(table)
   })
 })
 

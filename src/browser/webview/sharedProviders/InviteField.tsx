@@ -5,7 +5,7 @@
  * Security: whoever holds an invite can join with it, so once it is read the
  * box shows it masked.
  */
-import { useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 
 import { cn } from '@/lib/utils'
 
@@ -44,8 +44,9 @@ export function useInviteReading(conn: ModelSharingConnection, given = ''): Invi
     )
     return () => { live = false }
   }, [conn, text, tries])
+  const again = useCallback(() => setTries(count => count + 1), [])
   const current = read?.text === text && text.trim() !== '' ? read : null
-  return { text, setText, preview: current?.preview ?? null, failed: current !== null && current.preview === null, again: () => setTries(count => count + 1) }
+  return { text, setText, preview: current?.preview ?? null, failed: current !== null && current.preview === null, again }
 }
 
 export function InviteField({

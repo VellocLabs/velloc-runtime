@@ -13,6 +13,7 @@ import { stateFilesOver } from '../modelShare/stateFiles'
 import { shortOsText, thisComputer } from '../modelShare/thisComputer'
 import { thisComputersKeySlots } from '../modelShare/thisComputersKeys'
 import { onSharingUsed, sharingUsedAt } from '../modelShare/sharingUse'
+import { onStatementRenewal } from '../modelShare/statementRenewal'
 import { readyShareHost } from '../modelShare/waitingInvite'
 import type { RuntimeContext } from '../runtimeHub/types'
 import { AccountError, type AccountClientPorts, type TokenName, type TokenStore } from './accountClient'
@@ -20,7 +21,7 @@ import { onAccountLink, takeAccountLink } from './accountLinks'
 import { isLocalOrigin } from './accountOrigin'
 import type { AccountPorts } from './accountService'
 import type { ProfileNamesPort } from './profileNames'
-import { ACCOUNT_FILE, ACCOUNT_PICTURE_FILE } from './savedAccount'
+import { ACCOUNT_FILE, ACCOUNT_PICTURE_FILE, ACCOUNT_UNREADABLE_FILE } from './savedAccount'
 
 /** The service can be started before the host has said what it can do. */
 const HOST_WAIT_MS = 10_000
@@ -126,7 +127,7 @@ export function accountPorts({ origin, context, profile, openBrowser, sharing, l
     takeLink: takeAccountLink,
     onLink: onAccountLink,
     files: keyId => ({
-      account: stateFilesOver(context, keyId, ACCOUNT_FILE, 'account-unreadable'),
+      account: stateFilesOver(context, keyId, ACCOUNT_FILE, ACCOUNT_UNREADABLE_FILE),
       picture: stateFilesOver(context, keyId, ACCOUNT_PICTURE_FILE, 'account-picture-unreadable'),
     }),
     async hasShares() {
@@ -141,6 +142,7 @@ export function accountPorts({ origin, context, profile, openBrowser, sharing, l
     },
     sharingUsedAt,
     onSharingUsed,
+    onStatementRenewal,
     dropFiles: keyId => dropKeyData(context, keyId),
     profile,
     device: () => ({ name: fact(hostFacts().hostName) ?? system() ?? getProductName(), os: system() ?? getProductName() }),

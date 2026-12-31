@@ -7,6 +7,7 @@ import { proofMessage, sha256Text } from '../../browser/account/accountProtocol'
 import type { AccountPorts } from '../../browser/account/accountService'
 import { startAccountService, type AccountService, type Opener } from '../../browser/account/accountService'
 import { onSharingUsed, sharingUsedAt } from '../../browser/modelShare/sharingUse'
+import { onStatementRenewal } from '../../browser/modelShare/statementRenewal'
 import type { StateFiles } from '../../browser/modelShare/stateFiles'
 import type { AccountProvider, AccountState } from '../../browser/account/accountState'
 import type { ProfileNames } from '../../browser/account/profileNames'
@@ -60,6 +61,8 @@ export function fakeService() {
     seen: [] as string[],
     nonces: new Set<string>(),
     issued: 0,
+    /** What the service signs of the user id, in the answers that start or renew a session; null: a service that does not. */
+    statement: null as string | null,
     access: new Map<string, string>(),
     refresh: new Map<string, string>(),
     /** The person signs in on the page that was opened, and gets this code: in a link, or to type. */
@@ -142,13 +145,13 @@ export function fakeService() {
         service.codes.clear()
         const { outcome } = service
         service.outcome = 'signed_in'
-        return json(200, { ...issue(mine.id), account: service.account, deviceId: mine.id, outcome })
+        return json(200, { ...issue(mine.id), account: service.account, deviceId: mine.id, outcome, ...(service.statement ? { userStatement: service.statement } : {}) })
       }
       if (device && closed.has(device.account)) return no('account_closed', 401)
       if (device?.revoked) return no('device_revoked', 401)
       if (!device?.signedIn) return no('session_ended', 401)
       if (path === '/v1/session/renew') {
-        return service.refresh.has(bearer!) ? json(200, { ...issue(deviceId), account: accounts.get(device.account) }) : no('session_ended', 401)
+        return service.refresh.has(bearer!) ? json(200, { ...issue(deviceId), account: accounts.get(device.account), ...(service.statement ? { userStatement: service.statement } : {}) }) : no('session_ended', 401)
       }
       if (!service.access.has(bearer!)) return no('access_expired', 401)
       const fresh = path === '/v1/links' || method === 'DELETE' && (path === '/v1/account' || path.startsWith('/v1/links/'))
@@ -276,6 +279,7 @@ export function computer(service: FakeService, names: ProfileNames = { fullName:
         hasShares: async () => pc.sharing,
         sharingUsedAt,
         onSharingUsed,
+        onStatementRenewal,
         profile: { read: async () => ({ ...pc.names }), write: async patch => {
           if (pc.settingsBusy) throw new Error('busy')
           Object.assign(pc.names, patch)

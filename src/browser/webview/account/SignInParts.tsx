@@ -1,5 +1,5 @@
 /** Contract: the pieces a sign-in is made of, wherever it is started (F-48): the two buttons, and what helps while the browser is open. */
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type KeyboardEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -64,6 +64,7 @@ export function SignInButtons({ source }: { source: AccountSource }) {
       {ACCOUNT_PROVIDERS.map(provider => (
         <Button
           key={provider}
+          type="button"
           variant="outline"
           className="h-10 w-full gap-2.5 rounded-[10px] font-semibold"
           disabled={busy !== null}
@@ -110,9 +111,15 @@ export function WaitingHelp({ source, attempt }: { source: AccountSource; attemp
       </div>
     )
   }
-  const enter = (event: FormEvent): void => {
+  const isReady = busy === null && !attempt.finishing && code.trim() !== ''
+  const enter = (): void => {
+    if (isReady) void act('enterCode', { code })
+  }
+  // Not a form of its own: it can stand in one, which Enter here must not send.
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
     event.preventDefault()
-    if (code.trim() !== '') void act('enterCode', { code })
+    enter()
   }
   return (
     <div className="flex flex-col items-start gap-1.5">
@@ -122,7 +129,7 @@ export function WaitingHelp({ source, attempt }: { source: AccountSource; attemp
       ) : null}
       {other.problem ? <Problem>{problemText(other.problem, t, attempt.provider)}</Problem> : null}
       {codeOpen ? (
-        <form className="flex w-full max-w-[280px] flex-col gap-1.5 pt-0.5" onSubmit={enter}>
+        <div className="flex w-full max-w-[280px] flex-col gap-1.5 pt-0.5">
           <div className="flex gap-1.5">
             <Input
               className="h-8 min-w-0 flex-1"
@@ -135,11 +142,12 @@ export function WaitingHelp({ source, attempt }: { source: AccountSource; attemp
               aria-label={t('account.codeLabel')}
               aria-invalid={problem !== null}
               onChange={event => setCode(event.target.value)}
+              onKeyDown={onKeyDown}
               data-testid="account-code"
             />
-            <Button type="submit" size="sm" disabled={busy !== null || attempt.finishing || code.trim() === ''} data-testid="account-code-ok">{t('account.codeOk')}</Button>
+            <Button type="button" size="sm" disabled={!isReady} onClick={enter} data-testid="account-code-ok">{t('account.codeOk')}</Button>
           </div>
-        </form>
+        </div>
       ) : null}
       {problem ? <Problem>{problemText(problem, t, attempt.provider)}</Problem> : null}
     </div>

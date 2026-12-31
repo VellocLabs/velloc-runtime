@@ -55,7 +55,7 @@ import { createRequestIntake, type RequestIntakeLimits } from './requestIntake'
 import type { ShareRequest } from './requestReader'
 import { allowedTiers, liveModel, tierFor, type LiveModel, type ModelSource } from './sharedModels'
 import { markUsed, shareOf, standingOf, type Standing } from './people'
-import { identityOf, type ShareCredential, type ShareRules, type ShareState } from './shareState'
+import { identityOf, personKeyOf, type ShareCredential, type ShareRules, type ShareState } from './shareState'
 import { addCost, allowanceOn, costMicros, limitReached, rateOf, rateText, reserve, type ModelPrice, type TokenCounts } from './spending'
 
 export type ShareRequestLimits = RequestGateLimits & RequestIntakeLimits & {
@@ -125,6 +125,8 @@ export type ShareRequestPorts = {
   apply(step: (state: ShareState) => ShareState): Promise<void>
   /** The same for a change that nobody else sees. */
   keep(step: (state: ShareState) => ShareState): Promise<void>
+  /** Takes the statement of which user id the caller's computer has. One that does not check out changes nothing. */
+  identify(credentialId: string, statement: string): Promise<void>
   /** The fingerprint of this sharer's key, base64url. */
   readonly fingerprint: string
   models: ModelSource
@@ -169,7 +171,8 @@ type Ending = Pick<RequestLogRow, 'outcome' | 'failureKind' | 'httpStatus'>
 type Stream = {
   /** By connection and request id. */
   key: string
-  identity: string
+  /** The person's, for the pace; the computer's is recorded. */
+  person: string
   credentialId: string
   connectionId: string
   row: string
@@ -228,11 +231,16 @@ const keyOf = ({ connectionId }: Caller, id: string): string => `${connectionId}
 
 export function createShareRequests(ports: ShareRequestPorts, limits: ShareRequestLimits = SHARE_REQUEST_LIMITS): ShareRequests {
   const bills = createRequestBills(ports)
-  const gate = createRequestGate(limits, () => ports.now())
+  /** Whose computer it was that a person was named by, as things are now. */
+  const personNow = (identity: string): string => {
+    const credential = ports.state().credentials.find(one => identityOf(one) === identity)
+    return credential ? personKeyOf(credential) : identity
+  }
+  const gate = createRequestGate(limits, () => ports.now(), personNow)
   /** Pieces of a request after its first, which `gate` counts. */
   const pieces = createRequestGate({ ...limits, perMinute: limits.piecesPerMinute }, () => ports.now())
   const streams = new Map<string, Stream>()
-  /** Reserved by requests still running, by identity. */
+  /** Reserved by requests still running, by computer: whose it is may be found out while they run. */
   const held = new Map<string, { share: string; micros: number }>()
   /** One made-up session per person: nothing of the consumer's own ids reaches a provider. */
   const sessions = new Map<string, string>()
@@ -244,14 +252,17 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   const receiving = createPace(limits.download, limits.readHoldMs, () => ports.now())
   let disposed = false
 
-  const hold = (identity: string, share: string, micros: number): (() => void) => {
-    held.set(identity, { share, micros: (held.get(identity)?.micros ?? 0) + micros })
+  const hold = (credentialId: string, share: string, micros: number): (() => void) => {
+    held.set(credentialId, { share, micros: (held.get(credentialId)?.micros ?? 0) + micros })
     return () => {
-      const left = held.get(identity)!.micros - micros
-      if (left > 0) held.set(identity, { share, micros: left })
-      else held.delete(identity)
+      const left = held.get(credentialId)!.micros - micros
+      if (left > 0) held.set(credentialId, { share, micros: left })
+      else held.delete(credentialId)
     }
   }
+  /** By all computers of the person together. */
+  const heldBy = (person: string): number =>
+    Array.from(held).reduce((sum, [id, { micros }]) => (ports.credential(id)?.person === person ? sum + micros : sum), 0)
 
   const refuse = (refusal: ShareRefusal, busyMs = 0): ModelShareStreamStartReply =>
     ({ ok: false, refusal, ...(refusal === 'busy' ? { retryAfterSeconds: Math.max(BUSY_RETRY_SECONDS, Math.ceil(busyMs / 1000)) } : {}) })
@@ -426,35 +437,35 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   const start = async (caller: Caller, payload: unknown): Promise<ModelShareStreamStartAnswer> => {
     const first = checkCaller(caller.credentialId)
     if ('refusal' in first) return refuse(first.refusal)
-    const identity = identityOf(first.credential)
+    const person = personKeyOf(first.credential)
     const received = (): void => {
-      if (limits.upload) sending.spend(identity, utf8(JSON.stringify(payload)).byteLength)
+      if (limits.upload) sending.spend(person, utf8(JSON.stringify(payload)).byteLength)
     }
     const asked = readStreamStart(payload)
     if (!asked) {
       // It took the way here and the reading all the same.
       received()
-      if (!gate.countRequest(identity)) return refuse('busy')
+      if (!gate.countRequest(person)) return refuse('busy')
       throw wireError('bad_payload', 'not a shared model request')
     }
     const { request } = asked
-    const leaveLine = await line.admit(identity, caller.signal)
+    const leaveLine = await line.admit(person, caller.signal)
     if (!leaveLine) {
       received()
       return refuse('busy')
     }
     try {
-      const tooSoonMs = await sending.wait(identity, caller.signal)
+      const tooSoonMs = await sending.wait(person, caller.signal)
       if (tooSoonMs > 0 || disposed || caller.signal.aborted) return refuse('busy', tooSoonMs)
       received()
       const now = checkCaller(caller.credentialId)
       if ('refusal' in now) return refuse(now.refusal)
       // Before the payload is read or rebuilt: that is the costly part of refusing it.
       const goesOn = isStreamStartPiece(request) && request.piece > 1
-      if (!(goesOn ? pieces : gate).countRequest(identity)) return refuse('busy')
+      if (!(goesOn ? pieces : gate).countRequest(person)) return refuse('busy')
       const taken = await intake.take(caller.credentialId, request)
       if ('answer' in taken) {
-        const waitSeconds = Math.ceil(sending.owedMs(identity) / 1000)
+        const waitSeconds = Math.ceil(sending.owedMs(person) / 1000)
         // Refused as too fast, the next piece would have the whole request start again.
         return 'more' in taken.answer && waitSeconds > 0 ? { ...taken.answer, waitSeconds } : taken.answer
       }
@@ -465,9 +476,14 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         const known = checkCaller(caller.credentialId)
         if ('refusal' in known) return refuse(known.refusal)
       }
+      if (asked.user !== undefined && ports.credential(caller.credentialId)?.user === null) {
+        await ports.identify(caller.credentialId, asked.user)
+        const known = checkCaller(caller.credentialId)
+        if ('refusal' in known) return refuse(known.refusal)
+      }
       const unsigned = bills.due(caller.credentialId)
       if (unsigned) return { ok: false, signFirst: true, bill: unsigned, ...kept }
-      return { ...(await serve(caller, identity, asked.id, taken.request)), ...kept }
+      return { ...(await serve(caller, asked.id, taken.request)), ...kept }
     } finally {
       leaveLine()
     }
@@ -480,7 +496,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     let shown = 0
     for (let seq = 0; ; seq += 1) {
       while (stream.buffer.length === 0 && !isOver()) await untilChanged(stream, CHANGE_WAIT_MS)
-      while (!stream.stopping && (await receiving.wait(stream.identity, stream.stop.signal)) > 0);
+      while (!stream.stopping && (await receiving.wait(stream.person, stream.stop.signal)) > 0);
       let sendAt = Date.now() + (path.relayed ? limits.relayedPartMs : limits.gatherMs)
       // The end waits for nothing more to come, and a full buffer holds up the provider.
       const mayGrow = (): boolean => !isAtEnd(stream) && !isOver() && stream.buffered <= limits.bufferBytes
@@ -506,7 +522,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       stream.buffer = []
       stream.buffered = 0
       const bill = done ? bills.of(stream.credentialId) : null
-      if (limits.download) receiving.spend(stream.identity, utf8(JSON.stringify(chunks)).byteLength)
+      if (limits.download) receiving.spend(stream.person, utf8(JSON.stringify(chunks)).byteLength)
       noteSharingUsed()
       path.push({ id, seq, chunks, done, ...(bill ? { bill } : {}) })
       if (done) {
@@ -517,14 +533,17 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     }
   }
 
-  const serve = async (caller: Caller, identity: string, billId: string, request: ShareRequest): Promise<ModelShareStreamStartReply> => {
-    const device = ports.credential(caller.credentialId)?.deviceKey
+  const serve = async (caller: Caller, billId: string, request: ShareRequest): Promise<ModelShareStreamStartReply> => {
+    const asking = ports.credential(caller.credentialId)
+    if (!asking) return refuse('revoked')
+    const device = asking.deviceKey
+    const identity = identityOf(asking)
     const key = keyOf(caller, billId)
     const path = ports.replyPath(caller.connectionId)
     if (!path || streams.has(key)) throw wireError('bad_payload', path ? 'this request is running' : 'the connection does not take replies')
     if (!(await findModel(caller.credentialId, request.row))) return refuse('model_not_shared')
 
-    const leaveGate = await gate.admit(identity, caller.signal)
+    const leaveGate = await gate.admit(personKeyOf(asking), caller.signal)
     if (!leaveGate) return refuse('busy')
 
     const undo: (() => void)[] = [leaveGate]
@@ -547,9 +566,9 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       // A model reads no more than its window holds; what a router's model does is not known here.
       const inputTokens = live.members ? request.estimatedInputTokens : Math.min(request.estimatedInputTokens, live.facts.contextLength)
       const together = Array.from(held.values()).reduce((sum, one) => (one.share === credential.share ? sum + one.micros : sum), 0)
-      const reserved = reserve(ports.state(), ports.now(), { person: held.get(identity)?.micros ?? 0, share: together }, {
+      const reserved = reserve(ports.state(), ports.now(), { person: heldBy(credential.person), share: together }, {
         share,
-        identity,
+        person: personKeyOf(credential),
         dailyAllowance: allowanceOn(credential, ports.now()),
         price: routedPrices.get(live.model.row) ?? live.price,
         inputTokens,
@@ -559,7 +578,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         release()
         return refuse(reserved.refusal)
       }
-      undo.push(hold(identity, credential.share, reserved.micros))
+      undo.push(hold(credential.id, credential.share, reserved.micros))
       const spot = crypto.randomUUID()
       if (!ports.takeSpot(caller.credentialId, spot, live.facts.displayName)) {
         release()
@@ -577,7 +596,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       const stopper = new AbortController()
       const stopped = new Promise<null>(resolve => stopper.signal.addEventListener('abort', () => resolve(null)))
       const stream: Stream = {
-        key, identity, stopped, stop: stopper, credentialId: caller.credentialId, connectionId: caller.connectionId, row: request.row, origin: originOf(outgoing), via, upstream: streamId,
+        key, person: personKeyOf(credential), stopped, stop: stopper, credentialId: caller.credentialId, connectionId: caller.connectionId, row: request.row, origin: originOf(outgoing), via, upstream: streamId,
         buffer: [], buffered: 0, over: false, ended: false, stopping: false, changed: new Set(),
         replyBytes: 0, words: new Set(), usage: null, told: false, sends, counted: Promise.resolve(),
       }

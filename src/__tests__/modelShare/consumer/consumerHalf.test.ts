@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
+import { __setUiChannelForTest } from '../../../branding/updateChannels'
 import type { BrowserBridgeTransport } from '../../../browser/bridge/browserBridgeProtocol'
 import { startConsumerHalf } from '../../../browser/modelShare/consumer/consumerHalf'
 import type { AddOutcome } from '../../../browser/modelShare/consumer/sharedProvidersState'
@@ -20,10 +21,13 @@ import { normalizeSettings } from '../../../settings/settingsNormalize'
 import { resolveProviderTrust } from '../../../settings/providerTrust'
 import { memoryDeviceKeys, memoryKeySlots, newDeviceKey, type MemoryKeySlots } from '../../deviceKey/memoryKeys'
 import { until } from '../channel/harness'
+import { onStatementRenewal } from '../../../browser/modelShare/statementRenewal'
 import { memoryFiles, setPaused, textDelta, usageDelta, type MemoryFiles } from '../sharer/fixtures'
+import { testIssuer } from '../statements'
 import { MODEL_ROW, RELAY_BASE, sharerRig, type SharerRig } from './rig'
 
 let sharer: SharerRig
+let issuer: Awaited<ReturnType<typeof testIssuer>>
 let half: SharedProvidersHalf
 /** By the key they belong to. */
 let files: Map<string, MemoryFiles>
@@ -31,6 +35,8 @@ const keys = memoryDeviceKeys()
 /** The other keys of this computer. */
 let slots: MemoryKeySlots
 let canRemove = true
+/** What is remembered of the account, by key. */
+let account: { keyId: string; text: string } | null = null
 const publish = vi.fn()
 const onKeyTold = vi.fn()
 
@@ -41,6 +47,8 @@ const start = () =>
     files: keyId => files.get(keyId) ?? files.set(keyId, memoryFiles()).get(keyId)!,
     keys,
     slots,
+    accountFiles: keyId => ({ read: async () => (account?.keyId === keyId ? new TextEncoder().encode(account.text) : null) }),
+    statementWaitMs: 50,
     onKeyTold,
     now: () => sharer.clock.ms,
   })
@@ -52,7 +60,9 @@ const add = async (): Promise<string> => {
 const row = (id: string) => runtimeProviderCatalogRows().find(provider => provider.id === id)
 
 beforeEach(async () => {
-  sharer = await sharerRig()
+  issuer = await testIssuer()
+  account = null
+  sharer = await sharerRig({}, undefined, undefined, {}, { userIssuer: issuer.issuer })
   files = new Map()
   slots = memoryKeySlots()
   onKeyTold.mockClear()
@@ -77,6 +87,64 @@ afterEach(async () => {
   resetRuntimeProviders()
   resetProviderUsage()
   configureRuntimeProviders(undefined)
+  __setUiChannelForTest(null)
+})
+
+describe('the user id', () => {
+  /** Remembers a sign-in with a statement that was made so many seconds ago. */
+  const signedIn = async (ago = 0): Promise<void> => {
+    const key = await keys.obtain()
+    const userStatement = await issuer.sign({ sub: 'mia', key: key.publicText, iat: sharer.clock.ms / 1000 - ago })
+    account = {
+      keyId: key.fingerprint,
+      text: JSON.stringify({ version: 2, saved: {
+        session: 's', deviceId: 'd', fingerprint: key.fingerprint, via: 'github', syncedName: null, userStatement,
+        account: { id: 'mia', name: 'Mia', picture: null, identities: [{ provider: 'github', email: 'mia@example.com', login: 'mia' }] },
+      } }),
+    }
+  }
+  const shown = (): string | null => sharer.hub.state().credentials[0]!.user?.id ?? null
+
+  it('of the account that has this key is shown with the invite', async () => {
+    __setUiChannelForTest('beta')
+    await signedIn()
+    await add()
+    expect(shown()).toBe('mia')
+  })
+
+  it.each([
+    ['comes in time', 'mia', () => signedIn()],
+    ['fails', null, () => Promise.reject(new Error('unreachable'))],
+    ['takes too long', null, () => new Promise<void>(() => {})],
+  ] as const)('that has run out is renewed before the invite is accepted: it %s', async (_what, id, renewal) => {
+    __setUiChannelForTest('beta')
+    await signedIn(25 * 3600)
+    const renew = vi.fn(renewal)
+    onTestFinished(onStatementRenewal(renew))
+    await add()
+    expect(renew).toHaveBeenCalledTimes(1)
+    expect(shown()).toBe(id)
+  })
+
+  it('that still counts is shown without a renewal', async () => {
+    __setUiChannelForTest('beta')
+    await signedIn()
+    const renew = vi.fn(async () => undefined)
+    onTestFinished(onStatementRenewal(renew))
+    await add()
+    expect(renew).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['nobody is signed in', 'beta', async (): Promise<void> => undefined],
+    ['the statement has run out', 'beta', () => signedIn(25 * 3600)],
+    ['the channel has no sign-in', 'stable', () => signedIn()],
+  ] as const)('is not shown when %s, and the invite is accepted all the same', async (_when, channel, prepare) => {
+    __setUiChannelForTest(channel)
+    await prepare()
+    await add()
+    expect(shown()).toBeNull()
+  })
 })
 
 describe('a shared provider in the runtime', () => {

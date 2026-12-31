@@ -10,8 +10,9 @@ import { createBridgeRoute, type BrowserBridgeTransport } from '../../bridge/bro
 import type { SocketSurface } from '../../runtimeTransport'
 import { withModelProviders } from '../../../models/drivers/driverTransport'
 import { attachRequestLogBridge, readRequestLog, recordRequest } from '../../../models/usage/requestLogWriter'
+import { base64UrlDecode } from '../base64url'
 import { openDirect, stunFor } from '../direct/directSocket'
-import { DeviceKeyError, type DeviceKeys, type KeySlots } from '../../deviceKey/deviceKey'
+import { DeviceKeyError, fingerprintOf as hashOfKey, type DeviceKeys, type KeySlots } from '../../deviceKey/deviceKey'
 import { removeSharedProviderEntry, runtimeProviderConfigs } from '../../../models/drivers/runtimeProviders'
 import { sharedWithKnownKeys } from '../consumer/otherKeys'
 import type { ControlPace } from '../dialBudget'
@@ -23,6 +24,7 @@ import { createModelSource } from './modelSource'
 import { modelUsers, type ModelUser } from './modelUsers'
 import { createRelayLink, type RelayLinkState } from './relayLink'
 import type { ModelSource } from './sharedModels'
+import type { UserIssuer } from '../userStatement'
 import { identityOf, type ShareState } from './shareState'
 import { createSharingActions } from './sharingActions'
 import { nextQuiet, sharerView, type ProfileName, type SharerView } from './sharerView'
@@ -154,6 +156,8 @@ export type SharerHalfDeps = {
   /** Absent: nobody can connect. */
   relay?: { base: string; createSocket(url: string): SocketSurface; pace?: ControlPace }
   models?: ModelSource
+  /** Whose statements of user ids count; the account service's unless said otherwise. */
+  userIssuer?: UserIssuer
   /** This computer's key can no longer be used, or is another one: a new start says which. */
   onKeyLost?(): void
   /** What `view` answers is not what it answered before. */
@@ -243,6 +247,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     models,
     send,
     record: (row, via) => recordRequest(row, via),
+    ...(deps.userIssuer ? { userIssuer: deps.userIssuer } : {}),
     ...(deps.relay ? { answerDirect: offer => openDirect(stunFor(deps.relay!.base), offer) } : {}),
     onKnocks: hashes => relay?.setKnocks(hashes),
     onChanged: () => changed(),
@@ -251,6 +256,18 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
   })
   hub = running
 
+  /** By device key; null while it is worked out. */
+  const fingerprints = new Map<string, string | null>()
+  const fingerprintOf = (deviceKey: string): string | null => {
+    const known = fingerprints.get(deviceKey)
+    if (known !== undefined) return known
+    fingerprints.set(deviceKey, null)
+    void hashOfKey(base64UrlDecode(deviceKey)!).then(hash => {
+      fingerprints.set(deviceKey, hash)
+      changed()
+    })
+    return null
+  }
   const view = (): SharerView => sharerView({
     state: running.state(),
     nowMs: Date.now(),
@@ -260,6 +277,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     lastModel: running.lastModel,
     refusing: running.refusing(),
     wayOf: running.wayOf,
+    fingerprintOf,
     offered: share => running.offered(share).length,
   })
   const replyingNow = (): ReadonlySet<string> => new Set(running.running().map(({ credentialId }) => credentialId))

@@ -136,10 +136,17 @@ type ToldInfo = { [Ask in ShareAsk]?: NonNullable<ShareInfo[Ask]> }
 export const toldOf = (info: ShareInfo): ToldInfo =>
   Object.fromEntries(Object.entries(info).filter(([, value]) => value !== null)) as ToldInfo
 
+/** Longest statement of a user id, in characters. */
+const USER_STATEMENT_MAX = 1024
+const readUser = (value: unknown): { user?: string } =>
+  typeof value === 'string' && value.length <= USER_STATEMENT_MAX ? { user: value } : {}
+
 /** Whose place it becomes is not in it: that is the key the connection proved. */
 export type RedeemRequest = {
   /** What the person calls themselves; needed when the invite has several places. */
   name?: string
+  /** The account service's statement of which user id that key has; absent while they are not signed in. */
+  user?: string
 } & ToldInfo
 
 export type RedeemReply =
@@ -173,6 +180,7 @@ export function readRedeemRequest(text: unknown): RedeemRequest | null {
   if (value.name !== undefined && !isDisplayText(value.name, SHARE_NAME_MAX)) return null
   return {
     ...(value.name !== undefined ? { name: value.name } : {}),
+    ...readUser(value.user),
     ...toldOf(readShareInfo(value, SHARE_ASKS)),
   }
 }
@@ -229,6 +237,8 @@ export type ModelShareOffer = {
   paused: boolean
   /** The sharer lets this person's computer connect to theirs directly. */
   direct: boolean
+  /** The sharer knows which user id this computer has. False: a request may bring the statement of it. */
+  userKnown: boolean
   models: readonly ModelShareOfferRow[]
 }
 
@@ -254,19 +264,20 @@ export const MODEL_SHARE_SIGN_ACTION = 'sign'
  * What a `streamStart` carries: a request, a change of one or a piece, under
  * the id the consumer gave the request, by which it is billed. `signed`: the
  * latest bill the consumer signed. It is taken once the request is complete,
- * before anything is served.
+ * before anything is served. `user`: the statement of a redeem, from somebody
+ * who signed in after it; only to a sharer whose offer says it is not known.
  */
-export type ModelShareStreamStartRequest = { id: string; request: unknown; signed?: SignedBill }
+export type ModelShareStreamStartRequest = { id: string; request: unknown; signed?: SignedBill; user?: string }
 
 const hasOnly = (value: object, keys: readonly string[]): boolean => Object.keys(value).every(key => keys.includes(key))
 
 export function readStreamStart(value: unknown): ModelShareStreamStartRequest | null {
-  if (typeof value !== 'object' || value === null || !hasOnly(value, ['id', 'request', 'signed'])) return null
-  const { id, request, signed } = value as Record<string, unknown>
+  if (typeof value !== 'object' || value === null || !hasOnly(value, ['id', 'request', 'signed', 'user'])) return null
+  const { id, request, signed, user } = value as Record<string, unknown>
   if (!isBillId(id) || request === undefined) return null
   // One that cannot be read counts as not signed.
   const bill = readSignedBill(signed)
-  return { id, request, ...(bill ? { signed: bill } : {}) }
+  return { id, request, ...(bill ? { signed: bill } : {}), ...readUser(user) }
 }
 
 /**

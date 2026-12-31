@@ -445,8 +445,8 @@ describe('the offer', () => {
       await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
       await until(() => expect(client.offers()).toHaveLength(1))
     }
-    expect(lastOffer(adaClient)).toMatchObject({ sharerName: 'Sam', dailyAllowance: 30_000, paused: false, models: [{ row: LARGE.row }] })
-    expect(lastOffer(bobClient)).toMatchObject({ dailyAllowance: 10_000, tier: 'light' })
+    expect(lastOffer(adaClient)).toMatchObject({ sharerName: 'Sam', dailyAllowance: 15_000, userKnown: false, paused: false, models: [{ row: LARGE.row }] })
+    expect(lastOffer(bobClient)).toMatchObject({ dailyAllowance: 5_000 })
     await hub.change(state => setPaused(state, ada.id, true))
     await until(() => expect(lastOffer(adaClient)).toMatchObject({ paused: true }))
     expect(lastOffer(bobClient)).toMatchObject({ paused: false })

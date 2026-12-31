@@ -93,6 +93,7 @@ export function readOffer(value: unknown): ModelShareOffer | null {
     sharingEnds,
     paused,
     direct: value.direct === true,
+    userKnown: value.userKnown !== false,
     models: [...models.values()],
   }
 }

@@ -52,6 +52,8 @@ export type SharedSourcePorts = {
   /** The requests the sharers said they kept, by credential. */
   bases: RequestBases
   bills: BillKeeper
+  /** The statement of this computer's user id, when there is one to show. */
+  userStatement?(): Promise<string | null>
   /** A request ended: `null` when the sharer served it. */
   ended(providerId: string, failure: SharedFailure | null): void
   silentMs?: number
@@ -63,6 +65,13 @@ type BilledOutgoing = Outgoing & { providerId: string; billed: BilledRequest }
 export function createSharedSource(ports: SharedSourcePorts): SharedModelSource {
   const inLine = createSendingLine()
   const { bills } = ports
+  /** The statement each connection has brought to its sharer, who does not say what is wrong with one. */
+  const shown = new WeakMap<LiveConnection, string>()
+  const statementFor = async (live: LiveConnection, providerId: string): Promise<string | undefined> => {
+    if (ports.record(providerId)?.offer?.userKnown !== false) return undefined
+    const statement = await ports.userStatement?.().catch(() => null)
+    return statement && shown.get(live) !== statement ? statement : undefined
+  }
 
   /** Takes the bill that came with the end of a reply; the signature goes back at once. */
   const settleBill = async (live: LiveConnection, providerId: string, answer: unknown): Promise<void> => {
@@ -160,11 +169,13 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
     const { providerId } = outgoing
     for (let signings = 0; ; signings += 1) {
       const signed = await bills.toSend(providerId)
+      outgoing.user = await statementFor(live, providerId)
       if (signal.aborted) return null
       if (bills.isDisputed(providerId)) return { ok: false as const, refusal: 'bill_disputed' as const }
       if (signings > SIGNINGS_MAX) return { ok: false as const, refusal: 'busy' as const }
       outgoing.signed = signed
       const answer = await sendRequest(live, outgoing, ports.bases, signal)
+      if (outgoing.user !== undefined && answer && (!('ok' in answer) || answer.ok)) shown.set(live, outgoing.user)
       if (!answer || !('signFirst' in answer)) return answer
       await bills.take(providerId, answer.signFirst)
     }

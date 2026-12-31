@@ -33,6 +33,24 @@ export function RemoveDialog({ person, share, conn, onClose }: DialogProps & { p
   )
 }
 
+/** The same for one of the several computers of a person; `system`: what it is called. */
+export function RemoveComputerDialog({ id, system, name, share, conn, onClose }: DialogProps & { id: string; system: string; name: string; share: ShareView }) {
+  const t = useT()
+  const [relinked] = useState(share.link === 'open' ? share.label : null)
+  return (
+    <ConfirmDialog
+      title={t('modelSharing.remove.computerTitle', { system, name })}
+      body={[t('modelSharing.remove.computerBody', { name }), ...(relinked !== null ? [t('modelSharing.remove.newLink', { link: relinked, name })] : [])]}
+      confirm={t('modelSharing.shares.deleteConfirm')}
+      action="removeComputer"
+      id={id}
+      conn={conn}
+      onClose={onClose}
+      testId="model-sharing-remove-computer-dialog"
+    />
+  )
+}
+
 export function DeleteShareDialog({ share, conn, onClose }: DialogProps & { share: ShareView }) {
   const t = useT()
   return (
@@ -101,7 +119,7 @@ function ConfirmDialog({
   title: string
   body: readonly string[]
   confirm: string
-  action: 'removePerson' | 'deleteShare' | 'startOver'
+  action: 'removePerson' | 'removeComputer' | 'deleteShare' | 'startOver'
   id?: string
   capability?: string
   onDone?: () => void

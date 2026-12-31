@@ -98,7 +98,7 @@ export type SharerRig = {
 }
 
 /** A person who shares one model, behind a relay. */
-export async function sharerRig(limits: Partial<ShareRequestLimits> = {}, answerDirect?: SharingHubDeps['answerDirect'], enforceBills?: boolean, model: Parameters<typeof facts>[0] = {}): Promise<SharerRig> {
+export async function sharerRig(limits: Partial<ShareRequestLimits> = {}, answerDirect?: SharingHubDeps['answerDirect'], enforceBills?: boolean, model: Parameters<typeof facts>[0] = {}, more: Pick<SharingHubDeps, 'userIssuer' | 'log'> = {}): Promise<SharerRig> {
   const clock = { ms: NOW * 1000 }
   const provider = fakeProvider()
   const files = memoryFiles()
@@ -114,6 +114,7 @@ export async function sharerRig(limits: Partial<ShareRequestLimits> = {}, answer
     record: () => undefined,
     ...(answerDirect ? { answerDirect } : {}),
     ...(enforceBills !== undefined ? { enforceBills } : {}),
+    ...more,
     requestLimits: { ...SHARE_REQUEST_LIMITS, waitMs: 50, gatherMs: 1, relayedPartMs: 1, ...limits },
   })
   const { fingerprint } = store.key

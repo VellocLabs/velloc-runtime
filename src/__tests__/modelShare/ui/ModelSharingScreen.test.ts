@@ -483,7 +483,7 @@ describe('the people on the list', () => {
       expect(revealed).not.toHaveBeenCalled()
       await showAbout()
       expect(fold.getAttribute('aria-expanded')).toBe('true')
-      expect(about()).toMatch(/^Device.*Connection.*Time.*Usage/)
+      expect(about()).toMatch(/^Person.*Device.*Connection.*Time.*Usage/)
       expect(screen.getByRole('region', { name: 'More information' })).toBe(screen.getByTestId('model-sharing-person-about'))
       expect((revealed.mock.contexts[0] as Element).contains(screen.getByTestId('model-sharing-person-about'))).toBe(true)
       await showAbout()

@@ -1,7 +1,7 @@
 /**
  * Contract: the sharer's connection hub (F-47). `acceptLeg` takes one paired
  * relay connection, runs the encrypted channel over it, and then either
- * redeems an invite on it or serves it as a credential's connection. A person
+ * redeems an invite on it or serves it as a credential's connection. A computer
  * has one through the relay and, once their app asked for it over that one,
  * one that is direct; a second one of a kind replaces the first. `change` applies one change from
  * `people.ts` and makes it hold at once for everyone connected. Model requests
@@ -42,11 +42,13 @@ import {
   type RedeemReply,
   type ShareRefusal,
 } from '../wire'
+import { REAL_USER_ISSUER, readUserStatement, type UserIssuer } from '../userStatement'
 import {
   isAnswered,
   isOpen,
   knocksOf,
   forgetInfo,
+  identify,
   leave,
   nextDeadline,
   redeemPlace,
@@ -56,13 +58,13 @@ import {
   type ShareContext,
 } from './people'
 import type { KnockHashes } from './relayLink'
-import { identityOf, type ShareCredential, type ShareState } from './shareState'
+import { identityOf, personKeyOf, type ShareCredential, type ShareState } from './shareState'
 import { createSharedModelView, withoutRemovedProviders, type ModelSource } from './sharedModels'
 import { createShareRequests, type ShareRequestLimits, type ShareRequestPorts, type ShareRequests } from './shareRequests'
 import { randomBase64Url, type ShareStore } from './shareStore'
 import { mayBeUsed } from '../sharingUse'
 import { SPOT_HOLD_MS } from './limits'
-import { endReply, fitSpots, releaseSpots, takeSpot, type SpotRules, type SpotTable } from './spots'
+import { endReply, fitSpots, mergeSpots, releaseSpots, takeSpot, type SpotRules, type SpotTable } from './spots'
 import { allowanceOn, countedDayEnd, limitReached, usedPercentOf } from './spending'
 
 /**
@@ -108,6 +110,8 @@ export type SharingHubDeps = {
   requestLimits?: ShareRequestLimits
   /** Answers a direct connection somebody asks for; null when this runtime cannot hold one. */
   answerDirect?(offer: string): Pick<DirectConnection, 'socket' | 'description'> | null
+  /** Whose statements of user ids count; the account service's unless said otherwise. */
+  userIssuer?: UserIssuer
   redeemTimeoutMs?: number
   accountWaitMs?: number
   /** This computer's key did not sign, so somebody could not connect. */
@@ -234,12 +238,13 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       tier: allowance === credential.dailyAllowance ? credential.tier : 'custom',
       // Today's with what was added: the consumer checks its bill against it.
       dailyAllowance: allowance,
-      usedPercent: usedPercentOf(store.state, nowMs(), identityOf(credential), allowance),
+      usedPercent: usedPercentOf(store.state, nowMs(), personKeyOf(credential), allowance),
       resetsAt: Math.floor(countedDayEnd(store.state, nowMs()) / 1000),
       sharingEnds: credential.sharingEnds,
-      // The person, their share, or its total limit reached: which of them it is stays here.
-      paused: credential.paused || credential.billLost || !share || share.paused || limitReached(share),
+      // The computer, the person, their share, or its total limit reached: which of them it is stays here.
+      paused: credential.paused || credential.computerPaused || credential.billLost || !share || share.paused || limitReached(share),
       direct: store.state.direct && standing === 'usable',
+      userKnown: credential.user !== null,
       models: share ? view.offer(share) : [],
     }
   }
@@ -353,7 +358,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     const credential = credentialOf(credentialId)
     if (!credential || standingOf(store.state, credential, nowSeconds()) !== 'usable') return false
     const { share } = credential
-    const taken = takeSpot(spots.get(share) ?? [], spotRules(share), identityOf(credential), reply)
+    const taken = takeSpot(spots.get(share) ?? [], spotRules(share), personKeyOf(credential), reply)
     if (!taken) return false
     spots.set(share, taken)
     replies.set(reply, { credentialId, modelName })
@@ -362,10 +367,10 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     return true
   }
   const endReplyOf = (credentialId: string, reply: string): void => {
-    const share = credentialOf(credentialId)?.share
-    const table = share === undefined ? undefined : spots.get(share)
-    if (share !== undefined && table) {
-      spots.set(share, fitSpots(endReply(table, nowMs(), identityOf({ id: credentialId, kind: 'invite' }), reply), spotRules(share)))
+    const credential = credentialOf(credentialId)
+    const table = credential && spots.get(credential.share)
+    if (credential && table) {
+      spots.set(credential.share, fitSpots(endReply(table, nowMs(), personKeyOf(credential), reply), spotRules(credential.share)))
     }
     replies.delete(reply)
     changed()
@@ -378,11 +383,27 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     changed()
   }
 
+  /** The user id that `statement` proves for this key, or null; whatever is wrong with it is only logged. */
+  const userIdOf = async (statement: string, deviceKey: string): Promise<string | null> => {
+    const userId = await readUserStatement(statement, deps.userIssuer ?? REAL_USER_ISSUER, deviceKey, nowSeconds()).catch(() => null)
+    if (userId === null) log('[modelShare] a statement of a user id did not check out')
+    return userId
+  }
+  const identifyCaller = async (credentialId: string, statement: string): Promise<void> => {
+    const deviceKey = credentialOf(credentialId)?.deviceKey
+    const userId = deviceKey ? await userIdOf(statement, deviceKey) : null
+    // Another computer may have taken the place while that was checked.
+    if (userId === null || disposed || credentialOf(credentialId)?.deviceKey !== deviceKey) return
+    await store.change(state => ({ state: identify(state, context(), credentialId, userId), value: null }))
+      .catch(error => log(`[modelShare] saving a user id failed: ${String(error)}`))
+  }
+
   const requests: ShareRequests = createShareRequests({
     state: () => store.state,
     credential: credentialOf,
     apply: step => store.change(state => ({ state: step(state), value: undefined })),
     keep: step => store.keep(step),
+    identify: identifyCaller,
     fingerprint: store.key.fingerprint,
     models: deps.models,
     send: deps.send,
@@ -427,10 +448,11 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   const settleSpots = (): void => {
     const now = nowSeconds()
     const usable = new Set(
-      store.state.credentials.filter(credential => standingOf(store.state, credential, now) === 'usable').map(identityOf),
+      store.state.credentials.filter(credential => standingOf(store.state, credential, now) === 'usable').map(personKeyOf),
     )
+    const people = new Map(store.state.credentials.map(credential => [identityOf(credential), personKeyOf(credential)]))
     for (const [share, table] of spots) {
-      const left = fitSpots(releaseSpots(table, identity => usable.has(identity)), spotRules(share))
+      const left = fitSpots(releaseSpots(mergeSpots(table, person => people.get(person) ?? person), identity => usable.has(identity)), spotRules(share))
       if (left.length > 0) spots.set(share, left)
       else spots.delete(share)
     }
@@ -488,12 +510,14 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       const isStanding = await Promise.race([mayBeUsed(), isWaitOver]).finally(() => clearTimeout(late))
       // Its shares pause: the guest may ask again later.
       if (!isStanding || disposed) return { ok: false, refusal: 'busy' }
+      const userId = request.user === undefined ? null : await userIdOf(request.user, deviceKey)
+      if (disposed) return { ok: false, refusal: 'invite_invalid' }
       const over: Leg[] = []
       const saved = store.change(state => {
         // The link may have been replaced since.
         const isCurrent = state.invites.some(invite => invite.id === inviteId && invite.redeemCode === code)
         if (!isCurrent) return { state, value: { ok: false as const, refusal: 'invite_invalid' as const } }
-        const outcome = redeemPlace(state, context(), inviteId, deviceKey, request)
+        const outcome = redeemPlace(state, context(), inviteId, deviceKey, request, userId)
         // Who redeems again holds no place on their side: a "leave" still under way on an old connection must not end this one.
         // Taken out here, before the change reaches those connected, and closed below, outside of it.
         const before = new Set(state.credentials.filter(one => one.inviteId === inviteId).map(({ id }) => id))

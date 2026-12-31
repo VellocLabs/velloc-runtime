@@ -90,7 +90,11 @@ export function readWho(raw: unknown): { account: string; isNew: boolean } | nul
   return isFields(raw) && isAccountId(raw.account) && typeof raw.isNew === 'boolean' ? { account: raw.account, isNew: raw.isNew } : null
 }
 
-export type SessionAnswer = { tokens: Tokens; account: Account; deviceId: string; outcome: 'signed_in' | 'created' | 'joined' }
+const STATEMENT = /^[\w.-]{1,1024}$/
+/** What the service signed about this computer's key and the user id, for others to check; null when it gave none. */
+export const readStatement = (value: unknown): string | null => (typeof value === 'string' && STATEMENT.test(value) ? value : null)
+
+export type SessionAnswer = { tokens: Tokens; account: Account; userStatement: string | null; deviceId: string; outcome: 'signed_in' | 'created' | 'joined' }
 
 export function readSession(raw: unknown): SessionAnswer | null {
   if (!isFields(raw) || !isId(raw.deviceId)) return null
@@ -98,14 +102,14 @@ export function readSession(raw: unknown): SessionAnswer | null {
   const account = readAccount(raw.account)
   const { outcome } = raw
   if (!tokens || !account || (outcome !== 'signed_in' && outcome !== 'created' && outcome !== 'joined')) return null
-  return { tokens, account, deviceId: raw.deviceId, outcome }
+  return { tokens, account, userStatement: readStatement(raw.userStatement), deviceId: raw.deviceId, outcome }
 }
 
-export function readRenewal(raw: unknown): { tokens: Tokens; account: Account } | null {
+export function readRenewal(raw: unknown): { tokens: Tokens; account: Account; userStatement: string | null } | null {
   if (!isFields(raw)) return null
   const tokens = readTokens(raw)
   const account = readAccount(raw.account)
-  return tokens && account ? { tokens, account } : null
+  return tokens && account ? { tokens, account, userStatement: readStatement(raw.userStatement) } : null
 }
 
 export function readDevices(raw: unknown): AccountDevice[] | null {

@@ -7,6 +7,7 @@
  * Security: nothing on disk is trusted. A row that breaks any rule is dropped,
  * which takes access away and never gives it.
  */
+import { isAccountId } from '../../account/accountProtocol'
 import { isDisplayText, readAsks, SHARE_ASKS, type ShareAsk } from '../invite/inviteBody'
 import { DAILY_ALLOWANCE_MAX, PEOPLE_LIMIT_MAX, WINDOW_LIMITS } from './limits'
 import { NO_SHARE_INFO, SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, readShareInfo, type ShareInfo, type ShareTier } from '../wire'
@@ -27,8 +28,13 @@ const COST_MAX = Number.MAX_SAFE_INTEGER / 1024
 /** The last two have ended and never come back by themselves. */
 export type CredentialStatus = 'active' | 'revoked' | 'left'
 
+/** One computer of a person. What a person has of their own is the same in all of theirs. */
 export type ShareCredential = {
   id: string
+  /** The id of the first computer of the person this one belongs to, which can be this one. */
+  person: string
+  /** Which account the person's computer is signed in to, as the account service signed it; null: they have not shown it. */
+  user: { id: string; checkedAt: number } | null
   /** How this person came; the only kind today. */
   kind: 'invite'
   /** The invite it was last redeemed from. */
@@ -37,6 +43,8 @@ export type ShareCredential = {
   joinedBy: string
   /** The knock value of the share's link when they were stopped and it stayed as it was, else null. */
   knownLink: string | null
+  /** The knock value of the share's link when the computer before this one was replaced, else null. */
+  replacedLink: string | null
   name: string
   /** The person typed the name themselves and the sharer has not changed it. */
   nameTyped: boolean
@@ -60,7 +68,10 @@ export type ShareCredential = {
   /** Millionths of a US dollar since they joined; null: not known, until it is read from the usage log. */
   total: number | null
   status: CredentialStatus
+  /** The person is stopped. */
   paused: boolean
+  /** Only this computer is, of a person with several. */
+  computerPaused: boolean
   /** 0 means no end date. */
   sharingEnds: number
   joinedAt: number
@@ -165,9 +176,13 @@ export function emptyShareState(identity: ShareIdentity): ShareState {
   }
 }
 
-/** The key limits, counters and usage rows are recorded under: a source and a number within it. */
+/** The key a computer's usage rows are recorded under: a source and a number within it. */
 export function identityOf(credential: Pick<ShareCredential, 'id' | 'kind'>): string {
   return `${credential.kind}:${credential.id}`
+}
+/** The key a person's limits and counters are recorded under, whichever of their computers asks. */
+export function personKeyOf(credential: Pick<ShareCredential, 'person' | 'kind'>): string {
+  return `${credential.kind}:${credential.person}`
 }
 
 // ---- reading back ------------------------------------------------------------
@@ -198,12 +213,18 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
   if ((deviceKey === null) !== (knock === null)) return null
   if (deviceKey !== null && !isDeviceKeyText(deviceKey)) return null
   if (knock !== null && !isId(knock)) return null
+  // One of an earlier version is a person's only computer.
+  const person = raw.person ?? id
+  const user = readUser(raw.user)
+  if (!isId(person) || (person !== id && !user)) return null
   const known = status as CredentialStatus
   const ended = known !== 'active'
   if (ended !== endedAt > 0) return null
   return {
-    id, kind: 'invite', inviteId, joinedBy, share, name, tier, dailyAllowance, ownAllowance, status: known, paused, sharingEnds, joinedAt, endedAt,
+    id, person, user, computerPaused: raw.computerPaused === true,
+    kind: 'invite', inviteId, joinedBy, share, name, tier, dailyAllowance, ownAllowance, status: known, paused, sharingEnds, joinedAt, endedAt,
     knownLink: isId(raw.knownLink) ? raw.knownLink : null,
+    replacedLink: isId(raw.replacedLink) ? raw.replacedLink : null,
     // What the list shows and no access depends on; absent in a file written before there was a list.
     nameTyped: raw.nameTyped === true,
     ownName: isDisplayText(raw.ownName, SHARE_NAME_MAX) ? raw.ownName : null,
@@ -239,6 +260,21 @@ export function readInviteRow(raw: unknown): ShareInvite | null {
     id, knock, redeemCode, label, places, used, tier, dailyAllowance, createdAt, useBy, sharingEnds, cancelled,
     forCredential, rules,
   }
+}
+
+/** One that cannot be read is none, which gives nobody more. */
+function readUser(raw: unknown): ShareCredential['user'] {
+  return isDict(raw) && isAccountId(raw.id) && isTime(raw.checkedAt) ? { id: raw.id, checkedAt: raw.checkedAt } : null
+}
+
+/** Without the computers that say they are a person's and have another share or account than that person's first here. */
+function readPeople(credentials: readonly ShareCredential[]): ShareCredential[] {
+  const firsts = new Map<string, ShareCredential>()
+  for (const credential of credentials) if (!firsts.has(credential.person)) firsts.set(credential.person, credential)
+  return credentials.filter(({ person, share, user }) => {
+    const first = firsts.get(person)!
+    return first.share === share && first.user?.id === user?.id
+  })
 }
 
 /** One that cannot be read is none, which gives nobody more. */
@@ -312,6 +348,8 @@ export function readShareState(raw: unknown): ShareState | null {
     spending: readSpending(raw.spending),
     inUse: Array.isArray(raw.inUse) ? raw.inUse.filter(isId) : [],
     invites,
-    credentials: readRows<ShareCredential>(raw.credentials, ({ id }) => id, row => readCredential(row, isBillKept)).filter(({ share }) => shares.has(share)),
+    credentials: readPeople(
+      readRows<ShareCredential>(raw.credentials, ({ id }) => id, row => readCredential(row, isBillKept)).filter(({ share }) => shares.has(share)),
+    ),
   }
 }

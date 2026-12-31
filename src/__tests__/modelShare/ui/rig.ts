@@ -3,7 +3,7 @@ import { act, render, type RenderResult } from '@testing-library/react'
 
 import type { ModelSharingState } from '../../../browser/modelShare/modelSharingState'
 import { SHARED_PROVIDERS_INVITE_TOPIC, SHARED_PROVIDERS_TOPIC, type SharedProvidersState, type SharedProviderView } from '../../../browser/modelShare/consumer/sharedProvidersState'
-import type { PersonView, SharerView, ShareView } from '../../../browser/modelShare/sharer/sharerView'
+import type { ComputerView, PersonView, SharerView, ShareView } from '../../../browser/modelShare/sharer/sharerView'
 import { I18nProvider } from '../../../browser/webview/i18n'
 import type { ModelSharingConnection } from '../../../browser/webview/modelSharing/useModelSharing'
 
@@ -13,9 +13,20 @@ export const DAY = 86_400
 /** One dollar in the unit limits are kept in. */
 export const DOLLAR = 10_000
 
-export const person = (patch: Partial<PersonView> = {}): PersonView => ({
-  id: 'p1', name: 'Dana', nameTyped: false, ownName: null, info: { system: null, country: null, ip: null }, infoTakenBack: false, billLost: false, sameComputer: [], isNew: false, share: 's1', standing: 'active', paused: false, using: false, way: null,
-  dailyAllowance: 3 * DOLLAR, ownAllowance: null, extraToday: 0, total: 0, usedToday: 0, lastUsedAt: 0, joinedAt: NOW - 2 * DAY, redeemedAt: NOW - 2 * DAY,
+export const computer = (patch: Partial<ComputerView> = {}): ComputerView => ({
+  id: 'p1', info: { system: null, country: null, ip: null }, infoTakenBack: false, standing: 'active', paused: false, using: false, way: null,
+  lastUsedAt: 0, redeemedAt: NOW - 2 * DAY, endedAt: 0, invite: null, fingerprint: null, ...patch,
+})
+
+/** Somebody signed in with one computer, which is as the person is. */
+export const person = (patch: Partial<PersonView> = {}): PersonView => {
+  const one = personAlone(patch)
+  const { id, info, infoTakenBack, standing, using, way, lastUsedAt, endedAt, invite } = one
+  return { ...one, computers: patch.computers ?? [computer({ id, info, infoTakenBack, standing, using, way, lastUsedAt, endedAt, invite })] }
+}
+const personAlone = (patch: Partial<PersonView>): PersonView => ({
+  id: 'p1', user: 'u1', computers: [], name: 'Dana', nameTyped: false, ownName: null, info: { system: null, country: null, ip: null }, infoTakenBack: false, billLost: false, sameComputer: [], isNew: false, share: 's1', standing: 'active', paused: false, using: false, way: null,
+  dailyAllowance: 3 * DOLLAR, ownAllowance: null, extraToday: 0, total: 0, usedToday: 0, lastUsedAt: 0, joinedAt: NOW - 2 * DAY,
   endedAt: 0, invite: null, ...patch,
 })
 

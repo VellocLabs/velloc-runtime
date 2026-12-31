@@ -20,6 +20,10 @@ import { needsAgreement, type AddOutcome, type InvitePreview } from '../../model
 import { isDisplayText } from '../../modelShare/invite/inviteBody'
 import { shortSystemText, systemText, thisComputer } from '../../modelShare/thisComputer'
 import { SHARE_NAME_MAX } from '../../modelShare/wire'
+import { halfOf } from '../../modelShare/sharer/limits'
+import { waitingText } from '../account/accountTexts'
+import { SignInButtons, WaitingHelp } from '../account/SignInParts'
+import { askAccount, useAccount } from '../account/useAccount'
 import { shownComposer } from '../connectModel'
 import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
@@ -38,8 +42,11 @@ import { askSharedProviders } from './useSharedProviders'
 
 export type Added = Extract<AddOutcome, { ok: true }> & { sharerName: string }
 type Readable = Extract<InvitePreview, { ok: true }>
-/** What came of a press; it is about that text only. `isFinal`: this invite will not work here. */
-type Refused = { text: string; said: string; isFinal: boolean; isKeyLost: boolean }
+/**
+ * What came of a press; it is about that text and that account only. `isFinal`: this invite will not work here.
+ * `isFull`: it has no place, but would let in one more computer of somebody who has one.
+ */
+type Refused = { text: string; userId: string | null; said: string; isFinal: boolean; isFull: boolean; isKeyLost: boolean }
 
 /** Longest name a provider can be given here. */
 const PROVIDER_NAME_MAX = 100
@@ -66,7 +73,15 @@ export function AddSharedProvider({
   const locale = useLocale()
   const now = useNow()
   const reading = useInviteReading(conn, arrived?.text)
-  const { text, setText, preview } = reading
+  const { text, setText, preview, again } = reading
+  const userId = useAccount()?.state.account?.id ?? null
+  // Another account is another key here, which can have a place at this sharer already.
+  const readAs = useRef(userId)
+  useEffect(() => {
+    if (readAs.current === userId) return
+    readAs.current = userId
+    again()
+  }, [userId, again])
   const typed = useRef(text)
   typed.current = text
   useEffect(() => {
@@ -75,10 +90,10 @@ export function AddSharedProvider({
   const [contacting, setContacting] = useState(false)
   const [direct, setDirect] = useState(true)
   const [lastRefused, setRefused] = useState<Refused | null>(null)
-  const refused = lastRefused?.text === text ? lastRefused : null
-  /** The invite the privacy text was ticked for. */
+  const refused = lastRefused?.text === text && lastRefused.userId === userId ? lastRefused : null
+  /** The invite the privacy text was ticked for, and the user id it named. */
   const [riskTaken, setRiskTaken] = useState('')
-  const accepted = riskTaken !== '' && riskTaken === text
+  const accepted = riskTaken !== '' && riskTaken === `${userId ?? ''} ${text}`
   /** The invite whose sharer may have what it asks for. */
   const [infoFor, setInfoFor] = useState('')
   const infoAgreed = infoFor !== '' && infoFor === text
@@ -129,8 +144,10 @@ export function AddSharedProvider({
     if (outcome?.ok) return onAdded({ ...outcome, sharerName })
     setRefused({
       text,
+      userId,
       said: outcome ? refusalText(outcome, { name: sharerName, severalPlaces: nameNeeded }, words) : t('modelSharing.actionFailed'),
       isFinal: outcome !== null && !mayWorkLater(outcome.refusal),
+      isFull: outcome?.refusal === 'no_places_left',
       isKeyLost: outcome?.refusal === 'key_unreadable',
     })
   }
@@ -206,7 +223,7 @@ export function AddSharedProvider({
           {fromLink ? null : <InviteField reading={reading} hint="" problem={unreadable} disabled={contacting} autoFocus />}
           {linkProblem ? null : startOver}
           {arrived ? <Announced key={arrived.seq} text={origin} /> : null}
-          {readable ? <Facts preview={readable} now={now} /> : null}
+          {readable ? <Facts preview={readable} now={now} isSignedIn={userId !== null} canSignIn={!isOver && !contacting} /> : null}
           {linkProblem ? (
             <div role="alert" className="flex items-start gap-2 rounded-[10px] bg-destructive/10 px-3 py-2 text-destructive" data-testid="shared-invite-problem">
               <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -214,12 +231,13 @@ export function AddSharedProvider({
             </div>
           ) : null}
           {linkProblem ? startOver : null}
+          {readable && !readable.isFixed && userId === null && refused?.isFull ? <SignInHere offer={t('sharedInvite.signInToJoin')} /> : null}
           {readable && !isOver ? (
             <>
               <OwnName
                 inputRef={ownBox}
                 value={names.own}
-                hint={<SeenHint name={readable.sharerName} system={system && shortSystemText(system)} />}
+                hint={<SeenHint name={readable.sharerName} userId={userId} system={system && shortSystemText(system)} />}
                 problem={ownProblem}
                 disabled={contacting}
                 onChange={names.setOwn}
@@ -234,10 +252,11 @@ export function AddSharedProvider({
               />
               <PrivacyCard
                 name={readable.sharerName}
+                userId={userId}
                 system={system && systemText(system)}
                 accepted={accepted}
                 disabled={contacting}
-                onAccept={yes => setRiskTaken(yes ? text : '')}
+                onAccept={yes => setRiskTaken(yes ? `${userId ?? ''} ${text}` : '')}
               />
               <Fold title={t('sharedInvite.moreOptions')} testId="shared-more-open" className={PANEL_FOLD}>
                 <div className="flex flex-col gap-3 pb-1">
@@ -374,10 +393,13 @@ function LabelledBox({ label, hint, problem, testId, inputRef, isStrong = false,
 }
 
 /** What the sharer sees, on one line: a long name is cut, and what stands beside it stays readable. */
-function SeenHint({ name, system }: { name: string; system: string | null }) {
+function SeenHint({ name, userId, system }: { name: string; userId: string | null; system: string | null }) {
   const t = useT()
   const mark = '\u0000'
-  const text = system ? t('sharedInvite.nameAndSystemHint', { name: mark, system }) : t('sharedInvite.nameHint', { name: mark })
+  const isKnown = userId !== null
+  const text = system
+    ? t('sharedInvite.nameAndSystemHint', { name: mark, system: isKnown ? `${t('sharedInvite.userId')} · ${system}` : system })
+    : t(isKnown ? 'sharedInvite.nameAndIdHint' : 'sharedInvite.nameHint', { name: mark })
   const [before = '', after = ''] = text.split(mark)
   return (
     <span className="flex whitespace-pre" title={text.replace(mark, () => name)} data-testid="shared-seen-hint">
@@ -393,7 +415,35 @@ function OwnName(props: { inputRef: Ref<HTMLInputElement>; value: string; hint: 
   return <LabelledBox label={t('settings.models.shared.yourNameLabel')} isStrong testId="shared-your-name" {...props} />
 }
 
-function Facts({ preview, now }: { preview: Readable; now: number }) {
+/** Signs in from here, with the invite left as it is. Nothing where nobody can sign in. */
+function SignInHere({ offer }: { offer: string }) {
+  const t = useT()
+  const account = useAccount()
+  const [open, setOpen] = useState(false)
+  if (!account) return null
+  const { source, state: { attempt } } = account
+  return (
+    <div className="flex flex-col gap-2.5 rounded-[10px] bg-muted/60 px-3 py-2" data-testid="shared-sign-in">
+      <div className="flex min-h-7 items-center justify-between gap-3">
+        <span className={attempt ? 'font-semibold' : undefined}>
+          {attempt ? waitingText(attempt, t) : offer}
+        </span>
+        {attempt ? (
+          <Button type="button" variant="outline" size="xs" onClick={() => void askAccount(source.conn, 'cancel')} data-testid="shared-sign-in-cancel">
+            {t('account.cancel')}
+          </Button>
+        ) : open ? null : (
+          <Button type="button" variant="outline" size="xs" onClick={() => setOpen(true)} data-testid="shared-sign-in-open">
+            {t('account.signIn')}
+          </Button>
+        )}
+      </div>
+      {attempt ? <WaitingHelp key={attempt.id} source={source} attempt={attempt} /> : open ? <div className="pb-1"><SignInButtons source={source} /></div> : null}
+    </div>
+  )
+}
+
+function Facts({ preview, now, isSignedIn, canSignIn }: { preview: Readable; now: number; isSignedIn: boolean; canSignIn: boolean }) {
   const t = useT()
   const locale = useLocale()
   const names = listed(preview.modelNames, t)
@@ -405,7 +455,9 @@ function Facts({ preview, now }: { preview: Readable; now: number }) {
           {more > 0 ? t('settings.models.shared.previewMoreModels', { names, count: more }) : names}
         </Fact>
         <Fact label={t('sharedInvite.allowance')}>
-          {t('settings.models.shared.allowanceAmount', { amount: money(preview.perDay, locale) })}
+          {isSignedIn || preview.isFixed
+            ? t('settings.models.shared.allowanceAmount', { amount: money(preview.perDay, locale) })
+            : t('sharedInvite.allowanceHalf', { amount: money(halfOf(preview.perDay), locale) })}
         </Fact>
         {preview.sharingEnds > 0 ? (
           <Fact label={t('settings.models.shared.previewEnds')}>{day(preview.sharingEnds, now, locale)}</Fact>
@@ -415,6 +467,7 @@ function Facts({ preview, now }: { preview: Readable; now: number }) {
         </Fact>
       </dl>
       <p className="-mt-2 text-muted-foreground text-xs leading-[17px]">{t('sharedInvite.factsNote')}</p>
+      {!isSignedIn && !preview.isFixed && canSignIn ? <SignInHere offer={t('sharedInvite.signInForAll', { amount: money(preview.perDay, locale) })} /> : null}
     </>
   )
 }

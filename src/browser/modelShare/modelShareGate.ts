@@ -63,7 +63,7 @@ export type ModelShareHalf = {
 /** The `modelSharing.*` actions only a running half can answer. */
 export const HALF_ACTIONS = [
   'listModels', 'createShare', 'changeShare', 'pauseShare', 'restartShare', 'deleteShare', 'inviteLink',
-  'changePerson', 'removePerson', 'inviteAgain', 'markSeen',
+  'changePerson', 'removePerson', 'pauseComputer', 'removeComputer', 'inviteAgain', 'markSeen',
   'usage', 'setDirect', 'retryRelay', 'copyText',
 ] as const
 
@@ -349,6 +349,8 @@ export function registerModelShareGate(
     runtimeVersion: string
     /** The saved development relay address, if any. */
     relayOverride?(): Promise<unknown>
+    /** The saved development address of the account service, if any. */
+    accountOverride?(): Promise<unknown>
     /** Absent: nothing is dialled. */
     createSocket?(url: string): SocketSurface
     profileName?: ProfileName
@@ -363,10 +365,13 @@ export function registerModelShareGate(
       sayModelUsers(gate.users)
     },
     start: async (changed, lost) => {
-      const [{ startSharerHalf }, { createDialBudget }] = await Promise.all([import('./sharer/sharerHalf'), import('./dialBudget')])
+      const [{ startSharerHalf }, { createDialBudget }, { userIssuerFor }] = await Promise.all([
+        import('./sharer/sharerHalf'), import('./dialBudget'), import('./userStatement'),
+      ])
       budget ??= createDialBudget()
       return startSharerHalf(() => deps.context(), {
         runtimeVersion: deps.runtimeVersion,
+        userIssuer: userIssuerFor(await deps.accountOverride?.()),
         onView: changed,
         onKeyLost: lost,
         ...(deps.profileName ? { profileName: deps.profileName } : {}),

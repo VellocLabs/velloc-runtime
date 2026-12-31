@@ -20,7 +20,7 @@ const share = (patch = {}): string => {
 let seeds = 0
 /** Someone joins the share; answers their id. */
 const joinTo = (id: string, name = 'Mia'): string => {
-  const joined = redeemPlace(state, at(NOW), id, deviceKeyText((seeds += 1)), { name })
+  const joined = redeemPlace(state, at(NOW), id, deviceKeyText((seeds += 1)), { name }, `user-${seeds}`)
   if (!joined.value.ok) throw new Error(joined.value.refusal)
   state = joined.state
   return joined.value.credential.id

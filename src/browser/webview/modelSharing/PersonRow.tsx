@@ -26,7 +26,12 @@ const OVER: Record<Over, MessageKey> = {
   revoked: 'modelSharing.people.statusStopped',
   left: 'modelSharing.people.statusLeft',
 }
-export const isOver = (person: PersonView): person is PersonView & { standing: Over } => person.standing in OVER
+/** Not signed in, and with the link's allowance, of which they get half. */
+export const isHalved = (person: PersonView): boolean => person.user === null && person.ownAllowance === null && !isOver(person)
+export const isOver = <T extends Pick<PersonView, 'standing'>>(one: T): one is T & { standing: Over } => one.standing in OVER
+/** Why and since when a person or a computer is over. */
+export const overText = ({ standing, endedAt }: Pick<PersonView, 'endedAt'> & { standing: Over }, share: ShareView, now: number, locale: string, t: TranslateFn): string =>
+  t(OVER[standing], { date: day(standing === 'expired' ? share.sharingEnds : endedAt, now, locale) })
 
 const TAGS = {
   good: 'bg-[color-mix(in_oklab,var(--success)_20%,var(--background))] text-success',
@@ -37,10 +42,7 @@ const TAGS = {
 
 function tagOf(person: PersonView, share: ShareView, now: number, locale: string, t: TranslateFn): { text: string; tone: keyof typeof TAGS } {
   const { standing } = person
-  if (isOver(person)) {
-    const at = person.standing === 'expired' ? share.sharingEnds : person.endedAt
-    return { text: t(OVER[person.standing], { date: day(at, now, locale) }), tone: 'quiet' }
-  }
+  if (isOver(person)) return { text: overText(person, share, now, locale, t), tone: 'quiet' }
   if (person.paused) return { text: t('modelSharing.people.statusPaused'), tone: 'stopped' }
   if (standing === 'invited') return { text: t('modelSharing.people.statusNotUsed'), tone: 'quiet' }
   if (standing === 'lapsed') return { text: t('modelSharing.people.statusNotUsedInTime'), tone: 'quiet' }
@@ -49,7 +51,7 @@ function tagOf(person: PersonView, share: ShareView, now: number, locale: string
   return { text: t(person.isNew ? 'modelSharing.people.statusNew' : 'modelSharing.people.statusJoined'), tone: 'quiet' }
 }
 
-export const lastUsedText = (person: PersonView, now: number, locale: string, t: TranslateFn): string =>
+export const lastUsedText = (person: Pick<PersonView, 'using' | 'lastUsedAt'>, now: number, locale: string, t: TranslateFn): string =>
   person.using || now - person.lastUsedAt < 60 ? t('modelSharing.people.usedJustNow') : ago(person.lastUsedAt, now, locale)
 
 /** The header and every row share these columns, so that they line up. */
@@ -84,10 +86,15 @@ export function PersonRow({ person, share, now, conn, note, menu, onEdit }: {
   const t = useT()
   const locale = useLocale()
   const [open, setOpen] = useState(false)
-  const { id, name, info, total, usedToday, dailyAllowance } = person
+  const { id, name, info, computers, total, usedToday, dailyAllowance } = person
   const testId = `model-sharing-person-${id}`
   const tag = tagOf(person, share, now, locale, t)
-  const about = [
+  const systems = computers.flatMap(one => (one.info.system ? [shortOsText(one.info.system).split(' · ')[0]!] : []))
+  const about = computers.length > 1 ? (
+    systems.length === computers.length
+      ? t('modelSharing.people.computers', { count: computers.length, systems: listed(systems, t) })
+      : t('modelSharing.people.computersOnly', { count: computers.length })
+  ) : [
     ...(info.system ? [shortOsText(info.system)] : []),
     ...(info.system?.version ? [`${getProductName()} ${info.system.version}`] : []),
     ...(info.country && info.country !== UNKNOWN_COUNTRY ? [regionName(info.country, locale)] : []),
@@ -99,6 +106,7 @@ export function PersonRow({ person, share, now, conn, note, menu, onEdit }: {
   ].join(' · ')
   const today = { used: money(usedToday, locale), limit: money(dailyAllowance, locale) }
   const extras = [
+    ...(isHalved(person) ? [t('modelSharing.people.half')] : []),
     ...(person.ownAllowance !== null ? [t('modelSharing.people.ownAllowance')] : []),
     ...(person.extraToday > 0 ? [t('modelSharing.people.addedToday', { amount: money(person.extraToday, locale) })] : []),
   ]

@@ -25,7 +25,7 @@ afterEach(() => {
 
 const LINK = 'https://share.velloc.app/#vshare1.secretsecret'
 const readable = (patch: Partial<Extract<InvitePreview, { ok: true }>> = {}): InvitePreview => ({
-  ok: true, sharerName: 'Sam', modelNames: ['Acme Large', 'Acme Small'], modelCount: 2, perDay: 3 * DOLLAR, useBy: NOW + 5 * DAY,
+  ok: true, sharerName: 'Sam', modelNames: ['Acme Large', 'Acme Small'], modelCount: 2, perDay: 3 * DOLLAR, isFixed: false, useBy: NOW + 5 * DAY,
   sharingEnds: NOW + 30 * DAY, nameNeeded: false, asks: [], cannotTell: [], sameSharer: [], ...patch,
 })
 const within = (conn: FakeConnection, child: ReactElement) =>
@@ -60,7 +60,7 @@ describe('adding what somebody shares', () => {
     expect(field('shared-add-confirm').disabled).toBe(true)
     await enter('shared-invite', LINK)
     const page = screen.getByTestId('shared-add-dialog').textContent!
-    for (const said of ['Acme Large, Acme Small and 3 more', 'About $3.00 of use a day', 'Sam is sharing models with you']) expect(page).toContain(said)
+    for (const said of ['Acme Large, Acme Small and 3 more', 'About $1.50 of use a day (half: not signed in)', 'Sam is sharing models with you']) expect(page).toContain(said)
     expect(names(conn)).toEqual(['preview'])
   })
 

@@ -71,6 +71,11 @@ export type SharedProvidersPorts = {
   system?(): ShareSystem | null
   /** An open direct connection, given how to exchange descriptions with the sharer; absent: this runtime cannot hold one. */
   openDirect?: () => ((exchange: (offer: string) => Promise<unknown>) => Promise<SocketSurface>) | null
+  /**
+   * The account service's statement of this computer's user id; null while the person is not signed in, or it has run out.
+   * `renews`: one that has run out is renewed first, for as long as that may take.
+   */
+  userStatement?(renews?: boolean): Promise<string | null>
   /** This computer's device code. `codeFor` is asked only for a sharer who wants it and whom the person agreed to give it to. */
   device?: { available(): boolean; codeFor(sharerFingerprint: string): Promise<ShareDevice | null> }
   now?(): number
@@ -369,6 +374,11 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       const key = await withKey(keys.obtain())
       const held = pace.held(pressed)
       if (held) return { ok: false, failure: held }
+      // Without it the place is taken all the same, as by somebody who is not signed in. The sharer does not wait for it.
+      const user = await ports.userStatement?.(true).catch(() => null)
+      // Meanwhile the key may have gone out of use, and a place taken with it would be nobody's.
+      if (disposed) throw wireError('conflict', 'the shared providers are stopping')
+      await withKey(keys.obtain())
       const socket = await dial(place, fromRelay ? where => Object.assign(said, whereFrom(where)) : undefined).catch((error: unknown) => {
         if (error instanceof LinkError) pace.failed(error.failure, false, error.ofPlace)
         else pace.failed('sharer_offline', false)
@@ -385,6 +395,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         key,
         request: {
           ...(name !== undefined ? { name } : {}),
+          ...(user ? { user } : {}),
           ...toldOf(info),
         },
         ...(ports.timeouts?.replyMs !== undefined ? { replyTimeoutMs: ports.timeouts.replyMs } : {}),
@@ -728,6 +739,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       },
       bases,
       bills,
+      ...(ports.userStatement ? { userStatement: ports.userStatement } : {}),
       ended(id, failure) {
         if (failure !== null) return noteFailure(id, failure)
         const offer = store.get(id)?.offer
@@ -744,6 +756,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         modelNames: [...snapshot.modelNames],
         modelCount: snapshot.modelCount,
         perDay: snapshot.dailyAllowance,
+        isFixed: snapshot.isFixed === true,
         useBy: snapshot.useBy,
         sharingEnds: snapshot.sharingEnds,
         nameNeeded: snapshot.places > 1,

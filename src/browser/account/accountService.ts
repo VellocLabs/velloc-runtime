@@ -31,6 +31,7 @@ import {
 } from './accountState'
 import { jittered } from '../modelShare/dialBudget'
 import { isOffline, onReturn } from '../modelShare/networkReturn'
+import { isStatementLive } from '../modelShare/userStatement'
 import type { ProfileNames, ProfileNamesPort } from './profileNames'
 import { NO_NOTE, checkedPicture, type SavedAccount } from './savedAccount'
 
@@ -73,6 +74,8 @@ export type AccountPorts = Omit<AccountKeysPorts, 'log'> & {
    * Returns how to stop it.
    */
   onSharingUsed?(listener: (isAwaited: boolean) => Promise<boolean>): () => void
+  /** Calls back when an invite is accepted here and the statement of the user id has run out. Returns how to stop it. */
+  onStatementRenewal?(renew: () => Promise<void>): () => void
   profile: ProfileNamesPort
   /** This computer, as the other computers of the account show it. */
   device(): { name: string; os: string }
@@ -182,7 +185,11 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     return done
   }
 
-  const client = createAccountClient(ports, () => saved)
+  const client = createAccountClient(ports, () => saved, (userStatement, from) => {
+    if (saved?.account.id !== from.account.id || saved.fingerprint !== from.fingerprint) return
+    saved = { ...saved, userStatement }
+    void save()
+  })
 
   const tell = (): void => { if (!disposed) onState() }
   const say = (news: AccountNews): void => {
@@ -374,7 +381,7 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     })
   }
 
-  const ask = async (request: AccountRequest): Promise<unknown> => {
+  const ask = async (request: AccountRequest, renews = false): Promise<unknown> => {
     const mine = saved?.account.id
     /** What was asked for was meant for the account that the person saw. */
     const sessionNow = async (): Promise<string> => {
@@ -386,7 +393,7 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     let session = await sessionNow()
     try {
       try {
-        return await client.ask(request)
+        return await client.ask(request, undefined, renews)
       } catch (error) {
         if (!(error instanceof AccountError && error.code === 'superseded')) throw error
         session = await sessionNow()
@@ -479,6 +486,26 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     return saved?.account.id === id && saved.fingerprint === fingerprint && saved.session !== overSession
   }
   const stopUse = ports.onSharingUsed?.(used)
+  /** When a renewal brought no statement: this service makes none. */
+  let noneAt = -Infinity
+  const hasStatement = (): boolean => !!saved?.userStatement && isStatementLive(saved.userStatement, ports.now() / 1000)
+  const stopStatements = ports.onStatementRenewal?.(async () => {
+    // One that is under way brings it too.
+    while (asking) await asking.catch(() => undefined)
+    if (!saved || disposed) return
+    if (hasStatement()) return unsaved ? save() : undefined
+    const sinceMs = ports.now() - noneAt
+    if (sinceMs >= 0 && sinceMs < CHECK_EVERY_MS) return
+    const before = changes
+    try {
+      const account = readAccount(await ask({ method: 'GET', path: '/v1/account' }, true))
+      if (!hasStatement()) noneAt = ports.now()
+      if (account && before === changes) await adopt(account)
+    } finally {
+      // Whoever asked reads it from the file.
+      if (hasStatement()) await save()
+    }
+  })
   const stopReturns = onReturn(() => {
     // Awake, but not on a network yet: that tells of itself.
     if (unreached === 0 || returning !== undefined || isOffline()) return
@@ -576,8 +603,8 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
     }
   }
 
-  const savedOf = ({ account, deviceId }: SessionAnswer, key: DeviceKey, via: AccountProvider, syncedName: string | null): SavedAccount =>
-    ({ session: crypto.randomUUID(), account, deviceId, fingerprint: key.fingerprint, via, syncedName })
+  const savedOf = ({ account, deviceId, userStatement }: SessionAnswer, key: DeviceKey, via: AccountProvider, syncedName: string | null): SavedAccount =>
+    ({ session: crypto.randomUUID(), account, deviceId, fingerprint: key.fingerprint, via, syncedName, userStatement })
 
   const session = async (current: Attempt, code: string, account: string, key: DeviceKey): Promise<SessionAnswer> => {
     const answer = readSession(await client.open({
@@ -987,6 +1014,7 @@ export async function startAccountService(ports: AccountPorts, onState: () => vo
       disposed = true
       unlisten()
       stopUse?.()
+      stopStatements?.()
       stopReturns()
       clearTimeout(checking)
       clearTimeout(returning)

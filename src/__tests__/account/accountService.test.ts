@@ -4,7 +4,9 @@ import { bytesToBase64 } from '../../browser/bridge/nativePrimitives'
 import { ATTEMPT_MS, PICTURE_MAX_BYTES, type AccountDevice } from '../../browser/account/accountState'
 import { UNDER_WAY_MS } from '../../browser/account/accountKeys'
 import { ASK_EVERY_MS, CHECK_EVERY_MS } from '../../browser/account/accountService'
+import { renewStatement } from '../../browser/modelShare/statementRenewal'
 import { fakeHours } from '../modelShare/hours'
+import { testIssuer } from '../modelShare/statements'
 import { computer, fakeService, ORIGIN, PNG, type Computer, type FakeService } from './fakeService'
 
 let service: FakeService
@@ -250,6 +252,84 @@ describe('signing in', () => {
 
 describe('staying signed in', () => {
   beforeEach(() => pc.signIn())
+
+  it('keeps the statement of the user id that comes with a sign-in and a renewal, and asks for it nowhere', async () => {
+    const kept = () => (JSON.parse(savedText()) as { saved: { userStatement: string | null } }).saved.userStatement
+    expect(kept()).toBeNull()
+    service.statement = 'velloc-user-v1.a.b'
+    service.access.clear()
+    service.seen.length = 0
+    await pc.act('devices')
+    await vi.waitFor(() => expect(kept()).toBe('velloc-user-v1.a.b'))
+    expect(service.seen).toEqual(['GET /v1/devices', 'POST /v1/session/renew', 'GET /v1/devices'])
+    service.statement = 'velloc-user-v1.c.d'
+    await pc.act('signOut')
+    await pc.signIn()
+    expect(kept()).toBe('velloc-user-v1.c.d')
+  })
+
+  describe('the statement of the user id, for an invite that is accepted', () => {
+    const kept = () => (JSON.parse(savedText()) as { saved: { userStatement: string | null } }).saved.userStatement
+    const signed = async (ago = 0) =>
+      (await testIssuer()).sign({ sub: 'acc1', key: 'k', iat: Math.floor(Date.now() / 1000) - ago })
+    const renewed = async () => {
+      service.seen.length = 0
+      await renewStatement()
+      return service.seen
+    }
+
+    it('is renewed with a renewal as always, and saved by then; one that counts is left as it is', async () => {
+      const statement = service.statement = await signed()
+      expect(await renewed()).toEqual(['POST /v1/session/renew', 'GET /v1/account'])
+      expect(kept()).toBe(statement)
+      expect(await renewed()).toEqual([])
+    })
+
+    it('is renewed when it has run out', async () => {
+      service.statement = await signed(25 * 3600)
+      service.access.clear()
+      await pc.act('devices')
+      await vi.waitFor(() => expect(kept()).not.toBeNull())
+      const statement = service.statement = await signed()
+      await renewed()
+      expect(kept()).toBe(statement)
+    })
+
+    it('is written once more when that failed, without a request', async () => {
+      const statement = service.statement = await signed()
+      service.access.clear()
+      const write = vi.spyOn(pc.files, 'set').mockImplementation(() => { throw new Error('busy') })
+      await pc.act('devices')
+      await vi.waitFor(() => expect(write).toHaveBeenCalled())
+      write.mockRestore()
+      expect(kept()).not.toBe(statement)
+      expect(await renewed()).toEqual([])
+      expect(kept()).toBe(statement)
+    })
+
+    it('is renewed once for two that wait for it', async () => {
+      service.statement = await signed()
+      service.seen.length = 0
+      await Promise.all([renewStatement(), renewStatement()])
+      expect(service.seen.filter(one => one.endsWith('/renew'))).toHaveLength(1)
+    })
+
+    it('is not asked for again and again of a service that makes none', async () => {
+      expect(await renewed()).toContain('POST /v1/session/renew')
+      expect(await renewed()).toEqual([])
+      pc.later = CHECK_EVERY_MS
+      expect(await renewed()).toContain('POST /v1/session/renew')
+    })
+
+    it('is done without when the service cannot be reached or nobody is signed in', async () => {
+      service.down = true
+      await renewStatement()
+      expect(pc.state().account).not.toBeNull()
+      service.down = false
+      await pc.act('signOut')
+      expect(await renewed()).toEqual([])
+    })
+  })
 
   it('renews an old access token once for all that wait for it', async () => {
     service.access.clear()

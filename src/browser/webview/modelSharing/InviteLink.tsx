@@ -8,7 +8,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
-import type { PersonView, SharerView } from '../../modelShare/sharer/sharerView'
+import type { ComputerView, PersonView, SharerView } from '../../modelShare/sharer/sharerView'
 import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
 import { CopyButton, copyOut, messageOf, useCopyResult } from './copying'
@@ -81,15 +81,17 @@ export function InviteLinkView({
   )
 }
 
-/** Another computer for the same person. */
+/** Another computer for the same person, in the place of `computer`. */
 export function NewInviteDialog({
   person,
+  computer,
   sharing,
   conn,
   now,
   onClose,
 }: {
   person: PersonView
+  computer: ComputerView
   sharing: SharerView
   conn: ModelSharingConnection
   now: number
@@ -101,11 +103,11 @@ export function NewInviteDialog({
   const [submitting, setSubmitting] = useState(false)
   const [made, setMade] = useState<InviteLinkAnswer | null>(null)
   // As it was when the dialog opened: making the invite changes it.
-  const [{ name, standing }] = useState(person)
+  const [{ name, standing }] = useState({ name: person.name, standing: computer.standing })
   const stops: MessageKey | null = standing === 'active' ? 'modelSharing.reissue.bodyUsed' : standing === 'invited' ? 'modelSharing.reissue.bodyUnused' : null
   const create = async (): Promise<void> => {
     setSubmitting(true)
-    const answer = await act<InviteLinkAnswer>('inviteAgain', { id: person.id })
+    const answer = await act<InviteLinkAnswer>('inviteAgain', { id: computer.id })
     if (answer) setMade(answer)
     setSubmitting(false)
   }

@@ -20,8 +20,10 @@ export const PANEL_FOLD = '[&>button]:text-body [&>button>svg]:size-3.5'
 /** How long the sharer's computer keeps a request in memory. */
 const KEPT_MINUTES = Math.ceil(REQUEST_BASES_LIMITS.idleMs / 60_000)
 
-export function PrivacyCard({ name, system, accepted, disabled, onAccept }: {
+export function PrivacyCard({ name, userId, system, accepted, disabled, onAccept }: {
   name: string
+  /** The signed-in person's id, which the sharer gets; null: they are not signed in. */
+  userId: string | null
   /** What the sharer is told of this computer, in full. */
   system: string | null
   accepted: boolean
@@ -39,6 +41,9 @@ export function PrivacyCard({ name, system, accepted, disabled, onAccept }: {
           {DETAIL_KEYS.map(key => (
             <Fragment key={key}>
               <li>{t(key, { name, minutes: KEPT_MINUTES })}</li>
+              {userId !== null && key === 'sharedInvite.privacySeen' ? (
+                <li className="[overflow-wrap:anywhere]" data-testid="shared-user-id-note">{t('sharedInvite.privacyUserId', { name, id: userId })}</li>
+              ) : null}
               {system && key === 'sharedInvite.privacySeen' ? (
                 <li data-testid="shared-system-note">{t('settings.models.shared.systemSent', { name, system })}</li>
               ) : null}

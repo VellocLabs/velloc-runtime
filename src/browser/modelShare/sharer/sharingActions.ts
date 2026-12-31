@@ -17,7 +17,7 @@ import { SHARE_NAME_MAX, type ModelShareOfferRow, type ShareTier } from '../wire
 import type { InsightPersonDay } from '../../../models/usage/requestLogInsights'
 import { readRateText } from '../bill/price'
 import {
-  changePerson, changeShare, createShare, deleteShare, invitedBy, markSeen, pauseShare, removePerson, replaceDevice, restartShare,
+  changePerson, changeShare, createShare, deleteShare, invitedBy, markSeen, pauseComputer, pauseShare, removeComputer, removePerson, replaceDevice, restartShare,
   shareOf, type Change, type PersonEdit, type ShareContext, type ShareDraft,
 } from './people'
 import { choiceProblem, modelsFrom, priceOf, withPrices, type ModelChoice, type ModelSource } from './sharedModels'
@@ -92,13 +92,14 @@ const COPY_MAX = 8_192
 const INVITE_NAMES_MAX = 8
 const INVITE_NAME_LENGTH = 80
 
-/** The link for `invite`, as `state` stands now. */
+/** The link for `invite`, as `state` stands now. `isFixed`: its allowance is not halved for who is not signed in. */
 export async function inviteLinks(
   state: ShareState,
   invite: ShareInvite,
   models: readonly ModelShareOfferRow[],
   asks: readonly ShareAsk[],
   fingerprint: string,
+  isFixed = false,
 ): Promise<InviteLinks> {
   return writeInvite({
     room: await sha256(base64UrlDecode(state.hostToken)!),
@@ -116,6 +117,7 @@ export async function inviteLinks(
       // A share can have more over its whole life than a link may say, which is how many it can hold at once.
       places: Math.min(invite.places, PEOPLE_LIMIT_MAX),
       asks,
+      ...(isFixed ? { isFixed: true as const } : {}),
     },
   })
 }
@@ -152,7 +154,11 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
       ok: true,
       inviteId: invite.id,
       useBy: invite.useBy,
-      ...(await inviteLinks(state, own === null ? invite : { ...invite, dailyAllowance: own }, ports.offered(share), shareOf(state, share)?.asks ?? [], ports.fingerprint)),
+      ...(await inviteLinks(
+        state, own === null ? invite : { ...invite, dailyAllowance: own }, ports.offered(share), shareOf(state, share)?.asks ?? [], ports.fingerprint,
+        // The whole of the link's stays theirs too, once their account is known.
+        own !== null || !!person?.user,
+      )),
     }
   }
   const seconds = (): number => Math.floor(ports.now() / 1000)
@@ -167,20 +173,23 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
       const key = JSON.stringify([provider, model])
       if (!names.has(key)) names.set(key, (await ports.models.find(provider, model))?.displayName ?? model)
     }
-    const people = new Map(ports.state().credentials.map(credential => [identityOf(credential), credential]))
+    const { credentials } = ports.state()
+    const computers = new Map(credentials.map(credential => [identityOf(credential), credential]))
+    const listed = new Set(credentials.filter(({ hidden }) => !hidden).map(({ person }) => person))
     const merged = new Map<string, SharedUsageRow & { micros: number }>()
     for (const row of rows) {
-      const person = people.get(row.person)
+      const computer = computers.get(row.person)
+      const person = computer?.person ?? null
       const rate = readRateText(row.rate)
       const modelName = names.get(JSON.stringify([row.provider, row.model]))!
-      const key = JSON.stringify([person?.id ?? null, row.start, modelName, rate])
+      const key = JSON.stringify([person, row.start, modelName, rate])
       const same = merged.get(key)
       const micros = (same?.micros ?? 0) + row.costMicros
       const { input = 0, output = 0, cacheRead = 0, cacheWrite = 0 } = same?.tokens ?? {}
       merged.set(key, {
-        person: person?.id ?? null,
-        name: person?.name ?? null,
-        removed: person?.hidden !== false,
+        person,
+        name: computer?.name ?? null,
+        removed: person === null || !listed.has(person),
         day: row.start,
         lastMs: Math.max(same?.lastMs ?? 0, row.lastMs),
         modelName,
@@ -265,6 +274,14 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
       case 'removePerson': {
         const { id } = readId(payload)
         return outcome(await ports.change((state, ctx) => removePerson(state, ctx, id)))
+      }
+      case 'pauseComputer': {
+        const { id, paused } = readId(payload, { paused: 'boolean' })
+        return outcome(await ports.change((state, ctx) => pauseComputer(state, ctx, id, paused as boolean)))
+      }
+      case 'removeComputer': {
+        const { id } = readId(payload)
+        return outcome(await ports.change((state, ctx) => removeComputer(state, ctx, id)))
       }
       case 'markSeen': {
         fields(payload ?? {}, [])

@@ -5,10 +5,12 @@
  */
 import { utf8 } from '../modelShare/bytes'
 import type { StateFiles } from '../modelShare/stateFiles'
-import { isAccountId, pictureType, readAccount, sha256Text } from './accountProtocol'
+import { isAccountId, pictureType, readAccount, readStatement, sha256Text } from './accountProtocol'
 import { isAccountProvider, type Account, type AccountProvider } from './accountState'
 
 export const ACCOUNT_FILE = 'account.json'
+/** What the name of a kept file that could not be read begins with. */
+export const ACCOUNT_UNREADABLE_FILE = 'account-unreadable'
 export const ACCOUNT_PICTURE_FILE = 'account-picture'
 const VERSION = 2
 
@@ -26,6 +28,8 @@ export type SavedAccount = {
    * never did, and the account's counts.
    */
   syncedName: string | null
+  /** The service's signed word on which user id this key has, for those who share models with the person; null: none was given. */
+  userStatement: string | null
 }
 
 /** A sign-in that is about to give the key to an account. */
@@ -48,11 +52,11 @@ const isText = (value: unknown): value is string => typeof value === 'string'
 
 function readSaved(raw: unknown): SavedAccount | null {
   if (typeof raw !== 'object' || raw === null) return null
-  const { session, deviceId, fingerprint, syncedName, via, account: stored } = raw as Record<string, unknown>
+  const { session, deviceId, fingerprint, syncedName, userStatement, via, account: stored } = raw as Record<string, unknown>
   const account = readAccount(stored)
   if (!account || !isAccountProvider(via) || !isText(session) || !isText(deviceId) || !isText(fingerprint)) return null
   if (syncedName !== null && !isText(syncedName)) return null
-  return { session, account, deviceId, fingerprint, via, syncedName }
+  return { session, account, deviceId, fingerprint, via, syncedName, userStatement: readStatement(userStatement) }
 }
 
 function readEntering(raw: unknown): Entering | null {

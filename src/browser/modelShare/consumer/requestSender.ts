@@ -30,6 +30,8 @@ export type Outgoing = {
   id: string
   /** Goes with it. */
   signed?: SignedBill | undefined
+  /** The same, for a sharer who does not know this computer's user id. */
+  user?: string | undefined
   request: Record<string, unknown>
   whole: RequestBase
   /** The next piece the sharer has not confirmed, of the payload with this hash. */
@@ -51,7 +53,7 @@ const waitFor = (ms: number, signal: AbortSignal): Promise<void> =>
   })
 
 async function sendPayload(live: LiveConnection, outgoing: Outgoing, payload: unknown, encoded: Uint8Array, signal: AbortSignal): Promise<unknown> {
-  const send = (part: unknown): Promise<unknown> => live.request(MODEL_SHARE_STREAM_START_ACTION, { id: outgoing.id, request: part, ...(outgoing.signed ? { signed: outgoing.signed } : {}) }, { timeoutMs: START_TIMEOUT_MS, signal })
+  const send = (part: unknown): Promise<unknown> => live.request(MODEL_SHARE_STREAM_START_ACTION, { id: outgoing.id, request: part, ...(outgoing.signed ? { signed: outgoing.signed } : {}), ...(outgoing.user !== undefined ? { user: outgoing.user } : {}) }, { timeoutMs: START_TIMEOUT_MS, signal })
   if (encoded.byteLength <= PIECE_BYTES) return send(payload)
   const pieces = await inPieces(encoded)
   if (!pieces) return { ok: false, refusal: 'request_too_large' }

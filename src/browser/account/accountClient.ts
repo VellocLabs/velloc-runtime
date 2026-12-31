@@ -75,8 +75,11 @@ const parsed = (body: Uint8Array): unknown => {
 export type AccountClient = {
   /** Before a sign-in: signed with `key`, and no token goes with it. */
   open(request: AccountRequest, key: DeviceKey): Promise<unknown>
-  /** As the signed-in person, or as `from`, whose sign-in the stored tokens are of. */
-  ask(request: AccountRequest, from?: Signer): Promise<unknown>
+  /**
+   * As the signed-in person, or as `from`, whose sign-in the stored tokens are of.
+   * `renews`: with tokens that were renewed for it, or while it waited.
+   */
+  ask(request: AccountRequest, from?: Signer, renews?: boolean): Promise<unknown>
   /** Stores the tokens of a new session. */
   keep(tokens: Tokens): Promise<void>
   /** Since when, by `now`, the answer to a renewal is missing: the service may have replaced the token already. */
@@ -86,6 +89,8 @@ export type AccountClient = {
 export function createAccountClient(
   ports: AccountClientPorts,
   signer: () => Signer | null,
+  /** A renewal brought a new statement of the user id that the key of `from` has. */
+  onStatement: (statement: string, from: Signer) => void = () => undefined,
 ): AccountClient {
   const { slots, tokens } = ports
   /** The service's clock minus this computer's, in seconds. */
@@ -170,7 +175,10 @@ export function createAccountClient(
     await tokens.set('access', next.tokens.accessToken)
     // Signed out or renewed elsewhere between the two: nothing else would delete this one.
     const kept = await tokens.stateOf('refresh')
-    if (kept === 'locked' || (kept !== 'none' && kept.hash === (await sha256Text(utf8(next.tokens.refreshToken))))) return
+    if (kept === 'locked' || (kept !== 'none' && kept.hash === (await sha256Text(utf8(next.tokens.refreshToken))))) {
+      if (next.userStatement !== null) onStatement(next.userStatement, from)
+      return
+    }
     await tokens.clear('access')
     throw new AccountError(kept === 'none' ? 'signed_out' : 'superseded')
   }
@@ -181,7 +189,8 @@ export function createAccountClient(
 
   return {
     open: (request, key) => signed(() => once(request, key, null, null)),
-    async ask(request, as) {
+    async ask(request, as, renews = false) {
+      let isOld = renews && !renewing
       if (renewing) await renewing
       for (let round = 0; ; round += 1) {
         const from = as ?? signer()
@@ -189,11 +198,12 @@ export function createAccountClient(
         const key = await keyOf(from)
         const hash = await hashOf('access')
         try {
-          if (hash === null) throw new AccountError('access_expired')
+          if (hash === null || isOld) throw new AccountError('access_expired')
           return await signed(() => once(request, key, from.deviceId, { name: 'access', hash }))
         } catch (error) {
           const code = error instanceof AccountError ? error.code : ''
           if (round > 0) throw error
+          isOld = false
           if (code === 'access_expired') await renewed(from)
           // The proof names a token that was replaced between reading its hash and sending it.
           else if (code === 'bad_proof' && (await hashOf('access')) !== hash) throw new AccountError('superseded')

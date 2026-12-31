@@ -104,6 +104,16 @@ describe('who is using the shared models', () => {
     expect(users({ state })).toEqual([{ id: later.id, until: NOW_MS - 2 * MINUTE * 1000 + TRAFFIC_MS, shares: [a, b] }])
   })
 
+  it('counts all computers of one account once, also in several shares and with one that is not known there', () => {
+    const { state, share } = one(29)
+    const mia = { id: 'mia', checkedAt: NOW }
+    const known = person(share, 9, { user: mia })
+    const laptop = person(share, 5, { user: mia, deviceKey: deviceKeyText(2) })
+    const elsewhere = person(share, 7, { user: null, deviceKey: deviceKeyText(2) })
+    const eve = person(share, 3, { user: { id: 'eve', checkedAt: NOW }, deviceKey: deviceKeyText(3) })
+    expect(users({ state: { ...state, credentials: [elsewhere, known, laptop, eve] } }).map(({ id }) => id)).toEqual([laptop.id, eve.id])
+  })
+
   it('counts one computer once, by what counts longest, and tells computers apart', () => {
     const { state, share, id } = one(29)
     const again = person(share, 5)

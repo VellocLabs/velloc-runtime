@@ -63,6 +63,22 @@ export function endReply(table: SpotTable, now: number, identity: string, reply:
       : spot)
 }
 
+/** `nameOf`: who each spot belongs to by now. Two that turn out to be one person's become one. */
+export function mergeSpots(table: SpotTable, nameOf: (identity: string) => string): SpotTable {
+  if (table.every(({ identity }) => nameOf(identity) === identity)) return table
+  const merged = new Map<string, Spot>()
+  for (const spot of table) {
+    const identity = nameOf(spot.identity)
+    const same = merged.get(identity)
+    merged.set(identity, {
+      identity,
+      replies: [...same?.replies ?? [], ...spot.replies],
+      idleSince: Math.max(same?.idleSince ?? -Infinity, spot.idleSince),
+    })
+  }
+  return [...merged.values()]
+}
+
 /** Gives up at once the spots of everyone `keeps` refuses. */
 export function releaseSpots(table: SpotTable, keeps: (identity: string) => boolean): SpotTable {
   return table.every(spot => keeps(spot.identity)) ? table : table.filter(spot => keeps(spot.identity))

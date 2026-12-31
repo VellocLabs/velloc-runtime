@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 
 import { PEOPLE_LIMIT_MAX, SHARES_MAX } from '../../modelShare/sharer/limits'
 import type { PersonEdit } from '../../modelShare/sharer/people'
-import type { PersonView, SharerView, ShareView } from '../../modelShare/sharer/sharerView'
+import type { ComputerView, PersonView, SharerView, ShareView } from '../../modelShare/sharer/sharerView'
 import { useLocale, useT } from '../i18n'
 import type { TranslateFn } from '../i18n/translate'
 import { CopyButton, CopyNote, copyOut, messageOf, useCopyResult } from './copying'
@@ -29,7 +29,8 @@ import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
 export type OpenShare = 'new' | { id: string; extend?: boolean } | null
 
 type Asking =
-  | { kind: 'again' | 'edit' | 'remove'; person: PersonView }
+  | { kind: 'edit' | 'remove'; person: PersonView }
+  | { kind: 'again'; person: PersonView; computer: ComputerView }
   | { kind: 'delete'; share: ShareView }
 
 /** What the menu of a person can add for today, in dollars. */
@@ -107,26 +108,32 @@ export function SharedGroup({
     await change(id, { extraToday: whole })
     if (asked.current.get(id) === whole) asked.current.delete(id)
   }
-  const pausePerson = async ({ id, name }: PersonView, share: ShareView): Promise<void> => {
-    if ((await change(id, { paused: true })) && share.link === 'open') setRelinkedBy(said => ({ ...said, [share.id]: name }))
+  /** Who was stopped may know the link, which got a new address if it was open. */
+  const sayRelinked = ({ name }: PersonView, { id, link }: ShareView): void => {
+    if (link === 'open') setRelinkedBy(said => ({ ...said, [id]: name }))
+  }
+  const pausePerson = async (person: PersonView, share: ShareView): Promise<void> => {
+    if (await change(person.id, { paused: true })) sayRelinked(person, share)
   }
 
   const actionsOf = (person: PersonView, share: ShareView): MenuAction[] => {
-    const { id, invite, paused, standing } = person
+    const { id, invite, paused, standing, computers } = person
+    const [computer] = computers
     // Nothing is taken from someone it is over for already, but the link someone who left still knows changes.
     const asks = standing !== 'revoked' && (standing !== 'left' || share.link === 'open')
     return [
       ...(invite ? [{ id: 'copy', label: t('modelSharing.people.copyInvite'), run: () => void copyInvite(id, invite.id, true) }] : []),
-      {
+      // It takes the place of one computer: of several, each has it in *More information*.
+      ...(computer === undefined || computers.length > 1 ? [] : [{
         id: 'again',
         label: t('modelSharing.people.newInvite'),
-        run: () => setAsking({ kind: 'again', person }),
+        run: () => setAsking({ kind: 'again', person, computer }),
         // Someone who counts already takes no second place.
         blocked: share.ended ? t('modelSharing.shares.endedFirst')
           : share.people >= PEOPLE_LIMIT_MAX && isOver(person)
             ? t('modelSharing.people.inviteAtMax', { max: PEOPLE_LIMIT_MAX })
             : null,
-      },
+      }]),
       ...(isOver(person) ? [] : [
         ...QUICK_ADDS.map(dollars => ({
           id: `add-${dollars}`,
@@ -272,10 +279,10 @@ export function SharedGroup({
         />
       ) : null}
       {asking?.kind === 'again' ? (
-        <NewInviteDialog person={asking.person} sharing={sharing} conn={conn} now={now} onClose={close} />
+        <NewInviteDialog person={asking.person} computer={asking.computer} sharing={sharing} conn={conn} now={now} onClose={close} />
       ) : null}
       {editedPerson && editedShare ? (
-        <PersonEditDialog key={editedPerson.id} person={editedPerson} share={editedShare} sharing={sharing} conn={conn} now={now} onClose={close} />
+        <PersonEditDialog key={editedPerson.id} person={editedPerson} share={editedShare} sharing={sharing} conn={conn} now={now} onRelinked={() => sayRelinked(editedPerson, editedShare)} onClose={close} />
       ) : null}
       {asking?.kind === 'remove' ? (
         <RemoveDialog person={asking.person} share={shares.find(share => share.id === asking.person.share)} conn={conn} onClose={close} />
@@ -359,7 +366,7 @@ function ShareRow({
       <div className="flex flex-wrap items-center gap-x-[22px] gap-y-1 px-3.5 py-2.5 text-muted-foreground text-xs">
         <Chip icon={UsersIcon} text={t('modelSharing.shares.joined', { used, total: places })} />
         <Chip icon={BoxIcon} text={models.length === 1 ? t('modelSharing.shares.modelsOne') : t('modelSharing.shares.models', { count: models.length })} />
-        <Chip icon={WalletIcon} text={t('modelSharing.shares.eachDay', { amount: money(dailyAllowance, locale) })} />
+        <Chip icon={WalletIcon} text={t('modelSharing.shares.eachDay', { amount: money(dailyAllowance, locale) })} title={t('modelSharing.shares.eachDayHint')} />
         {spent.used >= totalLimit * LIMIT_NEAR ? (
           <Chip
             icon={GaugeIcon}

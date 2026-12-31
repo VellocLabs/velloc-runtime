@@ -7,12 +7,12 @@
  * nothing of what anyone sent.
  */
 import type { ShareInfo, ShareTier } from '../wire'
-import { hasEnded, isExpired, isOpen, linkKnownTo, openReplacement, peopleIn, shareOf, standingOf } from './people'
+import { hasEnded, isAllPaused, isExpired, isOpen, linkKnownTo, openReplacement, peopleIn, shareOf, standingOf } from './people'
 import { IN_USE_MS } from './limits'
 import type { RelayLinkState } from './relayLink'
 import type { LegWay, RefusingProvider, RunningReply } from './sharingHub'
 import type { ModelChoice } from './sharedModels'
-import { identityOf, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
+import { personKeyOf, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
 import { MICROS_PER_UNIT, allowanceOn, extraOn, limitReached, spentToday } from './spending'
 
 /**
@@ -21,8 +21,24 @@ import { MICROS_PER_UNIT, allowanceOn, extraOn, limitReached, spentToday } from 
  */
 export type PersonStanding = 'invited' | 'lapsed' | 'active' | 'expired' | 'revoked' | 'left'
 
+/** One computer of a person. */
+export type ComputerView = Pick<PersonView, 'info' | 'infoTakenBack' | 'standing' | 'using' | 'way' | 'lastUsedAt' | 'endedAt' | 'invite'> & {
+  id: string
+  /** This computer alone is stopped. */
+  paused: boolean
+  /** Since when it has the place it has now. */
+  redeemedAt: number
+  /** Of its key, base64url; null: it has none, or it is not worked out yet. */
+  fingerprint: string | null
+}
+
+/** `info`, `ownName`, `standing` and `invite` are those of the computer that says most of them: one in use, the last used first. */
 export type PersonView = {
   id: string
+  /** Their id at the account service; null: they are not signed in, so far as this computer was shown. */
+  user: string | null
+  /** The last used first. Without those it is over for while there is another one. */
+  computers: ComputerView[]
   name: string
   nameTyped: boolean
   /** What they call themselves, when that is not `name`. */
@@ -32,7 +48,7 @@ export type PersonView = {
   infoTakenBack: boolean
   /** The bill with them is not here any more: they are served nothing. */
   billLost: boolean
-  /** Names of others on the list whose computer gave the same device code. */
+  /** Names of other people on the list whose computer gave the same device code. */
   sameComputer: string[]
   isNew: boolean
   /** The share they belong to. */
@@ -55,7 +71,6 @@ export type PersonView = {
   /** 0: never. */
   lastUsedAt: number
   joinedAt: number
-  redeemedAt: number
   endedAt: number
   /** The invite that is waiting for them, with `invited`. */
   invite: { id: string; useBy: number } | null
@@ -118,9 +133,13 @@ export type SharerViewInput = {
   lastModel(credentialId: string): string | null
   refusing: readonly RefusingProvider[]
   wayOf?(id: string): LegWay | null
+  fingerprintOf?(deviceKey: string): string | null
   /** How many models of a share its people can use now. */
   offered(share: string): number
 }
+
+const OVER = { expired: true, revoked: true, left: true }
+const STANDINGS: readonly PersonStanding[] = ['active', 'invited', 'lapsed', 'expired', 'left', 'revoked']
 
 const units = (micros: number): number => Math.floor(micros / MICROS_PER_UNIT)
 const RELAY_DOWN: readonly RelayLinkState[] = ['unreachable', 'replaced', 'refused']
@@ -148,32 +167,63 @@ export function sharerView(input: SharerViewInput): SharerView {
   const isRecent = (credential: ShareCredential): boolean => {
     if (nowMs - credential.lastUsedAt * 1000 >= IN_USE_MS || standingOf(state, credential, now) !== 'usable') return false
     const rules = shareOf(state, credential.share)
-    return rules !== null && !limitReached(rules) && units(today(identityOf(credential))) < allowanceOn(credential, nowMs)
+    return rules !== null && !limitReached(rules) && units(today(personKeyOf(credential))) < allowanceOn(credential, nowMs)
   }
   const busy = input.serving
     ? new Set([...replying, ...state.credentials.filter(isRecent).map(({ id }) => id)])
     : replying
   const listed = state.credentials.filter(credential => !credential.hidden)
 
-  const roster = listed.map((credential): PersonView => {
+  const computerOf = (credential: ShareCredential): ComputerView => {
     const waiting = openReplacement(state, credential.id, now)
-    const { id, name, nameTyped, infoTakenBack, isNew, share, paused, ownAllowance, lastUsedAt, joinedAt, redeemedAt, endedAt } = credential
-    const { device, ...info } = credential.info
+    const { id, deviceKey, computerPaused, infoTakenBack, lastUsedAt, redeemedAt, endedAt } = credential
+    const { device: _device, ...info } = credential.info
     return {
-      id, name, nameTyped, info, infoTakenBack, isNew, share, paused, ownAllowance, lastUsedAt, joinedAt, redeemedAt, endedAt,
-      dailyAllowance: allowanceOn(credential, nowMs),
-      extraToday: extraOn(credential, nowMs),
-      total: credential.total === null ? null : units(credential.total),
-      ownName: credential.ownName === name ? null : credential.ownName,
-      billLost: credential.billLost && !hasEnded(credential),
-      sameComputer: device === null
-        ? []
-        : listed.filter(other => other.id !== id && other.info.device?.code === device.code).map(other => other.name),
+      id, info, infoTakenBack, lastUsedAt, redeemedAt, endedAt,
+      paused: computerPaused,
       standing: standingFor(credential, waiting, now),
       using: busy.has(id),
       way: input.wayOf?.(id) ?? null,
-      usedToday: units(today(identityOf(credential))),
+      fingerprint: deviceKey === null ? null : (input.fingerprintOf?.(deviceKey) ?? null),
       invite: waiting ? { id: waiting.id, useBy: waiting.useBy } : null,
+    }
+  }
+  const roster = [...new Set(listed.map(({ person }) => person))].map((person): PersonView => {
+    const rows = listed.filter(credential => credential.person === person)
+    const all = rows.map(computerOf)
+    const current = all.filter(({ standing }) => !(standing in OVER))
+    const computers = (current.length > 0 ? current : all)
+      .sort((a, b) => b.lastUsedAt - a.lastUsedAt || b.redeemedAt - a.redeemedAt)
+    const lead = [...computers].sort((a, b) => STANDINGS.indexOf(a.standing) - STANDINGS.indexOf(b.standing))[0]!
+    const leading = rows.find(({ id }) => id === lead.id)!
+    const { name, nameTyped, share, paused, ownAllowance, ownName, user } = leading
+    const ways = computers.map(({ way }) => way)
+    const codes = new Set(rows.flatMap(({ info }) => (info.device ? [info.device.code] : [])))
+    // Those taken off the list count too: it was this person who used them.
+    const totals = state.credentials.filter(credential => credential.person === person).map(({ total }) => total)
+    return {
+      id: person, name, nameTyped, share, ownAllowance, computers,
+      user: user?.id ?? null,
+      info: lead.info,
+      infoTakenBack: lead.infoTakenBack,
+      standing: lead.standing,
+      endedAt: lead.endedAt,
+      invite: lead.invite,
+      ownName: ownName === name ? null : ownName,
+      isNew: rows.some(({ isNew }) => isNew),
+      paused: paused || isAllPaused(rows),
+      dailyAllowance: allowanceOn(leading, nowMs),
+      extraToday: extraOn(leading, nowMs),
+      usedToday: units(today(personKeyOf(leading))),
+      total: totals.includes(null) ? null : units(totals.reduce<number>((sum, total) => sum + total!, 0)),
+      lastUsedAt: Math.max(...rows.map(({ lastUsedAt }) => lastUsedAt)),
+      joinedAt: Math.min(...rows.map(({ joinedAt }) => joinedAt)),
+      billLost: rows.some(credential => credential.billLost && !hasEnded(credential)),
+      sameComputer: [...new Map(listed
+        .filter(other => other.person !== person && other.info.device && codes.has(other.info.device.code))
+        .map(other => [other.person, other.name])).values()],
+      using: computers.some(({ using }) => using),
+      way: ways.includes('direct') ? 'direct' : ways.includes('relay') ? 'relay' : null,
     }
   })
   const shares = state.invites.flatMap((invite): ShareView[] => {
@@ -205,10 +255,13 @@ export function sharerView(input: SharerViewInput): SharerView {
     for (const provider of input.refusing) attention.push({ kind: 'provider', ...provider })
   }
 
-  const only = busy.size === 1 ? state.credentials.find(({ id }) => busy.has(id)) : undefined
+  const busyComputers = state.credentials.filter(({ id }) => busy.has(id))
+  const busyPeople = new Set(busyComputers.map(({ person }) => person))
+  const replyingPeople = new Set(busyComputers.filter(({ id }) => replying.has(id)).map(({ person }) => person))
+  const only = busyPeople.size === 1 ? busyComputers.reduce((last, one) => (one.lastUsedAt > last.lastUsedAt ? one : last)) : undefined
   return {
     relay: input.relay,
-    using: { people: busy.size, replying: replying.size, only: only ? { name: only.name, modelName: input.lastModel(only.id) } : null },
+    using: { people: busyPeople.size, replying: replyingPeople.size, only: only ? { name: only.name, modelName: input.lastModel(only.id) } : null },
     attention,
     sharerName: state.sharerName,
     direct: state.direct,

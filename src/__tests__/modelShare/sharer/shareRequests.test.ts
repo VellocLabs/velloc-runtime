@@ -10,7 +10,7 @@ import {
 import { inPieces } from '../../../browser/modelShare/delta/requestPieces'
 import { signBill } from '../../../browser/modelShare/bill/bill'
 import { changeLedger } from '../../../browser/modelShare/sharer/ledger'
-import { changePerson, changeShare, pauseShare } from '../../../browser/modelShare/sharer/people'
+import { changePerson, changeShare, identify, pauseShare } from '../../../browser/modelShare/sharer/people'
 import type { ShareCredential, ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { addCost, spentToday } from '../../../browser/modelShare/sharer/spending'
 import {
@@ -68,6 +68,10 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
       await made.saved
     },
     keep: async step => { made.state = step(made.state) },
+    // The statement is the user id itself; '-' is one that does not check out.
+    identify: async (id, statement) => {
+      if (statement !== '-') made.state = identify(made.state, at(NOW), id, statement)
+    },
     fingerprint: mint(32),
     models: { ...models(facts(options.model)), ...options.source },
     send: () => (made.away ? null : provider.via),
@@ -394,6 +398,90 @@ describe('running side by side', () => {
     await started()
     expect(refusal(await start())).toBe('busy')
     expect(world.provider.calls).toHaveLength(1)
+  })
+})
+
+describe('one person at two computers', () => {
+  const twoComputers = async (patch: Partial<ShareCredential> = {}, options: Parameters<typeof setUp>[0] = {}) => {
+    world = await setUp(options)
+    const [ada] = world.state.credentials
+    const next = { ...ada!, ...patch }
+    world.state = { ...world.state, credentials: [next, credential(world.share, { ...patch, name: ada!.name, person: ada!.id, user: next.user })] }
+    world.bob = { ...world.bob, credentialId: world.state.credentials[1]!.id }
+  }
+
+  it('has one allowance, which requests at the same time cannot pass', async () => {
+    // Room for one reply of 8000 tokens at $2 a million, and not for two.
+    await twoComputers({ dailyAllowance: 200 })
+    const answers = await Promise.all([start(), start(world.bob), start(), start(world.bob)])
+    expect(answers.map(refusal).sort()).toEqual(['busy', 'busy', 'busy', null].sort())
+    expect(world.provider.calls).toHaveLength(1)
+  })
+
+  it('cannot pass it either when both are found to be one person while a request runs', async () => {
+    world = await setUp({ ada: { dailyAllowance: 200, user: { id: 'mia', checkedAt: NOW } } })
+    world.state = { ...world.state, credentials: world.state.credentials.map((row, nth) => (nth === 1 ? { ...row, user: null, dailyAllowance: 200, ownAllowance: 200 } : row)) }
+    await started()
+    const id = mint(16)
+    expect(refusal(await world.requests.start(world.bob, { id, user: 'mia', request: ask() }) as ModelShareStreamStartReply)).toBe('busy')
+    expect(world.state.credentials.map(({ person }) => person)).toEqual([world.ada.credentialId, world.ada.credentialId])
+    expect(world.provider.calls).toHaveLength(1)
+  })
+
+  it('has the replies in progress of both counted together once they are found to be one person', async () => {
+    world = await setUp({ limits: { perPerson: 2 }, spots: 4, ada: { user: { id: 'mia', checkedAt: NOW } } })
+    world.state = { ...world.state, credentials: world.state.credentials.map((row, nth) => (nth === 1 ? { ...row, user: null } : row)) }
+    const first = await started(world.bob)
+    await started()
+    expect(refusal(await world.requests.start(world.bob, { id: mint(16), user: 'mia', request: ask() }) as ModelShareStreamStartReply)).toBe('busy')
+    expect(new Set(world.state.credentials.map(({ person }) => person)).size).toBe(1)
+    expect(refusal(await start())).toBe('busy')
+    // One of the two that ends makes room, whoever it was counted for.
+    await world.requests.cancel(world.bob, { id: first })
+    expect(refusal(await start())).toBeNull()
+  })
+
+  it('has every reply counted for the person, and kept in the record of the computer that asked', async () => {
+    await twoComputers()
+    const [one, two] = [await started(), await started(world.bob)]
+    for (const call of world.provider.calls) call.push([textDelta('Hi'), usageDelta(1000, 500)], true)
+    await Promise.all([wholeOf(one), wholeOf(two)])
+    await until(() => expect(world.rows).toHaveLength(2))
+    expect([spent(), spent(world.bob)]).toEqual([4_000, 0])
+    expect(world.state.credentials.map(({ total }) => total)).toEqual([2_000, 2_000])
+    expect(new Set(world.rows.map(({ person }) => person)).size).toBe(2)
+  })
+
+  it('has as many requests a minute, and at a time, as with one', async () => {
+    await twoComputers({}, { limits: { perMinute: 2 } })
+    await started()
+    await started(world.bob)
+    expect(refusal(await start())).toBe('busy')
+    expect(refusal(await start(world.bob))).toBe('busy')
+  })
+})
+
+describe('a statement that comes with a request', () => {
+  const startWith = async (user: string) =>
+    await world.requests.start(world.ada, { id: mint(16), user, request: ask() }) as ModelShareStreamStartReply
+
+  it('counts for that request already', async () => {
+    // Half of it has no room for the reply.
+    world = await setUp({ ada: { dailyAllowance: 200, user: null } })
+    world.state = addCost(world.state, NOW * 1000, `invite:${world.ada.credentialId}`, 9_000)
+    expect(refusal(await startWith('mia'))).toBeNull()
+  })
+
+  it('is left aside when it does not check out, and the request is served', async () => {
+    world = await setUp({ ada: { user: null } })
+    expect(refusal(await startWith('-'))).toBeNull()
+    expect(world.state.credentials[0]!.user).toBeNull()
+  })
+
+  it('changes nothing for a computer whose user id is known', async () => {
+    const before = world.state.credentials[0]!.user
+    expect(refusal(await startWith('eve'))).toBeNull()
+    expect(world.state.credentials[0]!.user).toEqual(before)
   })
 })
 

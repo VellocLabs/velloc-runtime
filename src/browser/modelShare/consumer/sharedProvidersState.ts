@@ -139,6 +139,8 @@ export type InvitePreview =
       modelNames: string[]
       modelCount: number
       perDay: number
+      /** It is not halved for who is not signed in. */
+      isFixed: boolean
       useBy: number
       sharingEnds: number
       /** The person has to say what they call themselves. */

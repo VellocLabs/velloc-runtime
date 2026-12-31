@@ -586,6 +586,7 @@ export class RuntimeHub {
       readNotice: () => this.readUserSwitch('modelSharingNoticeRead'),
       writeNotice: () => this.writeUserSwitch('modelSharingNoticeRead', true),
       relayOverride: () => this.modelShareRelay(),
+      accountOverride: () => this.accountOverride(),
       createSocket: url => new WebSocket(url),
       log: message => traceLine(message, { level: 'info' }),
     })
@@ -603,7 +604,7 @@ export class RuntimeHub {
     this.account = registerAccountGate(this.registry, this.broker, {
       context: () => this.context,
       profile,
-      originOverride: async () => (await this.userSettings('accountService')).accountService,
+      originOverride: () => this.accountOverride(),
       openBrowser: async url => (await this.systemBrowser?.open(url))?.opened === true,
       sharing: () => {
         const { on, sharing } = this.modelShare.state()
@@ -627,6 +628,10 @@ export class RuntimeHub {
   /** The relay a developer set for tests; `modelShareGate.ts` takes one on this machine only. */
   private async modelShareRelay(): Promise<unknown> {
     return (await this.userSettings('modelSharingRelay')).modelSharingRelay
+  }
+
+  private async accountOverride(): Promise<unknown> {
+    return (await this.userSettings('accountService')).accountService
   }
 
   /** The user's settings as they are on disk; rejects, naming `key`, while the home folder is unknown. */

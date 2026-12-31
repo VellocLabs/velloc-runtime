@@ -157,11 +157,11 @@ describe('writeInvite', () => {
 describe('readInvite, the exact form of the body', () => {
   const wire = JSON.stringify(inviteToWire(sample()))
 
-  it('reads one that asks for approval as one that does not, and writes it back as it was', async () => {
+  it('reads whether the allowance is the same for everybody, and writes it back as it was', async () => {
     const asking = wire.replace('"ap":false', '"ap":true')
     const read = await readInvite(await codeOfBody(asking), NOW)
     if (read.result !== 'ok') throw new Error(read.result)
-    expect(read.invite.snapshot).toEqual(sample().snapshot)
+    expect(read.invite.snapshot).toEqual({ ...sample().snapshot, isFixed: true })
     expect(JSON.stringify(inviteToWire(read.invite))).toBe(asking)
   })
 

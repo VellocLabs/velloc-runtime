@@ -175,7 +175,7 @@ describe('what a consumer sees of a model', () => {
 
 describe('the two limits', () => {
   const ask = (patch: object = {}) => ({
-    share: rules(), identity: 'ada', dailyAllowance: 100, price: PRICE, inputTokens: 100, maxOutputTokens: 8000, ...patch,
+    share: rules(), person: 'ada', dailyAllowance: 100, price: PRICE, inputTokens: 100, maxOutputTokens: 8000, ...patch,
   })
   const none = { person: 0, share: 0 }
 
@@ -258,7 +258,7 @@ describe('the two limits', () => {
     expect(isSpendingMissing({ spending }, NOW_MS)).toBe(false)
     // Read before a midnight and kept after it, the log's day is not this one's.
     const after = NOW_MS + 24 * 3600_000
-    expect(withRebuilt({ spending: null }, after, { day: dayOf(NOW_MS), people: { ada: 40 } })).toEqual({ day: dayOf(after), people: {}, partial: true })
+    expect(withRebuilt({ spending: null, credentials: [] }, after, { day: dayOf(NOW_MS), people: { ada: 40 } })).toEqual({ day: dayOf(after), people: {}, partial: true })
     // The next day is whole by itself.
     const next = NOW_MS + 24 * 3600_000
     expect(isSpendingMissing(state, next)).toBe(false)

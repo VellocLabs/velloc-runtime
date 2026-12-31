@@ -36,7 +36,7 @@ describe('the stored providers', () => {
       tools: true, images: false, pdfs: false, providerTools: false, effortCapped: false, billed: { ...rate, input: 9 },
     }
     const offer: ModelShareOffer = {
-      sharerName: 'Sam', tier: 'regular', dailyAllowance: 1, usedPercent: 0, resetsAt: 0, sharingEnds: 0, paused: false, direct: true, models: [model],
+      sharerName: 'Sam', tier: 'regular', dailyAllowance: 1, usedPercent: 0, resetsAt: 0, sharingEnds: 0, paused: false, direct: true, userKnown: true, models: [model],
     }
     const prices = { [row]: rate, [other]: null }
     expect(readSharedProvider({ ...record({ offer }), prices: { ...prices, x: rate, [mint(16)]: { input: -1 } } })!.prices).toEqual(prices)

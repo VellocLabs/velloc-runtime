@@ -6,15 +6,15 @@
  * hundredths of a US cent. A day is one of this machine's local calendar.
  */
 import { DEFAULT_PRICE, MICROS_PER_UNIT, costMicros, rateOf, rateText, type EffectivePrice, type ModelPrice, type SharePrice, type TokenCounts } from '../bill/price'
-import { DAILY_ALLOWANCE_MAX } from './limits'
-import { identityOf, type ShareCredential, type ShareRules, type ShareState } from './shareState'
+import { DAILY_ALLOWANCE_MAX, halfOf } from './limits'
+import { identityOf, personKeyOf, type ShareCredential, type ShareRules, type ShareState } from './shareState'
 
 export { DEFAULT_PRICE, MICROS_PER_UNIT, costMicros, rateOf, rateText, type EffectivePrice, type ModelPrice, type SharePrice, type TokenCounts }
 
 export type Spending = {
   /** The day `people` is about, `YYYY-MM-DD`; empty before the first cost. */
   day: string
-  /** That day's cost per identity. */
+  /** That day's cost per person, by `personKeyOf`. */
   people: Readonly<Record<string, number>>
   /** The day's record was lost and costs were counted since: what came before is missing. */
   partial?: true
@@ -56,27 +56,33 @@ export const countedDayEnd = (state: Pick<ShareState, 'spending'>, nowMs: number
 export const extraOn = ({ extra }: Pick<ShareCredential, 'extra'>, nowMs: number): number =>
   extra && isCounted(extra.day, nowMs) ? extra.amount : 0
 
+/** Of the share's allowance somebody whose account is not known has half. What the sharer chose for them is theirs whole. */
+export const linkAllowanceOf = ({ dailyAllowance, user }: Pick<ShareCredential, 'dailyAllowance' | 'user'>): number =>
+  user ? dailyAllowance : halfOf(dailyAllowance)
+
 /** What a person may use on the day `nowMs` is in, and the one figure every limit of theirs is held against. */
-export const allowanceOn = (person: Pick<ShareCredential, 'dailyAllowance' | 'ownAllowance' | 'extra'>, nowMs: number): number =>
-  Math.min(DAILY_ALLOWANCE_MAX, (person.ownAllowance ?? person.dailyAllowance) + extraOn(person, nowMs))
+export const allowanceOn = (person: Pick<ShareCredential, 'dailyAllowance' | 'ownAllowance' | 'extra' | 'user'>, nowMs: number): number =>
+  Math.min(DAILY_ALLOWANCE_MAX, (person.ownAllowance ?? linkAllowanceOf(person)) + extraOn(person, nowMs))
 
 /** Null spending (its record was lost) reads as none. */
-export function spentToday(state: Pick<ShareState, 'spending'>, nowMs: number): (identity: string) => number {
+export function spentToday(state: Pick<ShareState, 'spending'>, nowMs: number): (personKey: string) => number {
   const { day, people } = state.spending ?? NO_SPENDING
   const current: Readonly<Record<string, number>> = isCounted(day, nowMs) ? people : {}
-  return identity => (Object.prototype.hasOwnProperty.call(current, identity) ? current[identity]! : 0)
+  return personKey => (Object.prototype.hasOwnProperty.call(current, personKey) ? current[personKey]! : 0)
 }
 
-/** Counted for the person's day, for all their days and for their share. */
+/** `identity`: the computer's. Counted for the person's day, for all the computer's days and for their share. */
 export function addCost(state: ShareState, nowMs: number, identity: string, micros: number): ShareState {
   if (!(micros > 0)) return state
   const day = countedDay(state, nowMs)
   const kept = state.spending?.day === day ? state.spending : null
   const isPartial = state.spending === null || kept?.partial === true
-  const share = state.credentials.find(credential => identityOf(credential) === identity)?.share
+  const computer = state.credentials.find(credential => identityOf(credential) === identity)
+  const share = computer?.share
+  const person = computer ? personKeyOf(computer) : identity
   return {
     ...state,
-    spending: { day, people: { ...kept?.people, [identity]: spentToday(state, nowMs)(identity) + micros }, ...(isPartial ? { partial: true } : {}) },
+    spending: { day, people: { ...kept?.people, [person]: spentToday(state, nowMs)(person) + micros }, ...(isPartial ? { partial: true } : {}) },
     invites: state.invites.map(invite =>
       invite.id === share && invite.rules
         ? { ...invite, rules: { ...invite.rules, spent: invite.rules.spent + micros, since: invite.rules.since || Math.floor(nowMs / 1000) } }
@@ -91,25 +97,31 @@ export const isSpendingMissing = ({ spending }: Pick<ShareState, 'spending'>, no
   spending === null || (spending.partial === true && isCounted(spending.day, nowMs))
 
 /**
- * The day's costs with those of the usage log, `rebuilt`, for what is missing; of two figures of a person the higher
+ * The day's costs with those of the usage log, `rebuilt` by computer, for what is missing; of two figures of a person the higher
  * holds. Read for a day that ended meanwhile they say nothing of this one, whose costs then stay partial.
  */
-export function withRebuilt(state: Pick<ShareState, 'spending'>, nowMs: number, rebuilt: Spending): Spending {
+export function withRebuilt(state: Pick<ShareState, 'spending' | 'credentials'>, nowMs: number, rebuilt: Spending): Spending {
   if (rebuilt.day !== dayOf(nowMs)) {
     const day = countedDay(state, nowMs)
     return { day, people: state.spending?.day === day ? state.spending.people : {}, partial: true }
   }
   const kept = spentToday(state, nowMs)
-  const identities = new Set([...Object.keys(rebuilt.people), ...Object.keys(state.spending?.people ?? {})])
-  const people = Array.from(identities, identity => [identity, Math.max(kept(identity), rebuilt.people[identity] ?? 0)] as const)
+  const personOf = new Map(state.credentials.map(credential => [identityOf(credential), personKeyOf(credential)]))
+  const logged = new Map<string, number>()
+  for (const [identity, cost] of Object.entries(rebuilt.people)) {
+    const person = personOf.get(identity) ?? identity
+    logged.set(person, (logged.get(person) ?? 0) + cost)
+  }
+  const everyone = new Set([...logged.keys(), ...Object.keys(state.spending?.people ?? {})])
+  const people = Array.from(everyone, person => [person, Math.max(kept(person), logged.get(person) ?? 0)] as const)
   return { day: countedDay(state, nowMs), people: Object.fromEntries(people.filter(([, cost]) => cost > 0)) }
 }
 
 export const limitReached = (share: ShareRules): boolean => share.spent >= share.totalLimit * MICROS_PER_UNIT
 
 /** Share of today's allowance used, 0 to 100; 100 only once it is reached. */
-export function usedPercentOf(state: ShareState, nowMs: number, identity: string, dailyAllowance: number): number {
-  const used = spentToday(state, nowMs)(identity)
+export function usedPercentOf(state: ShareState, nowMs: number, personKey: string, dailyAllowance: number): number {
+  const used = spentToday(state, nowMs)(personKey)
   const allowed = dailyAllowance * MICROS_PER_UNIT
   return used >= allowed ? 100 : Math.min(99, Math.floor((used / allowed) * 100))
 }
@@ -133,9 +145,9 @@ export function reserve(
   state: ShareState,
   nowMs: number,
   held: { person: number; share: number },
-  request: { share: ShareRules; identity: string; dailyAllowance: number; price: ModelPrice; inputTokens: number; maxOutputTokens: number },
+  request: { share: ShareRules; person: string; dailyAllowance: number; price: ModelPrice; inputTokens: number; maxOutputTokens: number },
 ): Reservation {
-  const today = spentToday(state, nowMs)(request.identity)
+  const today = spentToday(state, nowMs)(request.person)
   const prompt = { input: request.inputTokens, output: 0, cacheRead: 0, cacheWrite: 0 }
   const input = costMicros(request.price, prompt)
   const perOutput = rateOf(request.price, prompt).output
