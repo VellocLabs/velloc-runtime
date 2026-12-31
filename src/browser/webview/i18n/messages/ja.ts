@@ -4239,6 +4239,7 @@ export const ja: Messages = {
   'settings.models.shared.billMost': 'このコンピューターの見積もりでは、最大で入力 {input} トークン、出力 {output} トークンです。',
   'settings.models.shared.billPrice': '価格が {name} さんの提示した価格と異なります。',
   'settings.models.shared.billSum': '金額がトークン数と価格から計算した値と一致しません。',
+  'settings.models.shared.billRecord': '返信について報告された時刻または長さが、このコンピューターで確認した内容と一致しません。',
   'settings.models.shared.billUnknown': 'このコンピューターにはそのリクエストの記録がありません。',
   'settings.models.shared.billHint': '判断するまで、{name} さんにはリクエストを送信しません。{name} さんに確認するか、報告された数値を承認して続行してください。',
   'settings.models.shared.billAccept': '承認して続行',

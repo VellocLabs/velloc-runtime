@@ -151,7 +151,7 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
     connection: () => connection,
     bases: pair.ownBases,
     bills: {
-      begin: () => ({ id: mint(16), chunk: () => undefined, refused: () => undefined }),
+      begin: () => ({ id: mint(16), sent: () => undefined, got: () => undefined, over: () => undefined, refused: () => undefined }),
       toSend: async () => undefined,
       take: async () => undefined,
       isDisputed: () => false,

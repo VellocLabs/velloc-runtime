@@ -13,7 +13,7 @@ import { utf8 } from '../bytes'
 import type { RequestBase, RequestBases } from '../delta/requestBases'
 import { writeDelta } from '../delta/requestDelta'
 import { PIECE_BYTES, inPieces } from '../delta/requestPieces'
-import type { SignedBill } from '../bill/bill'
+import type { Slip } from '../bill/bill'
 import { MODEL_SHARE_STREAM_START_ACTION, type ModelShareStreamStartReply } from '../wire'
 import { billIn, isNeedFull, isNeedPieces, isSignFirst, readMore, readStartReply } from './replyReader'
 import type { LiveConnection } from './sharerConnection'
@@ -29,7 +29,7 @@ export type Outgoing = {
   /** What the request is billed under. */
   id: string
   /** Goes with it. */
-  signed?: SignedBill | undefined
+  signed?: readonly Slip[] | undefined
   /** The same, for a sharer who does not know this computer's user id. */
   user?: string | undefined
   request: Record<string, unknown>

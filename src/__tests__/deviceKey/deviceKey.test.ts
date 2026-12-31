@@ -22,7 +22,7 @@ async function client(state: State, primitives: readonly string[] = ACTIONS) {
         if (at.unnamed) return { ...slot, state: at.state, problem: at.problem }
         return at.state === 'none' ? { ...slot, state: 'none' } : { ...slot, state: at.state, ...nameOf(at.key), algorithm: at.algorithm, protection: 'system' }
       case 'sign':
-        return { signature: base64UrlEncode(await at.key.sign(payload.purpose as 'share-bill-v2', base64UrlDecode(payload.message as string)!)) }
+        return { signature: base64UrlEncode(await at.key.sign(payload.purpose as 'share-slip-v1', base64UrlDecode(payload.message as string)!)) }
       case 'remove':
         at.key = second
         at.state = 'none'
@@ -79,20 +79,20 @@ describe('this computer\u2019s key', () => {
   it('signs for one purpose, over the message as it is', async () => {
     const { keys, first, calls } = await client('ready')
     const message = new TextEncoder().encode('what is said')
-    const signature = await (await keys.obtain()).sign('share-bill-v2', message)
+    const signature = await (await keys.obtain()).sign('share-slip-v1', message)
     expect(calls.at(-1)).toMatchObject({
-      action: 'sign', payload: { keyId: first.fingerprint, purpose: 'share-bill-v2', message: base64UrlEncode(message) },
+      action: 'sign', payload: { keyId: first.fingerprint, purpose: 'share-slip-v1', message: base64UrlEncode(message) },
     })
-    expect(await isSignedWith(first.publicKey, 'share-bill-v2', signature, message)).toBe(true)
-    expect(await isSignedWith(first.publicKey, 'share-bill-trial-v2', signature, message)).toBe(false)
-    expect(await isSignedWith((await newDeviceKey()).publicKey, 'share-bill-v2', signature, message)).toBe(false)
-    expect(await isSignedWith(new Uint8Array(65), 'share-bill-v2', signature, message)).toBe(false)
+    expect(await isSignedWith(first.publicKey, 'share-slip-v1', signature, message)).toBe(true)
+    expect(await isSignedWith(first.publicKey, 'share-consumer-v2', signature, message)).toBe(false)
+    expect(await isSignedWith((await newDeviceKey()).publicKey, 'share-slip-v1', signature, message)).toBe(false)
+    expect(await isSignedWith(new Uint8Array(65), 'share-slip-v1', signature, message)).toBe(false)
   })
 
   it('puts what it is for before what it signs', () => {
-    const [bill, trial] = (['share-bill-v2', 'share-bill-trial-v2'] as const).map(purpose =>
+    const [bill, channel] = (['share-slip-v1', 'share-consumer-v2'] as const).map(purpose =>
       new TextDecoder().decode(signedMessage(purpose, new TextEncoder().encode('m'))))
-    expect([bill, trial]).toEqual(['velloc-share-bill-v2\nm', 'velloc-share-bill-trial-v2\nm'])
+    expect([bill, channel]).toEqual(['velloc-share-slip-v1\nm', 'velloc-share-consumer-v2\nm'])
   })
 
   it('of an algorithm that is not known here is not used', async () => {

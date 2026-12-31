@@ -56,6 +56,7 @@ import { createRequestBases } from '../delta/requestBases'
 import { createSharedSource } from './sharedSource'
 import { NEW_BOOK } from './billBook'
 import { createBillKeeper } from './billKeeper'
+import type { ShareHistory } from '../bill/history'
 
 export type SharedProvidersPorts = {
   store: SharedProviderStore
@@ -80,6 +81,8 @@ export type SharedProvidersPorts = {
   device?: { available(): boolean; codeFor(sharerFingerprint: string): Promise<ShareDevice | null> }
   now?(): number
   enforceBills?: boolean
+  /** Where the lines of bills are kept with their slips; absent: nowhere. */
+  history?: ShareHistory
   timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number; directAnswerMs?: number; lookMs?: number; silentMs?: number; directSteps?: LadderSteps; dialSteps?: LadderSteps }
   /** Calls back when the network is back or the computer woke; returns how to stop that. */
   onReturn?(back: () => void): () => void
@@ -487,6 +490,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     now: nowSeconds,
     log,
     ...(ports.enforceBills !== undefined ? { enforce: ports.enforceBills } : {}),
+    ...(ports.history ? { history: ports.history } : {}),
   })
 
   const sendForget = async (id: string): Promise<void> => {

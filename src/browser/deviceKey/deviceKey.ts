@@ -26,8 +26,7 @@ import { concatBytes, source, utf8 } from '../modelShare/bytes'
 export type SigningPurpose =
   | 'share-sharer-v2'
   | 'share-consumer-v2'
-  | 'share-bill-v2'
-  | 'share-bill-trial-v2'
+  | 'share-slip-v1'
   | 'account-request-v1'
 
 const LABEL_END = Uint8Array.of(0x0a)

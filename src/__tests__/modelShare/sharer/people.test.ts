@@ -25,6 +25,7 @@ import {
 } from '../../../browser/modelShare/sharer/people'
 import { INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX } from '../../../browser/modelShare/sharer/limits'
 import type { ShareAsk } from '../../../browser/modelShare/invite/inviteBody'
+import { ACCEPTED, NO_TRACE, type Slip } from '../../../browser/modelShare/bill/bill'
 import { NO_SHARE_INFO } from '../../../browser/modelShare/wire'
 import { readShareState } from '../../../browser/modelShare/sharer/shareState'
 import type { ShareInvite, ShareState } from '../../../browser/modelShare/sharer/shareState'
@@ -410,7 +411,7 @@ describe('another computer for the same person', () => {
 
   it('begins a new bill and keeps what the old computer signed', () => {
     const { state, person } = withPerson(empty)
-    const signed = { created: NOW, seq: 2, micros: 20, at: NOW, consumer: deviceKeyText(1), sharer: 'S', place: person.id, signature: 'x' }
+    const signed: Slip = { created: NOW, seq: 2, state: ACCEPTED, reason: 0, firstMs: 0, tookMs: 0, trace: NO_TRACE, line: 'L', at: NOW, consumer: deviceKeyText(1), sharer: 'S', place: person.id, signature: 'x' }
     const used = { ...state, credentials: state.credentials.map(row => ({ ...row, ledger: { created: NOW, signed, lines: [] } })) }
     const replaced = must(replaceDevice(used, at(NOW), person.id)).state
     expect(personIn(replaced, person.id)).toMatchObject({ ledger: null, billLost: false, closedBills: [signed] })

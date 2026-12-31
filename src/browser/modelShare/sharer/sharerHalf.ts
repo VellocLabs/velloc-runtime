@@ -18,6 +18,8 @@ import { sharedWithKnownKeys } from '../consumer/otherKeys'
 import type { ControlPace } from '../dialBudget'
 import { SHARED_PROVIDERS_FILE, SHARED_PROVIDERS_UNREADABLE_FILE } from '../consumer/sharedProviders'
 import { removeEntriesOfKey } from '../keyData'
+import { createShareHistory } from '../bill/history'
+import { historyFilesOver } from '../historyFiles'
 import { stateFilesOver } from '../stateFiles'
 import { thisComputersKeys, thisComputersKeySlots } from '../thisComputersKeys'
 import { createModelSource } from './modelSource'
@@ -241,12 +243,14 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
   const checkKey = async (): Promise<void> => {
     if ((await isKeyLost(keys, store.key.fingerprint)) && !stopped) deps.onKeyLost?.()
   }
+  const history = createShareHistory(historyFilesOver(context, store.key.fingerprint), 'sharer', () => Date.now(), log)
   const running = createSharingHub({
     store,
     runtimeVersion: deps.runtimeVersion,
     models,
     send,
     record: (row, via) => recordRequest(row, via),
+    history,
     ...(deps.userIssuer ? { userIssuer: deps.userIssuer } : {}),
     ...(deps.relay ? { answerDirect: offer => openDirect(stunFor(deps.relay!.base), offer) } : {}),
     onKnocks: hashes => relay?.setKnocks(hashes),
@@ -345,7 +349,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
       clearTimeout(telling)
       clearTimeout(later)
       relay?.stop()
-      return running.dispose().finally(() => store.close())
+      return running.dispose().finally(() => Promise.all([store.close(), history.close()]))
     },
   }
 }

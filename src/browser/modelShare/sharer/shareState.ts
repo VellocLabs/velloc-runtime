@@ -11,7 +11,7 @@ import { isAccountId } from '../../account/accountProtocol'
 import { isDisplayText, readAsks, SHARE_ASKS, type ShareAsk } from '../invite/inviteBody'
 import { DAILY_ALLOWANCE_MAX, PEOPLE_LIMIT_MAX, WINDOW_LIMITS } from './limits'
 import { NO_SHARE_INFO, SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, readShareInfo, type ShareInfo, type ShareTier } from '../wire'
-import { BILLS_ENFORCED, readAll, readSignedBill, type SignedBill } from '../bill/bill'
+import { BILLS_ENFORCED, readAll, readSlip, type Slip } from '../bill/bill'
 import { readModelPrice, type ModelPrice } from '../bill/price'
 import { readLedger, type ShareLedger } from './ledger'
 import { NO_SPENDING, type Spending } from './spending'
@@ -90,8 +90,8 @@ export type ShareCredential = {
   ledger: ShareLedger | null
   /** The bill that was running with this person is not here any more: they are served nothing. */
   billLost: boolean
-  /** The last bill they signed on each computer before this one, the oldest first. */
-  closedBills: readonly SignedBill[]
+  /** The last slip they signed on each computer before this one, the oldest first. */
+  closedBills: readonly Slip[]
 }
 
 /** One model of a share. */
@@ -240,7 +240,7 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
     knock,
     ledger,
     billLost: BILLS_ENFORCED && isBillKept && (raw.billLost === true || (!!raw.ledger && !ledger)),
-    closedBills: readAll(raw.closedBills, CLOSED_BILLS_MAX, readSignedBill) ?? [],
+    closedBills: readAll(raw.closedBills, CLOSED_BILLS_MAX, readSlip) ?? [],
   }
 }
 

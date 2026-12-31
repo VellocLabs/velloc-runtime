@@ -4179,6 +4179,7 @@ export const zh: Messages = {
   'settings.models.shared.billMost': '这台电脑估计最多为 {input} 个输入 token 和 {output} 个输出 token。',
   'settings.models.shared.billPrice': '价格与 {name} 提供的不一致。',
   'settings.models.shared.billSum': '金额与 token 数和价格算出的结果不符。',
+  'settings.models.shared.billRecord': '对方报告的这条回复的时间或长度，与这台电脑看到的不符。',
   'settings.models.shared.billUnknown': '这台电脑没有这条请求的记录。',
   'settings.models.shared.billHint': '在你决定之前，不会再向 {name} 发送请求。你可以询问 {name}，也可以接受对方报告的数字并继续。',
   'settings.models.shared.billAccept': '接受并继续',

@@ -33,6 +33,8 @@ import type { SocketSurface } from '../../runtimeTransport'
 import { DeviceKeyError, type DeviceKey, type DeviceKeys, type KeySlots } from '../../deviceKey/deviceKey'
 import { ACCOUNT_FILE, ACCOUNT_UNREADABLE_FILE, readNote } from '../../account/savedAccount'
 import { onReturn } from '../networkReturn'
+import { createShareHistory, type HistoryFiles } from '../bill/history'
+import { dropOldHistory, historyFilesOver } from '../historyFiles'
 import { stateFilesOver, type StateFiles } from '../stateFiles'
 import { renewStatement } from '../statementRenewal'
 import { isStatementLive } from '../userStatement'
@@ -63,6 +65,8 @@ export type ConsumerHalfOptions = {
   budget?: DialBudget
   /** The file of the key with this fingerprint. */
   files?(keyId: string): StateFiles
+  /** Where the lines of bills are kept with their slips. Absent: on the host, unless `files` says where the state is. */
+  historyFiles?(keyId: string): HistoryFiles
   keys?: DeviceKeys
   slots?: Pick<KeySlots, 'inUse' | 'list'>
   openDirect?: SharedProvidersPorts['openDirect']
@@ -162,6 +166,9 @@ export async function startConsumerHalf(
     return userStatement()
   }
 
+  const historyOf = options.historyFiles ?? (options.files ? null : (id: string) => historyFilesOver(context, id))
+  const history = keyId === undefined || !historyOf ? null : createShareHistory(historyOf(keyId), 'consumer', () => Date.now(), log)
+  if (!options.files) void dropOldHistory(context, Date.now()).catch(error => log(`[sharedProviders] removing old history failed: ${String(error)}`))
   const service = createSharedProvidersService({
     store,
     keys: { current: () => only(keys.current()), obtain: () => only(keys.obtain()) },
@@ -175,6 +182,7 @@ export async function startConsumerHalf(
     openDirect: options.openDirect ?? (() => reachDirectly(options.relay.base)),
     onReturn,
     onPageThere,
+    ...(history ? { history } : {}),
     ...(options.budget ? { budget: options.budget } : {}),
     ...(options.onPersonActive ? { onPersonActive: options.onPersonActive } : {}),
     log,
@@ -340,7 +348,7 @@ export async function startConsumerHalf(
       clearTimeout(late)
       // What the closed connections still tell of their last requests is written too.
       await new Promise(resolve => setTimeout(resolve, 0))
-      await store.close()
+      await Promise.all([store.close(), history?.close()])
     },
   }
 }

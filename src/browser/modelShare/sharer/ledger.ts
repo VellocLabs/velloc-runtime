@@ -1,25 +1,26 @@
 /**
  * Contract: what the sharer keeps of one person's running bill (F-47), as pure
- * functions: the total that person signed last and the replies since. A
- * request is served while what is not signed yet is within a small part of the
- * person's daily allowance; nothing that is still to come is counted in it.
+ * functions: the last slip that person signed and the replies since, which
+ * have none yet. A request is served while what has no slip yet is within a
+ * small part of the person's daily allowance; nothing that is still to come is
+ * counted in it.
  *
- * Security: `takeSigned` is given bills whose signature was checked. One that
- * names other figures than this side's is not taken: it counts as not signed.
+ * Security: `takeSlip` is given slips whose signature was checked. A slip is
+ * taken for the first line that has none, and only when it names that line by
+ * its hash: one for another line, or for other figures than this side stated,
+ * counts as not signed. Whether the person accepts a line is theirs to say.
  */
 import {
   BILL_LINES_MAX,
-  NO_TOTAL,
-  addLine,
   isCreated,
   partsMicros,
   readAll,
   readLine,
-  readSignedBill,
+  readSlip,
   type BillLine,
   type BillPart,
   type BillStatement,
-  type SignedBill,
+  type Slip,
 } from '../bill/bill'
 import { unsignedMax } from '../bill/price'
 import type { ShareCredential, ShareState } from './shareState'
@@ -27,21 +28,25 @@ import type { ShareCredential, ShareState } from './shareState'
 export type ShareLedger = {
   /** Unix milliseconds; names the bill. */
   created: number
-  signed: SignedBill | null
+  /** The slip for the last line that has one. */
+  signed: Slip | null
   /** Numbered on from `signed`. */
   lines: readonly BillLine[]
 }
 
-/** Replies that may be unsigned: many small ones would grow every statement. */
+/** Replies that may be without a slip: many small ones would grow every statement. */
 export const UNSIGNED_LINES = 100
 
+/** A reply as it is put on the bill. */
+export type BilledReply = Pick<BillLine, 'id' | 'row' | 'started' | 'ended' | 'request' | 'reply'> & { parts: readonly BillPart[] }
+
 /** `ledger` with one more reply, in the bill created `now` when there is none. A reply that used nothing gets no line. */
-export function billed(ledger: ShareLedger | null, now: number, reply: { id: string; row: string; parts: readonly BillPart[] }): ShareLedger | null {
+export function billed(ledger: ShareLedger | null, now: number, reply: BilledReply): ShareLedger | null {
   const parts = reply.parts.filter(({ tokens }) => Object.values(tokens).some(count => count > 0))
   if (parts.length === 0) return ledger
   const { created, signed, lines } = ledger ?? { created: now, signed: null, lines: [] }
   const seq = (signed?.seq ?? 0) + lines.length + 1
-  return { created, signed, lines: [...lines, { seq, id: reply.id, row: reply.row, parts, micros: partsMicros(parts) }] }
+  return { created, signed, lines: [...lines, { ...reply, seq, parts, micros: partsMicros(parts) }] }
 }
 
 export const unsignedMicros = (ledger: ShareLedger | null): number =>
@@ -55,29 +60,29 @@ export const isSignatureDue = (ledger: ShareLedger | null, dailyAllowance: numbe
 export const statementOf = (ledger: ShareLedger | null): BillStatement | null =>
   ledger && { created: ledger.created, signed: ledger.signed, lines: ledger.lines }
 
+/** The first line that has no slip yet; null when every line has one. */
+export const firstOpen = (ledger: ShareLedger | null): BillLine | null => ledger?.lines[0] ?? null
+
 /**
- * Null: the person signed a bill that this side has no record of. The two are
- * not to begin another one, so nothing is served then.
+ * `hash`: that of the line `firstOpen` gave. Null: the person signed for a
+ * bill that this side has no record of. `behind`: they signed for a line
+ * further on than any this side has, so its record is an older one.
  */
-export function takeSigned(ledger: ShareLedger | null, bill: SignedBill): ShareLedger | null {
+export function takeSlip(ledger: ShareLedger | null, slip: Slip, hash: string | null): ShareLedger | null | 'behind' {
   if (!ledger) return null
   const from = ledger.signed?.seq ?? 0
-  if (bill.created !== ledger.created || bill.seq <= from) return ledger
-  const covered = ledger.lines.slice(0, bill.seq - from)
-  const open = covered.reduce(addLine, ledger.signed ?? NO_TOTAL)
-  const isTaken = open.seq === bill.seq
-    ? open.micros === bill.micros
-    // This side's record is an older one: the total that was signed holds.
-    // Security: only when it is worth all that is open here, or a made-up number would wipe that out.
-    : bill.micros >= open.micros
-  return isTaken ? { created: ledger.created, signed: bill, lines: ledger.lines.slice(covered.length) } : ledger
+  if (slip.created !== ledger.created || slip.seq <= from) return ledger
+  if (slip.seq > from + ledger.lines.length) return 'behind'
+  // One for a line further on comes again once those before it have theirs.
+  if (slip.seq !== from + 1 || hash === null || slip.line !== hash) return ledger
+  return { created: ledger.created, signed: slip, lines: ledger.lines.slice(1) }
 }
 
-/** The ledger in `raw`; null when it cannot be read. What was signed is kept without lines that cannot. */
+/** The ledger in `raw`; null when it cannot be read. The last slip is kept without lines that cannot. */
 export function readLedger(raw: unknown): ShareLedger | null {
   if (typeof raw !== 'object' || raw === null) return null
   const { created, signed: rawSigned, lines: rawLines } = raw as Record<string, unknown>
-  const signed = rawSigned === null ? null : readSignedBill(rawSigned)
+  const signed = rawSigned === null ? null : readSlip(rawSigned)
   if (!isCreated(created) || (rawSigned !== null && signed?.created !== created)) return null
   const lines = readAll(rawLines, BILL_LINES_MAX, readLine)
   if (lines?.every((line, at) => line.seq === (signed?.seq ?? 0) + at + 1)) return { created, signed, lines }
@@ -91,12 +96,16 @@ export function changeLedger(state: ShareState, credentialId: string, step: (led
   return ledger === before.ledger ? state : withPatch(state, before, { ledger })
 }
 
-/** Takes a bill whose signature was checked. */
-export function takeBill(state: ShareState, credentialId: string, bill: SignedBill): ShareState {
+/**
+ * Takes a slip whose signature was checked; `hash` as for `takeSlip`. `isEnforced`: whether a bill that is not here
+ * stops the person's requests; otherwise an older record makes way for a new bill.
+ */
+export function takeSlipOf(state: ShareState, credentialId: string, slip: Slip, hash: string | null, isEnforced: boolean): ShareState {
   const before = state.credentials.find(credential => credential.id === credentialId)
   if (!before) return state
-  const ledger = takeSigned(before.ledger, bill)
-  if (!ledger) return before.billLost ? state : withPatch(state, before, { billLost: true })
+  const ledger = takeSlip(before.ledger, slip, hash)
+  if (ledger === 'behind' && !isEnforced) return withPatch(state, before, { ledger: null })
+  if (!ledger || ledger === 'behind') return before.billLost ? state : withPatch(state, before, { billLost: true })
   return ledger === before.ledger ? state : withPatch(state, before, { ledger })
 }
 

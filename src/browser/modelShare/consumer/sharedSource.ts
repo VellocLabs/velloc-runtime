@@ -13,12 +13,13 @@
  * and are cancelled outside that line.
  *
  * Every request is billed under an id of its own (`billKeeper`). The bill comes
- * with the end of the reply, and the signature goes back at once.
+ * with the end of the reply, and the slips for its lines go back at once.
  *
  * Security: the request is written in the closed format, and the bytes of the
  * whole of it are what the egress check sees, also when only a change is sent.
  */
 import type { SharedModelExchange, SharedModelSource } from '../../../models/drivers/sharedModelStream'
+import { sameStart } from '../bill/trace'
 import type { RequestBases } from '../delta/requestBases'
 import { requestBase } from '../delta/requestDelta'
 import { noteSharingUsed } from '../sharingUse'
@@ -73,13 +74,13 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
     return statement && shown.get(live) !== statement ? statement : undefined
   }
 
-  /** Takes the bill that came with the end of a reply; the signature goes back at once. */
+  /** Takes the bill that came with the end of a reply; the slips go back at once. */
   const settleBill = async (live: LiveConnection, providerId: string, answer: unknown): Promise<void> => {
     const statement = billIn(answer)
     await bills.take(providerId, statement)
     if (!statement || bills.isDisputed(providerId)) return
     const signed = await bills.toSend(providerId)
-    // One that does not arrive goes with the next request.
+    // Those that do not arrive go with the next request.
     if (signed) await live.request(MODEL_SHARE_SIGN_ACTION, { signed }, { timeoutMs: CANCEL_TIMEOUT_MS, mayWait: true }).catch(() => undefined)
   }
 
@@ -125,6 +126,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       isWhole = part.done
       exchange.answered()
       let failed: Ending = null
+      billed.got(part.chunks, part.done)
       for (const chunk of part.chunks) {
         const next = step(chunk)
         if ('failure' in next) {
@@ -164,7 +166,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
     }
   }
 
-  /** Sends the request with the latest signature; asked to sign first, does that and asks again. */
+  /** Sends the request with the slips the sharer has not taken; asked to sign first, does that and asks again. */
   const startSigned = async (live: LiveConnection, outgoing: BilledOutgoing, signal: AbortSignal) => {
     const { providerId } = outgoing
     for (let signings = 0; ; signings += 1) {
@@ -174,6 +176,8 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       if (bills.isDisputed(providerId)) return { ok: false as const, refusal: 'bill_disputed' as const }
       if (signings > SIGNINGS_MAX) return { ok: false as const, refusal: 'busy' as const }
       outgoing.signed = signed
+      // Asked again after signing it is the same request, which the sharer may have kept by then.
+      if (signings === 0) outgoing.billed.sent(ports.bases.of(outgoing.person).reduce((most, base) => Math.max(most, sameStart(base.encoded, outgoing.whole.encoded)), 0))
       const answer = await sendRequest(live, outgoing, ports.bases, signal)
       if (outgoing.user !== undefined && answer && (!('ok' in answer) || answer.ok)) shown.set(live, outgoing.user)
       if (!answer || !('signFirst' in answer)) return answer
@@ -222,6 +226,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       return { failure: failure === 'sharer_offline' && live.way === 'direct' ? 'direct_lost' : failure }
     } finally {
       sent.reply?.stop()
+      outgoing.billed.over()
       // Not received to its end: the sharer need not go on.
       if (isTaken && sent.reply && !sent.reply.isWhole()) {
         // Other conversations go on over the same connection, however long this takes.
@@ -261,7 +266,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       const request = JSON.parse(text) as Record<string, unknown>
       const whole = await requestBase(body)
       if (exchange.signal.aborted) return
-      const billed = bills.begin(providerId, row, request)
+      const billed = bills.begin(providerId, row, request, whole.hash, payload.requestContext?.querySource)
       if (!billed) return finish({ failure: 'bill_disputed' })
       const outgoing: BilledOutgoing = { person: record.credentialId, row, request, whole, id: billed.id, providerId, billed }
 

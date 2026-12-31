@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { documentTokens } from '../../../browser/modelShare/sharer/documentTokens'
 import { readShareRequest } from '../../../browser/modelShare/sharer/requestReader'
-import { readFailure, replyBytes, restoreSignatures, shareChunk } from '../../../browser/modelShare/sharer/replyFilter'
+import { replyBytes } from '../../../browser/modelShare/bill/replySize'
+import { readFailure, restoreSignatures, shareChunk } from '../../../browser/modelShare/sharer/replyFilter'
 import { buildHostPrompt, buildHostRequest, encodeReasoningReplaySignature } from '../../../models/drivers/hostCallOptions'
 
 const read = (content: unknown, patch: object = {}) =>
