@@ -4336,6 +4336,7 @@ export const fr: Messages = {
   'settings.models.shared.billMost': 'Cet ordinateur prévoyait au plus {input} jetons en entrée et {output} en sortie.',
   'settings.models.shared.billPrice': 'Le prix n’est pas celui que {name} a proposé.',
   'settings.models.shared.billSum': 'Le montant ne correspond pas aux jetons et au prix.',
+  'settings.models.shared.billRecord': 'Les horaires ou la longueur indiqués pour la réponse ne correspondent pas à ce que cet ordinateur a vu.',
   'settings.models.shared.billUnknown': 'Cet ordinateur n’a aucune trace de cette requête.',
   'settings.models.shared.billHint': 'Tant que vous n’avez pas décidé, aucune requête n’est envoyée à {name}. Interrogez {name}, ou acceptez les chiffres déclarés et continuez.',
   'settings.models.shared.billAccept': 'Accepter et continuer',

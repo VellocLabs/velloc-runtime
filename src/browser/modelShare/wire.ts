@@ -10,7 +10,7 @@
  * `ShareRefusal` as the reason.
  */
 import { base64UrlDecode } from './base64url'
-import { isBillId, readSignedBill, type BillStatement, type SignedBill } from './bill/bill'
+import { isBillId, readAll, readSlip, type BillStatement, type Slip } from './bill/bill'
 import type { ModelPrice } from './bill/price'
 import { isDisplayText, SHARE_ASKS, type ShareAsk } from './invite/inviteBody'
 
@@ -257,17 +257,25 @@ export const MODEL_SHARE_STREAM_START_KEYS = [
 
 export const MODEL_SHARE_STREAM_START_ACTION = 'streamStart'
 export const MODEL_SHARE_STREAM_CANCEL_ACTION = 'streamCancel'
-/** `{ signed }`: the latest bill the consumer signed, by itself. The next request carries it too. */
+/** `{ signed }`: slips of the consumer, by themselves. The next request carries those the sharer has not taken, too. */
 export const MODEL_SHARE_SIGN_ACTION = 'sign'
 
 /**
  * What a `streamStart` carries: a request, a change of one or a piece, under
  * the id the consumer gave the request, by which it is billed. `signed`: the
- * latest bill the consumer signed. It is taken once the request is complete,
- * before anything is served. `user`: the statement of a redeem, from somebody
+ * slips for lines of the bill that the sharer has not said it took. They are
+ * taken once the request is complete, before anything is served. `user`: the statement of a redeem, from somebody
  * who signed in after it; only to a sharer whose offer says it is not known.
  */
-export type ModelShareStreamStartRequest = { id: string; request: unknown; signed?: SignedBill; user?: string }
+export type ModelShareStreamStartRequest = { id: string; request: unknown; signed?: readonly Slip[]; user?: string }
+
+/** Slips one message can carry. */
+export const SLIPS_MAX = 100
+/** Slips that cannot be read count for nothing. */
+export const readSlips = (value: unknown): Slip[] | null => {
+  const slips = readAll(value, SLIPS_MAX, readSlip)
+  return slips && slips.length > 0 ? slips : null
+}
 
 const hasOnly = (value: object, keys: readonly string[]): boolean => Object.keys(value).every(key => keys.includes(key))
 
@@ -275,9 +283,8 @@ export function readStreamStart(value: unknown): ModelShareStreamStartRequest | 
   if (typeof value !== 'object' || value === null || !hasOnly(value, ['id', 'request', 'signed', 'user'])) return null
   const { id, request, signed, user } = value as Record<string, unknown>
   if (!isBillId(id) || request === undefined) return null
-  // One that cannot be read counts as not signed.
-  const bill = readSignedBill(signed)
-  return { id, request, ...(bill ? { signed: bill } : {}), ...readUser(user) }
+  const slips = readSlips(signed)
+  return { id, request, ...(slips ? { signed: slips } : {}), ...readUser(user) }
 }
 
 /**

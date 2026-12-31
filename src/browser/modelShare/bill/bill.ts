@@ -1,93 +1,124 @@
 /**
  * Contract: the bill between one consumer and one sharer (F-47). There is one,
- * with one total over all conversations and models. The sharer creates it and
- * states a line for each reply, numbered from 1; both sides add the lines up to
- * the same total. The consumer signs the total, never a line, and a later
- * signature takes the place of the one before.
+ * over all conversations and models. The sharer creates it and states a line
+ * for each reply, numbered from 1 by one count for the whole bill. The consumer
+ * checks every line and signs a slip for it, by itself: whether it accepts the
+ * line, how long it waited, and what it saw of the call (`trace.ts`). A slip
+ * stands alone, and nothing is signed over several lines.
  *
  * Security: the signature is over a fixed layout of bytes with a label of its
- * own, so nothing signed for the channel can pass for a bill, nor the other
- * way round. The bill names both sides, the place it is for and when it was
- * created: a computer has the same key at every place, so without the place a
- * bill of one would hold for another. Whatever comes from the other side or
- * from disk is built again from checked fields.
+ * own, so nothing signed for the channel can pass for a slip, nor the other
+ * way round. The slip names both sides, the place it is for, when the bill was
+ * created and the line's number: a computer has the same key at every place,
+ * so without these a slip for one line would hold for another. It names the
+ * line and the trace by their hashes (`lines.ts`), so neither can be changed
+ * afterwards. Whatever comes from the other side or from disk is built again
+ * from checked fields.
  */
 import { base64UrlDecode, base64UrlEncode } from '../base64url'
 import { isSignedWith, type DeviceKey, type SigningPurpose } from '../../deviceKey/deviceKey'
 import { concatBytes } from '../bytes'
 import { costMicros, readPrice, type EffectivePrice, type TokenCounts } from './price'
+import { lineHash, numbers, traceHash } from './lines'
 
 /**
- * Whether a bill that is not signed, not accepted or lost stops anything. Off: the whole exchange runs, what it finds
- * is logged, and no request waits or is refused for it.
+ * Whether a line that is not signed for, not accepted or lost stops anything. Off: every line is checked and gets its
+ * slip all the same; a line that does not hold gets one that says so, and no request waits or is refused for it.
  */
 export const BILLS_ENFORCED = false
 
-/** Security: what is signed while bills stop nothing is signed unchecked, and never holds once they do. */
-const purposeOf = (isEnforced: boolean): SigningPurpose => (isEnforced ? 'share-bill-v2' : 'share-bill-trial-v2')
-/** The kind of a bill between people who know each other: the place was taken with an invite. */
-const KIND_INVITE = Uint8Array.of(0)
+const PURPOSE: SigningPurpose = 'share-slip-v1'
+/** How the two came together: the place was taken with an invite. */
+const PAIR_INVITE = Uint8Array.of(0)
 /** Names the ticket of a connection that somebody else vouched for; an invite has none. */
 const NO_TICKET = new Uint8Array(16)
 /** Lines one statement can hold; a sharer stops serving long before. */
 export const BILL_LINES_MAX = 400
 const PARTS_MAX = 64
 const TIME_MAX = 2 ** 40
-/** Of a signed total, so that the lines after it can always be numbered and added up. */
 const SEQ_MAX = 2 ** 40
-const MICROS_MAX = 2 ** 50
 /** Milliseconds. */
 const CREATED_MAX = TIME_MAX * 1000
+/** A trace's version, and how many numbers one can hold. */
+const TRACE_VERSION_MAX = 0xffff
+export const TRACE_NUMBERS_MAX = 256
+/** No reason a line is refused for has a higher number. */
+const REASON_MAX = 255
 
 /** What one model was sent and gave: a reply of a router can have several. */
 export type BillPart = { price: EffectivePrice; tokens: TokenCounts }
 
-/** One reply. `id` is the consumer's own name for the request. */
-export type BillLine = { seq: number; id: string; row: string; parts: readonly BillPart[]; micros: number }
+/**
+ * One reply, as the sharer states it. `id` is the consumer's own name for the
+ * request. `started` and `ended`: when the sharer began on it and when it
+ * counted the reply, unix milliseconds. `request`: the SHA-256 of the
+ * request's JSON, base64url. `reply`: the UTF-8 bytes of the reply that was
+ * passed on.
+ */
+export type BillLine = {
+  seq: number
+  id: string
+  row: string
+  parts: readonly BillPart[]
+  micros: number
+  started: number
+  ended: number
+  request: string
+  reply: number
+}
 
-/** Everything up to and with line `seq`, in millionths of a dollar. */
-export type BillTotal = { seq: number; micros: number }
-export const NO_TOTAL: BillTotal = { seq: 0, micros: 0 }
+/** What a consumer saw of one call: numbers whose meaning the version gives. Version 0 with no numbers: nothing is known. */
+export type Trace = { v: number; n: readonly number[] }
+export const NO_TRACE: Trace = { v: 0, n: [] }
+
+export const ACCEPTED = 1
+export const REFUSED = 2
+
+/**
+ * What the consumer says of one line. `state`: `ACCEPTED` or `REFUSED`, and
+ * for a refused one `reason` is why, else 0. `firstMs` and `tookMs`: from the
+ * moment the request went out to the first of the reply and to its end, by the
+ * consumer's clock; 0 when it does not know.
+ */
+export type SlipHalf = { state: number; reason: number; firstMs: number; tookMs: number; trace: Trace }
 
 /** The consumer's raw public key, the fingerprint of the sharer's and the id of the consumer's place there, base64url. */
 export type BillParties = { consumer: string; sharer: string; place: string }
 
-/** The bill as the consumer agreed to it. `created`: when the sharer made it, unix milliseconds. `at`: unix seconds. */
-export type SignedBill = BillParties & BillTotal & { created: number; at: number; signature: string }
+/**
+ * One line as the consumer signed for it. `created`: when the sharer made the
+ * bill, unix milliseconds. `seq`: the line's number. `line`: the hash of the
+ * line, base64url. `at`: unix seconds.
+ */
+export type Slip = BillParties & SlipHalf & { created: number; seq: number; line: string; at: number; signature: string }
 
-/** What a sharer states: the bill as it was last signed, and every line since. */
-export type BillStatement = { created: number; signed: SignedBill | null; lines: readonly BillLine[] }
+/** What a sharer states: the last slip it took, and every line since. */
+export type BillStatement = { created: number; signed: Slip | null; lines: readonly BillLine[] }
 
 export const partsMicros = (parts: readonly BillPart[]): number =>
   parts.reduce((sum, { price, tokens }) => sum + costMicros(price, tokens), 0)
 
-/** `total` with the line that follows it. */
-export const addLine = (total: BillTotal, line: BillLine): BillTotal => ({ seq: line.seq, micros: total.micros + line.micros })
-
-function numbers(...values: number[]): Uint8Array {
-  const bytes = new Uint8Array(values.length * 8)
-  const view = new DataView(bytes.buffer)
-  values.forEach((value, at) => view.setBigUint64(at * 8, BigInt(value)))
-  return bytes
-}
-
-/** Security: every field has a fixed length, 162 bytes together. */
-const signedBytes = ({ consumer, sharer, place, created, seq, micros, at }: Omit<SignedBill, 'signature'>): Uint8Array =>
+/** Security: every field has a fixed length, 236 bytes together. */
+const signedBytes = async ({ consumer, sharer, place, created, seq, state, reason, firstMs, tookMs, trace, line, at }: Omit<Slip, 'signature'>): Promise<Uint8Array> =>
   concatBytes(
-    KIND_INVITE, base64UrlDecode(consumer)!, base64UrlDecode(sharer)!, base64UrlDecode(place)!, NO_TICKET, numbers(created, seq, micros, at),
+    PAIR_INVITE, base64UrlDecode(consumer)!, base64UrlDecode(sharer)!, base64UrlDecode(place)!, NO_TICKET,
+    numbers(created, seq), Uint8Array.of(state, reason), numbers(firstMs, tookMs),
+    base64UrlDecode(line)!, base64UrlDecode(await traceHash(trace))!, numbers(at),
   )
 
-export async function signBill(
-  key: Pick<DeviceKey, 'sign'>, { consumer, sharer, place }: BillParties, created: number, { seq, micros }: BillTotal, at: number, isEnforced = BILLS_ENFORCED,
-): Promise<SignedBill> {
-  const bill = { consumer, sharer, place, created, seq, micros, at }
-  return { ...bill, signature: base64UrlEncode(await key.sign(purposeOf(isEnforced), signedBytes(bill))) }
+/** The slip for `line` of the bill created `created`. */
+export async function signSlip(
+  key: Pick<DeviceKey, 'sign'>, { consumer, sharer, place }: BillParties, created: number, line: BillLine, half: SlipHalf, at: number,
+): Promise<Slip> {
+  const { state, reason, firstMs, tookMs, trace } = half
+  const slip = { consumer, sharer, place, created, seq: line.seq, state, reason, firstMs, tookMs, trace, line: await lineHash(line), at }
+  return { ...slip, signature: base64UrlEncode(await key.sign(PURPOSE, await signedBytes(slip))) }
 }
 
-/** Whether `bill` is between these two for this place and the consumer signed exactly this, for what bills count for now. */
-export async function isSignedBy(parties: BillParties, bill: SignedBill, isEnforced = BILLS_ENFORCED): Promise<boolean> {
-  if (bill.consumer !== parties.consumer || bill.sharer !== parties.sharer || bill.place !== parties.place) return false
-  return isSignedWith(base64UrlDecode(parties.consumer)!, purposeOf(isEnforced), base64UrlDecode(bill.signature)!, signedBytes(bill))
+/** Whether `slip` is between these two for this place and the consumer signed exactly this. */
+export async function isSignedBy(parties: BillParties, slip: Slip): Promise<boolean> {
+  if (slip.consumer !== parties.consumer || slip.sharer !== parties.sharer || slip.place !== parties.place) return false
+  return isSignedWith(base64UrlDecode(parties.consumer)!, PURPOSE, base64UrlDecode(slip.signature)!, await signedBytes(slip))
 }
 
 // ---- reading -------------------------------------------------------------------
@@ -95,8 +126,7 @@ export async function isSignedBy(parties: BillParties, bill: SignedBill, isEnfor
 type Dict = Record<string, unknown>
 const isDict = (value: unknown): value is Dict => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
-/** That of a line, which can follow any total. */
-const isSeq = (value: unknown): value is number => isCount(value) && value > 0 && value <= SEQ_MAX * 2
+const isSeq = (value: unknown): value is number => isCount(value) && value > 0 && value <= SEQ_MAX
 export const isCreated = (value: unknown): value is number => isCount(value) && value > 0 && value <= CREATED_MAX
 const isBytes = (value: unknown, length: number): value is string => typeof value === 'string' && base64UrlDecode(value)?.byteLength === length
 export const isBillId = (value: unknown): value is string => isBytes(value, 16)
@@ -120,30 +150,38 @@ function readPart(raw: unknown): BillPart | null {
   return price && tokens ? { price, tokens } : null
 }
 
+const isMoment = (value: unknown): value is number => isCount(value) && value <= CREATED_MAX
+
 export function readLine(raw: unknown): BillLine | null {
   if (!isDict(raw)) return null
-  const { seq, id, row, micros } = raw
+  const { seq, id, row, micros, started, ended, request, reply } = raw
   const parts = readAll(raw.parts, PARTS_MAX, readPart)
-  return isSeq(seq) && isBillId(id) && isBillId(row) && isCount(micros) && parts ? { seq, id, row, parts, micros } : null
+  if (!isSeq(seq) || !isBillId(id) || !isBillId(row) || !isCount(micros) || !parts) return null
+  if (!isMoment(started) || !isMoment(ended) || !isBytes(request, 32) || !isCount(reply)) return null
+  return { seq, id, row, parts, micros, started, ended, request, reply }
 }
 
-export const readTotal = (raw: unknown): BillTotal | null =>
-  isDict(raw) && isCount(raw.seq) && raw.seq <= SEQ_MAX && isCount(raw.micros) && raw.micros <= MICROS_MAX
-    ? { seq: raw.seq, micros: raw.micros }
-    : null
-
-export function readSignedBill(raw: unknown): SignedBill | null {
-  const total = readTotal(raw)
-  if (!total || total.seq === 0) return null
-  const { consumer, sharer, place, created, at, signature } = raw as Dict
-  if (!isBytes(consumer, 65) || !isBytes(sharer, 32) || !isBytes(place, 16) || !isBytes(signature, 64)) return null
-  return isCreated(created) && isCount(at) && at <= TIME_MAX ? { consumer, sharer, place, created, ...total, at, signature } : null
+export function readTrace(raw: unknown): Trace | null {
+  if (!isDict(raw) || !isCount(raw.v) || raw.v > TRACE_VERSION_MAX) return null
+  const n = readAll(raw.n, TRACE_NUMBERS_MAX, value => (isCount(value) ? value : null))
+  return n && { v: raw.v, n }
 }
 
-/** Lines that do not follow one another, or what was signed, make it none. */
+export function readSlip(raw: unknown): Slip | null {
+  if (!isDict(raw)) return null
+  const { consumer, sharer, place, created, seq, state, reason, firstMs, tookMs, line, at, signature } = raw
+  const trace = readTrace(raw.trace)
+  if (!isBytes(consumer, 65) || !isBytes(sharer, 32) || !isBytes(place, 16) || !isBytes(signature, 64) || !isBytes(line, 32)) return null
+  if (!isCreated(created) || !isSeq(seq) || !trace || !isCount(at) || at > TIME_MAX) return null
+  if ((state !== ACCEPTED && state !== REFUSED) || !isCount(reason) || reason > REASON_MAX || (state === ACCEPTED) !== (reason === 0)) return null
+  if (!isMoment(firstMs) || !isMoment(tookMs)) return null
+  return { consumer, sharer, place, created, seq, state, reason, firstMs, tookMs, trace, line, at, signature }
+}
+
+/** Lines that do not follow one another, or the slip that was taken last, make it none. */
 export function readStatement(raw: unknown): BillStatement | null {
   if (!isDict(raw) || !isCreated(raw.created)) return null
-  const signed = raw.signed === null ? null : readSignedBill(raw.signed)
+  const signed = raw.signed === null ? null : readSlip(raw.signed)
   if (raw.signed !== null && signed?.created !== raw.created) return null
   const lines = readAll(raw.lines, BILL_LINES_MAX, readLine)
   const from = signed?.seq ?? 0

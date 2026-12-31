@@ -4365,6 +4365,7 @@ export const en = {
   'settings.models.shared.billMost': 'This computer expected at most {input} input and {output} output tokens.',
   'settings.models.shared.billPrice': 'The price is not the one {name} offered.',
   'settings.models.shared.billSum': 'The amount doesn\'t follow from the tokens and the price.',
+  'settings.models.shared.billRecord': 'The times or the length reported for the reply are not what this computer saw.',
   'settings.models.shared.billUnknown': 'This computer has no record of that request.',
   'settings.models.shared.billHint': 'Until you decide, no requests are sent to {name}. Ask {name} about it, or accept the reported figures and go on.',
   'settings.models.shared.billAccept': 'Accept and continue',

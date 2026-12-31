@@ -4311,6 +4311,7 @@ export const es: Messages = {
   'settings.models.shared.billMost': 'Este equipo esperaba como máximo {input} tokens de entrada y {output} de salida.',
   'settings.models.shared.billPrice': 'El precio no es el que ofreció {name}.',
   'settings.models.shared.billSum': 'El importe no se corresponde con los tokens y el precio.',
+  'settings.models.shared.billRecord': 'Las horas o la longitud indicadas para la respuesta no coinciden con lo que vio este equipo.',
   'settings.models.shared.billUnknown': 'Este equipo no tiene constancia de esa solicitud.',
   'settings.models.shared.billHint': 'Hasta que decida, no se envían solicitudes a {name}. Consulte a {name}, o acepte las cifras comunicadas y continúe.',
   'settings.models.shared.billAccept': 'Aceptar y continuar',

@@ -8,7 +8,10 @@ import {
   type ShareRequests,
 } from '../../../browser/modelShare/sharer/shareRequests'
 import { inPieces } from '../../../browser/modelShare/delta/requestPieces'
-import { signBill } from '../../../browser/modelShare/bill/bill'
+import { ACCEPTED, NO_TRACE, signSlip, type BillLine, type Slip, type Trace } from '../../../browser/modelShare/bill/bill'
+import type { ShareHistory, SlipNote } from '../../../browser/modelShare/bill/history'
+import { createReplyCount, requestNumbers, traceOf } from '../../../browser/modelShare/bill/trace'
+import { requestHash } from '../../../browser/modelShare/delta/requestDelta'
 import { changeLedger } from '../../../browser/modelShare/sharer/ledger'
 import { changePerson, changeShare, identify, pauseShare } from '../../../browser/modelShare/sharer/people'
 import type { ShareCredential, ShareState } from '../../../browser/modelShare/sharer/shareState'
@@ -46,17 +49,19 @@ type World = {
   bob: Caller
   row: string
   share: string
+  /** Of the sharer's key. */
+  fingerprint: string
 }
 let world: World
 
-const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Partial<SharableModel>; ada?: Partial<ShareCredential>; source?: Partial<ModelSource>; relayed?: boolean; spots?: number } = {}): Promise<World> => {
+const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Partial<SharableModel>; ada?: Partial<ShareCredential>; source?: Partial<ModelSource>; relayed?: boolean; spots?: number; history?: ShareHistory } = {}): Promise<World> => {
   const model = sharedModel()
   const share = shared(await freshState(), {}, [model])
   const [ada, bob] = [credential(share.value.id, options.ada), credential(share.value.id, { name: 'Bob' })]
   const provider = fakeProvider()
   const made = {
     state: { ...share.state, credentials: [ada, bob] }, share: share.value.id,
-    provider, rows: [], ended: [], parts: [], behind: false, deaf: false, spots: new Set<string>(), away: false, row: model.row,
+    provider, rows: [], ended: [], parts: [], behind: false, deaf: false, spots: new Set<string>(), away: false, row: model.row, fingerprint: mint(32),
     ada: { connectionId: 'c-ada', credentialId: ada.id, signal: new AbortController().signal },
     bob: { connectionId: 'c-bob', credentialId: bob.id, signal: new AbortController().signal },
   } as unknown as World
@@ -72,7 +77,8 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
     identify: async (id, statement) => {
       if (statement !== '-') made.state = identify(made.state, at(NOW), id, statement)
     },
-    fingerprint: mint(32),
+    fingerprint: made.fingerprint,
+    ...(options.history ? { history: options.history } : {}),
     models: { ...models(facts(options.model)), ...options.source },
     send: () => (made.away ? null : provider.via),
     record: row => made.rows.push(row),
@@ -295,6 +301,17 @@ describe('the parts of a reply', () => {
     await wholeOf(id)
     expect(partsOf(id).slice(0, 3)).toEqual(['One', 'Two', 'Three'].map((text, seq) => ({ id, seq, chunks: [textDelta(text)], done: false })))
     expect(partsOf(id).slice(3)).toMatchObject([{ seq: 3, done: true, chunks: [textDelta('End'), {}], bill: { lines: [{ id }] } }])
+  })
+
+  it('are put on the bill as one line that says when the request was worked on, which one it was and how long the reply is', async () => {
+    const id = await started()
+    world.provider.calls[0]!.push([textDelta('Hello'), textDelta(' there'), usageDelta(10, 1)], true)
+    await wholeOf(id)
+    await until(() => expect(world.state.credentials[0]!.ledger?.lines).toHaveLength(1))
+    const [line] = world.state.credentials[0]!.ledger!.lines
+    expect(line).toMatchObject({ seq: 1, id, request: await requestHash(new TextEncoder().encode(JSON.stringify(ask()))), reply: 11 })
+    expect(line!.started).toBeGreaterThanOrEqual(NOW * 1000)
+    expect(line!.ended).toBeGreaterThanOrEqual(line!.started)
   })
 
   it('are one through the relay when the reply is over in time', async () => {
@@ -624,15 +641,16 @@ describe('what a stream costs', () => {
     expect(world.state.credentials[0]!.ledger).toBeNull()
   })
 
-  it('is not added to a bill that nobody signs for ever', async () => {
-    const line = (seq: number) => ({ seq, id: mint(16), row: world.row, parts: [], micros: 0 })
+  it('begins a new bill when nobody signs for the lines of the one before', async () => {
+    const line = (seq: number) => ({ seq, id: mint(16), row: world.row, parts: [], micros: 0, started: NOW, ended: NOW, request: mint(32), reply: 0 })
     const lines = Array.from({ length: 100 }, (_, at) => line(at + 1))
     world.state = changeLedger(world.state, world.ada.credentialId, () => ({ created: NOW, signed: null, lines }))
     const stream = await started()
     world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
     await wholeOf(stream)
     await until(() => expect(world.rows).toHaveLength(1))
-    expect(world.state.credentials[0]!.ledger!.lines).toHaveLength(100)
+    // No statement grows for ever while nothing hangs on it.
+    expect(world.state.credentials[0]!.ledger).toMatchObject({ created: NOW * 1000, signed: null, lines: [{ seq: 1, id: stream }] })
   })
 
   it('is nothing when the provider turned it away, and the consumer learns only the kind', async () => {
@@ -828,18 +846,77 @@ describe('a model of a router', () => {
   })
 })
 
-describe('a signature that comes by itself', () => {
+describe('a slip that comes by itself', () => {
   it('is refused when it is none, and changes nothing when it is not this person\u2019s', async () => {
     const id = await started()
     world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
     await wholeOf(id)
-    for (const odd of [null, {}, { signed: { seq: 1 } }]) {
+    for (const odd of [null, {}, { signed: { seq: 1 } }, { signed: [] }, { signed: [{ seq: 1 }] }]) {
       await expect(world.requests.sign(world.ada, odd)).rejects.toMatchObject({ code: 'bad_payload' })
     }
-    const { created } = world.state.credentials[0]!.ledger!
-    const forged = await signBill(await newDeviceKey(), { consumer: mint(65), sharer: mint(32), place: world.ada.credentialId }, created, { seq: 1, micros: 1 }, NOW)
-    expect(await world.requests.sign(world.ada, { signed: forged })).toBeNull()
+    const { created, lines } = world.state.credentials[0]!.ledger!
+    const half = { state: ACCEPTED, reason: 0, firstMs: 0, tookMs: 0, trace: NO_TRACE }
+    const forged = await signSlip(await newDeviceKey(), { consumer: mint(65), sharer: mint(32), place: world.ada.credentialId }, created, lines[0]!, half, NOW)
+    expect(await world.requests.sign(world.ada, { signed: [forged] })).toBeNull()
     expect(world.state.credentials[0]!.ledger).toMatchObject({ signed: null, lines: [{ seq: 1 }] })
+  })
+
+  it('is taken for the first line that has none, and kept with the line and a note of what was counted differently here', async () => {
+    const key = await newDeviceKey()
+    const kept: { created: number; line: BillLine; slip: Slip; note: SlipNote }[] = []
+    const history: ShareHistory = { add: (created, line, slip, note = null) => void kept.push({ created, line, slip, note }), settled: async () => undefined }
+    world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) }, history })
+    const parties = { consumer: key.publicText, sharer: world.fingerprint, place: world.ada.credentialId }
+    const ledger = () => world.state.credentials[0]!.ledger!
+    /** One reply, and the trace a consumer that got all of it would write. */
+    const replied = async (): Promise<{ line: BillLine; trace: Trace }> => {
+      const index = world.provider.calls.length
+      const id = await started()
+      world.provider.calls[index]!.push([textDelta('Hello'), usageDelta(10, 1)], true)
+      await wholeOf(id)
+      await until(() => expect(ledger().lines.some(line => line.id === id)).toBe(true))
+      const count = createReplyCount()
+      for (const part of world.parts) if (part.id === id) for (const chunk of part.chunks) count.add(chunk)
+      return { line: ledger().lines.find(line => line.id === id)!, trace: traceOf({ kind: 1, session: 5, loop: 0 }, requestNumbers(ask()), 0, count.numbers(true)) }
+    }
+    const slipFor = (line: BillLine, trace: Trace): Promise<Slip> =>
+      signSlip(key, parties, ledger().created, line, { state: ACCEPTED, reason: 0, firstMs: 1, tookMs: 2, trace }, NOW)
+    const [first, second, third] = [await replied(), await replied(), await replied()]
+    const { created } = ledger()
+    const slips = [
+      await slipFor(first.line, first.trace),
+      // One more byte of text than was passed on.
+      await slipFor(second.line, { v: second.trace.v, n: second.trace.n.map((count, at) => (at === 18 ? count + 1 : count)) }),
+      await slipFor(third.line, NO_TRACE),
+    ]
+    // One for a line further on waits for those before it.
+    expect(await world.requests.sign(world.ada, { signed: [slips[1]] })).toBeNull()
+    expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1 }, { seq: 2 }, { seq: 3 }] })
+    // In whatever order they come, each is taken for its own line.
+    expect(await world.requests.sign(world.ada, { signed: [slips[2], slips[0], slips[1]] })).toBeNull()
+    expect(ledger()).toMatchObject({ created, signed: { seq: 3 }, lines: [] })
+    expect(kept).toEqual([
+      { created, line: first.line, slip: slips[0], note: null },
+      { created, line: second.line, slip: slips[1], note: { differs: [18] } },
+      { created, line: third.line, slip: slips[2], note: { unchecked: true } },
+    ])
+    // The same again is for nothing.
+    await world.requests.sign(world.ada, { signed: slips })
+    expect(kept).toHaveLength(3)
+  })
+
+  it('for a line further on than any here makes way for a new bill while nothing hangs on it', async () => {
+    const key = await newDeviceKey()
+    world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) } })
+    const id = await started()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await wholeOf(id)
+    await until(() => expect(world.state.credentials[0]!.ledger?.lines).toHaveLength(1))
+    const { created, lines } = world.state.credentials[0]!.ledger!
+    const parties = { consumer: key.publicText, sharer: world.fingerprint, place: world.ada.credentialId }
+    const ahead = await signSlip(key, parties, created, { ...lines[0]!, seq: 5 }, { state: ACCEPTED, reason: 0, firstMs: 0, tookMs: 0, trace: NO_TRACE }, NOW)
+    await world.requests.sign(world.ada, { signed: [ahead] })
+    expect(world.state.credentials[0]).toMatchObject({ ledger: null, billLost: false })
   })
 })
 

@@ -166,7 +166,7 @@ describe('someone in the middle of the handshake', () => {
 
   it('cannot use what a key signed for something else', async () => {
     const { publicKey, sign } = party.consumer
-    for (const purpose of ['share-sharer-v2', 'share-bill-v2'] as const) {
+    for (const purpose of ['share-sharer-v2', 'share-slip-v1'] as const) {
       const session = startSession(party, {
         identity: { kind: 'credential', credentialId: party.credentialId, key: { publicKey, sign: (_purpose, message) => sign(purpose, message) } },
       })

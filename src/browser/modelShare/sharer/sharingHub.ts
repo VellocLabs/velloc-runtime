@@ -15,6 +15,7 @@
 import { CapabilityRegistry } from '../../runtimeHub/CapabilityRegistry'
 import { ConnectionHub, type ConnectionHandle } from '../../runtimeHub/ConnectionHub'
 import { TopicBroker } from '../../runtimeHub/TopicBroker'
+import type { ShareHistory } from '../bill/history'
 import type { RuntimeContext, TopicProvider } from '../../runtimeHub/types'
 import { wireError } from '../../runtimeProtocol'
 import { createWebSocketTransport, type SocketSurface } from '../../runtimeTransport'
@@ -96,6 +97,8 @@ const SOCKET_OPEN = 1
 
 export type SharingHubDeps = {
   enforceBills?: boolean
+  /** Where the lines of bills are kept with their slips; absent: nowhere. */
+  history?: ShareHistory
   store: ShareStore
   runtimeVersion: string
   /** Milliseconds. */
@@ -405,6 +408,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     keep: step => store.keep(step),
     identify: identifyCaller,
     fingerprint: store.key.fingerprint,
+    ...(deps.history ? { history: deps.history } : {}),
     models: deps.models,
     send: deps.send,
     record: deps.record,

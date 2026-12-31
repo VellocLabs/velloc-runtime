@@ -4227,6 +4227,7 @@ export const ko: Messages = {
   'settings.models.shared.billMost': '이 컴퓨터의 예상치는 최대 입력 토큰 {input}개, 출력 토큰 {output}개입니다.',
   'settings.models.shared.billPrice': '가격이 {name} 님이 제시한 가격과 다릅니다.',
   'settings.models.shared.billSum': '금액이 토큰 수와 가격으로 계산한 값과 맞지 않습니다.',
+  'settings.models.shared.billRecord': '응답에 대해 보고된 시간 또는 길이가 이 컴퓨터에서 확인한 내용과 맞지 않습니다.',
   'settings.models.shared.billUnknown': '이 컴퓨터에는 해당 요청의 기록이 없습니다.',
   'settings.models.shared.billHint': '결정할 때까지 {name} 님에게 요청을 보내지 않습니다. {name} 님에게 문의하거나, 보고된 수치를 승인하고 계속하세요.',
   'settings.models.shared.billAccept': '승인하고 계속',

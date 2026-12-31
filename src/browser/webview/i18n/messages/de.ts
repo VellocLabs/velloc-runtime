@@ -4312,6 +4312,7 @@ export const de: Messages = {
   'settings.models.shared.billMost': 'Dieser Computer hat höchstens {input} Eingabe- und {output} Ausgabe-Token erwartet.',
   'settings.models.shared.billPrice': 'Der Preis ist nicht der, den {name} angeboten hat.',
   'settings.models.shared.billSum': 'Der Betrag ergibt sich nicht aus den Token und dem Preis.',
+  'settings.models.shared.billRecord': 'Die gemeldeten Zeiten oder die gemeldete Länge der Antwort stimmen nicht mit dem überein, was dieser Computer gesehen hat.',
   'settings.models.shared.billUnknown': 'Dieser Computer kennt diese Anfrage nicht.',
   'settings.models.shared.billHint': 'Bis du dich entscheidest, werden keine Anfragen an {name} gesendet. Frage {name} danach, oder akzeptiere die gemeldeten Angaben und mache weiter.',
   'settings.models.shared.billAccept': 'Akzeptieren und fortfahren',

@@ -9,6 +9,7 @@ import { utf8 } from '../bytes'
 import { createRequestBases, type RequestBasesLimits } from '../delta/requestBases'
 import { rebuildRequest, requestBase, type RebuiltRequest } from '../delta/requestDelta'
 import { isStreamStartDelta, isStreamStartPiece, type ModelShareStreamStartAnswer, type ModelShareStreamStartDelta, type ShareRefusal } from '../wire'
+import { requestNumbers } from '../bill/trace'
 import { createPieceCollector } from './pieceCollector'
 import { readShareRequest, type ShareRequest } from './requestReader'
 
@@ -24,8 +25,8 @@ export type RequestIntakeLimits = {
 }
 
 export type RequestIntake = {
-  /** The request and whether it was kept, or what to answer instead. */
-  take(credentialId: string, payload: unknown): Promise<{ request: ShareRequest; kept: boolean } | { answer: ModelShareStreamStartAnswer } | { refusal: ShareRefusal }>
+  /** The request, the hash of its JSON, what a trace counts of it and whether it was kept, or what to answer instead. */
+  take(credentialId: string, payload: unknown): Promise<{ request: ShareRequest; hash: string; counted: number[]; kept: boolean } | { answer: ModelShareStreamStartAnswer } | { refusal: ShareRefusal }>
   /** Someone's access may be over: what is kept of theirs goes. */
   peopleChanged(): void
   dispose(): void
@@ -68,14 +69,15 @@ export function createRequestIntake(limits: RequestIntakeLimits, hasAccess: (cre
       if (rebuilt === null) return { answer: { ok: false, needFull: true } }
       if (rebuilt === 'too_large') return { refusal: 'request_too_large' }
       const encoded = rebuilt ? rebuilt.whole.encoded : utf8(JSON.stringify(payload))
-      const request = readShareRequest(rebuilt ? rebuilt.request : payload, encoded.byteLength)
+      const whole = rebuilt ? rebuilt.request : payload
+      const request = readShareRequest(whole, encoded.byteLength)
       if (!request) throw wireError('bad_payload', 'not a shared model request')
       if (request.bytes > limits.requestBytes) return { refusal: 'request_too_large' }
-      const whole = rebuilt ? rebuilt.whole : await requestBase(encoded)
+      const base = rebuilt ? rebuilt.whole : await requestBase(encoded)
       // Hashing takes a moment, in which access may have ended.
       const kept = !disposed && hasAccess(credentialId)
-      if (kept) bases.keep(credentialId, whole)
-      return { request, kept }
+      if (kept) bases.keep(credentialId, base)
+      return { request, hash: base.hash, counted: requestNumbers(whole), kept }
     },
     peopleChanged() {
       bases.retain(hasAccess)

@@ -1,21 +1,28 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { base64UrlEncode } from '../../../browser/modelShare/base64url'
+import { base64UrlDecode, base64UrlEncode } from '../../../browser/modelShare/base64url'
 import {
-  NO_TOTAL, addLine, isSignedBy, readSignedBill, readStatement, signBill, type BillLine, type BillParties, type SignedBill,
+  ACCEPTED, NO_TRACE, REFUSED, isSignedBy, readSlip, readStatement, signSlip, type BillLine, type BillParties, type Slip, type SlipHalf,
 } from '../../../browser/modelShare/bill/bill'
 import { mostInput } from '../../../browser/modelShare/bill/expected'
+import { bookText, createShareHistory, recordText, type HistoryFiles } from '../../../browser/modelShare/bill/history'
+import { lineBytes, lineHash, traceBytes, traceHash } from '../../../browser/modelShare/bill/lines'
+import { createReplyCount, kindOf, originOf, placesThatDiffer, requestNumbers, sameStart, traceOf } from '../../../browser/modelShare/bill/trace'
 import type { DeviceKey } from '../../../browser/deviceKey/deviceKey'
-import { billed, changeLedger, isSignatureDue, readLedger, statementOf, takeBill, takeSigned, type ShareLedger } from '../../../browser/modelShare/sharer/ledger'
+import { billed, changeLedger, firstOpen, isSignatureDue, readLedger, statementOf, takeSlip, takeSlipOf, type ShareLedger } from '../../../browser/modelShare/sharer/ledger'
 import { standingOf } from '../../../browser/modelShare/sharer/people'
+import type { ModelShareChunk } from '../../../browser/modelShare/wire'
 import { newDeviceKey } from '../../deviceKey/memoryKeys'
 import { NOW, credential, freshState, mint, shared } from '../sharer/fixtures'
 
 const PRICE = { input: 1, output: 2, cacheRead: 0.1 }
 const CREATED = NOW * 1000
-const reply = (input: number, output = 0) => ({ id: mint(16), row: mint(16), parts: [{ price: PRICE, tokens: { input, output, cacheRead: 0, cacheWrite: 0 } }] })
+const reply = (input: number, output = 0, price: typeof PRICE = PRICE) => ({
+  id: mint(16), row: mint(16), parts: [{ price, tokens: { input, output, cacheRead: 0, cacheWrite: 0 } }],
+  started: CREATED, ended: CREATED + 1_000, request: mint(32), reply: 2,
+})
 const ledgerOf = (...inputs: number[]): ShareLedger => inputs.reduce<ShareLedger | null>((ledger, input) => billed(ledger, CREATED, reply(input)), null)!
-const totalOf = (lines: readonly BillLine[]) => lines.reduce(addLine, NO_TOTAL)
+const HALF: SlipHalf = { state: ACCEPTED, reason: 0, firstMs: 300, tookMs: 2_000, trace: { v: 1, n: [1, 77, 0, 4] } }
 
 let key: DeviceKey
 let parties: BillParties
@@ -23,103 +30,252 @@ beforeAll(async () => {
   key = await newDeviceKey()
   parties = { consumer: key.publicText, sharer: base64UrlEncode(new Uint8Array(32).fill(3)), place: mint(16) }
 })
-const signed = (ledger: ShareLedger, upTo = ledger.lines.length): Promise<SignedBill> =>
-  signBill(key, parties, ledger.created, totalOf(ledger.lines.slice(0, upTo)), NOW)
+/** The slip for line `seq` of `ledger` as it was first. */
+const slipFor = (ledger: ShareLedger, seq: number, half: SlipHalf = HALF): Promise<Slip> =>
+  signSlip(key, parties, ledger.created, ledger.lines.find(line => line.seq === seq)!, half, NOW)
+/** As the sharer takes a slip whose signature it checked. */
+const taken = async (ledger: ShareLedger | null, slip: Slip): Promise<ReturnType<typeof takeSlip>> => {
+  const line = firstOpen(ledger)
+  return takeSlip(ledger, slip, line && line.seq === slip.seq ? await lineHash(line) : null)
+}
 
-describe('a signature', () => {
+describe('a slip', () => {
   it('holds for exactly what was signed, by whom, for whom', async () => {
-    const bill = await signed(ledgerOf(10, 20))
-    expect(await isSignedBy(parties, bill)).toBe(true)
-    const others: SignedBill[] = [
-      { ...bill, micros: bill.micros + 1 }, { ...bill, seq: 3 }, { ...bill, at: NOW + 1 }, { ...bill, created: CREATED + 1 },
-      { ...bill, sharer: mint(32) }, { ...bill, place: mint(16) },
+    const ledger = ledgerOf(10, 20)
+    const slip = await slipFor(ledger, 2)
+    expect(await isSignedBy(parties, slip)).toBe(true)
+    const others: Slip[] = [
+      { ...slip, seq: 1 }, { ...slip, at: NOW + 1 }, { ...slip, created: CREATED + 1 }, { ...slip, state: REFUSED, reason: 3 }, { ...slip, firstMs: 301 },
+      { ...slip, tookMs: 1 }, { ...slip, line: await lineHash(ledger.lines[0]!) }, { ...slip, trace: { v: 2, n: slip.trace.n } },
+      { ...slip, trace: { v: 1, n: [1, 77, 0, 5] } }, { ...slip, trace: { v: 1, n: [1, 77, 0] } }, { ...slip, trace: NO_TRACE },
+      { ...slip, sharer: mint(32) }, { ...slip, place: mint(16) },
     ]
     for (const other of others) expect(await isSignedBy(parties, other)).toBe(false)
-    expect(await isSignedBy({ ...parties, sharer: mint(32) }, bill)).toBe(false)
+    expect(await isSignedBy({ ...parties, sharer: mint(32) }, slip)).toBe(false)
     // The same two at another place.
-    expect(await isSignedBy({ ...parties, place: mint(16) }, bill)).toBe(false)
+    expect(await isSignedBy({ ...parties, place: mint(16) }, slip)).toBe(false)
     const stranger = await newDeviceKey()
-    expect(await isSignedBy({ ...parties, consumer: stranger.publicText }, bill)).toBe(false)
+    expect(await isSignedBy({ ...parties, consumer: stranger.publicText }, slip)).toBe(false)
   })
 
-  it('is over the kind, both keys, the place, room for a ticket and the figures, 162 bytes in all', async () => {
+  it('is over how the two met, both keys, the place, room for a ticket, the line\u2019s number, what is said of it and two hashes, 236 bytes in all', async () => {
     let message = new Uint8Array(0)
     let purpose = ''
     const sign: DeviceKey['sign'] = async (as, over) => {
       ;[purpose, message] = [as, over.slice()]
       return new Uint8Array(64)
     }
-    await signBill({ sign }, parties, CREATED, { seq: 2, micros: 3 }, NOW, true)
-    expect([purpose, message.byteLength, message[0]]).toEqual(['share-bill-v2', 162, 0])
+    const [, line] = ledgerOf(10, 20).lines as [BillLine, BillLine]
+    const half: SlipHalf = { ...HALF, state: REFUSED, reason: 6 }
+    await signSlip({ sign }, parties, CREATED, line, half, NOW)
+    expect([purpose, message.byteLength, message[0]]).toEqual(['share-slip-v1', 236, 0])
     const part = (from: number, to: number): string => base64UrlEncode(message.slice(from, to))
     expect([part(1, 66), part(66, 98), part(98, 114)]).toEqual([parties.consumer, parties.sharer, parties.place])
     expect(message.slice(114, 130)).toEqual(new Uint8Array(16))
     const view = new DataView(message.buffer)
-    expect([130, 138, 146, 154].map(at => Number(view.getBigUint64(at)))).toEqual([CREATED, 2, 3, NOW])
-  })
-
-  it('made while bills stop nothing does not hold once they do', async () => {
-    const total = totalOf(ledgerOf(10).lines)
-    for (const enforced of [true, false]) {
-      const bill = await signBill(key, parties, CREATED, total, NOW, enforced)
-      expect(await isSignedBy(parties, bill, enforced)).toBe(true)
-      expect(await isSignedBy(parties, bill, !enforced)).toBe(false)
-    }
-  })
-
-  it('is over no figure that later lines could not be added to', async () => {
-    const bill = await signed(ledgerOf(10))
-    expect(readSignedBill({ ...bill, seq: 2 ** 40, micros: 2 ** 50 })).not.toBeNull()
-    for (const patch of [{ seq: 2 ** 40 + 1 }, { micros: 2 ** 50 + 1 }]) expect(readSignedBill({ ...bill, ...patch })).toBeNull()
+    expect([130, 138, 148, 156, 228].map(at => Number(view.getBigUint64(at)))).toEqual([CREATED, 2, 300, 2_000, NOW])
+    expect([message[146], message[147]]).toEqual([REFUSED, 6])
+    expect([part(164, 196), part(196, 228)]).toEqual([await lineHash(line), await traceHash(half.trace)])
   })
 
   it('survives the wire, and what breaks the format is none', async () => {
-    const bill = await signed(ledgerOf(10))
-    const sent = JSON.parse(JSON.stringify(bill)) as SignedBill
-    expect(readSignedBill({ ...sent, note: 'x' })).toEqual(bill)
-    for (const patch of [{ seq: 0 }, { micros: -1 }, { micros: 1.5 }, { signature: 'AA' }, { created: 'x' }, { consumer: 'AA' }, { sharer: undefined }, { place: 'AA' }]) {
-      expect(readSignedBill({ ...sent, ...patch })).toBeNull()
-    }
+    const slip = await slipFor(ledgerOf(10), 1)
+    const sent = JSON.parse(JSON.stringify(slip)) as Slip
+    expect(readSlip({ ...sent, note: 'x' })).toEqual(slip)
+    expect(readSlip({ ...sent, state: REFUSED, reason: 2 })).not.toBeNull()
+    const broken = [
+      { seq: 0 }, { seq: 2 ** 40 + 1 }, { signature: 'AA' }, { created: 'x' }, { consumer: 'AA' }, { sharer: undefined }, { place: 'AA' }, { line: 'AA' },
+      { state: 0 }, { state: 3 }, { reason: 1 }, { state: REFUSED }, { reason: 256, state: REFUSED }, { firstMs: -1 }, { tookMs: 1.5 }, { at: 'x' },
+      { trace: undefined }, { trace: { v: -1, n: [] } }, { trace: { v: 65_536, n: [] } }, { trace: { v: 1, n: [1.5] } }, { trace: { v: 1, n: Array<number>(257).fill(0) } },
+    ]
+    for (const patch of broken) expect(readSlip({ ...sent, ...patch })).toBeNull()
+  })
+})
+
+describe('what a slip names a line and a trace by', () => {
+  it('is of fixed bytes for each line, with every figure of every part', () => {
+    const [line] = ledgerOf(10).lines as [BillLine]
+    expect(lineBytes(line).byteLength).toBe(170)
+    expect(lineBytes({ ...line, parts: [...line.parts, ...line.parts] }).byteLength).toBe(234)
+    const view = new DataView(lineBytes(line).buffer)
+    expect([0, 40, 48, 56, 96].map(at => Number(view.getBigUint64(at)))).toEqual([1, line.micros, CREATED, CREATED + 1_000, 2])
+    // The tokens, then the price in millionths of a dollar for a million of them; a cache write costs what input does.
+    expect([106, 114, 122, 130, 138, 146, 154, 162].map(at => Number(view.getBigUint64(at)))).toEqual([10, 0, 0, 0, 1_000_000, 2_000_000, 100_000, 1_000_000])
+  })
+
+  it('is the same for the same line, and another for anything else', async () => {
+    const [line] = ledgerOf(10).lines as [BillLine]
+    const hash = await lineHash(line)
+    expect(base64UrlDecode(hash)!.byteLength).toBe(32)
+    expect(await lineHash(JSON.parse(JSON.stringify(line)) as BillLine)).toBe(hash)
+    const others: BillLine[] = [
+      { ...line, seq: 2 }, { ...line, micros: line.micros + 1 }, { ...line, reply: 3 }, { ...line, started: CREATED + 1 }, { ...line, request: mint(32) },
+      { ...line, id: mint(16) }, { ...line, row: mint(16) }, { ...line, parts: [{ ...line.parts[0]!, price: { ...PRICE, cacheRead: 0.2 } }] },
+    ]
+    for (const other of others) expect(await lineHash(other)).not.toBe(hash)
+  })
+
+  it('writes a trace as its version, how many numbers it has, and the numbers, whatever they mean', async () => {
+    expect(traceBytes(NO_TRACE)).toEqual(new Uint8Array(4))
+    const bytes = traceBytes({ v: 7, n: [1, 2 ** 40] })
+    expect(bytes.byteLength).toBe(20)
+    const view = new DataView(bytes.buffer)
+    expect([view.getUint16(0), view.getUint16(2), Number(view.getBigUint64(4)), Number(view.getBigUint64(12))]).toEqual([7, 2, 1, 2 ** 40])
+    const hash = await traceHash({ v: 1, n: [1, 2] })
+    expect(await traceHash({ v: 1, n: [1, 2] })).toBe(hash)
+    for (const other of [{ v: 2, n: [1, 2] }, { v: 1, n: [1, 3] }, { v: 1, n: [1, 2, 0] }, { v: 1, n: [1] }]) expect(await traceHash(other)).not.toBe(hash)
+    // A line is not taken for a trace, nor the other way round.
+    expect(await traceHash(NO_TRACE)).not.toBe(await lineHash(ledgerOf(1).lines[0]!))
+  })
+})
+
+describe('a trace', () => {
+  const ask = {
+    row: mint(16),
+    system: ['Be brief', 'ok'],
+    tools: [{ name: 'Read', parameters: { type: 'object' } }],
+    thinkingTier: 'high',
+    maxOutputTokens: 4_000,
+    messages: [
+      { role: 'user', content: 'Hi \u4f60' },
+      { role: 'assistant', content: [{ type: 'text', text: 'ok' }, { type: 'tool-call', toolCallId: 'a', toolName: 'Read', args: {} }, { type: 'tool-call', toolCallId: 'b', toolName: 'SuperEdit', args: {} }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'a', result: 'gone', isError: true }, { type: 'tool-result', toolCallId: 'b', toolName: 'SuperEdit', result: [{ type: 'image', image: 'QUJD' }] }] },
+      { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'c', toolName: 'PowerShell', args: {} }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'c', result: 'no', isError: true }] },
+      { role: 'user', content: [{ type: 'image', image: 'QUJD' }, 'x'] },
+    ],
+  }
+
+  it('has a number for every caller it knows, and 0 for any other', () => {
+    expect(['sdk', 'agent_tool', 'compact', 'rename_generate_name', 'composer_hint', 'mod_model_fork'].map(kindOf)).toEqual([1, 2, 3, 4, 5, 14])
+    expect([kindOf('model_share'), kindOf(undefined), kindOf('toString')]).toEqual([0, 0, 0])
+  })
+
+  it('names a conversation and a loop by numbers that tell nothing, the same for one sharer and other for the next', async () => {
+    const source = { sessionId: 'session-1', agentId: 'agent-7', querySource: 'agent_tool' }
+    const origin = await originOf('salt-a', source)
+    expect(origin.kind).toBe(2)
+    expect(origin).toEqual(await originOf('salt-a', source))
+    expect(origin.session).toBeGreaterThan(0)
+    expect(origin.session).toBeLessThan(2 ** 48)
+    expect(origin.loop).not.toBe(origin.session)
+    const other = await originOf('salt-b', source)
+    expect([other.session, other.loop]).not.toEqual([origin.session, origin.loop])
+    expect(await originOf('salt-a', { querySource: 'periodic_tidy' })).toEqual({ kind: 7, session: 0, loop: 0 })
+    expect(await originOf('salt-a', undefined)).toEqual({ kind: 0, session: 0, loop: 0 })
+  })
+
+  it('counts a request: its messages, its text, what its tools brought back since the model spoke last, and what was asked for', () => {
+    expect(requestNumbers(ask)).toEqual([
+      // Six messages; "Hi \u4f60", "ok" and "x"; the three results as JSON.
+      6, 9, ['gone', [{ type: 'image', image: 'QUJD' }], 'no'].reduce((sum, result) => sum + JSON.stringify(result).length, 0),
+      // One result since the model spoke last, which failed, and was a command line's.
+      1, 1, 0, 0, 1,
+      2, 10, 1, JSON.stringify(ask.tools).length, 5, 4_000,
+    ])
+    expect(requestNumbers({ messages: [{ role: 'user', content: 'x' }] })).toEqual([1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    expect(requestNumbers({ messages: [], thinkingTier: 'odd', system: 'abc' }).slice(9)).toEqual([3, 0, 0, 99, 0])
+    expect(requestNumbers(null)).toHaveLength(14)
+  })
+
+  it('counts a reply as it comes: its words, its calls by kind, and how it ended', () => {
+    const count = createReplyCount()
+    const call = (toolName: string, args: unknown): ModelShareChunk => ({ type: 'content_block_start', index: 0, content_block: { type: 'tool-call', toolCallId: 't', toolName, args } })
+    const chunks: ModelShareChunk[] = [
+      { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: 'hm' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'm' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'long' } },
+      { type: 'content_block_start', index: 1, content_block: { type: 'text', text: 'Hi' } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: ' \u4f60' } },
+      call('Read', { path: 'a' }), call('Read', { path: 'a', offset: 3 }), call('SuperEdit', { code: 'x()' }), call('SuperEdit', { code: 'y()', inputs: { find: 'a' } }),
+      call('SuperShell', {}), call('PowerShell', {}), call('Agent', {}), call('Grep', {}),
+      { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } },
+    ]
+    for (const chunk of chunks) count.add(chunk)
+    const calls = ['Read{"path":"a"}', 'Read{"path":"a","offset":3}', 'SuperEdit{"code":"x()"}', 'SuperEdit{"code":"y()","inputs":{"find":"a"}}', 'SuperShell{}', 'PowerShell{}', 'Agent{}', 'Grep{}']
+    const callBytes = calls.join('').length
+    expect(count.numbers(true)).toEqual([6, 3, callBytes, 8, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1, 6, 12])
+    expect(count.bytes()).toBe(6 + 3 + callBytes)
+    expect(count.numbers(false)[13]).toBe(0)
+  })
+
+  it('tells how much two requests begin alike', () => {
+    const bytes = (text: string): Uint8Array => new TextEncoder().encode(text)
+    expect([sameStart(bytes('abcd'), bytes('abxd')), sameStart(bytes('ab'), bytes('abc')), sameStart(bytes(''), bytes('a'))]).toEqual([2, 2, 0])
+  })
+
+  it('is compared by the sharer in the places it can work out itself', () => {
+    const [request, reply] = [requestNumbers(ask), createReplyCount().numbers(true)]
+    const trace = traceOf({ kind: 1, session: 5, loop: 0 }, request, 40, reply)
+    expect(trace.n).toHaveLength(34)
+    expect(placesThatDiffer(trace, request, reply)).toEqual([])
+    // Where it came from, what it has in common with another and whether it came whole are the consumer\u2019s to say.
+    expect(placesThatDiffer(traceOf({ kind: 9, session: 1, loop: 2 }, request, 0, reply), request, createReplyCount().numbers(false))).toEqual([])
+    const more = request.map((count, at) => (at === 1 ? count + 1 : count))
+    expect(placesThatDiffer(trace, more, reply)).toEqual([4])
+    const longer = reply.map((count, at) => (at === 0 || at === 15 ? count + 1 : count))
+    expect(placesThatDiffer(trace, request, longer)).toEqual([18, 33])
+    // Of a reply that did not come to its end, only the request is looked at.
+    expect(placesThatDiffer(traceOf({ kind: 1, session: 5, loop: 0 }, request, 0, createReplyCount().numbers(false)), more, longer)).toEqual([4])
+    expect(placesThatDiffer({ v: 2, n: trace.n }, request, reply)).toBeNull()
+    expect(placesThatDiffer(NO_TRACE, request, reply)).toBeNull()
   })
 })
 
 describe('a statement', () => {
-  it('has lines that follow what was signed', async () => {
-    const ledger = takeSigned(ledgerOf(1, 2, 3), await signed(ledgerOf(1, 2, 3), 1))
-    const other = await signed(ledgerOf(7))
+  it('has lines that follow the last slip, each with all that is said of a reply', async () => {
+    const whole = ledgerOf(1, 2, 3)
+    const ledger = (await taken(whole, await slipFor(whole, 1))) as ShareLedger
+    const other = await slipFor(ledgerOf(7), 1)
     const statement = statementOf(ledgerOf(1, 2))!
     expect(readStatement(JSON.parse(JSON.stringify(statement)))).toEqual(statement)
+    expect(ledger.signed?.seq).toBe(1)
     expect(readStatement(JSON.parse(JSON.stringify(statementOf(ledger))))).toEqual(statementOf(ledger))
     expect(readStatement({ ...statement, lines: statement.lines.slice(1) })).toBeNull()
     expect(readStatement({ ...statement, signed: { ...other, created: CREATED + 1 } })).toBeNull()
+    for (const patch of [{ request: 'AA' }, { started: -1 }, { ended: undefined }, { reply: 1.5 }]) {
+      expect(readStatement({ ...statement, lines: [{ ...statement.lines[0], ...patch }, statement.lines[1]] })).toBeNull()
+    }
   })
 })
 
 describe('what the sharer keeps', () => {
-  it('drops the lines a signature covers and keeps the later ones', async () => {
+  it('takes a slip for the first line that has none, and keeps the later ones', async () => {
     const ledger = ledgerOf(10, 20, 30)
-    const after = takeSigned(ledger, await signed(ledger, 2))!
-    expect(after.signed?.seq).toBe(2)
-    expect(after.lines.map(({ seq }) => seq)).toEqual([3])
-    // The same again, or an older one, changes nothing.
-    expect(takeSigned(after, await signed(ledger, 2))).toBe(after)
-    expect(takeSigned(after, await signed(ledger, 1))).toBe(after)
-    expect(billed(after, 1, reply(5))!.lines.map(({ seq }) => seq)).toEqual([3, 4])
+    const first = (await taken(ledger, await slipFor(ledger, 1))) as ShareLedger
+    expect(first.signed).toMatchObject({ seq: 1 })
+    expect(first.lines.map(({ seq }) => seq)).toEqual([2, 3])
+    // The same again changes nothing, and one for a line further on waits for those before it.
+    expect(await taken(first, await slipFor(ledger, 1))).toBe(first)
+    expect(await taken(first, await slipFor(ledger, 3))).toBe(first)
+    expect(billed(first, 1, reply(5))!.lines.map(({ seq }) => seq)).toEqual([2, 3, 4])
+    const second = (await taken(first, await slipFor(ledger, 2, { ...HALF, state: REFUSED, reason: 4 }))) as ShareLedger
+    // Whether the person accepts a line is theirs to say.
+    expect(second).toMatchObject({ signed: { seq: 2, state: REFUSED, reason: 4 }, lines: [{ seq: 3 }] })
   })
 
-  it('does not take other figures or another ledger', async () => {
+  it('does not take a slip for another line, another bill, or one that names other figures', async () => {
     const ledger = ledgerOf(10, 20)
-    const less = await signBill(key, parties, CREATED, { ...totalOf(ledger.lines), micros: 1 }, NOW)
-    expect(takeSigned(ledger, less)).toBe(ledger)
-    expect(takeSigned(ledger, { ...(await signed(ledger)), created: CREATED + 1 })).toBe(ledger)
+    const slip = await slipFor(ledger, 1)
+    expect(await taken(ledger, { ...slip, created: CREATED + 1 })).toBe(ledger)
+    // The hash is of what was stated here: a slip that names anything else is for nothing.
+    expect(takeSlip(ledger, slip, null)).toBe(ledger)
+    expect(takeSlip(ledger, slip, await lineHash(ledger.lines[1]!))).toBe(ledger)
+    expect(takeSlip(ledger, { ...slip, line: await lineHash({ ...ledger.lines[0]!, micros: 1 }) }, await lineHash(ledger.lines[0]!))).toBe(ledger)
+    expect(takeSlip(ledger, slip, await lineHash(ledger.lines[0]!))).not.toBe(ledger)
   })
 
-  it('goes on from what was signed when its record is older, never for less than what is open, and has none when it is lost', async () => {
-    const bill = await signed(ledgerOf(10, 20, 30))
-    expect(takeSigned(null, bill)).toBeNull()
-    expect(takeSigned(ledgerOf(10), bill)).toEqual({ created: CREATED, signed: bill, lines: [] })
-    const owed = ledgerOf(10_000)
-    expect(takeSigned(owed, bill)).toBe(owed)
+  it('knows when its record is an older one, and has none when it is lost', async () => {
+    const whole = ledgerOf(10, 20, 30)
+    const slip = await slipFor(whole, 3)
+    expect(await taken(null, slip)).toBeNull()
+    expect(await taken(ledgerOf(10), slip)).toBe('behind')
+    const { state, value } = shared(await freshState())
+    const [ada, bob] = [credential(value.id), credential(value.id, { ledger: ledgerOf(10) })]
+    const both = { ...state, credentials: [ada, bob] }
+    // While nothing hangs on it the older record makes way for a new bill; once it does, nothing more is served.
+    expect(takeSlipOf(both, bob.id, slip, null, false).credentials[1]).toMatchObject({ ledger: null, billLost: false })
+    expect(takeSlipOf(both, bob.id, slip, null, true).credentials[1]).toMatchObject({ ledger: bob.ledger, billLost: true })
   })
 
   it('wants a signature once more than a twentieth of the day is open, or too many replies are', () => {
@@ -135,24 +291,33 @@ describe('what the sharer keeps', () => {
   })
 
   it('comes back from disk as it was, and not at all when it is not whole', async () => {
-    const ledger = takeSigned(ledgerOf(1, 2), await signed(ledgerOf(1, 2), 1))
+    const whole = ledgerOf(1, 2)
+    const ledger = (await taken(whole, await slipFor(whole, 1))) as ShareLedger
     const stored = JSON.parse(JSON.stringify(ledger)) as ShareLedger
     expect(readLedger(stored)).toEqual(ledger)
-    // What was signed is worth keeping without the lines after it.
+    // The last slip is worth keeping without the lines after it.
     const broken = [{ ...stored.lines[0], seq: 5 }]
     expect(readLedger({ ...stored, lines: broken })).toEqual({ ...ledger, lines: [] })
     expect(readLedger({ ...stored, signed: null, lines: broken })).toBeNull()
     expect(readLedger(undefined)).toBeNull()
   })
 
-  it('says that a bill the person signed is not here, and leaves the others alone', async () => {
+  it('begins anew when what is on disk is a bill of an earlier form', () => {
+    const earlier = { created: CREATED, signed: { ...parties, created: CREATED, seq: 1, micros: 10, floor: 0, refused: 0, refusedMicros: 0, root: mint(32), at: NOW, signature: base64UrlEncode(new Uint8Array(64)) }, lines: [] }
+    expect(readLedger(earlier)).toBeNull()
+    expect(readLedger({ created: CREATED, signed: null, lines: [{ seq: 1, id: mint(16), row: mint(16), parts: [], micros: 0 }] })).toBeNull()
+  })
+
+  it('says that a bill the person signed for is not here, and leaves the others alone', async () => {
     const { state, value } = shared(await freshState())
     const [ada, bob] = [credential(value.id), credential(value.id, { ledger: ledgerOf(10) })]
     const both = { ...state, credentials: [ada, bob] }
-    const bill = await signed(ledgerOf(10))
-    expect(takeBill(both, ada.id, bill).credentials).toEqual([{ ...ada, billLost: true }, bob])
-    expect(takeBill(both, bob.id, bill).credentials[1]).toMatchObject({ billLost: false })
-    expect(standingOf(takeBill(both, ada.id, bill), { ...ada, billLost: true }, NOW)).toBe('paused')
+    const slip = await slipFor(ledgerOf(10), 1)
+    for (const isEnforced of [true, false]) {
+      expect(takeSlipOf(both, ada.id, slip, null, isEnforced).credentials).toEqual([{ ...ada, billLost: true }, bob])
+      expect(takeSlipOf(both, bob.id, slip, null, isEnforced).credentials[1]).toMatchObject({ billLost: false })
+    }
+    expect(standingOf(takeSlipOf(both, ada.id, slip, null, true), { ...ada, billLost: true }, NOW)).toBe('paused')
   })
 
   it('is one person\u2019s alone', async () => {
@@ -160,6 +325,102 @@ describe('what the sharer keeps', () => {
     const [ada, bob] = [credential(value.id), credential(value.id)]
     const next = changeLedger({ ...state, credentials: [ada, bob] }, bob.id, () => ledgerOf(1))
     expect(next.credentials.map(({ ledger }) => ledger?.lines.length ?? 0)).toEqual([0, 1])
+  })
+})
+
+describe('the lines kept with their slips', () => {
+  const DAY = 24 * 60 * 60 * 1000
+  const memory = (): { files: HistoryFiles; stored: Map<string, string>; writes: string[] } => {
+    const stored = new Map<string, string>()
+    const writes: string[] = []
+    return {
+      stored,
+      writes,
+      files: {
+        list: async () => [...stored.keys()],
+        read: async name => stored.get(name) ?? null,
+        write: async (name, text) => {
+          writes.push(name)
+          stored.set(name, text)
+        },
+        remove: async name => void stored.delete(name),
+      },
+    }
+  }
+  const quick = { fileBytes: 512 * 1024, keepDays: 30, writeAfterMs: 5 }
+  const rowsOf = (text: string): Record<string, unknown>[] => text.trim().split('\n').map(row => JSON.parse(row) as Record<string, unknown>)
+
+  it('are one JSON object to a row: the bill once, then each line with what the person said of it and their signature', async () => {
+    const { files, stored } = memory()
+    const history = createShareHistory(files, 'sharer', () => CREATED, () => undefined, quick)
+    const ledger = ledgerOf(10, 20)
+    const [first, second] = [await slipFor(ledger, 1), await slipFor(ledger, 2, { ...HALF, state: REFUSED, reason: 6 })]
+    history.add(CREATED, ledger.lines[0]!, first)
+    history.add(CREATED, ledger.lines[1]!, second, { differs: [4, 18] })
+    await history.settled()
+    const day = new Date(CREATED).toISOString().slice(0, 10)
+    expect([...stored.keys()]).toEqual([`sharer-${day}-1.jsonl`])
+    const rows = rowsOf(stored.get(`sharer-${day}-1.jsonl`)!)
+    expect(rows).toEqual([
+      { book: { k: 1, pair: 0, ...parties, ticket: base64UrlEncode(new Uint8Array(16)), created: CREATED } },
+      { k: 1, a: ledger.lines[0], b: { state: ACCEPTED, reason: 0, firstMs: 300, tookMs: 2_000, at: NOW, trace: HALF.trace }, sig: first.signature },
+      { k: 1, a: ledger.lines[1], b: { state: REFUSED, reason: 6, firstMs: 300, tookMs: 2_000, at: NOW, trace: HALF.trace }, sig: second.signature, differs: [4, 18] },
+    ])
+    expect(rowsOf(bookText(3, parties, CREATED))[0]).toEqual({ book: { k: 3, pair: 0, ...parties, ticket: base64UrlEncode(new Uint8Array(16)), created: CREATED } })
+    expect(rowsOf(recordText(2, ledger.lines[0]!, first, { unchecked: true }))[0]).toMatchObject({ k: 2, unchecked: true })
+  })
+
+  it('go on in the day\u2019s file after a restart, with another bill under a number of its own', async () => {
+    const { files, stored } = memory()
+    const ledger = ledgerOf(10, 20)
+    const before = createShareHistory(files, 'consumer', () => CREATED, () => undefined, quick)
+    before.add(CREATED, ledger.lines[0]!, await slipFor(ledger, 1))
+    await before.settled()
+    const after = createShareHistory(files, 'consumer', () => CREATED, () => undefined, quick)
+    after.add(CREATED, ledger.lines[1]!, await slipFor(ledger, 2))
+    after.add(CREATED + 5, ledger.lines[1]!, await slipFor(ledger, 2))
+    await after.settled()
+    expect(stored.size).toBe(1)
+    const rows = rowsOf([...stored.values()][0]!)
+    expect(rows.map(row => ('book' in row ? `book ${(row.book as { k: number }).k}` : `line ${String(row.k)}`))).toEqual(['book 1', 'line 1', 'line 1', 'book 2', 'line 2'])
+  })
+
+  it('begin a new file when one is full or the day is over, and drop the files of more than a month ago', async () => {
+    const { files, stored } = memory()
+    let now = CREATED
+    const old = `sharer-${new Date(CREATED - 31 * DAY).toISOString().slice(0, 10)}-1.jsonl`
+    const recent = `sharer-${new Date(CREATED - 29 * DAY).toISOString().slice(0, 10)}-1.jsonl`
+    stored.set(old, '{}\n')
+    stored.set(recent, '{}\n')
+    stored.set('consumer-2020-01-01-1.jsonl', '{}\n')
+    const history = createShareHistory(files, 'sharer', () => now, () => undefined, { ...quick, fileBytes: 600 })
+    const ledger = ledgerOf(10, 20, 30)
+    for (const seq of [1, 2]) history.add(CREATED, ledger.lines[seq - 1]!, await slipFor(ledger, seq))
+    await history.settled()
+    const day = new Date(CREATED).toISOString().slice(0, 10)
+    expect([...stored.keys()].sort()).toEqual(['consumer-2020-01-01-1.jsonl', recent, `sharer-${day}-1.jsonl`, `sharer-${day}-2.jsonl`].sort())
+    // Each file says which bill its lines are of.
+    expect(rowsOf(stored.get(`sharer-${day}-2.jsonl`)!).map(row => Object.keys(row)[0])).toEqual(['book', 'k'])
+    now += DAY
+    history.add(CREATED, ledger.lines[2]!, await slipFor(ledger, 3))
+    await history.settled()
+    expect(stored.has(`sharer-${new Date(now).toISOString().slice(0, 10)}-1.jsonl`)).toBe(true)
+  })
+
+  it('says what could not be written, and goes on', async () => {
+    const { files, stored } = memory()
+    const logged: string[] = []
+    let fails = true
+    const flaky: HistoryFiles = { ...files, write: async (name, text) => (fails ? Promise.reject(new Error('disk')) : files.write(name, text)) }
+    const history = createShareHistory(flaky, 'sharer', () => CREATED, message => logged.push(message), quick)
+    const ledger = ledgerOf(10, 20)
+    history.add(CREATED, ledger.lines[0]!, await slipFor(ledger, 1))
+    await history.settled()
+    expect(logged).toHaveLength(1)
+    fails = false
+    history.add(CREATED, ledger.lines[1]!, await slipFor(ledger, 2))
+    await history.settled()
+    expect(rowsOf([...stored.values()][0]!)).toHaveLength(2)
   })
 })
 

@@ -127,7 +127,9 @@ export function disputeText(view: SharedProviderView, { t, locale }: Words): { s
       ? t('settings.models.shared.billPrice', { name })
       : reason === 'sum'
         ? t('settings.models.shared.billSum')
-        : most
+        : reason === 'record'
+          ? t('settings.models.shared.billRecord')
+          : most
           ? t('settings.models.shared.billMost', { input: count(most.input), output: count(most.output) })
           : t('settings.models.shared.billUnknown'),
   }

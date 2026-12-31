@@ -1,36 +1,45 @@
 /**
  * Contract: the consumer's side of the running bill with one sharer (F-47), as
  * pure functions over what the record keeps. A sharer's statement is checked
- * line by line against the requests that were sent; every line that holds is
- * added to the total, which is then ready to be signed. The first that does
- * not hold ends that: it becomes the dispute, and nothing more is added or sent
- * until the person accepts it or takes a new invite.
+ * line by line against the requests that were sent, and every line gets a slip
+ * of its own that says whether it holds, with what this side saw of the call.
+ * While bills stop nothing, a line that does not hold gets a slip that says so
+ * and the next one is looked at. Once they do, the first such line ends that:
+ * it becomes the dispute, and nothing more is signed or sent until the person
+ * accepts it or takes a new invite.
  *
- * What this side signed always holds, whether or not it still has the requests
- * behind it: when its record is lost, it goes on from the last total it signed.
- * There is one bill with a sharer: another is not looked at.
+ * A slip the sharer has not said it took is kept and handed over again. What
+ * this side signed for always holds, whether or not it still has the requests
+ * behind it: when its record is lost, it goes on from the last slip the sharer
+ * shows. There is one bill with a sharer: another is not looked at.
  *
  * Security: a line has to name a request that was sent and not billed yet, so
  * none is paid twice, and its price has to be the one the model was first
  * offered at, for the one that was asked and a prompt of that length. A router's price
  * depends on where the request went, and is taken as stated. No reply costs
- * more than a day's allowance.
+ * more than a day's allowance. A line also has to name the request by its
+ * hash, to have taken no longer than this side waited, and to state no longer
+ * a reply than came. A number is signed for once: a line with one that was
+ * signed for already gets nothing new.
  * Only a side whose own record is gone takes lines for requests it does not
  * know: once, and together no more than may be used without a signature.
  */
 import {
+  ACCEPTED,
   BILLS_ENFORCED,
-  NO_TOTAL,
-  addLine,
+  NO_TRACE,
+  REFUSED,
   isBillId,
   isCreated,
   partsMicros,
   readAll,
   readLine,
-  readTotal,
+  readSlip,
   type BillLine,
   type BillStatement,
-  type BillTotal,
+  type Slip,
+  type SlipHalf,
+  type Trace,
 } from '../bill/bill'
 import { rateOf, samePrice, type ModelPrice } from '../bill/price'
 
@@ -42,24 +51,44 @@ export type AskedReply = {
   input: number
   /** The most output tokens it can have given. */
   output: number
+  /** The SHA-256 of its JSON, base64url. */
+  request: string
+  /** When it was sent, unix milliseconds. */
+  at: number
 }
 
-export type DisputeReason = 'unknown_request' | 'sum' | 'price' | 'input' | 'output'
+/** `record`: the times or the length the line states are not what this side saw. */
+export type DisputeReason = 'unknown_request' | 'sum' | 'price' | 'input' | 'output' | 'record'
+/** What a slip says a line was refused for. A number once given to a reason is never given to another. */
+export const REASON_IDS: Readonly<Record<DisputeReason, number>> = { unknown_request: 1, sum: 2, price: 3, input: 4, output: 5, record: 6 }
 /** The line that was not accepted, and the most this side takes it for; null: it knows of no such request. */
 export type BillDispute = { reason: DisputeReason; line: BillLine; most: { input: number; output: number } | null }
 
 export type BillBook = {
   /** Which bill it is; null before the sharer stated one. */
   created: number | null
-  total: BillTotal
+  /** The number of the last line that has its slip. */
+  seq: number
+  /** What this side accepted and refused so far, for its own eyes: millionths of a dollar, and how many lines. */
+  micros: number
+  refused: number
+  refusedMicros: number
   asked: readonly AskedReply[]
   dispute: BillDispute | null
+  /** The slips the sharer has not said it took, the oldest first. */
+  slips: readonly Slip[]
+  /** The number of the line the person took the sharer's figures for, until it has its slip. */
+  byHand: number | null
+  /** What the numbers that stand for this side's conversations are made with; null until the first request. */
+  salt: string | null
 }
 
-export const NEW_BOOK: BillBook = { created: null, total: NO_TOTAL, asked: [], dispute: null }
+export const NEW_BOOK: BillBook = { created: null, seq: 0, micros: 0, refused: 0, refusedMicros: 0, asked: [], dispute: null, slips: [], byHand: null, salt: null }
 
 /** Requests whose fate was never told are forgotten beyond this many. */
 const ASKED_MAX = 200
+/** Slips kept for a sharer that has not taken them: it states no more lines than this without one. */
+const SLIPS_MAX = 100
 
 export const withAsked = (book: BillBook, asked: AskedReply): BillBook => ({ ...book, asked: [...book.asked, asked].slice(-ASKED_MAX) })
 /** The sharer did not take it. */
@@ -68,61 +97,109 @@ export const withoutAsked = (book: BillBook, id: string): BillBook => ({ ...book
 /** What a model was agreed to cost; null: a router's, which is not known beforehand; undefined: it was never offered. */
 export type AgreedPrice = ModelPrice | null | undefined
 
-function problemOf(line: BillLine, asked: AskedReply | undefined, price: AgreedPrice, lineMax: number): DisputeReason | null {
-  if (!asked || asked.row !== line.row) return 'unknown_request'
+/** What this side saw of one call. `bytes`: of the reply so far; `isWhole`: that is all of it. */
+export type SeenCall = { bytes: number; isWhole: boolean; firstMs: number; tookMs: number; trace: Trace }
+
+/** What this side saw of the replies, to hold a statement against, and how a line gets its slip. */
+export type Seen = {
+  /** Whether a line that does not hold stops everything until the person decides. Otherwise its slip says that it is refused. */
+  isEnforced: boolean
+  /** Unix milliseconds. */
+  now: number
+  /** Undefined for a call this side knows nothing of any more. */
+  call(id: string): SeenCall | undefined
+  /** Null when nothing can be signed now: the line is left for the next statement. */
+  slip(line: BillLine, half: SlipHalf): Promise<Slip | null>
+  /** Told of every line whose slip says that it is refused. */
+  refused?(reason: DisputeReason, line: BillLine): void
+}
+
+/** A sharer's clock and this one's tell the same length of time this closely. */
+const TIME_SLACK_MS = 60_000
+
+function problemOf(line: BillLine, asked: AskedReply | undefined, price: AgreedPrice, lineMax: number, seen: Seen): DisputeReason | null {
+  if (!asked || asked.row !== line.row || asked.request !== line.request) return 'unknown_request'
   if (line.micros !== partsMicros(line.parts)) return 'sum'
   if (price === undefined) return 'price'
   if (price && (line.parts.length !== 1 || !samePrice(rateOf(price, line.parts[0]!.tokens), line.parts[0]!.price))) return 'price'
   if (line.micros > lineMax) return 'price'
   // A router's request may have been read by several models; each reads it once.
   if (line.parts.some(({ tokens }) => tokens.input + tokens.cacheRead + tokens.cacheWrite > asked.input)) return 'input'
-  return line.parts.some(({ tokens }) => tokens.output > asked.output) ? 'output' : null
+  if (line.parts.some(({ tokens }) => tokens.output > asked.output)) return 'output'
+  // The sharer worked on it between the moment it was sent and now, whatever its clock says.
+  if (line.ended < line.started || line.ended - line.started > seen.now - asked.at + TIME_SLACK_MS) return 'record'
+  const call = seen.call(line.id)
+  return call?.isWhole && line.reply > call.bytes ? 'record' : null
 }
-
-const counted = (book: BillBook, line: BillLine): BillBook => ({ ...withoutAsked(book, line.id), total: addLine(book.total, line) })
 
 /**
  * `isOwn`: this side signed `statement.signed`.
  * `uncheckedMax`: millionths of a dollar taken for requests lost with the record.
  * `lineMax`: the most one reply can cost.
  */
-export function takeStatement(
+export async function takeStatement(
   before: BillBook,
   statement: BillStatement,
   isOwn: boolean,
   priceOf: (row: string) => AgreedPrice,
   uncheckedMax: number,
-  lineMax = Infinity,
-): BillBook {
+  lineMax: number,
+  seen: Seen,
+): Promise<BillBook> {
   const { created, signed, lines } = statement
   if ((signed && !isOwn) || (before.created !== null && before.created !== created)) return before
-  // This side's record is lost, or older than what it signed last.
-  const isBehind = signed !== null && signed.seq > before.total.seq
+  // This side's record is lost, or older than what it signed for last.
+  const isBehind = signed !== null && signed.seq > before.seq
   let unchecked = before.created === null || isBehind ? uncheckedMax : 0
-  let book: BillBook = { ...before, created, ...(isBehind ? { total: { seq: signed.seq, micros: signed.micros }, dispute: null } : {}) }
+  let book: BillBook = { ...before, created, ...(isBehind ? { seq: signed.seq, dispute: null } : {}) }
+  // The sharer has every slip up to the one it shows.
+  if (signed && book.slips.some(slip => slip.seq <= signed.seq)) book = { ...book, slips: book.slips.filter(slip => slip.seq > signed.seq) }
   for (const line of lines) {
     if (book.dispute) break
-    if (line.seq !== book.total.seq + 1) continue
+    // One that has its slip gets no other; one further on waits for those before it.
+    if (line.seq !== book.seq + 1) continue
     const asked = book.asked.find(({ id }) => id === line.id)
-    const reason = problemOf(line, asked, priceOf(line.row), lineMax)
+    let reason = problemOf(line, asked, priceOf(line.row), lineMax, seen)
     if (reason === 'unknown_request' && !asked && line.micros === partsMicros(line.parts) && line.micros <= unchecked) {
       unchecked -= line.micros
-      book = counted(book, line)
-    } else if (reason) book = { ...book, dispute: { reason, line, most: asked ? { input: asked.input, output: asked.output } : null } }
-    else book = counted(book, line)
+      reason = null
+    }
+    if (reason && book.byHand === line.seq) reason = null
+    if (reason && seen.isEnforced) {
+      book = { ...book, dispute: { reason, line, most: asked ? { input: asked.input, output: asked.output } : null } }
+      break
+    }
+    const call = seen.call(line.id)
+    const slip = await seen.slip(line, {
+      state: reason ? REFUSED : ACCEPTED,
+      reason: reason ? REASON_IDS[reason] : 0,
+      firstMs: call?.firstMs ?? 0,
+      tookMs: call?.tookMs ?? 0,
+      trace: call?.trace ?? NO_TRACE,
+    })
+    if (!slip) break
+    if (reason) seen.refused?.(reason, line)
+    book = {
+      ...withoutAsked(book, line.id),
+      seq: line.seq,
+      micros: book.micros + (reason ? 0 : line.micros),
+      refused: book.refused + (reason ? 1 : 0),
+      refusedMicros: book.refusedMicros + (reason ? line.micros : 0),
+      slips: [...book.slips, slip].slice(-SLIPS_MAX),
+      byHand: book.byHand === line.seq ? null : book.byHand,
+    }
   }
   return book
 }
 
 /** The book for a bill the sharer began after losing the one before. */
-export const begunAgain = (book: BillBook): BillBook => ({ ...NEW_BOOK, asked: book.asked })
+export const begunAgain = (book: BillBook): BillBook => ({ ...NEW_BOOK, asked: book.asked, salt: book.salt })
 
-/** The person takes the sharer's figures for the disputed reply. */
+/** The person takes the sharer's figures for the disputed reply: its line gets a slip that accepts it. */
 export function acceptDisputed(book: BillBook): BillBook {
   const { dispute } = book
   if (!dispute) return book
-  const settled = { ...book, dispute: null }
-  return dispute.line.seq === book.total.seq + 1 ? counted(settled, dispute.line) : settled
+  return { ...book, dispute: null, byHand: dispute.line.seq === book.seq + 1 ? dispute.line.seq : book.byHand }
 }
 
 // ---- reading back ----------------------------------------------------------------
@@ -130,12 +207,14 @@ export function acceptDisputed(book: BillBook): BillBook {
 type Dict = Record<string, unknown>
 const isDict = (value: unknown): value is Dict => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
-const REASONS: readonly DisputeReason[] = ['unknown_request', 'sum', 'price', 'input', 'output']
+const REASONS = Object.keys(REASON_IDS) as DisputeReason[]
+const SALT = /^[A-Za-z0-9_-]{22}$/
 
 function readAsked(raw: unknown): AskedReply | null {
   if (!isDict(raw)) return null
-  const { id, row, input, output } = raw
-  return isBillId(id) && isBillId(row) && isCount(input) && isCount(output) ? { id, row, input, output } : null
+  const { id, row, input, output, request, at } = raw
+  if (!isBillId(id) || !isBillId(row) || !isCount(input) || !isCount(output)) return null
+  return typeof request === 'string' && isCount(at) ? { id, row, input, output, request, at } : null
 }
 
 function readDispute(raw: unknown): BillDispute | null {
@@ -147,15 +226,18 @@ function readDispute(raw: unknown): BillDispute | null {
   return { reason, line, most: isCount(input) && isCount(output) ? { input, output } : null }
 }
 
-/** One that cannot be read starts anew: the sharer's next statement has what was signed. */
+/** One that cannot be read starts anew: the sharer's next statement has the last slip it took. */
 export function readBook(raw: unknown): BillBook {
   if (!isDict(raw)) return NEW_BOOK
-  const { created } = raw
-  const total = readTotal(raw.total)
+  const { created, seq, micros, refused, refusedMicros, byHand, salt } = raw
   const asked = readAll(raw.asked, ASKED_MAX, readAsked)
-  if (!(created === null || isCreated(created)) || !total || !asked) return NEW_BOOK
+  const slips = readAll(raw.slips, SLIPS_MAX, readSlip)
+  if (!(created === null || isCreated(created)) || !asked || !slips) return NEW_BOOK
+  if (!isCount(seq) || !isCount(micros) || !isCount(refused) || !isCount(refusedMicros)) return NEW_BOOK
   return {
-    created, total, asked,
+    created, seq, micros, refused, refusedMicros, asked, slips,
     dispute: BILLS_ENFORCED ? readDispute(raw.dispute) : null,
+    byHand: BILLS_ENFORCED && isCount(byHand) ? byHand : null,
+    salt: typeof salt === 'string' && SALT.test(salt) ? salt : null,
   }
 }
