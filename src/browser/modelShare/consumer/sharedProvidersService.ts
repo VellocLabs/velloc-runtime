@@ -26,6 +26,7 @@ import {
   isComplete,
   MODEL_SHARE_FORGET_INFO_ACTION,
   MODEL_SHARE_LEAVE_ACTION,
+  MODEL_SHARE_RENEW_INFO_ACTION,
   readShareInfo,
   SHARE_NAME_MAX,
   toldOf,
@@ -56,6 +57,7 @@ import { createRequestBases } from '../delta/requestBases'
 import { createSharedSource } from './sharedSource'
 import { NEW_BOOK } from './billBook'
 import { createBillKeeper } from './billKeeper'
+import { createInfoRenewal } from './infoRenewal'
 import type { ShareHistory } from '../bill/history'
 
 export type SharedProvidersPorts = {
@@ -132,7 +134,7 @@ type Place = Pick<SharedProviderRecord, 'room' | 'sharerFingerprint' | 'knock' |
 
 const LEAVE_TIMEOUT_MS = 5_000
 /** As long as a piece of a request may take: it can wait behind one, and a timeout ends the connection for both. */
-const FORGET_INFO_TIMEOUT_MS = 60_000
+const INFO_TIMEOUT_MS = 60_000
 /** A connection is held to those whose models were used this recently. */
 const KEEP_FOR_MS = 7 * 24 * 60 * 60_000
 const USED_STEP_MS = 60 * 60_000
@@ -261,7 +263,15 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     { room, credentialId, knock }: Pick<SharedProviderRecord, 'room' | 'credentialId' | 'knock'>,
     read: () => SharedProviderRecord | undefined,
     onOffer: (offer: ModelShareOffer) => void,
-    held?: { onWay(way: LinkWay | null): void; keep(): boolean; isAway(): boolean; onUnreached(failure: LinkFailure): void },
+    held?: {
+      /** Whether each dial asks the relay where this computer connects from. */
+      asksWhere(): boolean
+      onPaired(where: Record<string, unknown> | undefined): void
+      onWay(way: LinkWay | null): void
+      keep(): boolean
+      isAway(): boolean
+      onUnreached(failure: LinkFailure): void
+    },
   ): SharerConnection => {
     const place = credentialId ?? knock
     const current = (): SharedProviderRecord => {
@@ -270,7 +280,12 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       return record
     }
     return createSharerConnection({
-      dial: async () => dial(current()),
+      dial: async () => {
+        let where: Record<string, unknown> | undefined
+        const socket = await dial(current(), held?.asksWhere() ? said => void (where = said) : undefined)
+        held?.onPaired(where)
+        return socket
+      },
       pace: budget.guest(room, place),
       background: budget.background,
       identity: async () => {
@@ -332,7 +347,10 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
           onlineAt: nowMs(),
         })
         void tellToForget(id)
+        void renewal.reached(id)
       }, {
+        asksWhere: () => renewal.asksWhere(id),
+        onPaired: where => renewal.paired(id, where),
         onWay: way => {
           // One that was dropped has no say any more.
           if (connections.get(id) !== made) return
@@ -359,9 +377,10 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
 
   /**
    * Takes the place and puts it into the record. A lost answer is found again by asking once more: the key is the same.
+   * `renewsInfo`: they agreed to its being kept up to date.
    * `asks`: what the person agreed to tell. Nothing of it leaves unless all of it is there; a country the relay cannot tell goes as unknown.
    */
-  const redeem = async (id: string, place: Place, name: string | undefined, asks: readonly ShareAsk[], pressed: boolean): Promise<Redeemed> => {
+  const redeem = async (id: string, place: Place, name: string | undefined, asks: readonly ShareAsk[], renewsInfo: boolean, pressed: boolean): Promise<Redeemed> => {
     const record = store.get(id)
     if (!record) return { ok: false, failure: 'sharer_offline' }
     const pace = budget.guest(place.room, place.knock)
@@ -417,6 +436,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         deviceKey: key.publicText,
         waiting: null,
         told: asks,
+        renewsInfo,
         tellToForget: false,
         // The bill was with the last place, and so were its prices.
         bills: NEW_BOOK,
@@ -437,7 +457,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     const waiting = record.waiting!
     const { room, sharerFingerprint, knock, inviteId } = record
     const place = { room, sharerFingerprint, knock, inviteId, redeemCode: waiting.redeemCode }
-    const redeemed = await redeem(record.id, place, waiting.name, record.told, pressed)
+    const redeemed = await redeem(record.id, place, waiting.name, record.told, record.renewsInfo, pressed)
     if (redeemed.ok) return redeemed
     const { failure } = redeemed
     const lapsed = nowSeconds() > waiting.useBy && (isUnreached(failure) || failure === 'invite_invalid')
@@ -498,7 +518,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     try {
       await connection(id).use(async live => {
         try {
-          await live.request(MODEL_SHARE_FORGET_INFO_ACTION, null, { timeoutMs: FORGET_INFO_TIMEOUT_MS })
+          await live.request(MODEL_SHARE_FORGET_INFO_ACTION, null, { timeoutMs: INFO_TIMEOUT_MS })
         } catch (error) {
           // A sharer that does not know the action never asked for anything.
           if (live.failureOf(error) !== 'version_mismatch') throw error
@@ -510,6 +530,15 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     // A new invite taken meanwhile has settled it already. The person can be the same one, the knock value cannot.
     if (store.get(id)?.knock === knock) note(id, { told: [], tellToForget: false })
   }
+
+  const renewal = createInfoRenewal({
+    record: id => store.get(id),
+    system: () => ports.system?.() ?? null,
+    send: (id, info) => connection(id).use(async live => {
+      // Nobody waits for it, and nothing else on the connection may end because of it.
+      await live.request(MODEL_SHARE_RENEW_INFO_ACTION, info, { timeoutMs: INFO_TIMEOUT_MS, mayWait: true })
+    }),
+  })
 
   /** Has the sharer delete what this person took back, if they did and the sharer can be reached. */
   const tellToForget = (id: string): Promise<void> => {
@@ -633,6 +662,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         autoRunAccepted: riskAccepted,
         direct,
         told: asks,
+        renewsInfo: true,
         tellToForget: false,
         bills: NEW_BOOK,
         prices: {},
@@ -644,7 +674,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         usedAt: nowMs(),
         // A link made anew has the same invite id, but other secrets and another date.
         // Without a redeem to come nothing is sent any more, and the knock value is the place's own.
-        ...(leftOver.waiting ? { ...reached, waiting, sharerName, told: asks } : {}),
+        ...(leftOver.waiting ? { ...reached, waiting, sharerName, told: asks, renewsInfo: true } : {}),
       })
     }
     const record = store.get(id)!
@@ -676,7 +706,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     if (needsAgreement(asks) && !infoAgreed) return { ok: false, refusal: 'info_not_agreed' }
     const named = nameFor(invite, name)
     if (!named) return { ok: false, refusal: 'name_needed' }
-    const redeemed = await redeem(id, place, named.name, asks, true)
+    const redeemed = await redeem(id, place, named.name, asks, true, true)
     if (!redeemed.ok) return { ok: false, refusal: refusalOf(redeemed.failure) }
     // The old place would count toward the sharer's people for good.
     if (record.credentialId !== null && store.get(id)?.credentialId !== record.credentialId) {

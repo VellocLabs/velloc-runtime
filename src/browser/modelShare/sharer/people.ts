@@ -14,7 +14,7 @@
  * signed for the key that the connection proved.
  */
 import { isDisplayText, readAsks } from '../invite/inviteBody'
-import { isComplete, NO_SHARE_INFO, readShareInfo, SHARE_NAME_MAX, type RedeemRequest, type ShareRefusal, type ShareTier } from '../wire'
+import { isComplete, NO_SHARE_INFO, readShareInfo, RENEWED_ASKS, SHARE_NAME_MAX, toldOf, type RedeemRequest, type ShareRefusal, type ShareTier } from '../wire'
 import { COMPUTERS_KEPT_MAX, COMPUTERS_MAX, DAILY_ALLOWANCE_MAX, FURTHER_COMPUTERS_MAX, INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, SHARES_MAX, WINDOW_LIMITS } from './limits'
 import { countedDay, dayEndOf, extraOn, spentToday } from './spending'
 import { CLOSED_BILLS_MAX, personKeyOf, PLACES_MAX, type SharedModel, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
@@ -596,6 +596,19 @@ export function leave(state: ShareState, now: number, credentialId: string): Sha
 /** The person had what they told about themselves deleted. */
 export const forgetInfo = (state: ShareState, credentialId: string): ShareState =>
   withCredential(state, credentialId, { info: NO_SHARE_INFO, infoTakenBack: true })
+
+/**
+ * What the person tells about themselves now, in place of what they told before.
+ * Security: only what is held already is replaced, so that nothing comes in that the share did not ask them for,
+ * asks for no more, or that they had deleted.
+ */
+export function renewInfo(state: ShareState, credentialId: string, told: Record<string, unknown>): ShareState {
+  const credential = credentialOf(state, credentialId)
+  if (!credential || hasEnded(credential) || credential.infoTakenBack) return state
+  const held = RENEWED_ASKS.filter(ask => credential.info[ask] !== null)
+  const info = { ...credential.info, ...toldOf(readShareInfo(told, held)) }
+  return JSON.stringify(info) === JSON.stringify(credential.info) ? state : withCredential(state, credentialId, { info })
+}
 
 /** What the sharer can change about one person; what is absent stays. */
 export type PersonEdit = {

@@ -331,14 +331,22 @@ describe('what a consumer can reach', () => {
     const { welcome } = await ready(await join())
     expect(welcome.bootstrap).toBeUndefined()
     expect(welcome.scope).toEqual({ mode: 'observe', sessions: [] })
-    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave', 'forgetInfo', 'direct', 'streamStart', 'streamCancel', 'sign'] }])
+    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave', 'forgetInfo', 'renewInfo', 'direct', 'streamStart', 'streamCancel', 'sign'] }])
   })
 
   it('is this closed list', () => {
     expect(hub.registry.capabilities()).toEqual(['modelShare'])
     expect(hub.registry.publicSurface()).toEqual(
-      ['direct', 'forgetInfo', 'leave', 'sign', 'streamCancel', 'streamStart'].map(act => ({ route: `modelShare.${act}`, stability: 'beta' })),
+      ['direct', 'forgetInfo', 'leave', 'renewInfo', 'sign', 'streamCancel', 'streamStart'].map(act => ({ route: `modelShare.${act}`, stability: 'beta' })),
     )
+  })
+
+  it('is told what somebody tells about themselves so many times a minute only', async () => {
+    const client = await ready(await join())
+    for (let told = 0; told < 10; told += 1) expect(await client.request('modelShare.renewInfo', { country: 'CA' })).toMatchObject({ ok: true })
+    expect(refusedCode(await client.request('modelShare.renewInfo', { country: 'CA' }))).toBe('conflict')
+    // Nothing was asked of them, so nothing is kept.
+    expect(hub.state().credentials[0]!.info.country).toBeNull()
   })
 
   it('is none of the runtime\u2019s topics', async () => {

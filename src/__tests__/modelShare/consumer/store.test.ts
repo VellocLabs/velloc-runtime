@@ -9,7 +9,7 @@ import type { ModelShareOffer } from '../../../browser/modelShare/wire'
 const record = (patch: Partial<SharedProviderRecord> = {}): SharedProviderRecord => ({
   id: 'shared.0a1b2c3d4e5f', room: base64UrlEncode(new Uint8Array(32).fill(1)), sharerFingerprint: base64UrlEncode(new Uint8Array(32).fill(2)),
   knock: mint(16), inviteId: mint(16), clientId: mint(16), deviceKey: mint(65), credentialId: mint(16), waiting: null,
-  sharerName: 'Sam', offer: null, status: 'online', checkedAt: 5, onlineAt: null, usedAt: null, autoRunAccepted: false, direct: true, told: [], tellToForget: false, bills: NEW_BOOK, prices: {}, ...patch,
+  sharerName: 'Sam', offer: null, status: 'online', checkedAt: 5, onlineAt: null, usedAt: null, autoRunAccepted: false, direct: true, told: [], renewsInfo: false, tellToForget: false, bills: NEW_BOOK, prices: {}, ...patch,
 })
 
 describe('the stored providers', () => {
@@ -47,12 +47,15 @@ describe('the stored providers', () => {
   })
 
   it('do not take an agreement to run tools for granted', () => {
-    const { autoRunAccepted: _absent, told: _none, tellToForget: _no, direct: _yes, ...older } = record()
+    const { autoRunAccepted: _absent, told: _none, renewsInfo: _once, tellToForget: _no, direct: _yes, ...older } = record()
     expect(readSharedProvider(older)).toMatchObject({ autoRunAccepted: false, direct: true })
     expect(readSharedProvider({ ...older, direct: false })).toMatchObject({ direct: false })
     expect(readSharedProvider({ ...older, autoRunAccepted: 'yes' })).toMatchObject({ autoRunAccepted: false })
     expect(readSharedProvider({ ...older, autoRunAccepted: true })).toMatchObject({ autoRunAccepted: true })
-    expect(readSharedProvider(older)).toMatchObject({ told: [], tellToForget: false })
+    expect(readSharedProvider(older)).toMatchObject({ told: [], renewsInfo: false, tellToForget: false })
+    // What was agreed to be sent once stays that.
+    expect(readSharedProvider({ ...older, told: ['ip'] })).toMatchObject({ told: ['ip'], renewsInfo: false })
+    expect(readSharedProvider({ ...older, told: ['ip'], renewsInfo: true })).toMatchObject({ renewsInfo: true })
     expect(readSharedProvider({ ...older, told: ['serial'], tellToForget: 'yes' })).toMatchObject({ told: [], tellToForget: false })
     expect(readSharedProvider({ ...older, told: ['device', 'ip'], tellToForget: true })).toMatchObject({ told: ['device', 'ip'], tellToForget: true })
   })

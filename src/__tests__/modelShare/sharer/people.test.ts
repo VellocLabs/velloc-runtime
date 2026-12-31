@@ -5,6 +5,7 @@ import {
   KNOCKS_MAX,
   changePerson,
   forgetInfo,
+  renewInfo,
   linkKnownTo,
   changeShare,
   createShare,
@@ -692,6 +693,20 @@ describe('what the list keeps of a person', () => {
       expect(kept(leave(stopped, NOW, id))).toBeNull()
       expect(kept(must(removePerson(stopped, at(NOW), id)).state)).toBeNull()
       expect(kept(must(deleteShare(state, NOW, share)).state)).toBeNull()
+    })
+
+    it('is replaced by what the person tells later, and only where it is held', () => {
+      const { state, id } = joined(['system', 'device', 'country'])
+      const now = { system: { os: 'Ubuntu 26.10' }, device: { ...device, code: 'B'.repeat(43) }, country: 'CA', ip: '198.51.100.4' }
+      const renewed = renewInfo(state, id, now)
+      expect(personIn(renewed, id).info).toEqual({ system: now.system, device, country: 'CA', ip: null })
+      expect(renewInfo(renewed, id, now)).toBe(renewed)
+      expect(personIn(renewInfo(renewed, id, { country: 'XX' }), id).info).toMatchObject({ system: now.system, country: 'XX' })
+      expect(renewInfo(renewed, id, { country: 'ca', system: 'Ubuntu' })).toBe(renewed)
+      const forgotten = forgetInfo(state, id)
+      expect(renewInfo(forgotten, id, now)).toBe(forgotten)
+      const stopped = must(revoke(state, at(NOW), id)).state
+      expect(renewInfo(stopped, id, now)).toBe(stopped)
     })
 
     it('holds for who joins after a change, and deletes what is asked for no more', () => {

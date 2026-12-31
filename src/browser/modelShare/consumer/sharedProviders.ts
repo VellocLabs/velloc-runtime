@@ -84,6 +84,8 @@ export type SharedProviderRecord = {
   direct: boolean
   /** What the person agreed to tell this sharer: sent when the invite is redeemed, and there since. Never the values. */
   told: readonly ShareAsk[]
+  /** They agreed to its being kept up to date. False: to its being sent once. */
+  renewsInfo: boolean
   /** They want it deleted and the sharer has not been told yet. */
   tellToForget: boolean
   /** The running bill with this sharer. */
@@ -159,6 +161,7 @@ export function readSharedProvider(raw: unknown, isBillKept = true): SharedProvi
     autoRunAccepted: raw.autoRunAccepted === true,
     direct: raw.direct !== false,
     told: readAsks(raw.told) ?? [],
+    renewsInfo: raw.renewsInfo === true,
     tellToForget: raw.tellToForget === true,
     bills: isBillKept ? readBook(raw.bills) : NEW_BOOK,
     // One written before they were kept was offered what it has now.

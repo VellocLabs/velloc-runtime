@@ -13,7 +13,7 @@ const [GONE, OTHER] = [mint(32), mint(32)]
 const record = (id: string): SharedProviderRecord => ({
   id, room: mint(32), sharerFingerprint: mint(32), knock: mint(16), inviteId: mint(16), clientId: mint(16), deviceKey: mint(65), credentialId: mint(16),
   waiting: null, sharerName: 'Sam', offer: null, status: 'online', checkedAt: 5, onlineAt: null, usedAt: null, autoRunAccepted: false, direct: true,
-  told: [], tellToForget: false, bills: NEW_BOOK, prices: {},
+  told: [], renewsInfo: false, tellToForget: false, bills: NEW_BOOK, prices: {},
 })
 
 it('deletes the folder of one key and the settings entries of what was shared with it, and nothing else', async () => {

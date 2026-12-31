@@ -50,7 +50,7 @@ export type ShareCredential = {
   nameTyped: boolean
   /** What the person last called themselves when they took an invite; null when they did not say. */
   ownName: string | null
-  /** What the share asked for when they joined; deleted when they ask, leave or are taken off the list, or it is asked for no more. */
+  /** What the share asked for when they joined, as they told it last; deleted when they ask, leave or are taken off the list, or it is asked for no more. */
   info: ShareInfo
   /** They had it deleted. */
   infoTakenBack: boolean

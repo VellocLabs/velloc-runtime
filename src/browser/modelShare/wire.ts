@@ -21,6 +21,11 @@ export const modelShareReplyTopic = (connectionId: string): string => `modelShar
 export const MODEL_SHARE_LEAVE_ACTION = 'leave'
 /** Has the sharer delete what the caller told about themselves when they joined. */
 export const MODEL_SHARE_FORGET_INFO_ACTION = 'forgetInfo'
+/**
+ * Has the sharer put what the caller tells now, `RENEWED_ASKS` as a redeem carries them, in place of what they told
+ * before. What the sharer does not have of them already is not taken.
+ */
+export const MODEL_SHARE_RENEW_INFO_ACTION = 'renewInfo'
 
 /**
  * Asks for a direct connection between the two computers. `{ offer }` is
@@ -108,7 +113,7 @@ const readIp = (value: unknown): string | null =>
   typeof value === 'string' && /^(?=.*[.:])[0-9a-fA-F.:]{2,45}$/.test(value) ? value : null
 
 /**
- * What a sharer can ask a person for, sent in the redeem and only when that
+ * What a sharer can ask a person for, sent in the redeem, some of it again later, and only when that
  * sharer asked and the person agreed. `country` and `ip` are where they
  * connected from. All of it is what the other side says, unproved.
  */
@@ -118,6 +123,8 @@ export type ShareInfo = {
   country: string | null
   ip: string | null
 }
+/** What changes while somebody has a place; the device code stays what it is. */
+export const RENEWED_ASKS = ['system', 'country', 'ip'] as const satisfies readonly ShareAsk[]
 export const NO_SHARE_INFO: ShareInfo = { system: null, device: null, country: null, ip: null }
 
 const INFO_READERS: { [Ask in ShareAsk]: (value: unknown) => ShareInfo[Ask] } = {

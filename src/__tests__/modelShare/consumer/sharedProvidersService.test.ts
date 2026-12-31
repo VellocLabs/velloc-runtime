@@ -180,6 +180,58 @@ describe('adding a provider from an invite', () => {
       })
     })
 
+    describe('is told again over a new connection', () => {
+      const elsewhere = { ip: '198.51.100.4', country: 'CA' }
+      const cut = () => sharer.relay.links.forEach(link => link.consumer.arriveClose(1006))
+      const joined = async (asks: (typeof ALL)[number][], patch: Parameters<typeof consumerRig>[1] = {}) => {
+        const rigs = await rigged(patch)
+        const added = await rigs.rig.service.add((await sharer.invite({ asks })).link, 'Ada', undefined, true, true)
+        if (!added.ok) throw new Error(added.refusal)
+        await quiet()
+        return { ...rigs, id: added.id }
+      }
+
+      it('from another place and with another version, without the device code', async () => {
+        let version = '1.0'
+        const { rig, id, made, held } = await joined([...ALL], { system: () => ({ ...system, version }) })
+        cut()
+        version = '1.1'
+        sharer.relay.where = elsewhere
+        await rig.service.check(id, true)
+        await until(() => expect(held()).toEqual([{ system: { ...system, version: '1.1' }, device: code, ...elsewhere }]))
+        expect(made).toHaveLength(1)
+        expect(JSON.stringify(storedJson(rig.files))).not.toContain(elsewhere.ip)
+        rig.service.dispose()
+      })
+
+      it('only where they agreed to that, and only what they agreed to', async () => {
+        const { rig, id, held } = await joined(['country'])
+        await rig.store.update(id, { renewsInfo: false })
+        const before = sharer.relay.asked
+        cut()
+        sharer.relay.where = elsewhere
+        await rig.service.check(id, true)
+        await quiet()
+        expect([held()[0]!.country, sharer.relay.asked]).toEqual(['NZ', before])
+        await rig.store.update(id, { renewsInfo: true })
+        cut()
+        await rig.service.check(id, true)
+        await until(() => expect(held()).toEqual([{ ...NOTHING, country: 'CA' }]))
+        rig.service.dispose()
+      })
+
+      it('not once they had it deleted', async () => {
+        const { rig, id, held } = await joined(['country'])
+        await rig.service.takeBackInfo(id)
+        const before = sharer.relay.asked
+        cut()
+        await rig.service.check(id, true)
+        await quiet()
+        expect([held(), sharer.relay.asked]).toEqual([[NOTHING], before])
+        rig.service.dispose()
+      })
+    })
+
     it('is sent when a waiting invite is redeemed later', async () => {
       const { rig, held } = await rigged()
       sharer.relay.sharerThere = false

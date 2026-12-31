@@ -230,7 +230,7 @@ describe('adding what somebody shares', () => {
     // Short beside the name, and in full, as it is sent, among the details.
     expect(screen.getByTestId('shared-seen-hint').textContent).toMatch(/^Sam also sees: Windows 11 Pro( · \S+)?$/)
     await press('shared-trust-open')
-    expect(screen.getByTestId('shared-system-note').textContent).toContain("Sam also sees this computer's system: Windows 11 Pro 10.0.26200")
+    expect(screen.getByTestId('shared-system-note').textContent).toMatch(/^Sam also sees this computer's system, updated each time .+ connects: Windows 11 Pro 10\.0\.26200/)
     await enter('shared-your-name', '')
     expect(field('shared-your-name').value).toBe('')
   })

@@ -31,6 +31,7 @@ import {
   MODEL_SHARE_CAPABILITY,
   MODEL_SHARE_DIRECT_ACTION,
   MODEL_SHARE_FORGET_INFO_ACTION,
+  MODEL_SHARE_RENEW_INFO_ACTION,
   MODEL_SHARE_LEAVE_ACTION,
   MODEL_SHARE_OFFER_TOPIC,
   modelShareReplyTopic,
@@ -49,6 +50,7 @@ import {
   isOpen,
   knocksOf,
   forgetInfo,
+  renewInfo,
   identify,
   leave,
   nextDeadline,
@@ -284,12 +286,17 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     async *snapshot() {},
   })
 
+  /** A connection that was ended for a new place of the same person has no say in that place. */
+  const isOn = (peer: string, connectionId: string): boolean =>
+    legsOf(peer).some(leg => leg.handle.info()?.connectionId === connectionId)
+
   registry.registerCapability({
     cap: MODEL_SHARE_CAPABILITY,
     actions: {
       // Acts on the calling credential alone, so the lowest scope will do.
       [MODEL_SHARE_LEAVE_ACTION]: { scope: 'observe', stability: 'beta', guard: payload => payload == null },
       [MODEL_SHARE_FORGET_INFO_ACTION]: { scope: 'observe', stability: 'beta', guard: payload => payload == null },
+      [MODEL_SHARE_RENEW_INFO_ACTION]: { scope: 'observe', stability: 'beta', guard: payload => typeof payload === 'object' && payload !== null },
       [MODEL_SHARE_DIRECT_ACTION]: { scope: 'observe', stability: 'beta', guard: payload => isDescription((payload as { offer?: unknown } | null)?.offer) },
       // The credential decides what these may do, not the scope: every connection here has the lowest.
       [MODEL_SHARE_STREAM_START_ACTION]: { scope: 'observe', stability: 'beta' },
@@ -309,14 +316,18 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
           await store.change(state => ({ state: forgetInfo(state, peer), value: null }))
           return null
         }
+        if (request.route.act === MODEL_SHARE_RENEW_INFO_ACTION) {
+          if (tooMany(`info ${peer}`, CONNECTIONS_PER_MINUTE.credential)) throw wireError('conflict', 'told too often')
+          const told = request.payload as Record<string, unknown>
+          await store.change(state => ({ state: isOn(peer, request.conn.connectionId) ? renewInfo(state, peer, told) : state, value: null }))
+          return null
+        }
       }
       if (request.route.act !== MODEL_SHARE_LEAVE_ACTION || peer === undefined) {
         throw wireError('unknown_route', `modelShare has no action '${request.route.act}'`)
       }
       try {
-        // A connection that was ended for a new place of the same person has no say in that place.
-        const isOn = () => legsOf(peer).some(leg => leg.handle.info()?.connectionId === request.conn.connectionId)
-        await store.change(state => ({ state: isOn() ? leave(state, nowSeconds(), peer) : state, value: null }))
+        await store.change(state => ({ state: isOn(peer, request.conn.connectionId) ? leave(state, nowSeconds(), peer) : state, value: null }))
       } finally {
         // After the answer, which goes out as soon as this handler is done.
         setTimeout(() => legsOf(peer).forEach(leg => leg.socket.close(CLOSE_NORMAL)), 0)
