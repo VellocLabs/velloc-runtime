@@ -3317,6 +3317,8 @@ export const fr: Messages = {
   'settings.system.unavailable':
     'Les préférences système ne sont pas disponibles dans cette version.',
   'settings.system.keepRunning': 'Laisser {product} s’exécuter en arrière-plan',
+  'settings.system.keepRunningWhileSharing':
+    'Tant que vous partagez des modèles, {product} continue de s’exécuter en arrière-plan, même si cette option est désactivée.',
   'settings.system.keepRunningDescription':
     'Lorsque vous fermez la fenêtre, {product} reste dans la zone de notification et vos sessions continuent. Cliquez sur l’icône de la zone de notification ou rouvrez {product} pour reprendre là où vous en étiez. Si cette option est désactivée, {product} se ferme avec la fenêtre.',
 

@@ -4,6 +4,7 @@ import { Switch } from "@/components/ui/switch";
 
 import type { BrowserBridgeTransport } from "../../../bridge/browserBridgeProtocol";
 import { useT } from "../../i18n";
+import { ModelSharingContext, useModelSharingPart } from "../../modelSharing/useModelSharing";
 import { useCapabilities } from "../../useCan";
 import {
   getSystemPrefs,
@@ -39,6 +40,11 @@ export function SystemSection({
 }) {
   const t = useT();
   const capabilities = useCapabilities();
+  // Only where sharing is offered and this client stays up for it (F-47).
+  const staysForSharing = useModelSharingPart(
+    React.useContext(ModelSharingContext)?.conn,
+    (state) => state?.staysRunning === true,
+  );
   const canToggle =
     capabilities.can("systemPrefs", "get") &&
     capabilities.can("systemPrefs", "setBackgroundMode") &&
@@ -85,7 +91,10 @@ export function SystemSection({
           <SettingsRow
             bare
             label={t("settings.system.keepRunning")}
-            description={t("settings.system.keepRunningDescription")}
+            description={[
+              t("settings.system.keepRunningDescription"),
+              ...(staysForSharing ? [t("settings.system.keepRunningWhileSharing")] : []),
+            ].join(" ")}
             control={
               <Switch
                 checked={backgroundMode ?? false}

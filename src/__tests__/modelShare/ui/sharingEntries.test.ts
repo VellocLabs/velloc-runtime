@@ -4,7 +4,9 @@ import { act, cleanup, fireEvent, renderHook, screen } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { __setUiChannelForTest } from '../../../branding/updateChannels'
+import type { BrowserBridgeTransport } from '../../../browser/bridge/browserBridgeProtocol'
 import { ModelSharingContext, type ModelSharingSource } from '../../../browser/webview/modelSharing/useModelSharing'
+import { SystemSection } from '../../../browser/webview/settings/sections/SystemSection'
 import { ModelSharingGroup } from '../../../browser/webview/settings/sections/models/ModelSharingGroup'
 import { NexusTopBar } from '../../../browser/webview/topbar/NexusTopBar'
 import { useShellModelSharing } from '../../../browser/webview/useShellModelSharing'
@@ -25,6 +27,26 @@ const bar = () => createElement(NexusTopBar, {
   catalog: null, selection: null, onSelectModel: () => {}, onOpenSettings: () => {}, onTogglePane: () => {},
 })
 const button = () => screen.queryByTestId('topbar-model-sharing')
+
+describe('the background setting in Settings', () => {
+  it('says that sharing keeps the app running with it off, only where that is true', async () => {
+    const prefs = { backgroundModeEnabled: false, launcherEnabled: false }
+    const transport = { request: async () => ({ ok: true, result: prefs }), subscribeEvents: () => () => {} } as unknown as BrowserBridgeTransport
+    const says = async (source: ModelSharingSource | null) => {
+      await show(within(source, createElement(SystemSection, { transport })))
+      expect(await screen.findByRole('switch')).not.toBeNull()
+      const said = screen.queryByText(/While you share models, .+ keeps running/) !== null
+      cleanup()
+      return said
+    }
+    expect(await says(sourceOf(fakeConnection(sharing({ staysRunning: true }))))).toBe(true)
+    // Also before anything is shared: the setting is read in advance.
+    expect(await says(sourceOf(fakeConnection(sharing({ on: false, phase: 'off', sharing: null, staysRunning: true }))))).toBe(true)
+    // An older client, and a window without a part in sharing.
+    expect(await says(sourceOf(fakeConnection(sharing())))).toBe(false)
+    expect(await says(null)).toBe(false)
+  })
+})
 
 describe('the button in the top bar', () => {
   it('is there only on beta, with sharing on, on the own desktop', async () => {

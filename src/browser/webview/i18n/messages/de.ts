@@ -3309,6 +3309,8 @@ export const de: Messages = {
   'settings.system.unavailable':
     'Systemeinstellungen sind in diesem Build nicht verfügbar.',
   'settings.system.keepRunning': '{product} im Hintergrund weiterlaufen lassen',
+  'settings.system.keepRunningWhileSharing':
+    'Solange Modelle geteilt werden, läuft {product} auch bei ausgeschalteter Option im Hintergrund weiter.',
   'settings.system.keepRunningDescription':
     'Wenn Sie das Fenster schließen, bleibt {product} in der Taskleiste und Ihre Sitzungen laufen weiter. Klicken Sie auf das Taskleistensymbol oder öffnen Sie {product} erneut, um dort weiterzumachen. Wenn ausgeschaltet, wird {product} beim Schließen des Fensters beendet.',
 

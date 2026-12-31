@@ -3262,6 +3262,8 @@ export const ja: Messages = {
   'settings.system.title': 'システム',
   'settings.system.unavailable': 'このビルドではシステム設定を利用できません。',
   'settings.system.keepRunning': '{product} をバックグラウンドで実行し続ける',
+  'settings.system.keepRunningWhileSharing':
+    'モデルを共有している間は、オフにしても {product} はバックグラウンドで動作し続けます。',
   'settings.system.keepRunningDescription':
     'ウィンドウを閉じても {product} はシステムトレイに残り、セッションは実行を続けます。トレイアイコンをクリックするか {product} を再度開くと、続きから再開できます。オフにすると、ウィンドウを閉じたときに {product} は終了します。',
 

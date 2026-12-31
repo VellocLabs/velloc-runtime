@@ -3314,6 +3314,8 @@ export const es: Messages = {
   'settings.system.unavailable':
     'Las preferencias del sistema no están disponibles en esta versión.',
   'settings.system.keepRunning': 'Mantener {product} en ejecución en segundo plano',
+  'settings.system.keepRunningWhileSharing':
+    'Mientras se comparten modelos, {product} sigue ejecutándose en segundo plano aunque esta opción esté desactivada.',
   'settings.system.keepRunningDescription':
     'Al cerrar la ventana, {product} permanece en la bandeja del sistema y tus sesiones siguen ejecutándose. Haz clic en el icono de la bandeja o vuelve a abrir {product} para continuar donde lo dejaste. Si lo desactivas, {product} se cerrará al cerrar la ventana.',
 

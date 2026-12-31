@@ -3210,6 +3210,8 @@ export const zh: Messages = {
   'settings.system.title': '系统',
   'settings.system.unavailable': '此版本不支持系统偏好设置。',
   'settings.system.keepRunning': '关闭窗口后让 {product} 继续在后台运行',
+  'settings.system.keepRunningWhileSharing':
+    '共享模型期间，即使关闭此项，{product} 也会继续在后台运行。',
   'settings.system.keepRunningDescription':
     '关闭窗口后，{product} 会保留在系统托盘中，会话继续运行。点击托盘图标或再次打开 {product} 即可回到原处。关闭此项后，关闭窗口即退出 {product}。',
 

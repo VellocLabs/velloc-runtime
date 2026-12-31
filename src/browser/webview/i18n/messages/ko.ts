@@ -3253,6 +3253,8 @@ export const ko: Messages = {
   'settings.system.title': '시스템',
   'settings.system.unavailable': '이 빌드에서는 시스템 환경설정을 사용할 수 없습니다.',
   'settings.system.keepRunning': '{product}을(를) 백그라운드에서 계속 실행',
+  'settings.system.keepRunningWhileSharing':
+    '모델을 공유하는 동안에는 이 설정을 꺼도 {product}이(가) 백그라운드에서 계속 실행됩니다.',
   'settings.system.keepRunningDescription':
     '창을 닫아도 {product}은(는) 시스템 트레이에 남아 있고 세션은 계속 실행됩니다. 트레이 아이콘을 클릭하거나 {product}을(를) 다시 열면 이어서 작업할 수 있습니다. 끄면 창을 닫을 때 {product}이(가) 종료됩니다.',
 

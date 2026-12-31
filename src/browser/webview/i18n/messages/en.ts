@@ -3362,6 +3362,8 @@ export const en = {
   // the system tray") was merged — the second only ever made sense with the
   // first, and the first was inert in {product} before the background panel.
   'settings.system.keepRunning': 'Keep {product} running in the background',
+  'settings.system.keepRunningWhileSharing':
+    'While you share models, {product} keeps running in the background even with this off.',
   'settings.system.keepRunningDescription':
     'When you close the window, {product} stays in the system tray and your sessions keep running. Click the tray icon or open {product} again to pick up where you left off. Turn this off to quit {product} when the window closes.',
 
