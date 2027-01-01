@@ -8,7 +8,14 @@
  * reserved.
  *
  * The reply is pushed in parts to the connection that asked, to its end. No
- * other gets it or can cancel it, and it is cancelled when that connection ends.
+ * other computer gets it or can cancel it. When that connection ends it is
+ * cancelled, unless the request said that it `resumes`: then it goes on being
+ * read for `holdMs`, and a `streamResume` from the same computer, over any of
+ * its connections, gets the parts from the one it names on. So the parts that
+ * went out are kept, the last `keptBytes` of them, and a reply that is out to
+ * its end for as long, three times that at most however often it is asked
+ * for. One that nobody asks for again in that time is cancelled as before,
+ * and so is one of a computer whose access ended, at once.
  * However it ends, its cost is counted once and one usage row is written; for
  * a router's model, one row per send, each at the price of the model it went to.
  * The same is one line of the person's bill, which goes out with the last
@@ -31,7 +38,7 @@ import type { RequestLogRow } from '../../../models/usage/requestLogStore'
 import { createBridgeRoute, type BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
 import type { BridgeModelRequestContext, BridgeModelRequestPayload, BridgeModelStreamChunk } from '../../bridge/protocol/nexus_llm'
 import { wireError } from '../../runtimeProtocol'
-import { partsMicros, routedParts, type BillPart } from '../bill/bill'
+import { isBillId, partsMicros, routedParts, type BillPart } from '../bill/bill'
 import type { ShareHistory } from '../bill/history'
 import { replyBytes } from '../bill/replySize'
 import { WAY_DIRECT, WAY_RELAY, createReplyCount, type ReplyCount } from '../bill/trace'
@@ -40,11 +47,13 @@ import { noteSharingUsed } from '../sharingUse'
 import {
   isStreamStartPiece,
   readSlips,
+  readStreamResume,
   readStreamStart,
   type ModelShareChunk,
   type ModelShareReplyPart,
   type ModelShareStreamCancelReply,
   type ModelShareStreamStartAnswer,
+  type ModelShareStreamResumeReply,
   type ModelShareStreamStartReply,
   type ModelShareUsage,
   type ShareRefusal,
@@ -84,6 +93,14 @@ export type ShareRequestLimits = RequestGateLimits & RequestIntakeLimits & {
   firstWordsMs: number
   /** UTF-8 bytes of reply kept for a slow reader before the provider is read no further. */
   bufferBytes: number
+  /** How long a reply that `resumes` is kept when its connection ended, or after its end went out. */
+  holdMs: number
+  /** Bytes of such a reply's parts that are kept once they went out; the last part is kept whatever its size. */
+  keptBytes: number
+  /** The same of all replies together. Beyond it the oldest lose parts first. */
+  keptBytesInAll: number
+  /** How often one reply is taken up again: each time may send all that is kept of it. */
+  resumesPerReply: number
 }
 
 export const SHARE_REQUEST_LIMITS: ShareRequestLimits = {
@@ -103,6 +120,10 @@ export const SHARE_REQUEST_LIMITS: ShareRequestLimits = {
   relayedPartMs: 30_000,
   firstWordsMs: 1_000,
   bufferBytes: 1024 * 1024,
+  holdMs: 60_000,
+  keptBytes: 2 * 1024 * 1024,
+  keptBytesInAll: 32 * 1024 * 1024,
+  resumesPerReply: 40,
 }
 
 /** What a shared request is filed under in the usage log. */
@@ -121,6 +142,8 @@ const BILL_WAIT_MS = 200
 const SLIPS_WAIT_MS = 2_000
 /** Longest an answer to a cancel waits for its use to be counted. */
 const COUNT_WAIT_MS = 3_000
+/** The length, as JSON, up to which kept parts go through the relay as one: it counts messages. */
+const JOINED_LENGTH = 256 * 1024
 
 export type ReplyPath = {
   relayed: boolean
@@ -167,11 +190,13 @@ export type Caller = { connectionId: string; credentialId: string; signal: Abort
 export type ShareRequests = {
   start(caller: Caller, payload: unknown): Promise<ModelShareStreamStartAnswer>
   cancel(caller: Caller, payload: unknown): Promise<ModelShareStreamCancelReply>
+  /** Has a reply that is kept go on over the caller's connection, from the part it names. */
+  resume(caller: Caller, payload: unknown): Promise<ModelShareStreamResumeReply>
   /** Takes slips that come by themselves. One that does not check out is dropped without a word. */
   sign(caller: Caller, payload: unknown): Promise<null>
   /** A person's bill ended outside of a request: its lines, which get no slip any more, are kept as that. `consumer`: the key of the computer it was with. */
   gaveUp(credentialId: string, consumer: string | null, ledger: ShareLedger): void
-  /** Whether a reply is on its way to this connection. */
+  /** Whether a reply is on its way to this connection: one that is out to its end is not. */
   isServing(connectionId: string): boolean
   connectionEnded(connectionId: string): void
   /** Someone's access may be over: what is kept of their requests goes. */
@@ -185,13 +210,39 @@ type AskedModel = LiveModel & { members: ReadonlySet<string> | null }
 
 type Ending = Pick<RequestLogRow, 'outcome' | 'failureKind' | 'httpStatus'>
 
+/** A part as it went out, but for its bill, and the length of its chunks as JSON. `isFixed`: it may be on its way through the relay or to somebody who took the reply up, so its number stays. */
+type MadePart = { part: Omit<ModelShareReplyPart, 'bill'>; bytes: number; isFixed?: boolean }
+
 type Stream = {
-  /** By connection and request id. */
+  /** By place and request id. */
   key: string
+  /** The request's. */
+  id: string
   /** The person's, for the pace; the computer's is recorded. */
   person: string
   credentialId: string
-  connectionId: string
+  /** Where the reply goes now; null: nowhere, until the computer that asked takes it up again. */
+  connectionId: string | null
+  path: ReplyPath | null
+  /** The key of the computer that asked. */
+  device: string | null
+  /** It is kept when its connection ends. */
+  resumes: boolean
+  /** The parts that went out, the last of them; `keptFrom` is the number of the first one here. */
+  kept: MadePart[]
+  keptFrom: number
+  keptBytes: number
+  /** How many parts are made, and the number of the next one to go to `path`. */
+  cut: number
+  pushed: number
+  /** The last part is made. */
+  whole: boolean
+  /** Ends it when nobody took it up again. */
+  lapse: ReturnType<typeof setTimeout> | undefined
+  /** How often it was taken up again. */
+  resumed: number
+  /** When its last part first went out, by the clock of the timers; 0 until then. */
+  outAt: number
   row: string
   /** Who the provider's replay signatures say they are from. */
   origin: SignatureOrigin
@@ -244,9 +295,13 @@ function wordsIn(chunk: ModelShareChunk): 'text' | 'thinking' | null {
 const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
 const isCancel = (value: unknown): value is { id: string } =>
-  typeof value === 'object' && value !== null && Object.keys(value).length === 1 && typeof (value as { id?: unknown }).id === 'string'
+  typeof value === 'object' && value !== null && Object.keys(value).length === 1 && isBillId((value as { id?: unknown }).id)
 
-const keyOf = ({ connectionId }: Caller, id: string): string => `${connectionId} ${id}`
+/** Security: by the place, which a connection has proven, so no other person's request can be named. */
+const keyOf = ({ credentialId }: Caller, id: string): string => `${credentialId} ${id}`
+
+/** Every part of it went to where it goes now. */
+const isOut = ({ whole, pushed, cut }: Stream): boolean => whole && pushed === cut
 
 export function createShareRequests(ports: ShareRequestPorts, limits: ShareRequestLimits = SHARE_REQUEST_LIMITS): ShareRequests {
   /** By place and request id: what was counted of a request that has its line, until its slip comes. The oldest go first. */
@@ -471,6 +526,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   /** Also ends the delivery of a reply that is over and has not gone out. */
   const stop = (stream: Stream): void => {
     streams.delete(stream.key)
+    clearTimeout(stream.lapse)
     if (stream.stopping) return
     stream.stopping = true
     stream.stop.abort()
@@ -530,23 +586,127 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       if (!bills.enforced) void slips.then(() => bills.due(caller.credentialId))
       const unsigned = bills.enforced ? bills.due(caller.credentialId) : null
       if (unsigned) return { ok: false, signFirst: true, bill: unsigned, ...kept }
-      return { ...(await serve(caller, asked.id, taken.request, taken.hash, taken.counted)), ...kept }
+      return { ...(await serve(caller, asked.id, taken.request, taken.hash, taken.counted, asked.resumes === true)), ...kept }
     } finally {
       leaveLine()
     }
   }
 
-  /** Passes the reply on until its end is out or it is stopped. */
-  const deliver = async (stream: Stream, id: string, path: ReplyPath): Promise<void> => {
+  /** Ends a reply unless the computer that asked takes it up again in time. One whose end went out is kept for three such times at most, however often it is asked for. */
+  const lapseLater = (stream: Stream): void => {
+    clearTimeout(stream.lapse)
+    const left = stream.outAt === 0 ? limits.holdMs : Math.min(limits.holdMs, stream.outAt + 3 * limits.holdMs - Date.now())
+    stream.lapse = setTimeout(() => stop(stream), Math.max(0, left))
+  }
+
+  /** Whether the computer that asked may still have the reply: its place may be used and is still that computer's. */
+  const mayTake = (stream: Stream): boolean =>
+    hasAccess(stream.credentialId) && ports.credential(stream.credentialId)?.deviceKey === stream.device
+
+  /**
+   * Of the replies of `latest`'s place that are over and went out or are taken by nobody, only so many are kept. The
+   * first that went out go first, then those that nobody has whole, and `latest` stays.
+   */
+  const trim = (latest: Stream): void => {
+    const rank = (stream: Stream): number => (isOut(stream) ? stream.outAt : Infinity)
+    const others = Array.from(streams.values())
+      .filter(stream => stream !== latest && stream.credentialId === latest.credentialId && stream.resumes && stream.ended && (stream.path === null || isOut(stream)))
+      .sort((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0))
+    for (const old of others.slice(0, Math.max(0, others.length + 1 - limits.perPerson))) stop(old)
+  }
+
+  /** As many other replies of its place as this are on their way again at most, since none of their parts can be dropped. */
+  const isResending = (asked: Stream): boolean =>
+    Array.from(streams.values()).filter(stream => stream !== asked && stream.credentialId === asked.credentialId && stream.ended && stream.path !== null && !isOut(stream)).length >= 2 * limits.perPerson
+
+  /** Makes the parts from `seq` on, none of which arrived, into few that carry the same chunks. Not where one may be on its way still. */
+  const joinFrom = (stream: Stream, seq: number): void => {
+    if (stream.kept.some(({ part, isFixed }) => part.seq >= seq && isFixed)) return
+    const parts = stream.kept.splice(seq - stream.keptFrom)
+    const joined: MadePart[] = []
+    for (const { part, bytes } of parts) {
+      const last = joined.at(-1)
+      if (last && last.bytes + bytes <= JOINED_LENGTH) {
+        last.part = { ...last.part, chunks: [...last.part.chunks, ...part.chunks], done: part.done }
+        last.bytes += bytes
+      } else joined.push({ part: { ...part, seq: seq + joined.length }, bytes })
+    }
+    stream.kept.push(...joined)
+    stream.cut = seq + joined.length
+  }
+
+  /** By place and request id: requests that were cancelled, or whose reply was asked for again, before they were here, and when. Nobody waits for those. */
+  const givenUp = new Map<string, number>()
+  const giveUp = (key: string): void => {
+    if (givenUp.size >= COUNTS_MAX) givenUp.delete(givenUp.keys().next().value!)
+    givenUp.set(key, Date.now())
+  }
+
+  /** The bytes that gives back. */
+  const dropFirst = (stream: Stream): number => {
+    const { bytes } = stream.kept.shift()!
+    stream.keptBytes -= bytes
+    stream.keptFrom += 1
+    return bytes
+  }
+
+  const keep = (stream: Stream, made: MadePart): void => {
+    stream.kept.push(made)
+    stream.keptBytes += made.bytes
+    while (stream.kept.length > 1 && stream.keptBytes > limits.keptBytes) dropFirst(stream)
+    let inAll = Array.from(streams.values()).reduce((sum, one) => sum + one.keptBytes, 0)
+    for (const old of streams.values()) {
+      // Never the last one, nor one that is still to go out.
+      while (inAll > limits.keptBytesInAll && old.kept.length > 1 && old.keptFrom < old.pushed) inAll -= dropFirst(old)
+    }
+  }
+
+  const push = (stream: Stream, path: ReplyPath, made: MadePart): void => {
+    const { part } = made
+    if (path.relayed || stream.resumed > 0) made.isFixed = true
+    // The bill as it is now, also for an end that goes out a second time.
+    const bill = part.done ? bills.of(stream.credentialId) : null
+    if (limits.download) receiving.spend(stream.person, utf8(JSON.stringify(part.chunks)).byteLength)
+    noteSharingUsed()
+    path.push({ ...part, ...(bill ? { bill } : {}) })
+    stream.pushed = part.seq + 1
+    if (!part.done) return
+    if (!stream.resumes) {
+      streams.delete(stream.key)
+      return
+    }
+    // Whether it arrived is not known here.
+    if (stream.outAt === 0) stream.outAt = Date.now()
+    lapseLater(stream)
+    trim(stream)
+  }
+
+  /** Passes the reply on, to where it goes at the time, until its end is out and kept no longer, or it is stopped. */
+  const deliver = async (stream: Stream): Promise<void> => {
     const isOver = (): boolean => stream.ended || stream.stopping
     /** Kinds of words that went out. */
     let shown = 0
-    for (let seq = 0; ; seq += 1) {
-      while (stream.buffer.length === 0 && !isOver()) await untilChanged(stream, CHANGE_WAIT_MS)
-      while (!stream.stopping && (await receiving.wait(stream.person, stream.stop.signal)) > 0);
+    while (!stream.stopping && streams.get(stream.key) === stream) {
+      const path = stream.path
+      /** It still goes the same way. */
+      const isHere = (): boolean => stream.path === path && !stream.stopping
+      // Nobody takes it, or all of it is out: until it is taken up again.
+      if (!path || isOut(stream)) {
+        await untilChanged(stream, CHANGE_WAIT_MS)
+        continue
+      }
+      if (stream.pushed < stream.cut) {
+        // What went out before, to a connection that asks for it again.
+        while (isHere() && (await receiving.wait(stream.person, stream.stop.signal)) > 0);
+        while (isHere() && path.isBehind()) await pause(BEHIND_LOOK_MS)
+        if (isHere() && stream.pushed < stream.cut) push(stream, path, stream.kept[stream.pushed - stream.keptFrom]!)
+        continue
+      }
+      while (stream.buffer.length === 0 && !isOver() && isHere()) await untilChanged(stream, CHANGE_WAIT_MS)
+      while (isHere() && (await receiving.wait(stream.person, stream.stop.signal)) > 0);
       let sendAt = Date.now() + (path.relayed ? limits.relayedPartMs : limits.gatherMs)
       // The end waits for nothing more to come, and a full buffer holds up the provider.
-      const mayGrow = (): boolean => !isAtEnd(stream) && !isOver() && stream.buffered <= limits.bufferBytes
+      const mayGrow = (): boolean => !isAtEnd(stream) && !isOver() && isHere() && stream.buffered <= limits.bufferBytes
       let noticed = shown
       for (;;) {
         if (path.relayed && stream.words.size > noticed) {
@@ -559,29 +719,25 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       }
       // It waits a moment for its bill, which otherwise comes with the next reply.
       const billBy = Date.now() + BILL_WAIT_MS
-      while (isAtEnd(stream) && !isOver() && Date.now() < billBy) await untilChanged(stream, BILL_WAIT_MS)
+      while (isAtEnd(stream) && !isOver() && isHere() && Date.now() < billBy) await untilChanged(stream, BILL_WAIT_MS)
       // Right before the push: what is pushed to a connection far behind is dropped.
-      while (!stream.stopping && path.isBehind()) await pause(BEHIND_LOOK_MS)
-      if (stream.stopping) return
-      const chunks = stream.buffer
-      const done = stream.ended
+      while (isHere() && path.isBehind()) await pause(BEHIND_LOOK_MS)
+      // Another connection took it up meanwhile, or none has it now: the part is made for that one.
+      if (!isHere()) continue
+      const made: MadePart = { part: { id: stream.id, seq: stream.cut, chunks: stream.buffer, done: stream.ended }, bytes: stream.resumes ? JSON.stringify(stream.buffer).length : 0 }
       shown = stream.words.size
       stream.buffer = []
       stream.buffered = 0
-      const bill = done ? bills.of(stream.credentialId) : null
-      if (limits.download) receiving.spend(stream.person, utf8(JSON.stringify(chunks)).byteLength)
-      noteSharingUsed()
-      path.push({ id, seq, chunks, done, ...(bill ? { bill } : {}) })
-      if (done) {
-        streams.delete(stream.key)
-        return
-      }
+      stream.cut += 1
+      stream.whole = made.part.done
+      if (stream.resumes) keep(stream, made)
+      push(stream, path, made)
       wake(stream)
     }
   }
 
   /** `hash`: that of the request's JSON, which its line on the bill names. `requestCount`: what a trace counts of the request. */
-  const serve = async (caller: Caller, billId: string, request: ShareRequest, hash: string, requestCount: readonly number[]): Promise<ModelShareStreamStartReply> => {
+  const serve = async (caller: Caller, billId: string, request: ShareRequest, hash: string, requestCount: readonly number[], resumes: boolean): Promise<ModelShareStreamStartReply> => {
     const asking = ports.credential(caller.credentialId)
     if (!asking) return refuse('revoked')
     const device = asking.deviceKey
@@ -672,7 +828,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       const stopper = new AbortController()
       const stopped = new Promise<null>(resolve => stopper.signal.addEventListener('abort', () => resolve(null)))
       const stream: Stream = {
-        key, person: personKeyOf(credential), stopped, stop: stopper, credentialId: caller.credentialId, connectionId: caller.connectionId, row: request.row, origin: originOf(outgoing), via, upstream: streamId,
+        key, id: billId, person: personKeyOf(credential), stopped, stop: stopper, credentialId: caller.credentialId, connectionId: caller.connectionId, path, device, resumes,
+        kept: [], keptFrom: 0, keptBytes: 0, cut: 0, pushed: 0, whole: false, lapse: undefined, resumed: 0, outAt: 0, row: request.row, origin: originOf(outgoing), via, upstream: streamId,
         buffer: [], buffered: 0, over: false, ended: false, stopping: false, changed: new Set(),
         replyBytes: 0, count: createReplyCount(), words: new Set(), usage: null, told: false, sends, counted: Promise.resolve(),
       }
@@ -757,10 +914,12 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         })
       counting.add(stream.counted)
       void stream.counted.then(() => counting.delete(stream.counted))
-      // The connection went while the provider was being asked: nobody will read this.
-      if (caller.signal.aborted || disposed) stop(stream)
+      const at = givenUp.get(key)
+      givenUp.delete(key)
+      // The connection went while the provider was being asked, or the rest was asked for and refused meanwhile: nobody will read this.
+      if (caller.signal.aborted || disposed || (at !== undefined && Date.now() - at <= limits.holdMs)) stop(stream)
       else {
-        void deliver(stream, billId, path).catch(error => {
+        void deliver(stream).catch(error => {
           ports.log(`[modelShare] passing a reply on failed: ${String(error)}`)
           stop(stream)
         })
@@ -789,19 +948,68 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     },
     async cancel(caller, payload) {
       if (!isCancel(payload)) throw wireError('bad_payload', 'streamCancel wants { id }')
-      const stream = streams.get(keyOf(caller, payload.id))
-      if (stream) {
+      const key = keyOf(caller, payload.id)
+      const stream = streams.get(key)
+      // It may be on its way here still, over a connection that is gone.
+      if (!stream && hasAccess(caller.credentialId) && !disposed) giveUp(key)
+      // Security: not by a computer that took the place of the one that asked.
+      if (stream && ports.credential(caller.credentialId)?.deviceKey === stream.device) {
         stop(stream)
         // Not for ever: whoever cancelled takes a sharer that does not answer for gone.
         await Promise.race([stream.counted, pause(COUNT_WAIT_MS)])
       }
       return { bill: bills.of(caller.credentialId) }
     },
-    isServing: connectionId => Array.from(streams.values()).some(stream => stream.connectionId === connectionId),
-    connectionEnded(connectionId) {
-      for (const stream of Array.from(streams.values())) if (stream.connectionId === connectionId) stop(stream)
+    async resume(caller, payload) {
+      const asked = readStreamResume(payload)
+      if (!asked) throw wireError('bad_payload', 'streamResume wants { id, seq }')
+      const key = keyOf(caller, asked.id)
+      const stream = streams.get(key)
+      // It may be on its way here still: once it is, it is not served for somebody who was told that it is gone.
+      if (!stream && hasAccess(caller.credentialId) && !disposed) giveUp(key)
+      // Security: only the computer that sent the request, while its place is one that may be used.
+      if (!stream || !stream.resumes || !mayTake(stream) || disposed) return { ok: false }
+      const path = ports.replyPath(caller.connectionId)
+      if (!path) throw wireError('bad_payload', 'the connection does not take replies')
+      const isLate = stream.outAt > 0 && Date.now() > stream.outAt + 2 * limits.holdMs
+      const isTooOften = isResending(stream) || stream.resumed >= limits.resumesPerReply || !pieces.countRequest(stream.person)
+      if (asked.seq < stream.keptFrom || asked.seq > stream.cut || isLate || isTooOften) {
+        // Not kept any more, or never made, or asked for too often: nobody takes the rest.
+        stop(stream)
+        return { ok: false }
+      }
+      stream.resumed += 1
+      // While a connection has it, it does not end between two parts; its last one going out again says how long it is kept.
+      clearTimeout(stream.lapse)
+      if (stream.ended) trim(stream)
+      stream.connectionId = caller.connectionId
+      stream.path = path
+      if (path.relayed) joinFrom(stream, asked.seq)
+      stream.pushed = asked.seq
+      wake(stream)
+      return { ok: true }
     },
-    peopleChanged: () => intake.peopleChanged(),
+    isServing: connectionId => Array.from(streams.values()).some(stream => stream.connectionId === connectionId && !isOut(stream)),
+    connectionEnded(connectionId) {
+      for (const stream of Array.from(streams.values())) {
+        if (stream.connectionId !== connectionId) continue
+        // A computer whose access ended cannot take it up again.
+        if (!stream.resumes || !mayTake(stream)) {
+          stop(stream)
+          continue
+        }
+        stream.connectionId = null
+        stream.path = null
+        lapseLater(stream)
+        wake(stream)
+        if (stream.ended) trim(stream)
+      }
+    },
+    peopleChanged() {
+      intake.peopleChanged()
+      // What is kept for a computer that cannot take it up any more.
+      for (const stream of Array.from(streams.values())) if ((stream.path === null || isOut(stream)) && !mayTake(stream)) stop(stream)
+    },
     async dispose() {
       disposed = true
       intake.dispose()

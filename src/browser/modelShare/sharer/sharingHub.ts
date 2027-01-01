@@ -40,6 +40,7 @@ import {
   MODEL_SHARE_SIGN_ACTION,
   MODEL_SHARE_SPACE_ACTION,
   MODEL_SHARE_STREAM_CANCEL_ACTION,
+  MODEL_SHARE_STREAM_RESUME_ACTION,
   MODEL_SHARE_STREAM_START_ACTION,
   readRedeemRequest,
   type ModelShareOfferSaid,
@@ -67,7 +68,7 @@ import { billsGone, type BillGone } from './ledger'
 import type { KnockHashes } from './relayLink'
 import { identityOf, personKeyOf, type ShareCredential, type ShareState } from './shareState'
 import { createSharedModelView, withoutRemovedProviders, type ModelSource } from './sharedModels'
-import { createShareRequests, type ShareRequestLimits, type ShareRequestPorts, type ShareRequests } from './shareRequests'
+import { SHARE_REQUEST_LIMITS, createShareRequests, type ShareRequestLimits, type ShareRequestPorts, type ShareRequests } from './shareRequests'
 import { randomBase64Url, type ShareStore } from './shareStore'
 import { mayBeUsed } from '../sharingUse'
 import { SPOT_HOLD_MS } from './limits'
@@ -256,6 +257,9 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
 
   // ---- the hub -----------------------------------------------------------------
 
+  /** How long a reply is kept for a connection that ended, as the offer says it; 0: none is. */
+  const resumeSeconds = Math.floor((deps.requestLimits ?? SHARE_REQUEST_LIMITS).holdMs / 1000)
+
   const offerFor = (peer: string | undefined): ModelShareOfferSaid | undefined => {
     const credential = peer === undefined ? undefined : credentialOf(peer)
     if (!credential) return undefined
@@ -270,6 +274,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       paused: credential.paused || credential.computerPaused || credential.billLost || !share || share.paused || limitReached(share),
       direct: store.state.direct && standing === 'usable',
       userKnown: credential.user !== null,
+      ...(resumeSeconds > 0 ? { resumeSeconds } : {}),
       models: share ? view.offer(share) : [],
     }
   }
@@ -344,6 +349,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       // The credential decides what these may do, not the scope: every connection here has the lowest.
       [MODEL_SHARE_STREAM_START_ACTION]: { scope: 'observe', stability: 'beta' },
       [MODEL_SHARE_STREAM_CANCEL_ACTION]: { scope: 'observe', stability: 'beta' },
+      [MODEL_SHARE_STREAM_RESUME_ACTION]: { scope: 'observe', stability: 'beta' },
       [MODEL_SHARE_SIGN_ACTION]: { scope: 'observe', stability: 'beta' },
       [MODEL_SHARE_SPACE_ACTION]: { scope: 'observe', stability: 'beta', guard: payload => Array.isArray((payload as { space?: unknown } | null)?.space) },
     },
@@ -353,6 +359,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         const caller = { connectionId: request.conn.connectionId, credentialId: peer, signal: request.signal }
         if (request.route.act === MODEL_SHARE_STREAM_START_ACTION) return requests.start(caller, request.payload)
         if (request.route.act === MODEL_SHARE_STREAM_CANCEL_ACTION) return requests.cancel(caller, request.payload)
+        if (request.route.act === MODEL_SHARE_STREAM_RESUME_ACTION) return requests.resume(caller, request.payload)
         if (request.route.act === MODEL_SHARE_SIGN_ACTION) return requests.sign(caller, request.payload)
         if (request.route.act === MODEL_SHARE_SPACE_ACTION) return { space: await spaces.take(caller.connectionId, (request.payload as { space: unknown }).space) }
         if (request.route.act === MODEL_SHARE_DIRECT_ACTION) return answerDirect(peer, (request.payload as { offer: string }).offer)
@@ -486,7 +493,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       if (!leg || !broker.subscribersOf(topic).includes(connectionId)) return null
       return {
         relayed: leg.way === 'relay',
-        isBehind: () => leg.socket.bufferedAmount > PUSH_BACKLOG_BYTES,
+        isBehind: () => leg.socket.bufferedAmount > PUSH_BACKLOG_BYTES || broker.isHolding(topic, connectionId),
         push: part => void broker.publish(topic, part),
       }
     },
