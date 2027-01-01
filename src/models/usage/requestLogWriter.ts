@@ -38,6 +38,7 @@ import { traceLine } from '../../utils/debugLog'
 import { isFsTransportFailure } from '../../utils/fsTransportFailure'
 import { lookUpHostHome } from '../../utils/resolveHomeDirViaBridge'
 import { joinRuntimePath } from '../../utils/runtimePaths'
+import { currentNames, type KeptName } from './displayNames'
 import { DAY_MS } from './requestLogSchema'
 import { RequestLogStore, type FileOpRow, type RequestLogRow } from './requestLogStore'
 import { projectKeyOf } from './sessionProjects'
@@ -68,7 +69,8 @@ type CapStep = 'count' | 'trim'
 type OwnStep = CapStep | 'projects'
 
 type Waiting =
-  | { row: RequestLogRow; via?: BrowserBridgeTransport }
+  | { row: RequestLogRow; names: readonly KeptName[]; via?: BrowserBridgeTransport }
+  | { names: readonly KeptName[]; via?: BrowserBridgeTransport }
   | { fileOps: readonly FileOpRow[]; via?: BrowserBridgeTransport }
   | { cap: OwnStep }
 
@@ -387,7 +389,8 @@ async function writeWaiting(): Promise<void> {
     cutOpens = 0
     queue.shift()
     try {
-      if ('row' in next) await opened.record(next.row)
+      if ('row' in next) await opened.record(next.row, next.names)
+      else if ('names' in next) await opened.keepNames(next.names)
       else if ('fileOps' in next) await opened.recordFileOps(next.fileOps)
       else if (next.cap === 'projects') await projectStep(opened, transport)
       else await capStep(opened, next.cap)
@@ -430,10 +433,26 @@ function enqueue(entry: Waiting): void {
   }
 }
 
+/** What the row's provider and model are called now; a row is never lost for its names. */
+function namesOf(row: RequestLogRow): KeptName[] {
+  try {
+    return currentNames(row.provider, row.model)
+  } catch (error) {
+    warn('the names of a row were not found', error)
+    return []
+  }
+}
+
 /** Queues one send for writing. `via`: the bridge transport the request ran
  *  on, when the caller has it. */
 export function recordRequest(row: RequestLogRow, via?: BrowserBridgeTransport): void {
-  enqueue({ row, ...(via ? { via } : {}) })
+  enqueue({ row, names: namesOf(row), ...(via ? { via } : {}) })
+}
+
+/** Queues names for keeping. `via` as for `recordRequest`. */
+export function keepDisplayNames(names: readonly KeptName[], via?: BrowserBridgeTransport): void {
+  if (names.length === 0) return
+  enqueue({ names, ...(via ? { via } : {}) })
 }
 
 /** Queues file rows for writing in one transaction: all of them, or none.

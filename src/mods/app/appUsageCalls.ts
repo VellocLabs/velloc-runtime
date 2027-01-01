@@ -11,9 +11,11 @@
  */
 
 import { INSIGHT_BY, rankingOf, SEND_BY } from '../../models/usage/requestLogInsights'
+import type { KeptName } from '../../models/usage/displayNames'
 import type { RequestLogQuery, RequestLogQueryResult } from '../../models/usage/requestLogStore'
 import type { CurrentHostPort } from '../../models/usage/requestLogWriter'
 import type { SettingsAppBinding } from './appProviderCalls'
+import { isFsTransportFailure } from '../../utils/fsTransportFailure'
 import type { SessionFacts } from '../../browser/storage/SqliteSessionMetaStore'
 
 /** The groupings with no path, project root or agent id in them. */
@@ -86,17 +88,37 @@ function unavailable(code?: string): Error {
   return named('NotSupportedError', `$.usage.query: the usage log is not available${code ? ` (${code})` : ''}`)
 }
 
-/** The usage log's read through the host's current port; the module is loaded only with the background runtime. */
+/**
+ * The usage log's read through the host's current port, with the names of the
+ * providers and models it answers. The module is loaded only with the background runtime.
+ */
 export async function runtimeAppUsage(
   query: RequestLogQuery,
   port: CurrentHostPort,
 ): Promise<RequestLogQueryResult> {
-  const { readRequestLog, readSessionFacts, RequestLogUnavailableError } = await import('../../models/usage/requestLogWriter')
-  const answer = await readRequestLog(port, log => log.query(query)).catch((error: unknown) => {
+  const [{ keepDisplayNames, readRequestLog, readSessionFacts, RequestLogUnavailableError }, { carriesModels, withDisplayNames }] = await Promise.all([
+    import('../../models/usage/requestLogWriter'),
+    import('../../models/usage/displayNames'),
+  ])
+  const { answer, kept } = await readRequestLog(port, async log => {
+    const answer = await log.query(query)
+    if (!carriesModels(answer.by)) return { answer, kept: [] }
+    const kept = await log.keptNames().catch((error: unknown): KeptName[] => {
+      // The figures are answered without the kept names; a port that ended is waited out with them.
+      if (isFsTransportFailure(error)) throw error
+      return []
+    })
+    return { answer, kept }
+  }).catch((error: unknown) => {
     if (error instanceof RequestLogUnavailableError) throw unavailable(error.code)
     throw error
   })
   const transport = port()
+  if (carriesModels(answer.by)) {
+    const named = withDisplayNames(answer, kept)
+    keepDisplayNames(named.learned, transport ?? undefined)
+    return named.answer
+  }
   if (answer.by !== 'session' || !transport) return answer
   return withSessionFacts(answer, await readSessionFacts(answer.sessions.map(row => row.sessionId), transport))
 }

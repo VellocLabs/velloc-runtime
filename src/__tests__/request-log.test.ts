@@ -5,6 +5,7 @@ import { recordEntryResolution, resetEntryResolutions } from '../config/nexusMod
 import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import {
   DAY_MS,
+  DISPLAY_NAME_COLUMNS,
   FILE_OP_COLUMNS,
   HOUR_MS,
   REQUEST_LOG_SCHEMA_VERSION,
@@ -186,7 +187,7 @@ describe('request log schema', () => {
     const { store, all, requests } = makeStore()
     expect(await store.schemaVersion()).toBe(REQUEST_LOG_SCHEMA_VERSION)
     const tables = all("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map(r => r[0])
-    expect(tables).toEqual(['file_ops', 'log_meta', 'names', 'sends'])
+    expect(tables).toEqual(['display_names', 'file_ops', 'log_meta', 'names', 'sends'])
     expect(requests[0]).toMatchObject({ capability: 'fs', action: 'mkdir', payload: { path: '/home/tester/.velloc/usage' } })
     expect(requests[1]).toMatchObject({ action: 'batch', payload: { mode: 'rwc', atomic: true } })
   })
@@ -200,7 +201,7 @@ describe('request log schema', () => {
       [1, 1000, 20, null, 5, 1, 1, 2, null, null, null, null, null, 11, 12, 13, 14, 0, null, null, null, null, null, null, null, null, null, null, null, null],
     ])
     const tables = older.all("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map(r => r[0])
-    expect(tables).toEqual(['file_ops', 'log_meta', 'names', 'sends'])
+    expect(tables).toEqual(['display_names', 'file_ops', 'log_meta', 'names', 'sends'])
     // The raised file takes rows of both kinds.
     await store.record(row({ project: '/work/site' }))
     await store.recordFileOps([fileOp()])
@@ -266,7 +267,9 @@ describe('request log schema', () => {
       'tool', 'op', 'bytes', 'lines', 'added', 'removed', 'partial', 'created', 'outcome', 'failure',
     ])
     expect(columns('names')).toEqual(['id', 'text'])
-    // Every text column of the file is a lookup string or the version key.
+    expect(columns('display_names')).toEqual([...DISPLAY_NAME_COLUMNS])
+    expect([...DISPLAY_NAME_COLUMNS]).toEqual(['provider', 'model', 'name'])
+    // Every text column of the rest of the file is a lookup string or the version key.
     const textColumns = ['sends', 'file_ops', 'names', 'log_meta'].flatMap(table =>
       all(`PRAGMA table_info(${table})`).filter(r => r[2] === 'TEXT').map(r => `${table}.${r[1]}`))
     expect(textColumns).toEqual(['names.text', 'log_meta.key'])

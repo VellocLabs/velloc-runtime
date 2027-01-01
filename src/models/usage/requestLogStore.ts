@@ -8,8 +8,8 @@
  * wait on a locked file. Callers serialize writes (requestLogWriter.ts).
  *
  * Security: a provider id is an opaque instance id; it is stored and
- * compared whole, never parsed. Nothing but the fields of `RequestLogRow`
- * and `FileOpRow` reaches the file. The `hour`, `day`, `switch` and `request`
+ * compared whole, never parsed. Nothing but the fields of `RequestLogRow`,
+ * `FileOpRow` and `KeptName` reaches the file. The `hour`, `day`, `switch` and `request`
  * answers read `sends` alone and carry no file path, project root or agent id;
  * the `INSIGHT_BY` answers carry paths and project roots.
  */
@@ -25,28 +25,33 @@ import { createBridgeRoute } from '../../browser/bridge/browserBridgeProtocol'
 import type { SqlValue } from '../../browser/bridge/protocol/sqlite'
 import { isContendedSqliteError } from '../../browser/storage/SqliteSessionMetaStore'
 import { dirnameRuntimePath } from '../../utils/runtimePaths'
+import type { KeptName } from './displayNames'
 import { insightQuery, rankingOf, SEND_BY, type InsightBy, type InsightResult, type RankingOptions } from './requestLogInsights'
 import {
   COUNT_ROWS_SQL,
   CREATE_META_SQL,
   CREATE_STATEMENTS,
   DAY_MS,
+  DISPLAY_NAMES_MAX,
   FILE_OP_CODES,
   HOUR_MS,
   INSERT_FILE_OP_SQL,
   INSERT_SEND_SQL,
   INTERN_NAME_SQL,
+  KEEP_DISPLAY_NAME_SQL,
   NAME_ID,
   OLDEST_ROW_SQL,
   OUTCOME_ABORTED,
   OUTCOME_FAILED,
   OUTCOME_OK,
   ADDED_COLUMNS,
+  READ_DISPLAY_NAMES_SQL,
   READ_VERSION_SQL,
   REQUEST_LOG_SCHEMA_VERSION,
   SAME_AS_CURRENT_VERSION,
   SCHEMA_STEPS,
   SEND_COLUMNS_INFO_SQL,
+  TRIM_DISPLAY_NAMES_SQL,
   TRIM_STATEMENTS,
   WRITE_VERSION_SQL,
   addSendColumnSql,
@@ -184,7 +189,10 @@ export type RequestLogQuery = {
   tzOffsetMinutes?: number
 } & RankingOptions
 
-export type RequestLogBucket = {
+/** What the person sees a row's provider and model called; absent when not known. Filled by the caller (`withDisplayNames`). */
+export type RequestLogNames = { providerName?: string; modelName?: string }
+
+export type RequestLogBucket = RequestLogNames & {
   /** Epoch ms of the bucket's first instant. */
   start: number
   provider: string
@@ -206,7 +214,7 @@ export type RequestLogBucket = {
   queuedMs: number
 }
 
-export type RequestLogSwitch = {
+export type RequestLogSwitch = RequestLogNames & {
   startedMs: number
   callId: number
   hop: number
@@ -214,12 +222,12 @@ export type RequestLogSwitch = {
   model: string
   router?: string
   routerRow?: string
-  from: { provider: string; model: string }
+  from: RequestLogNames & { provider: string; model: string }
   kind?: string
 }
 
 /** One send that succeeded, with what it used. */
-export type RequestLogRequest = {
+export type RequestLogRequest = RequestLogNames & {
   startedMs: number
   durationMs: number
   callId: number
@@ -386,6 +394,15 @@ export function recordStatements(row: RequestLogRow): Statement[] {
   ]
 }
 
+/** The statements that keep `names`, and the number kept within its bound. */
+function keepNameStatements(names: readonly KeptName[]): Statement[] {
+  if (names.length === 0) return []
+  return [
+    ...names.map(({ provider, model, name }) => ({ sql: KEEP_DISPLAY_NAME_SQL, params: [provider, model, name, provider, model, name] })),
+    { sql: TRIM_DISPLAY_NAMES_SQL },
+  ]
+}
+
 /** The statements that write a batch of file rows: each string once, then the rows in order. */
 export function fileOpStatements(rows: readonly FileOpRow[]): Statement[] {
   const names = new Set<string>()
@@ -538,9 +555,23 @@ export class RequestLogStore {
     return this.storedVersion()
   }
 
-  async record(row: RequestLogRow): Promise<void> {
+  /** `names`: what the row's provider and model are called now, kept in the same transaction. */
+  async record(row: RequestLogRow, names: readonly KeptName[] = []): Promise<void> {
     await this.ensureSchema()
-    await this.write(recordStatements(row))
+    await this.write([...recordStatements(row), ...keepNameStatements(names)])
+  }
+
+  async keepNames(names: readonly KeptName[]): Promise<void> {
+    if (names.length === 0) return
+    await this.ensureSchema()
+    await this.write(keepNameStatements(names))
+  }
+
+  /** Every kept name, at most `DISPLAY_NAMES_MAX`. */
+  async keptNames(): Promise<KeptName[]> {
+    await this.ensureSchema()
+    const { rows } = await this.read(READ_DISPLAY_NAMES_SQL, [], DISPLAY_NAMES_MAX)
+    return rows.map(row => ({ provider: readText(row[0]) ?? '', model: readText(row[1]) ?? '', name: readText(row[2]) ?? '' }))
   }
 
   async recordFileOps(rows: readonly FileOpRow[]): Promise<void> {
