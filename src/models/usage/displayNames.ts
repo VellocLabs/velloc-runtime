@@ -1,10 +1,10 @@
 /**
  * Contract: what the provider and model ids of the usage log are called
- * (F-27). The name in use now, as the person's own settings and model lists
- * show it, wins; else the last one the log's file kept, so a provider that
- * was removed, or a share that ended, keeps its name. An id is never
- * replaced: a name is added beside it, and is absent when none is known or
- * when it only repeats the id.
+ * (F-27). For a provider the settings hold, the name in use now, as they and
+ * the model lists show it; else the last one the log's file kept, so a
+ * provider that was removed, or a share that ended, keeps its name; else what
+ * its type is called. An id is never replaced: a name is added beside it, and
+ * is absent when none is known or when it only repeats the id.
  *
  * Security: an answer is given names for the ids it already holds and for no
  * other, so a name tells a caller of no provider or model it may not read.
@@ -38,8 +38,12 @@ function currentName(provider: string, model: string): string | undefined {
   )
 }
 
-/** The names in use now of `provider` and its `model`, as the file keeps them. */
+/** Whether the settings hold `provider`: without its entry a name is only its type's, and replaces none that was kept. */
+const inSettings = (provider: string): boolean => runtimeProviderConfigs()[provider] !== undefined
+
+/** The names in use now of `provider` and its `model`, as the file keeps them; none for a provider the settings do not hold. */
 export function currentNames(provider: string, model: string): KeptName[] {
+  if (!inSettings(provider)) return []
   return [PROVIDER_ITSELF, model].flatMap(each => {
     const name = currentName(provider, each)
     return name === undefined ? [] : [{ provider, model: each, name }]
@@ -51,7 +55,7 @@ export const carriesModels = (by: RequestLogQueryResult['by']): boolean => by ==
 
 /**
  * `answer` with `providerName` and `modelName` beside each provider and model
- * it holds, a switch's `from` too. `learned`: the names in use that `kept`
+ * it holds, a switch's `from` too. `learned`: the names to keep that `kept`
  * does not have yet.
  */
 export function withDisplayNames(answer: RequestLogQueryResult, kept: readonly KeptName[]): { answer: RequestLogQueryResult; learned: KeptName[] } {
@@ -63,8 +67,9 @@ export function withDisplayNames(answer: RequestLogQueryResult, kept: readonly K
     const key = keyOf(provider, model)
     if (found.has(key)) return found.get(key)
     const current = currentName(provider, model)
-    if (current !== undefined && current !== keptNames.get(key)) learned.push({ provider, model, name: current })
-    const name = current ?? keptNames.get(key)
+    const last = keptNames.get(key)
+    const name = inSettings(provider) ? (current ?? last) : (last ?? current)
+    if (name !== undefined && name !== last) learned.push({ provider, model, name })
     found.set(key, name)
     return name
   }

@@ -8,8 +8,8 @@
  * wait on a locked file. Callers serialize writes (requestLogWriter.ts).
  *
  * Security: a provider id is an opaque instance id; it is stored and
- * compared whole, never parsed. Nothing but the fields of `RequestLogRow`
- * and `FileOpRow` reaches the file. The `hour`, `day`, `switch` and `request`
+ * compared whole, never parsed. Nothing but the fields of `RequestLogRow`,
+ * `FileOpRow` and `KeptName` reaches the file. The `hour`, `day`, `switch` and `request`
  * answers read `sends` alone and carry no file path, project root or agent id;
  * the `INSIGHT_BY` answers carry paths and project roots.
  */

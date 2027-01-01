@@ -195,6 +195,17 @@ describe('the names the log keeps', () => {
     ])
   })
 
+  it('outlast the entry of a provider whose type is still known, and no name of the type takes their place', async () => {
+    setRuntimeProviderConfigs({ openrouter: { name: 'Work account' } })
+    recordRequest(send({ provider: 'openrouter', model: 'm' }))
+    await requestLogIdle()
+    setRuntimeProviderConfigs({})
+    recordRequest(send({ provider: 'openrouter', model: 'm' }))
+    await requestLogIdle()
+    expect((await firstBucket()).providerName).toBe('Work account')
+    expect(kept()).toEqual([{ provider: 'openrouter', model: '', name: 'Work account' }])
+  })
+
   it('are bounded, the ones written longest ago going first', async () => {
     const store = new RequestLogStore({ transport: port, dbPath: '/home/tester/.velloc/usage/usage.sqlite' })
     await store.keepNames(Array.from({ length: DISPLAY_NAMES_MAX }, (_, i) => ({ provider: 'p', model: `m${i}`, name: `n${i}` })))
