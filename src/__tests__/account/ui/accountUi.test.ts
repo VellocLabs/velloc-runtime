@@ -347,6 +347,48 @@ describe('the row at the foot of the sidebar', () => {
     expect(rig.asked.filter(([action]) => action !== 'refresh').map(([action]) => action)).toEqual(['openProfile', 'signOut'])
   })
 
+  it('opens the profile from its header, which is the first entry and the only one for it', async () => {
+    const rig = accountRig(signedIn)
+    await rig.show(row)
+    await click('account-row-button')
+    const entries = within(screen.getByTestId('account-panel')).getAllByRole('button')
+    expect(entries.map(entry => entry.dataset.testid)).toEqual(['account-menu-profile', 'account-menu-sign-out'])
+    const header = screen.getByRole('button', { name: /^Profile\s*Mira\s*GitHub\s*mira@example\.com$/ })
+    expect(header).toBe(entries[0])
+    expect(header.contains(screen.getByTestId('account-identity'))).toBe(true)
+    expect(screen.queryByText('Profile', { ignore: '.sr-only' })).toBeNull()
+    await act(async () => { fireEvent.click(within(header).getByText('mira@example.com')) })
+    expect(rig.asked).toContainEqual(['openProfile', null])
+    expect(screen.queryByTestId('account-panel')).toBeNull()
+  })
+
+  it('opens the profile by the keys alone', async () => {
+    const rig = accountRig(signedIn)
+    await rig.show(row)
+    await click('account-row-button')
+    await act(async () => { fireEvent.keyDown(screen.getByTestId('account-panel'), { key: 'ArrowDown' }) })
+    const header = screen.getByTestId('account-menu-profile')
+    expect(document.activeElement).toBe(header)
+    expect(header.className).toContain('focus:bg-highlight')
+    // A button's own behaviour turns Enter into a click; a key handler on it would take that away.
+    expect([header.tagName, header.getAttribute('type')]).toEqual(['BUTTON', 'button'])
+    expect(fireEvent.keyDown(header, { key: 'Enter' })).toBe(true)
+    await click('account-menu-profile')
+    expect(rig.asked).toContainEqual(['openProfile', null])
+  })
+
+  it('keeps a long name and a long address on one line each, with the whole in the tooltip', async () => {
+    const name = 'Mira '.repeat(20).trim()
+    const email = `${'mira.'.repeat(20)}c@example.com`
+    await accountRig({ ...signedIn, fullName: name, account: { ...account, name, identities: [{ provider: 'github', email, login: 'mira' }] } }).show(row)
+    await click('account-row-button')
+    const header = within(screen.getByTestId('account-menu-profile'))
+    expect([...header.getByText(name).classList]).toContain('truncate')
+    expect(header.getByText(name).title).toBe(name)
+    expect([...header.getByText(email).classList]).toContain('truncate')
+    expect(screen.getByTestId('account-identity').title).toContain(email)
+  })
+
   it('leads to model sharing only while that is on', async () => {
     await accountRig(signedIn).show(row)
     await click('account-row-button')

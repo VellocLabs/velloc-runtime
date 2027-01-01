@@ -8,9 +8,9 @@ export function IdentityLine({ identity, mark = true }: { identity: AccountIdent
   const t = useT()
   const { provider, email, login } = identity
   return (
-    <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs" title={signedInText(identity, t)} data-testid="account-identity">
+    <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs" title={signedInText(identity, t)} data-testid="account-identity">
       {mark ? <><ProviderMark provider={provider} className="size-3 shrink-0" /><span className="sr-only">{providerName(provider, t)}</span></> : null}
       <span className="truncate">{email ?? (login ? `@${login}` : providerName(provider, t))}</span>
-    </div>
+    </span>
   )
 }
