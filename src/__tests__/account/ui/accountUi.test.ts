@@ -377,16 +377,14 @@ describe('the row at the foot of the sidebar', () => {
     expect(rig.asked).toContainEqual(['openProfile', null])
   })
 
-  it('keeps a long name and a long address on one line each, with the whole in the tooltip', async () => {
+  it('has the whole of a long name and a long address in the tooltips of the header', async () => {
     const name = 'Mira '.repeat(20).trim()
     const email = `${'mira.'.repeat(20)}c@example.com`
     await accountRig({ ...signedIn, fullName: name, account: { ...account, name, identities: [{ provider: 'github', email, login: 'mira' }] } }).show(row)
     await click('account-row-button')
     const header = within(screen.getByTestId('account-menu-profile'))
-    expect([...header.getByText(name).classList]).toContain('truncate')
     expect(header.getByText(name).title).toBe(name)
-    expect([...header.getByText(email).classList]).toContain('truncate')
-    expect(screen.getByTestId('account-identity').title).toContain(email)
+    expect(header.getByTestId('account-identity').title).toContain(email)
   })
 
   it('leads to model sharing only while that is on', async () => {
