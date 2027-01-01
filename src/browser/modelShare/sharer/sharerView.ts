@@ -14,6 +14,7 @@ import type { LegWay, RefusingProvider, RunningReply } from './sharingHub'
 import type { ModelChoice } from './sharedModels'
 import { personKeyOf, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
 import { MICROS_PER_UNIT, allowanceOn, extraOn, limitReached, spentToday } from './spending'
+import { roomOf } from '../space/ofShare'
 
 /**
  * `invited`: a new invite of their own is waiting to be used; `lapsed`: it was
@@ -167,7 +168,7 @@ export function sharerView(input: SharerViewInput): SharerView {
   const isRecent = (credential: ShareCredential): boolean => {
     if (nowMs - credential.lastUsedAt * 1000 >= IN_USE_MS || standingOf(state, credential, now) !== 'usable') return false
     const rules = shareOf(state, credential.share)
-    return rules !== null && !limitReached(rules) && units(today(personKeyOf(credential))) < allowanceOn(credential, nowMs)
+    return rules !== null && !limitReached(rules) && roomOf(state, credential, nowMs) > 0
   }
   const busy = input.serving
     ? new Set([...replying, ...state.credentials.filter(isRecent).map(({ id }) => id)])

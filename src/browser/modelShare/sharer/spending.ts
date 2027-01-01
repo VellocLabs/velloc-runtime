@@ -1,6 +1,6 @@
 /**
- * Contract: what the shared models have cost and what the two limits leave: a
- * person's for the day and their share's for all time
+ * Contract: what the shared models have cost, what a person's day allows them
+ * and what their share's limit for all time leaves
  * (F-47), as pure functions. Costs are whole millionths of a US dollar, which
  * is what a token count times a price per million tokens gives, rounded up; limits are
  * hundredths of a US cent. A day is one of this machine's local calendar.
@@ -119,13 +119,6 @@ export function withRebuilt(state: Pick<ShareState, 'spending' | 'credentials'>,
 
 export const limitReached = (share: ShareRules): boolean => share.spent >= share.totalLimit * MICROS_PER_UNIT
 
-/** Share of today's allowance used, 0 to 100; 100 only once it is reached. */
-export function usedPercentOf(state: ShareState, nowMs: number, personKey: string, dailyAllowance: number): number {
-  const used = spentToday(state, nowMs)(personKey)
-  const allowed = dailyAllowance * MICROS_PER_UNIT
-  return used >= allowed ? 100 : Math.min(99, Math.floor((used / allowed) * 100))
-}
-
 // ---- reservations --------------------------------------------------------------
 
 /** Shortest reply worth sending a request for when its allowance leaves no room for the whole cap. */
@@ -138,23 +131,21 @@ export type Reservation =
 /**
  * What one request may take: the cost of its estimated input and of as many
  * output tokens as both limits leave room for, at most `maxOutputTokens`.
+ * `room`: what the person's balance leaves them, in millionths of a US dollar.
  * `held` is what requests still running have reserved. A limit that only they
  * fill gives `busy`: it may have room again when they end.
  */
 export function reserve(
-  state: ShareState,
-  nowMs: number,
   held: { person: number; share: number },
-  request: { share: ShareRules; person: string; dailyAllowance: number; price: ModelPrice; inputTokens: number; maxOutputTokens: number },
+  request: { share: ShareRules; room: number; price: ModelPrice; inputTokens: number; maxOutputTokens: number },
 ): Reservation {
-  const today = spentToday(state, nowMs)(request.person)
   const prompt = { input: request.inputTokens, output: 0, cacheRead: 0, cacheWrite: 0 }
   const input = costMicros(request.price, prompt)
   const perOutput = rateOf(request.price, prompt).output
   const least = Math.min(request.maxOutputTokens, MIN_OUTPUT_TOKENS)
   const limits = [
     { left: request.share.totalLimit * MICROS_PER_UNIT - request.share.spent, held: held.share, refusal: 'paused' as const },
-    { left: request.dailyAllowance * MICROS_PER_UNIT - today, held: held.person, refusal: 'allowance_used' as const },
+    { left: request.room, held: held.person, refusal: 'allowance_used' as const },
   ]
   const outputWithin = (left: number): number => {
     if (left <= 0 || left < input) return -1

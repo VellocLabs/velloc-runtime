@@ -4,8 +4,9 @@
  * them at the moment, by a shorter time.
  */
 import { shareOf, standingOf } from './people'
-import { personKeyOf, type ShareCredential, type ShareState } from './shareState'
-import { MICROS_PER_UNIT, allowanceOn, limitReached, spentToday } from './spending'
+import type { ShareCredential, ShareState } from './shareState'
+import { limitReached } from './spending'
+import { roomOf } from '../space/ofShare'
 
 /** How long after their last traffic a person counts: a request, or a part of its reply. */
 export const TRAFFIC_MS = 30 * 60_000
@@ -16,11 +17,10 @@ export const TRAFFIC_MS = 30 * 60_000
  */
 export type ModelUser = { id: string; until: number; shares: readonly string[] }
 
-/** Their share's total limit and their own allowance for today leave something. */
+/** Their share's total limit and their own balance leave something. */
 function hasSomethingLeft(state: ShareState, credential: ShareCredential, nowMs: number): boolean {
   const rules = shareOf(state, credential.share)
-  const used = Math.floor(spentToday(state, nowMs)(personKeyOf(credential)) / MICROS_PER_UNIT)
-  return rules !== null && !limitReached(rules) && used < allowanceOn(credential, nowMs)
+  return rules !== null && !limitReached(rules) && roomOf(state, credential, nowMs) > 0
 }
 
 /**
