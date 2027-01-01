@@ -254,6 +254,11 @@ export class TopicBroker {
     return Array.from(this.topics.get(topic)?.subscriptions.keys() ?? [])
   }
 
+  /** Whether what is published waits here for a subscriber's snapshot, which its transport does not count yet. */
+  isHolding(topic: TopicId, connectionId: string): boolean {
+    return !!this.topics.get(topic)?.subscriptions.get(connectionId)?.pending
+  }
+
   /**
    * Give one subscriber a fresh snapshot, and the others nothing: for a topic that each sees
    * differently, where a withheld delta would still be a message to all of them. False: nothing was

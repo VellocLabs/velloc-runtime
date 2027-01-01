@@ -162,7 +162,11 @@ describe('the way between two computers', () => {
     expect(sharer.relay.links.filter(link => link.consumer.readyState === 1)).toHaveLength(1)
   })
 
-  it('goes back to the relay when it is lost, and the engine asks again', async () => {
+  it('goes back to the relay when it is lost, and the engine asks again where the sharer keeps no reply', async () => {
+    consumer.service.dispose()
+    await sharer.dispose()
+    sharer = await sharerRig({ holdMs: 0 }, offer => openDirect([], offer, net.open))
+    await start()
     id = await addShared(sharer, consumer)
     await isDirect()
     const run = ask('Hello')
@@ -241,6 +245,32 @@ describe('either side', () => {
     // This person's addresses are not even gathered.
     expect(net.requests).toHaveLength(0)
   })
+})
+
+it('a reply whose direct connection is lost goes on through the relay, at a sharer who keeps it for a while', async () => {
+  consumer.service.dispose()
+  await sharer.dispose()
+  sharer = await sharerRig({}, offer => openDirect([], offer, net.open))
+  await start()
+  id = await addShared(sharer, consumer)
+  await isDirect()
+  await until(() => expect(consumer.store.get(id)!.offer?.resumeSeconds).toBe(60))
+  const run = ask('Hello')
+  const upstream = await call(0)
+  upstream.push([textDelta('Half')])
+  await until(() => expect(run.events.length).toBeGreaterThan(0))
+  const dials = sharer.relay.urls.length
+  net.cut()
+  upstream.push([textDelta(' and half'), usageDelta(1, 1)], true)
+  await run.ended
+  expect(run.events.filter(event => event.type === 'text_delta').map(event => (event as { text: string }).text).join('')).toBe('Half and half')
+  expect(run.events.at(-1)?.type).toBe('finish')
+  expect(run.events.some(event => event.type === 'error')).toBe(false)
+  // The provider was asked once, and the relay's connection was there: nothing was dialled for it.
+  expect(sharer.provider.calls).toHaveLength(1)
+  expect(upstream.cancelled).toBe(false)
+  expect(sharer.relay.urls).toHaveLength(dials)
+  expect(consumer.store.get(id)!.status).toBe('online')
 })
 
 describe('a direct connection that is held', () => {

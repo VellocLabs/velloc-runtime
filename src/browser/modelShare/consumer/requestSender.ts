@@ -32,6 +32,8 @@ export type Outgoing = {
   signed?: readonly Slip[] | undefined
   /** The same, for a sharer who does not know this computer's user id. */
   user?: string | undefined
+  /** The sharer is told to keep the reply when the connection ends: only one whose offer says that it does. */
+  resumes?: boolean
   request: Record<string, unknown>
   whole: RequestBase
   /** The next piece the sharer has not confirmed, of the payload with this hash. */
@@ -53,7 +55,7 @@ const waitFor = (ms: number, signal: AbortSignal): Promise<void> =>
   })
 
 async function sendPayload(live: LiveConnection, outgoing: Outgoing, payload: unknown, encoded: Uint8Array, signal: AbortSignal): Promise<unknown> {
-  const send = (part: unknown): Promise<unknown> => live.request(MODEL_SHARE_STREAM_START_ACTION, { id: outgoing.id, request: part, ...(outgoing.signed ? { signed: outgoing.signed } : {}), ...(outgoing.user !== undefined ? { user: outgoing.user } : {}) }, { timeoutMs: START_TIMEOUT_MS, signal })
+  const send = (part: unknown): Promise<unknown> => live.request(MODEL_SHARE_STREAM_START_ACTION, { id: outgoing.id, request: part, ...(outgoing.signed ? { signed: outgoing.signed } : {}), ...(outgoing.user !== undefined ? { user: outgoing.user } : {}), ...(outgoing.resumes ? { resumes: true } : {}) }, { timeoutMs: START_TIMEOUT_MS, signal })
   if (encoded.byteLength <= PIECE_BYTES) return send(payload)
   const pieces = await inPieces(encoded)
   if (!pieces) return { ok: false, refusal: 'request_too_large' }
@@ -84,6 +86,19 @@ async function sendPayload(live: LiveConnection, outgoing: Outgoing, payload: un
 
 /** The sharer's answer, or the bill they want signed first; null for one that nobody understands. */
 export async function sendRequest(
+  live: LiveConnection, outgoing: Outgoing, bases: RequestBases, signal: AbortSignal,
+): Promise<ModelShareStreamStartReply | { signFirst: unknown } | null> {
+  try {
+    return await sendOnce(live, outgoing, bases, signal)
+  } catch (error) {
+    // A sharer that went back to a version that keeps no replies refuses the word for it, and nothing of the request ran.
+    if (!outgoing.resumes || !isRuntimeRequestError(error) || error.code !== 'bad_payload') throw error
+    outgoing.resumes = false
+    return sendOnce(live, outgoing, bases, signal)
+  }
+}
+
+async function sendOnce(
   live: LiveConnection, outgoing: Outgoing, bases: RequestBases, signal: AbortSignal,
 ): Promise<ModelShareStreamStartReply | { signFirst: unknown } | null> {
   const { person, request, whole } = outgoing

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SharedModelExchange } from '../../../models/drivers/sharedModelStream'
 import type { DriverStreamEvent } from '../../../models/drivers/driverTypes'
 import { failureEvent, type SharedFailure } from '../../../browser/modelShare/consumer/failures'
+import type { ShareHistory, SlipNote } from '../../../browser/modelShare/bill/history'
 import { RELAY_BEAT_MS } from '../../../browser/modelShare/relayBeat'
 import { KEY_FAILURES } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import { SHARE_REFUSALS, SHARE_STREAM_FAILURES } from '../../../browser/modelShare/wire'
@@ -28,6 +29,15 @@ afterEach(async () => {
   consumer.service.dispose()
   await sharer.dispose()
 })
+
+/** With a sharer who keeps no reply once its connection ended. */
+const meetOneWhoKeepsNone = async (): Promise<void> => {
+  consumer.service.dispose()
+  await sharer.dispose()
+  sharer = await sharerRig({ holdMs: 0 })
+  consumer = await consumerRig(sharer)
+  id = await addShared(sharer, consumer)
+}
 
 type Run = { answered: boolean; events: DriverStreamEvent[]; ended: Promise<void>; abort: AbortController; sent: string[] }
 const ask = (row = MODEL_ROW, content = 'Hello', check?: SharedModelExchange['checkOutgoing']): Run => {
@@ -221,6 +231,7 @@ describe('a request to a shared model', () => {
   })
 
   it('fails when a part of it was lost, and is never shown as whole', async () => {
+    await meetOneWhoKeepsNone()
     const run = ask()
     const upstream = await call()
     upstream.push([textDelta('One')])
@@ -310,6 +321,7 @@ describe('a second request', () => {
 
 describe('requests of several conversations', () => {
   it('go out one after the other, while replies run side by side', async () => {
+    await meetOneWhoKeepsNone()
     const link = sharer.relay.links.at(-1)!
     const pass = link.tamper ?? ((_from, message) => [message])
     link.tamper = (from, message, index) => (from === 'sharer' ? [] : pass(from, message, index))
@@ -334,6 +346,7 @@ describe('requests of several conversations', () => {
 
 describe('a reply that breaks off', () => {
   it('is an error, never a short answer', async () => {
+    await meetOneWhoKeepsNone()
     const run = ask()
     const upstream = await call()
     upstream.push([textDelta('Half')])
@@ -345,6 +358,7 @@ describe('a reply that breaks off', () => {
   })
 
   it('is not sent a second time', async () => {
+    await meetOneWhoKeepsNone()
     const run = ask()
     await call()
     sharer.relay.links.at(-1)!.cut()
@@ -353,8 +367,151 @@ describe('a reply that breaks off', () => {
   })
 })
 
+describe('a reply that breaks off at a sharer who keeps it for a while', () => {
+  /** What the sharer noted of each slip it took: null when its own count says the same. */
+  let notes: SlipNote[]
+  const textOf = (run: Run): string => run.events.filter(event => event.type === 'text_delta').map(event => (event as { text: string }).text).join('')
+  const begin = async (limits: Parameters<typeof sharerRig>[0] = {}): Promise<void> => {
+    consumer.service.dispose()
+    await sharer.dispose()
+    notes = []
+    const history: ShareHistory = {
+      add: () => undefined, addUnsigned: () => undefined, settled: async () => undefined, close: async () => undefined,
+      put: async (_created, rows) => (notes.push(...rows.map(({ note }) => note)), rows.length),
+    }
+    sharer = await sharerRig(limits, undefined, undefined, {}, { history })
+    consumer = await consumerRig(sharer, { timeouts: { openMs: 1000, pairMs: 1000, replyMs: 1000, resumeAgainMs: 10 } })
+    id = await addShared(sharer, consumer)
+    await until(() => expect(consumer.store.get(id)!.offer?.resumeSeconds).toBe((limits.holdMs ?? 60_000) / 1000))
+  }
+  beforeEach(() => begin())
+
+  it('goes on over a new connection: nothing is asked of the provider again, and the one line gets its slip', async () => {
+    const run = ask()
+    const upstream = await call()
+    upstream.push([textDelta('Half ')])
+    await until(() => expect(textOf(run)).toBe('Half '))
+    const dials = sharer.relay.urls.length
+    sharer.relay.links.at(-1)!.cut()
+    upstream.push([textDelta('and half'), usageDelta(10, 2)], true)
+    await run.ended
+    expect(textOf(run)).toBe('Half and half')
+    expect(run.events.at(-1)).toMatchObject({ type: 'finish', finishReason: 'stop', usage: { promptTokens: 10, completionTokens: 2 } })
+    expect(run.events.some(event => event.type === 'error')).toBe(false)
+    expect(sharer.provider.calls).toHaveLength(1)
+    expect(upstream.cancelled).toBe(false)
+    expect(sharer.relay.urls).toHaveLength(dials + 1)
+    expect(status()).toBe('online')
+    // What both sides counted of the reply is the same, though it came over two connections.
+    await until(() => expect(notes).toEqual([null]))
+    expect(consumer.store.get(id)!.bills.dispute ?? null).toBeNull()
+  })
+
+  it('goes on when the connection ends before the answer to its start came', async () => {
+    const link = sharer.relay.links.at(-1)!
+    const pass = link.tamper ?? ((_from, message) => [message])
+    link.tamper = (from, message, index) => (from === 'sharer' ? [] : pass(from, message, index))
+    const run = ask()
+    const upstream = await call()
+    link.cut()
+    upstream.push([textDelta('Hi'), usageDelta(10, 2)], true)
+    await run.ended
+    expect(textOf(run)).toBe('Hi')
+    expect(run.events.at(-1)?.type).toBe('finish')
+    expect(sharer.provider.calls).toHaveLength(1)
+  })
+
+  it('has a part that was lost on its way sent again', async () => {
+    const run = ask()
+    const upstream = await call()
+    upstream.push([textDelta('One')])
+    await until(() => expect(run.events).toHaveLength(1))
+    const publish = vi.spyOn(TopicBroker.prototype, 'publish').mockReturnValueOnce(0)
+    upstream.push([textDelta(' lost')])
+    await until(() => expect(publish.mock.results.length).toBeGreaterThan(0))
+    publish.mockRestore()
+    upstream.push([textDelta(' and found'), usageDelta(10, 2)], true)
+    await run.ended
+    expect(textOf(run)).toBe('One lost and found')
+    expect(run.events.at(-1)?.type).toBe('finish')
+    expect(sharer.provider.calls).toHaveLength(1)
+  })
+
+  it('is the error it was before when the sharer has the missing part no more, and the sharer stops', async () => {
+    await begin({ keptBytes: 1 })
+    const run = ask()
+    const upstream = await call()
+    upstream.push([textDelta('One')])
+    await until(() => expect(run.events).toHaveLength(1))
+    const publish = vi.spyOn(TopicBroker.prototype, 'publish').mockReturnValueOnce(0)
+    upstream.push([textDelta(' lost')])
+    await until(() => expect(publish.mock.results.length).toBeGreaterThan(0))
+    publish.mockRestore()
+    upstream.push([textDelta(' for good')])
+    await run.ended
+    expect(failureOf(run)?.kind).toBe('sharer_offline')
+    expect(run.events.some(event => event.type === 'finish')).toBe(false)
+    await until(() => expect(upstream.cancelled).toBe(true))
+    expect(sharer.provider.calls).toHaveLength(1)
+  })
+
+  it('is that error, too, when the sharer is not reached again, without a wait for a try that would come too late', async () => {
+    // The relay is not dialled for longer than that after a failure.
+    await begin({ holdMs: 5_000 })
+    const run = ask()
+    const upstream = await call()
+    upstream.push([textDelta('Half')])
+    await until(() => expect(run.events.length).toBeGreaterThan(0))
+    sharer.relay.sharerThere = false
+    sharer.relay.links.at(-1)!.cut()
+    await run.ended
+    expect(failureOf(run)).toMatchObject({ kind: 'sharer_offline', sharer: 'Sam' })
+    expect(run.events.some(event => event.type === 'finish')).toBe(false)
+    expect(sharer.provider.calls).toHaveLength(1)
+  })
+
+  it('stops the sharer\u2019s request when it is cancelled after it went on', async () => {
+    const run = ask()
+    const upstream = await call()
+    upstream.push([textDelta('Half')])
+    await until(() => expect(textOf(run)).toBe('Half'))
+    sharer.relay.links.at(-1)!.cut()
+    upstream.push([textDelta(' more')])
+    await until(() => expect(textOf(run)).toBe('Half more'))
+    run.abort.abort()
+    await run.ended
+    await until(() => expect(upstream.cancelled).toBe(true))
+    expect(run.events.some(event => event.type === 'error')).toBe(false)
+  })
+
+  it('stops the sharer\u2019s request when it is cancelled as its connection ends', async () => {
+    const run = ask()
+    const upstream = await call()
+    upstream.push([textDelta('Half')])
+    await until(() => expect(textOf(run)).toBe('Half'))
+    run.abort.abort()
+    sharer.relay.links.at(-1)!.cut()
+    await run.ended
+    await until(() => expect(upstream.cancelled).toBe(true))
+    expect(run.events.some(event => event.type === 'error')).toBe(false)
+  })
+
+  it('is not asked for again when the sharer went silent: that is given up, and the sharer is told', async () => {
+    consumer.service.dispose()
+    consumer = await consumerRig(sharer, { timeouts: { silentMs: 60 } })
+    id = await addShared(sharer, consumer)
+    await until(() => expect(consumer.store.get(id)!.offer?.resumeSeconds).toBe(60))
+    const run = ask()
+    const upstream = await call()
+    await run.ended
+    expect(failureOf(run)?.kind).toBe('sharer_offline')
+    await until(() => expect(upstream.cancelled).toBe(true))
+  })
+})
+
 describe('a connection used again', () => {
   it('is asked for no second run when the answer to the start is lost', async () => {
+    await meetOneWhoKeepsNone()
     const link = sharer.relay.links.at(-1)!
     const pass = link.tamper ?? ((_from, message) => [message])
     link.tamper = (from, message, index) => (from === 'sharer' ? [] : pass(from, message, index))
@@ -400,6 +557,7 @@ describe('a connection used again', () => {
   })
 
   it('is not tried while another request is under way on it', async () => {
+    await meetOneWhoKeepsNone()
     consumer.service.dispose()
     consumer = await consumerRig(sharer, { timeouts: { openMs: 1000, pairMs: 1000, replyMs: 1000, aliveMs: 0 } })
     id = await addShared(sharer, consumer)

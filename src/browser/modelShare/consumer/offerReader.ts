@@ -24,6 +24,8 @@ const TOKENS_MAX = 1_000_000_000
 const CONTEXT_MIN = 16_000
 const TIME_MAX = 2 ** 40
 const ALLOWANCE_MAX = 100_000_000
+/** Longest a sharer is believed to keep a reply, in seconds. */
+const RESUME_SECONDS_MAX = 600
 const TIERS: readonly ShareTier[] = ['light', 'regular', 'generous', 'custom']
 
 const isDict = (value: unknown): value is Dict => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -119,6 +121,7 @@ export function readOfferSaid(value: unknown): ModelShareOfferSaid | null {
     paused,
     direct: value.direct === true,
     userKnown: value.userKnown !== false,
+    ...(isWithin(value.resumeSeconds, 1, RESUME_SECONDS_MAX) ? { resumeSeconds: value.resumeSeconds } : {}),
     models: [...models.values()],
   }
 }

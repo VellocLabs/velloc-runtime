@@ -2,8 +2,10 @@
  * Contract: the connections to one sharer (F-47): one through the relay and,
  * beside it, a direct one when the two computers can reach each other. Checks
  * and every stream share them; what comes next takes the direct one when there
- * is one, and nothing waits for it. Nothing is resumed: what was in progress
- * when a connection ended is over. The sharer's offer, with the balance their
+ * is one, and nothing waits for it. No connection is resumed: what was in
+ * progress on one that ended is over for it, and whoever took a reply from it
+ * is told (`onReply`), to ask for the rest over another where the sharer keeps
+ * it. The sharer's offer, with the balance their
  * space says this person has, is handed to `onOffer` whenever either changes.
  *
  * Opening a connection to the relay costs, an open one does not. So while
@@ -109,6 +111,8 @@ export type SharerConnection = {
    * is back, which can happen again and again.
    */
   hold(returned?: boolean): void
+  /** How long the relay is not dialled for this sharer, after tries that failed; 0: it may be. */
+  heldMs(): number
   /** Uses the direct connection no more; it ends with the last use of it. */
   leaveDirect(): void
   close(): void
@@ -593,6 +597,7 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
         if (wantsRelay() && at < dialAt) dialIn(at - now)
       }
     },
+    heldMs: () => pace.heldMs(),
     leaveDirect() {
       if (!direct || direct.ended) return
       direct.left = true

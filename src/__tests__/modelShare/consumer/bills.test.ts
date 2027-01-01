@@ -40,7 +40,8 @@ const keeping = (rows: Kept[], givenUp: BillLine[] = []): ShareHistory => ({
 const meet = async (enforceBills = true, model: Parameters<typeof sharerRig>[3] = {}): Promise<void> => {
   kept = { sharer: [], consumer: [] }
   unsigned = []
-  sharer = await sharerRig({}, undefined, enforceBills, model, { history: keeping(kept.sharer, unsigned) })
+  // A reply whose connection ends is over, which leaves its line without a slip.
+  sharer = await sharerRig({ holdMs: 0 }, undefined, enforceBills, model, { history: keeping(kept.sharer, unsigned) })
   consumer = await consumerRig(sharer, { timeouts: TIMES, enforceBills, history: keeping(kept.consumer) })
   // Not signed in, so three dollars of the six are theirs.
   id = await addShared(sharer, consumer, { dailyAllowance: 60_000 })

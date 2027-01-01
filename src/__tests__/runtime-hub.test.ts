@@ -558,6 +558,25 @@ describe('topics', () => {
     expect(events[1]).toMatchObject({ form: 'snapshot', seq: 10 })
   })
 
+  it('says that it holds what is published while a subscriber waits for its snapshot', async () => {
+    const broker = new TopicBroker()
+    let make = (): void => undefined
+    const made = new Promise<void>(resolve => { make = resolve })
+    broker.registerProvider({ matches: () => true, authorize: () => true, async *snapshot() { await made; yield { payload: 'S' } } })
+    const sent: EvtFrame[] = []
+    const conn = { connectionId: 'c', clientId: 'c', kind: 'cli', scope: { mode: 'full', sessions: 'all' }, transport: 'message-port' } as ConnectionInfo
+    const subscribed = broker.subscribe({ conn, send: e => sent.push(e), bufferedBytes: () => 0 }, 'x')
+    await vi.waitFor(() => expect(broker.isHolding('x', 'c')).toBe(true))
+    broker.publish('x', 'd')
+    expect(broker.isHolding('x', 'c')).toBe(true)
+    expect(broker.isHolding('x', 'other')).toBe(false)
+    expect(sent).toEqual([])
+    make()
+    await subscribed
+    expect(broker.isHolding('x', 'c')).toBe(false)
+    expect(sent.map(e => e.payload)).toEqual(['S', 'd'])
+  })
+
   it('the replay ring evicts by bytes and by count, never below one entry', async () => {
     const byCount = new TopicBroker({ ringCount: 2 })
     for (let i = 1; i <= 5; i += 1) byCount.publish('x', i)

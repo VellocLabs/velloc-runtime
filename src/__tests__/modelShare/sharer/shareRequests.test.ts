@@ -41,6 +41,10 @@ type World = {
   rows: RequestLogRow[]
   ended: string[]
   parts: ModelShareReplyPart[]
+  /** The same by the connection they went to. */
+  to: Map<string, ModelShareReplyPart[]>
+  /** Connections that go through the relay, besides what `relayed` says of all. */
+  relays: Set<string>
   /** What went out has not left yet. */
   behind: boolean
   /** The connection has not subscribed to its replies. */
@@ -65,7 +69,7 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
   const provider = fakeProvider()
   const made = {
     state: { ...share.state, credentials: [ada, bob] }, share: share.value.id,
-    provider, rows: [], ended: [], parts: [], behind: false, deaf: false, spots: new Set<string>(), away: false, row: model.row, fingerprint: mint(32),
+    provider, rows: [], ended: [], parts: [], to: new Map<string, ModelShareReplyPart[]>(), relays: new Set<string>(), behind: false, deaf: false, spots: new Set<string>(), away: false, row: model.row, fingerprint: mint(32),
     ada: { connectionId: 'c-ada', credentialId: ada.id, signal: new AbortController().signal },
     bob: { connectionId: 'c-bob', credentialId: bob.id, signal: new AbortController().signal },
   } as unknown as World
@@ -94,7 +98,14 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
     takeSpot: (_id, reply) => made.spots.size < (options.spots ?? 3) && !!made.spots.add(reply),
     endReply: (_id, reply) => made.spots.delete(reply),
     providerAnswered: () => undefined,
-    replyPath: () => (made.deaf ? null : { relayed: options.relayed ?? false, isBehind: () => made.behind, push: part => void made.parts.push(part) }),
+    replyPath: connectionId => (made.deaf ? null : {
+      relayed: (options.relayed ?? false) || made.relays.has(connectionId),
+      isBehind: () => made.behind,
+      push: part => {
+        made.parts.push(part)
+        made.to.set(connectionId, [...(made.to.get(connectionId) ?? []), part])
+      },
+    }),
     endAccess: (_id, refusal) => made.ended.push(refusal),
     now: () => NOW * 1000 + passedMs,
     log: () => undefined,
@@ -1435,11 +1446,404 @@ describe('whose a stream is', () => {
     expect(await wholeOf(id)).toEqual([textDelta('z'.repeat(20)), textDelta('later')])
   })
 
+  it('is of the place and not of one connection: the same computer cancels it over another', async () => {
+    const stream = await started()
+    await world.requests.cancel({ ...world.ada, connectionId: 'c-ada-2' }, { id: stream })
+    await until(() => expect(world.provider.calls[0]!.cancelled).toBe(true))
+  })
+
   it('counts everything before turning off is done', async () => {
     await started()
     await started(world.bob)
     await world.requests.dispose()
     expect(world.rows.map(row => row.outcome)).toEqual(['aborted', 'aborted'])
     expect(refusal(await start())).toBe('busy')
+  })
+})
+
+describe('a reply whose connection ended', () => {
+  /** Ada's computer over another connection. */
+  const again = (connectionId = 'c-ada-2'): Caller => ({ ...world.ada, connectionId })
+  /** The id of a request that said it is taken up again. */
+  const resuming = async (caller = world.ada): Promise<string> => {
+    const id = mint(16)
+    expect(await world.requests.start(caller, { id, request: ask(), resumes: true })).toMatchObject({ ok: true })
+    return id
+  }
+  const sentTo = (connectionId: string, id: string): ModelShareReplyPart[] => (world.to.get(connectionId) ?? []).filter(part => part.id === id)
+
+  it('goes on being read, and the rest goes to the connection that asks for it, counted once', async () => {
+    const id = await resuming()
+    const [call] = world.provider.calls
+    call!.push([textDelta('one')])
+    await until(() => expect(sentTo('c-ada', id)).toHaveLength(1))
+    world.requests.connectionEnded('c-ada')
+    expect(world.requests.isServing('c-ada')).toBe(false)
+    call!.push([textDelta('two')])
+    await quiet(30)
+    expect(call!.cancelled).toBe(false)
+    expect(partsOf(id)).toHaveLength(1)
+    expect(await world.requests.resume(again(), { id, seq: 1 })).toEqual({ ok: true })
+    expect(world.requests.isServing('c-ada-2')).toBe(true)
+    await until(() => expect(sentTo('c-ada-2', id)).toMatchObject([{ seq: 1, chunks: [textDelta('two')], done: false }]))
+    call!.push([textDelta('three'), usageDelta(1000, 500)], true)
+    await until(() => expect(sentTo('c-ada-2', id).at(-1)).toMatchObject({ done: true }))
+    expect(sentTo('c-ada-2', id).at(-1)).toHaveProperty('bill')
+    expect(chunksOf(id)).toMatchObject([textDelta('one'), textDelta('two'), textDelta('three'), {}])
+    expect(partsOf(id).map(({ seq }) => seq)).toEqual(partsOf(id).map((_part, index) => index))
+    await until(() => expect(world.rows).toHaveLength(1))
+    expect(world.rows[0]).toMatchObject({ outcome: 'ok', costMicros: 2000 })
+    expect(world.state.credentials[0]!.ledger?.lines).toHaveLength(1)
+    expect(world.requests.isServing('c-ada-2')).toBe(false)
+  })
+
+  it('sends again the parts that went out and are asked for', async () => {
+    const id = await resuming()
+    const [call] = world.provider.calls
+    call!.push([textDelta('one')])
+    await until(() => expect(sentTo('c-ada', id)).toHaveLength(1))
+    call!.push([textDelta('two')])
+    await until(() => expect(sentTo('c-ada', id)).toHaveLength(2))
+    // Before anyone here knows that the first connection is gone.
+    expect(await world.requests.resume(again(), { id, seq: 0 })).toEqual({ ok: true })
+    await until(() => expect(sentTo('c-ada-2', id)).toHaveLength(2))
+    expect(sentTo('c-ada-2', id)).toEqual(sentTo('c-ada', id))
+    call!.push([textDelta('three')])
+    await until(() => expect(sentTo('c-ada-2', id)).toHaveLength(3))
+    expect(sentTo('c-ada', id)).toHaveLength(2)
+    // The connection it left may end: the reply is not there any more.
+    world.requests.connectionEnded('c-ada')
+    call!.push([usageDelta(10, 1)], true)
+    await until(() => expect(sentTo('c-ada-2', id).at(-1)).toMatchObject({ seq: 3, done: true }))
+  })
+
+  it('has its end, with the bill as it is then, for one who did not get it', async () => {
+    const id = await resuming()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await until(() => expect(sentTo('c-ada', id).at(-1)).toMatchObject({ done: true }))
+    await until(() => expect(world.rows).toHaveLength(1))
+    const last = sentTo('c-ada', id).length - 1
+    world.requests.connectionEnded('c-ada')
+    expect(await world.requests.resume(again(), { id, seq: last })).toEqual({ ok: true })
+    await until(() => expect(sentTo('c-ada-2', id)).toHaveLength(1))
+    expect(sentTo('c-ada-2', id)[0]).toMatchObject({ seq: last, done: true, bill: { lines: [{ id }] } })
+    expect(world.rows).toHaveLength(1)
+    expect(world.state.credentials[0]!.ledger?.lines).toHaveLength(1)
+  })
+
+  it('is cancelled, and counted as that, when nobody asks for the rest in time', async () => {
+    world = await setUp({ limits: { holdMs: 40 } })
+    const id = await resuming()
+    world.provider.calls[0]!.push([textDelta('y'.repeat(300))])
+    await until(() => expect(partsOf(id)).toHaveLength(1))
+    world.requests.connectionEnded('c-ada')
+    await quiet(15)
+    expect(world.provider.calls[0]!.cancelled).toBe(false)
+    await until(() => expect(world.provider.calls[0]!.cancelled).toBe(true))
+    await until(() => expect(world.rows).toHaveLength(1))
+    expect(world.rows[0]!.outcome).toBe('aborted')
+    expect(await world.requests.resume(again(), { id, seq: 1 })).toEqual({ ok: false })
+  })
+
+  it('is kept no longer than that after its end went out', async () => {
+    world = await setUp({ limits: { holdMs: 40 } })
+    const id = await resuming()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await wholeOf(id)
+    await quiet(80)
+    expect(await world.requests.resume(again(), { id, seq: 0 })).toEqual({ ok: false })
+    expect(world.rows).toHaveLength(1)
+  })
+
+  it('is cancelled at once when the request did not say that it is taken up again', async () => {
+    const id = await started()
+    world.requests.connectionEnded('c-ada')
+    await until(() => expect(world.provider.calls[0]!.cancelled).toBe(true))
+    expect(await world.requests.resume(again(), { id, seq: 0 })).toEqual({ ok: false })
+  })
+
+  it('is given to nobody but the computer that asked, at its place', async () => {
+    const id = await resuming()
+    world.requests.connectionEnded('c-ada')
+    // Security: another person, with the id of the request.
+    expect(await world.requests.resume(world.bob, { id, seq: 0 })).toEqual({ ok: false })
+    expect(await world.requests.resume(again(), { id: mint(16), seq: 0 })).toEqual({ ok: false })
+    for (const odd of [null, { id }, { id, seq: -1 }, { id, seq: 0.5 }, { id, seq: 0, more: 1 }, { id: 'x', seq: 0 }]) {
+      await expect(world.requests.resume(again(), odd)).rejects.toMatchObject({ code: 'bad_payload' })
+    }
+    // Security: another computer in the same place.
+    const before = world.state
+    world.state = { ...before, credentials: before.credentials.map(row => (row.id === world.ada.credentialId ? { ...row, deviceKey: world.bob.credentialId } : row)) }
+    expect(await world.requests.resume(again(), { id, seq: 0 })).toEqual({ ok: false })
+    world.state = { ...before, credentials: before.credentials.map(row => (row.id === world.ada.credentialId ? { ...row, status: 'revoked' as const, endedAt: NOW } : row)) }
+    expect(await world.requests.resume(again(), { id, seq: 0 })).toEqual({ ok: false })
+    world.state = before
+    expect(world.provider.calls[0]!.cancelled).toBe(false)
+    expect(await world.requests.resume(again(), { id, seq: 0 })).toEqual({ ok: true })
+  })
+
+  it('is cancelled at once for a computer whose access ended, also one that was kept', async () => {
+    const revoked = (state: ShareState): ShareState =>
+      ({ ...state, credentials: state.credentials.map(row => (row.id === world.ada.credentialId ? { ...row, status: 'revoked' as const, endedAt: NOW } : row)) })
+    await resuming()
+    world.state = revoked(world.state)
+    world.requests.connectionEnded('c-ada')
+    await until(() => expect(world.provider.calls[0]!.cancelled).toBe(true))
+    world = await setUp()
+    await resuming()
+    world.requests.connectionEnded('c-ada')
+    await quiet(20)
+    expect(world.provider.calls[0]!.cancelled).toBe(false)
+    world.state = revoked(world.state)
+    world.requests.peopleChanged()
+    await until(() => expect(world.provider.calls[0]!.cancelled).toBe(true))
+  })
+
+  it('is not cancelled by a computer that took the place of the one that asked', async () => {
+    const id = await resuming()
+    world.state = { ...world.state, credentials: world.state.credentials.map(row => (row.id === world.ada.credentialId ? { ...row, deviceKey: world.bob.credentialId } : row)) }
+    await world.requests.cancel(again(), { id })
+    await quiet(20)
+    expect(world.provider.calls[0]!.cancelled).toBe(false)
+  })
+
+  it('is not served for somebody who asked for its rest before it was here, and was told that it is gone', async () => {
+    const id = mint(16)
+    expect(await world.requests.resume(again(), { id, seq: 0 })).toEqual({ ok: false })
+    expect(await world.requests.start(world.ada, { id, request: ask(), resumes: true })).toMatchObject({ ok: true })
+    await until(() => expect(world.provider.calls[0]!.cancelled).toBe(true))
+    // Another request is served as ever.
+    await resuming()
+    await quiet(20)
+    expect(world.provider.calls[1]!.cancelled).toBe(false)
+  })
+
+  it('is kept no longer for being asked for again and again once its end went out', async () => {
+    world = await setUp({ limits: { holdMs: 40 } })
+    const id = await resuming()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await wholeOf(id)
+    let given = true
+    for (const started = Date.now(); given && Date.now() - started < 2000; await quiet(20)) {
+      given = (await world.requests.resume(again(), { id, seq: 0 })).ok
+    }
+    expect(given).toBe(false)
+  })
+
+  it('goes out again whole when that takes longer than it is kept', async () => {
+    world = await setUp({ limits: { holdMs: 200 } })
+    const id = await resuming()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await wholeOf(id)
+    const count = partsOf(id).length
+    await quiet(120)
+    world.behind = true
+    expect(await world.requests.resume(again(), { id, seq: 0 })).toEqual({ ok: true })
+    // Past the end of the first time.
+    await quiet(120)
+    world.behind = false
+    await until(() => expect(sentTo('c-ada-2', id)).toHaveLength(count))
+    expect(sentTo('c-ada-2', id).at(-1)).toMatchObject({ done: true })
+  })
+
+  it('goes through the relay in few parts, whatever it was cut into for a direct connection', async () => {
+    const id = await resuming()
+    const [call] = world.provider.calls
+    for (const [index, word] of ['one', 'two', 'three'].entries()) {
+      call!.push([textDelta(word)])
+      await until(() => expect(partsOf(id)).toHaveLength(index + 1))
+    }
+    world.requests.connectionEnded('c-ada')
+    world.relays.add('c-ada-2')
+    expect(await world.requests.resume(again(), { id, seq: 1 })).toEqual({ ok: true })
+    await until(() => expect(sentTo('c-ada-2', id)).toMatchObject([{ seq: 1, chunks: [textDelta('two'), textDelta('three')], done: false }]))
+    call!.push([usageDelta(10, 1)], true)
+    await until(() => expect(sentTo('c-ada-2', id).at(-1)).toMatchObject({ seq: 2, done: true }))
+    // What went out there has the same number and content again.
+    expect(await world.requests.resume(again(), { id, seq: 1 })).toEqual({ ok: true })
+    await until(() => expect(sentTo('c-ada-2', id)).toHaveLength(4))
+    expect(sentTo('c-ada-2', id).slice(2)).toMatchObject(sentTo('c-ada-2', id).slice(0, 2).map(({ seq, chunks }) => ({ seq, chunks })))
+    expect(await world.requests.resume(again('c-ada-3'), { id, seq: 0 })).toEqual({ ok: true })
+    await until(() => expect(sentTo('c-ada-3', id).at(-1)).toMatchObject({ seq: 2, done: true }))
+  })
+
+  it('keeps the numbers of parts that went to a direct connection which took it up', async () => {
+    const id = await resuming()
+    const [call] = world.provider.calls
+    for (const [index, word] of ['one', 'two', 'three'].entries()) {
+      call!.push([textDelta(word)])
+      await until(() => expect(partsOf(id)).toHaveLength(index + 1))
+    }
+    expect(await world.requests.resume(again(), { id, seq: 1 })).toEqual({ ok: true })
+    await until(() => expect(sentTo('c-ada-2', id)).toHaveLength(2))
+    world.relays.add('c-ada-3')
+    expect(await world.requests.resume(again('c-ada-3'), { id, seq: 1 })).toEqual({ ok: true })
+    await until(() => expect(sentTo('c-ada-3', id)).toEqual(sentTo('c-ada-2', id)))
+  })
+
+  it('is kept when it began first and ended last', async () => {
+    world = await setUp({ limits: { perPerson: 2 } })
+    const long = await resuming()
+    for (let index = 1; index < 4; index += 1) {
+      const short = await resuming()
+      world.provider.calls[index]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+      await wholeOf(short)
+      await until(() => expect(world.rows).toHaveLength(index))
+    }
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await wholeOf(long)
+    world.requests.connectionEnded('c-ada')
+    expect(await world.requests.resume(again(), { id: long, seq: 0 })).toEqual({ ok: true })
+  })
+
+  it('is not served for somebody who cancelled it before it was here', async () => {
+    const id = mint(16)
+    await expect(world.requests.cancel(again(), { id: 'x'.repeat(1000) })).rejects.toMatchObject({ code: 'bad_payload' })
+    await world.requests.cancel(again(), { id })
+    expect(await world.requests.start(world.ada, { id, request: ask(), resumes: true })).toMatchObject({ ok: true })
+    await until(() => expect(world.provider.calls[0]!.cancelled).toBe(true))
+  })
+
+  it('is over when its rest is asked for too often', async () => {
+    world = await setUp({ limits: { resumesPerReply: 2 } })
+    const id = await resuming()
+    expect(await world.requests.resume(again(), { id, seq: 0 })).toEqual({ ok: true })
+    expect(await world.requests.resume(again(), { id, seq: 0 })).toEqual({ ok: true })
+    expect(await world.requests.resume(again(), { id, seq: 0 })).toEqual({ ok: false })
+    await until(() => expect(world.provider.calls[0]!.cancelled).toBe(true))
+  })
+
+  it('is over when what is asked for is kept no more, or was never made', async () => {
+    world = await setUp({ limits: { keptBytes: 10 } })
+    const id = await resuming()
+    const [call] = world.provider.calls
+    for (const [index, word] of ['one', 'two', 'three'].entries()) {
+      call!.push([textDelta(word.repeat(10))])
+      await until(() => expect(partsOf(id)).toHaveLength(index + 1))
+    }
+    // The last part is kept whatever its size.
+    expect(await world.requests.resume(again(), { id, seq: 2 })).toEqual({ ok: true })
+    await until(() => expect(sentTo('c-ada-2', id)).toMatchObject([{ seq: 2 }]))
+    expect(await world.requests.resume(again('c-ada-3'), { id, seq: 1 })).toEqual({ ok: false })
+    await until(() => expect(call!.cancelled).toBe(true))
+    const other = await resuming(world.bob)
+    expect(await world.requests.resume({ ...world.bob, connectionId: 'c-bob-2' }, { id: other, seq: 1 })).toEqual({ ok: false })
+    await until(() => expect(world.provider.calls[1]!.cancelled).toBe(true))
+  })
+
+  it('loses its first parts when all replies together are too many bytes, the oldest first, and never what is still to go out', async () => {
+    // Room for three of the five parts.
+    world = await setUp({ limits: { keptBytesInAll: 3.5 * JSON.stringify([textDelta('x'.repeat(30))]).length } })
+    const first = await resuming()
+    const second = await resuming(world.bob)
+    const [one, two] = world.provider.calls
+    for (let index = 0; index < 3; index += 1) {
+      one!.push([textDelta('x'.repeat(30))])
+      await until(() => expect(partsOf(first)).toHaveLength(index + 1))
+    }
+    for (let index = 0; index < 2; index += 1) {
+      two!.push([textDelta('y'.repeat(30))])
+      await until(() => expect(partsOf(second)).toHaveLength(index + 1))
+    }
+    expect(await world.requests.resume({ ...world.bob, connectionId: 'c-bob-2' }, { id: second, seq: 0 })).toEqual({ ok: true })
+    await until(() => expect(sentTo('c-bob-2', second)).toHaveLength(2))
+    expect(await world.requests.resume(again(), { id: first, seq: 2 })).toEqual({ ok: true })
+    expect(await world.requests.resume(again('c-ada-3'), { id: first, seq: 0 })).toEqual({ ok: false })
+  })
+
+  it('gives back what it held, and the place among the requests that run, when nobody takes it up', async () => {
+    world = await setUp({ limits: { holdMs: 40, perPerson: 1 }, ada: { start: 60_000, budget: 'ada' } })
+    world.state = withNewBudget({
+      ...world.state,
+      invites: world.state.invites.map(invite => ({ ...invite, rules: { ...invite.rules!, balance: { ...invite.rules!.balance, period: 'none' as const } } })),
+    }, 'ada')
+    await resuming()
+    expect(world.state.budgets.ada!.held).toBeGreaterThan(0)
+    world.requests.connectionEnded('c-ada')
+    await until(() => expect(world.rows).toHaveLength(1))
+    expect(world.spots.size).toBe(0)
+    expect(world.state.budgets.ada!.held).toBe(0)
+    expect(world.state.credentials[0]!.ledger?.lines).toHaveLength(1)
+    await resuming()
+  })
+
+  it('is counted and on the bill when sharing ends while it is kept', async () => {
+    const id = await resuming()
+    world.provider.calls[0]!.push([textDelta('Hi')])
+    await until(() => expect(partsOf(id)).toHaveLength(1))
+    world.requests.connectionEnded('c-ada')
+    await world.requests.dispose()
+    expect(world.provider.calls[0]!.cancelled).toBe(true)
+    expect(world.rows).toHaveLength(1)
+    expect(world.state.credentials[0]!.ledger?.lines).toMatchObject([{ id }])
+    expect(await world.requests.resume(again(), { id, seq: 1 })).toEqual({ ok: false })
+  })
+
+  it('has one line on the new bill, and its slip, when its bill makes way while it is kept', async () => {
+    const key = await newDeviceKey()
+    const unsigned: number[] = []
+    const put: number[] = []
+    const history: ShareHistory = {
+      ...NO_HISTORY,
+      put: async (_created, rows) => (put.push(...rows.map(({ line }) => line.seq)), rows.length),
+      addUnsigned: (_created, _parties, line) => void unsigned.push(line.seq),
+    }
+    world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) }, history })
+    const id = await resuming()
+    world.provider.calls[0]!.push([textDelta('one')])
+    await until(() => expect(sentTo('c-ada', id)).toHaveLength(1))
+    world.requests.connectionEnded('c-ada')
+    const lines = Array.from({ length: 100 }, (_, at) => ({ seq: at + 1, id: mint(16), row: world.row, parts: [], micros: 0, started: NOW, ended: NOW, request: mint(32), reply: 0 }))
+    world.state = changeLedger(world.state, world.ada.credentialId, () => ({ created: NOW, signed: null, lines }))
+    world.provider.calls[0]!.push([usageDelta(10, 1)], true)
+    await until(() => expect(world.state.credentials[0]!.ledger?.lines).toMatchObject([{ seq: 1, id }]))
+    expect(unsigned).toHaveLength(100)
+    expect(await world.requests.resume(again(), { id, seq: 1 })).toEqual({ ok: true })
+    await until(() => expect(sentTo('c-ada-2', id).at(-1)).toMatchObject({ done: true, bill: { signed: null, lines: [{ seq: 1, id }] } }))
+    const { created, lines: [line] } = world.state.credentials[0]!.ledger!
+    const parties = { consumer: key.publicText, sharer: world.fingerprint, place: world.ada.credentialId, space: world.state.invites[0]!.id }
+    const slip = await signSlip(key, parties, created, line!, { state: ACCEPTED, reason: 0, firstMs: 1, tookMs: 2, trace: NO_TRACE }, NOW)
+    await world.requests.sign(again(), { signed: [slip] })
+    await world.requests.sign(again(), { signed: [slip] })
+    expect(put).toEqual([1])
+    expect(world.rows).toHaveLength(1)
+  })
+
+  it('keeps the ends of only so many replies of one person', async () => {
+    world = await setUp({ limits: { perPerson: 2 } })
+    const ids: string[] = []
+    for (let index = 0; index < 3; index += 1) {
+      ids.push(await resuming())
+      world.provider.calls[index]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+      await wholeOf(ids[index]!)
+      await until(() => expect(world.rows).toHaveLength(index + 1))
+    }
+    expect(await world.requests.resume(again(), { id: ids[0], seq: 0 })).toEqual({ ok: false })
+    expect(await world.requests.resume(again(), { id: ids[2], seq: 0 })).toEqual({ ok: true })
+  })
+
+  it('is stated on the bill with the way its request came, whichever way the rest went', async () => {
+    const key = await newDeviceKey()
+    const kept: SlipNote[] = []
+    const history: ShareHistory = { ...NO_HISTORY, put: async (_created, rows) => (kept.push(...rows.map(({ note }) => note)), rows.length) }
+    world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) }, history })
+    world.relays.add('c-ada-2')
+    const id = await resuming()
+    const [call] = world.provider.calls
+    call!.push([textDelta('one')])
+    await until(() => expect(sentTo('c-ada', id)).toHaveLength(1))
+    world.requests.connectionEnded('c-ada')
+    expect(await world.requests.resume(again(), { id, seq: 1 })).toEqual({ ok: true })
+    call!.push([textDelta('two'), usageDelta(10, 1)], true)
+    await until(() => expect(sentTo('c-ada-2', id).at(-1)).toMatchObject({ done: true }))
+    await until(() => expect(world.state.credentials[0]!.ledger?.lines).toHaveLength(1))
+    const { created, lines } = world.state.credentials[0]!.ledger!
+    const count = createReplyCount()
+    for (const chunk of chunksOf(id)) count.add(chunk)
+    const trace = traceOf(1, requestNumbers(ask()), 0, count.numbers(true), WAY_DIRECT)
+    const parties = { consumer: key.publicText, sharer: world.fingerprint, place: world.ada.credentialId, space: world.state.invites[0]!.id }
+    await world.requests.sign(again(), { signed: [await signSlip(key, parties, created, lines[0]!, { state: ACCEPTED, reason: 0, firstMs: 1, tookMs: 2, trace }, NOW)] })
+    expect(world.state.credentials[0]!.ledger).toMatchObject({ signed: { seq: 1 }, lines: [] })
+    expect(kept).toEqual([null])
   })
 })
