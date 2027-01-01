@@ -188,6 +188,7 @@ const ADDED: ReadonlyArray<readonly [string, string, Frozen & { name: string }]>
   ['openai', 'gpt-5.4-pro', { ...GPT_LUNA, name: 'GPT-5.4 Pro', availableThinkingTiers: ['medium', 'high', 'xhigh'] }],
   ['kimi', 'k3.1-pro', { ...{ defaultThinkingTier: 'high', availableThinkingTiers: ['low', 'high', 'max'], contextWindow: 1_048_576, defaultMaxOutputTokens: 64_000, maxOutputTokens: 131_072 }, name: 'K3.1 Pro' }],
   ['kimi', 'k3.1-pro-highspeed', { ...{ defaultThinkingTier: 'high', availableThinkingTiers: ['low', 'high', 'max'], contextWindow: 1_048_576, defaultMaxOutputTokens: 64_000, maxOutputTokens: 131_072 }, name: 'K3.1 Pro Highspeed' }],
+  ['kimi', 'k3.2-flash', { defaultThinkingTier: 'high', availableThinkingTiers: ['low', 'high', 'max'], contextWindow: 1_048_576, defaultMaxOutputTokens: 64_000, maxOutputTokens: 131_072, name: 'K3.2 Flash' }],
   ['google', 'gemini-4-carbon', { name: 'Gemini 4 Carbon', contextWindow: 1_048_576, defaultMaxOutputTokens: 32_768, maxOutputTokens: 65_536, availableThinkingTiers: ['low', 'medium', 'high'], defaultThinkingTier: 'medium' }],
   ['google', 'gemini-4-neon', { name: 'Gemini 4 Neon', contextWindow: 1_048_576, defaultMaxOutputTokens: 32_768, maxOutputTokens: 65_536, availableThinkingTiers: ['low', 'medium', 'high', 'xhigh'], defaultThinkingTier: 'high' }],
   ['google', 'gemini-4-hydrogen', { name: 'Gemini 4 Hydrogen', contextWindow: 1_048_576, defaultMaxOutputTokens: 32_768, maxOutputTokens: 65_536, availableThinkingTiers: ['low', 'medium', 'high', 'xhigh'], defaultThinkingTier: 'high' }],
@@ -222,6 +223,7 @@ const UNCOVERED: ReadonlyArray<readonly [string, string, string]> = [
   ['kimi', 'k2', 'no K family row'],
   ['kimi', 'k4', 'no K family row'],
   ['kimi', 'k3-pro', 'below the Pro row (minVersion 3.1)'],
+  ['kimi', 'k3-flash', 'below the Flash row (minVersion 3.2)'],
   ['kimi', 'kimi-for-coding-pro', 'a FIXED row is one id'],
   ['minimax', 'MiniMax-M1', 'below minVersion'],
   ['qwen', 'qwen3.6-max', 'below minVersion 3.7'],
@@ -561,7 +563,7 @@ describe('no table grafts a row for a discovered version', () => {
     glm: ['glm-5.3', 'glm-5.4', 'glm-6-flash'],
     deepseek: ['deepseek-v4-pro', 'deepseek-v5-pro'],
     google: ['gemini-3.8-flash', 'gemini-3.9-flash', 'gemini-3.6-flash', 'gemini-3.1-pro-preview'],
-    kimi: ['k3.1-pro', 'k4-pro', 'kimi-for-coding'],
+    kimi: ['k3.1-pro', 'k4-pro', 'k3.2-flash', 'k4-flash', 'kimi-for-coding'],
     minimax: ['MiniMax-M4', 'MiniMax-M5', 'MiniMax-M3.2-Flash'],
     qwen: ['qwen4-max', 'qwen4.1-max'],
   }
@@ -637,7 +639,7 @@ describe('the tier ladder names families', () => {
       glm: ['glm-5.3-flash', 'glm-5.3', 'glm-5.4'],
       deepseek: ['deepseek-flash', 'deepseek-flash', 'deepseek-v4-pro'],
       google: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-carbon'],
-      kimi: ['kimi-for-coding', 'kimi-for-coding', 'k3.1-pro'],
+      kimi: ['k3.2-flash', 'k3.2-flash', 'k3.1-pro'],
       minimax: ['MiniMax-M3.1-Flash', 'MiniMax-M3.1-Flash', 'MiniMax-M4'],
       qwen: ['qwen3.8-flash', 'qwen3.8-max', 'qwen4-max'],
     }
@@ -665,8 +667,15 @@ describe('the tier ladder names families', () => {
     expect(getTierModelForProvider('minimax', 'fast')).toBe('MiniMax-M3.1-Flash')
   })
 
+  it('kimi: fast and balanced follow the Flash family together, apart from Pro', () => {
+    builtInEntryRow(host('kimi', 'k3.1-pro', 'k3.2-flash', 'k3.3-flash', 'kimi-for-coding'), undefined)
+    expect(getTierModelForProvider('kimi', 'fast')).toBe('k3.3-flash')
+    expect(getTierModelForProvider('kimi', 'balanced')).toBe('k3.3-flash')
+    expect(getTierModelForProvider('kimi', 'best')).toBe('k3.1-pro')
+  })
+
   it('a fixed tier id is that id, as before', () => {
-    expect(getTierModelForProvider('kimi', 'fast')).toBe('kimi-for-coding')
+    expect(getTierModelForProvider('deepseek', 'fast')).toBe('deepseek-flash')
     expect(getTierModelForProvider('qwen', 'balanced')).toBe('qwen3.8-max')
     expect(getTierModelForProvider('openrouter', 'fast')).toBeUndefined() // a gateway declares no ladder
     expect(getTierModelForProvider(undefined, 'fast')).toBeUndefined()

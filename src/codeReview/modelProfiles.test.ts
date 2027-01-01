@@ -66,7 +66,7 @@ describe('profile-specific review workflows', () => {
     expect(resolveCapabilityProfile(id)).toBe('fallback')
     expect(REVIEW_LEVELS.map(level => plan(id, level).recipe)).toEqual(['quick-hunks', 'local-eight', 'local-eight', 'local-ten', 'team-ten'])
   })
-  it.each(['MiniMax-M3.1-Flash', 'MiniMaxAI/MiniMax-M3.1-Flash', 'MiniMax-M3', 'k3-256k', 'kimi-for-coding', 'glm-5.3', 'glm-5.2', 'glm-5.3-flash', 'gemini-2.5-pro', 'qwen3.8-max'])('never starts a team for %s', id => {
+  it.each(['MiniMax-M3.1-Flash', 'MiniMaxAI/MiniMax-M3.1-Flash', 'MiniMax-M3', 'k3-256k', 'k3.2-flash', 'kimi-for-coding', 'glm-5.3', 'glm-5.2', 'glm-5.3-flash', 'gemini-2.5-pro', 'qwen3.8-max'])('never starts a team for %s', id => {
     expect(resolveCapabilityProfile(id)).toBe('fallback-no-team')
     expect(REVIEW_LEVELS.map(level => plan(id, level).recipe)).toEqual(['quick-hunks', 'local-eight', 'local-eight', 'local-ten', 'local-ten'])
     for (const level of REVIEW_LEVELS) expect(plan(id, level)).toMatchObject({ agentMode: 'none', independentVerification: false })

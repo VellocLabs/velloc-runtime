@@ -83,6 +83,10 @@ describe('per-model output-token resolution', () => {
       expect(getDefaultMaxOutputTokensForModel('k3.1-pro-highspeed', 'kimi')).toBe(65_536)
     })
 
+    it('returns 65_536 for K3.2 Flash (thinking cannot be turned off)', () => {
+      expect(getDefaultMaxOutputTokensForModel('k3.2-flash', 'kimi')).toBe(65_536)
+    })
+
     it('leaves the K2.7 Code rows at 32_000 — no published ceiling', () => {
       // The Kimi Code docs publish output ceilings for neither K2.7 row, so
       // the 131_072 figure taken from the K3 platform quickstart must NOT
@@ -146,6 +150,11 @@ describe('per-model output-token resolution', () => {
       expect(outputBudgetOf('k3.1-pro-highspeed', 'kimi')).toBe(131_072)
     })
 
+    it('returns 131_072 for K3.2 Flash, not the whole window its catalog record names', () => {
+      expect(outputBudgetOf('k3.2-flash', 'kimi')).toBe(131_072)
+      expect(contextWindowOf('k3.2-flash', 'kimi')).toBe(1_048_576)
+    })
+
     it('keeps the K3.1 Pro ceiling well under its own context window', () => {
       // The documented 1,048,576 hard max is exactly the model's context
       // window, so escalating there would reserve the entire window for
@@ -186,6 +195,7 @@ describe('per-model output-token resolution', () => {
       ['qwen', 'qwen3.6-flash'],
       ['kimi', 'k3.1-pro'],
       ['kimi', 'k3.1-pro-highspeed'],
+      ['kimi', 'k3.2-flash'],
       ['kimi', 'kimi-for-coding'],
       ['kimi', 'kimi-for-coding-highspeed'],
       ['glm', 'glm-4.6'],

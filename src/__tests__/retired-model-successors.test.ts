@@ -65,7 +65,7 @@ describe('retired model successors', () => {
     expect(successorModelId('kimi', retired)).toBe(successor)
   })
 
-  it.each(['k3.1-pro', 'k3.1-pro-highspeed', 'kimi-for-coding', 'k*-pro@latest'])('kimi %s is live and stays', id => {
+  it.each(['k3.1-pro', 'k3.1-pro-highspeed', 'k3.2-flash', 'kimi-for-coding', 'k*-pro@latest'])('kimi %s is live and stays', id => {
     expect(successorModelId('kimi', id)).toBe(id)
   })
 

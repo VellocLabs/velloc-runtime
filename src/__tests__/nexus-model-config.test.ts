@@ -1079,41 +1079,41 @@ describe('nexus model config helpers', () => {
       provider => provider.providerId === 'kimi',
     )
 
-    // The K3.1 Pro rows lead; `kimi-for-coding` is the K2.8 Preview at 1M
+    // The K3.1 Pro rows lead, then K3.2 Flash; `kimi-for-coding` is the K2.8 Preview at 1M
     // context; only the K2.7 highspeed row is still 256K. K3 and K3 256K
     // left the plan and have no row.
     expect(kimi?.models.map(model => model.model.toString())).toEqual([
       '/^k3\\.1-pro$/i',
       '/^k3\\.1-pro-highspeed$/i',
+      '/^k3\\.2-flash$/i',
       '/^kimi-for-coding$/i',
       '/^kimi-for-coding-highspeed$/i',
     ])
     expect(findConfiguredModel('kimi', 'k3')).toBeUndefined()
     expect(findConfiguredModel('kimi', 'k3-256k')).toBeUndefined()
     // The windows are the catalog's (the rows leave them unset).
-    expect(['k3.1-pro', 'k3.1-pro-highspeed', 'kimi-for-coding', 'kimi-for-coding-highspeed']
+    expect(['k3.1-pro', 'k3.1-pro-highspeed', 'k3.2-flash', 'kimi-for-coding', 'kimi-for-coding-highspeed']
       .map(id => findConfiguredModel('kimi', id)?.contextWindow)).toEqual([
+      1_048_576,
       1_048_576,
       1_048_576,
       1_048_576,
       262_144,
     ])
     expect(kimi).toMatchObject({
-      // fast tier deliberately pins the STANDARD coding model, not
-      // -highspeed: the highspeed variant burns ~3x quota for its 6x speed
-      // (2287df5), which is the wrong trade for background fast-model calls
-      // (title naming, forks).
-      fastModel: 'kimi-for-coding',
-      // Balanced shares the standard coding model; best names the K Pro
-      // family (K3.1 Pro today) and follows its latest.
-      balancedModel: 'kimi-for-coding',
+      // Fast and balanced name the K Flash family (K3.2 Flash today), best the
+      // K Pro one (K3.1 Pro today). None names a `-highspeed` twin: those burn
+      // more quota for their speed, the wrong trade for background calls.
+      fastModel: 'k*-flash',
+      balancedModel: 'k*-flash',
       bestModel: 'k*-pro',
     })
-    expect(getTierModelForProvider('kimi', 'balanced')).toBe('kimi-for-coding')
+    expect(getTierModelForProvider('kimi', 'fast')).toBe('k3.2-flash')
+    expect(getTierModelForProvider('kimi', 'balanced')).toBe('k3.2-flash')
     expect(getTierModelForProvider('kimi', 'best')).toBe('k3.1-pro')
     // Effort vocabulary per the model page: low/high/max on every row but the
-    // K2.7 highspeed one, default `high` on the K3.1 Pro rows and
-    // `max` on the K2.8 row. The K3.1 Pro rows have NO `none` pill: the
+    // K2.7 highspeed one, default `high` on the K Pro and K Flash rows and
+    // `max` on the K2.8 row. The Pro and Flash rows have NO `none` pill: the
     // endpoint rejects a request that disables thinking (HTTP 400), where the
     // K2.8 row routes it to a non-thinking model. K2.7 highspeed is
     // "Thinking: ON" only, so no pills there.
@@ -1126,10 +1126,15 @@ describe('nexus model config helpers', () => {
       availableThinkingTiers: ['low', 'high', 'max'],
     })
     expect(kimi?.models[2]).toMatchObject({
+      name: 'K3.2 Flash',
+      defaultThinkingTier: 'high',
+    })
+    expect(kimi?.models[2]?.availableThinkingTiers).toEqual(['low', 'high', 'max'])
+    expect(kimi?.models[3]).toMatchObject({
       defaultThinkingTier: 'max',
       availableThinkingTiers: ['none', 'low', 'high', 'max'],
     })
-    expect(kimi?.models[3]?.availableThinkingTiers).toBeUndefined()
+    expect(kimi?.models[4]?.availableThinkingTiers).toBeUndefined()
     // A version of the Pro line the vendor has not shipped reads the same row.
     expect(findConfiguredModel('kimi', 'k4-pro')).toMatchObject({
       defaultThinkingTier: 'high',
