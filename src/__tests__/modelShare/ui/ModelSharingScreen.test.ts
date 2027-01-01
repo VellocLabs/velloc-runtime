@@ -1356,6 +1356,25 @@ describe('usage', () => {
     await press('model-sharing-total-gone')
     expect(cells('gone')[1]!.slice(1)).toEqual(['One', '1', '1', '0', '0', '$1.3500'])
   })
+
+  it.each([['a person of a link', 'p1', {}], ['a removed person', 'gone', { person: 'gone', removed: true }]])(
+    'closes by a button of its own, and gives the focus back to the total that opened it: %s',
+    async (_, id, patch) => {
+      await open({}, { usage: { rows: [row('One', { input: 1 }, 1, patch), row('One', { input: 1 }, 1, { person: 'other', removed: true })] } })
+      if (id === 'gone') await press('model-sharing-removed')
+      const total = screen.getByTestId(`model-sharing-total-${id}`)
+      expect(total.getAttribute('aria-expanded')).toBe('false')
+      await press(`model-sharing-total-${id}`)
+      expect(total.getAttribute('aria-expanded')).toBe('true')
+      const close = within(screen.getByTestId(`model-sharing-usage-${id}`)).getByRole('button', { name: 'Close' })
+      expect(close.title).toBe('Close')
+      close.focus()
+      await act(async () => { fireEvent.click(close) })
+      expect(screen.queryByTestId(`model-sharing-usage-${id}`)).toBeNull()
+      expect(total.getAttribute('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(total)
+    },
+  )
 })
 
 it('offers the sharer no choice about direct connections', async () => {

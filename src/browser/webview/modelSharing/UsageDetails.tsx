@@ -1,6 +1,8 @@
 /** Contract: who used this person's models, when and how much, from the usage log (F-47). */
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { XIcon } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 import { USAGE_DAYS, type SharedUsageRow } from '../../modelShare/sharer/usageRows'
@@ -99,28 +101,43 @@ const PARTS: readonly (readonly [keyof Tokens, MessageKey])[] = [
 ]
 
 /** One person's days and models: what each kind of token came to, and the cost. `person` is null for those no longer known. */
-export function UsageDetails({ conn, person, name, now, about }: {
+export function UsageDetails({ conn, person, name, now, about, onClose }: {
   conn: ModelSharingConnection
   person: string | null
   name: string
   now: number
   about: unknown
+  /** Also puts the focus back on what opened them. */
+  onClose: () => void
 }) {
   const t = useT()
   const [days, setDays] = useState<Days>(7)
   const { rows, failed } = useUsage(conn, days, now, about)
   const mine = rows && usageByPerson(rows.filter(row => row.person === person))[0]
+  const title = t('modelSharing.usage.detailsOf', { name })
   return (
     <div className="border-border/60 border-t bg-muted/40 px-3.5 pt-2.5 pb-3 ps-7" data-testid={`model-sharing-usage-${person ?? ''}`}>
       <div className="mb-1 flex items-center justify-between gap-3">
-        <h4 className="min-w-0 break-words font-semibold text-sm">{t('modelSharing.usage.detailsOf', { name })}</h4>
-        <ChoiceSelect
-          value={String(days)}
-          label={t('modelSharing.usage.periodAria')}
-          choices={USAGE_DAYS.map(count => ({ value: String(count), label: t(PERIODS[count]) }))}
-          onChange={picked => setDays(Number(picked) as Days)}
-          testId={`model-sharing-usage-days-${person ?? ''}`}
-        />
+        <h4 title={title} className="min-w-0 truncate font-semibold text-sm">{title}</h4>
+        <div className="flex shrink-0 items-center gap-1">
+          <ChoiceSelect
+            value={String(days)}
+            label={t('modelSharing.usage.periodAria')}
+            choices={USAGE_DAYS.map(count => ({ value: String(count), label: t(PERIODS[count]) }))}
+            onChange={picked => setDays(Number(picked) as Days)}
+            testId={`model-sharing-usage-days-${person ?? ''}`}
+          />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={onClose}
+            aria-label={t('settings.models.shared.linkClose')}
+            title={t('settings.models.shared.linkClose')}
+            data-testid={`model-sharing-usage-close-${person ?? ''}`}
+          >
+            <XIcon className="size-4" />
+          </Button>
+        </div>
       </div>
       {failed ? <p role="alert" className="text-destructive text-xs">{t('modelSharing.actionFailed')}</p> : null}
       {mine ? <DaysTable usage={mine} now={now} /> : rows ? <p className="py-2 text-muted-foreground text-sm">{t('modelSharing.usage.empty')}</p> : null}
@@ -193,6 +210,7 @@ export function RemovedUsage({ conn, now, about }: { conn: ModelSharingConnectio
   const locale = useLocale()
   const { rows } = useUsage(conn, 30, now, about)
   const [open, setOpen] = useState<string | null>(null)
+  const opener = useRef<HTMLButtonElement>(null)
   const people = useMemo(() => usageByPerson((rows ?? []).filter(row => row.removed)), [rows])
   if (people.length === 0) return null
   return (
@@ -219,6 +237,7 @@ export function RemovedUsage({ conn, now, about }: { conn: ModelSharingConnectio
                     <Cell>{new Intl.NumberFormat(locale).format(person.requests)}</Cell>
                     <Cell>
                       <button
+                        ref={shown ? opener : undefined}
                         type="button"
                         aria-expanded={shown}
                         aria-label={t('modelSharing.usage.showDetails', { name })}
@@ -234,7 +253,17 @@ export function RemovedUsage({ conn, now, about }: { conn: ModelSharingConnectio
                   {shown ? (
                     <tr>
                       <td colSpan={4} className="max-w-0 p-0">
-                        <UsageDetails conn={conn} person={person.key === '' ? null : person.key} name={name} now={now} about={about} />
+                        <UsageDetails
+                          conn={conn}
+                          person={person.key === '' ? null : person.key}
+                          name={name}
+                          now={now}
+                          about={about}
+                          onClose={() => {
+                            opener.current?.focus()
+                            setOpen(null)
+                          }}
+                        />
                       </td>
                     </tr>
                   ) : null}

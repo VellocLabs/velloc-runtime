@@ -2,7 +2,7 @@
  * Contract: one person of an invite link (F-47), in three groups: who it is and
  * on what computer, what they used, and when. Their total opens their days below.
  */
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -89,6 +89,7 @@ export function PersonRow({ person, share, now, conn, note, menu, onEdit }: {
   const t = useT()
   const locale = useLocale()
   const [open, setOpen] = useState(false)
+  const opener = useRef<HTMLButtonElement>(null)
   const { id, name, info, computers, total, budget, dailyAllowance } = person
   const usedNow = usedOf(person)
   const testId = `model-sharing-person-${id}`
@@ -138,6 +139,7 @@ export function PersonRow({ person, share, now, conn, note, menu, onEdit }: {
           <div className="text-muted-foreground text-xs tabular-nums">
             {total === null ? null : (
               <button
+                ref={opener}
                 type="button"
                 aria-expanded={open}
                 aria-label={t('modelSharing.usage.showDetails', { name })}
@@ -175,7 +177,19 @@ export function PersonRow({ person, share, now, conn, note, menu, onEdit }: {
           {menu}
         </div>
       </div>
-      {open ? <UsageDetails conn={conn} person={id} name={name} now={now} about={person.lastUsedAt} /> : null}
+      {open ? (
+        <UsageDetails
+          conn={conn}
+          person={id}
+          name={name}
+          now={now}
+          about={person.lastUsedAt}
+          onClose={() => {
+            opener.current?.focus()
+            setOpen(false)
+          }}
+        />
+      ) : null}
     </div>
   )
 }
