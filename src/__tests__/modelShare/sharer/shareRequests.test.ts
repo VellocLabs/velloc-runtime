@@ -15,6 +15,7 @@ import { requestHash } from '../../../browser/modelShare/delta/requestDelta'
 import { changeLedger } from '../../../browser/modelShare/sharer/ledger'
 import { changePerson, changeShare, identify, pauseShare } from '../../../browser/modelShare/sharer/people'
 import type { ShareCredential, ShareState } from '../../../browser/modelShare/sharer/shareState'
+import { withNewBudget } from '../../../browser/modelShare/sharer/budgets'
 import { addCost, spentToday } from '../../../browser/modelShare/sharer/spending'
 import {
   sourceOf as models, at, credential, facts, fakeProvider, freshState, mint, must, shared, sharedModel, midnightAfter, setPaused, textDelta, usageDelta, NOW, type FakeProvider,
@@ -72,7 +73,10 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
       made.state = step(made.state)
       await made.saved
     },
-    keep: async step => { made.state = step(made.state) },
+    keep: async step => {
+      made.state = step(made.state)
+      await made.saved
+    },
     // The statement is the user id itself; '-' is one that does not check out.
     identify: async (id, statement) => {
       if (statement !== '-') made.state = identify(made.state, at(NOW), id, statement)
@@ -554,6 +558,93 @@ describe('what one person may use', () => {
     world.state = must(setPaused(world.state, world.ada.credentialId, false)).state
     expect(refusal(await start())).toBeNull()
     expect(spent()).toBe(500)
+  })
+})
+
+describe('a request that uses a budget', () => {
+  const DAYS = 24 * 3600_000
+  const budget = () => world.state.budgets.ada!
+  /** Ada and, on `two`, a second computer of Ada's have one budget of `start`. */
+  const withBudget = async (start: number, two = false) => {
+    world = await setUp({ ada: { start, budget: 'ada' } })
+    const ada = world.state.credentials[0]!
+    world.state = withNewBudget({
+      ...world.state,
+      invites: world.state.invites.map(invite => ({ ...invite, rules: { ...invite.rules!, balance: { ...invite.rules!.balance, period: 'none' as const } } })),
+      credentials: world.state.credentials.map(row => (two && row.name === 'Bob' ? { ...row, start, budget: 'ada', person: ada.id, user: ada.user } : row)),
+    }, 'ada')
+  }
+  const edit = (change: Parameters<typeof changePerson>[3]) => {
+    world.state = must(changePerson(world.state, at(NOW), world.ada.credentialId, change)).state
+  }
+  const finish = async (call: number, input: number, output: number, rows = call + 1) => {
+    world.provider.calls[call]!.push([textDelta('Hi'), usageDelta(input, output)], true)
+    await until(() => expect(world.rows).toHaveLength(rows))
+  }
+
+  it('is refused once it is used up, on every later day too, and served again when more was added', async () => {
+    await withBudget(200)
+    await started()
+    await finish(0, 10_000, 5_000)
+    expect(budget()).toEqual({ added: 0, spent: 20_000, held: 0 })
+    for (const days of [0, 1, 400]) {
+      passedMs = days * DAYS
+      expect(refusal(await start())).toBe('allowance_used')
+    }
+    edit({ added: 200 })
+    expect(refusal(await start())).toBeNull()
+  })
+
+  it.each([false, true])('never passes it with several at once (on two computers: %s)', async two => {
+    // Room for one reply of 8000 tokens at $2 a million, and not for two.
+    await withBudget(200, two)
+    const answers = await Promise.all([start(), start(two ? world.bob : world.ada), start()])
+    expect(answers.map(refusal).filter(one => one === null)).toHaveLength(1)
+    expect(world.provider.calls).toHaveLength(1)
+    expect(budget().held).toBeGreaterThan(0)
+    expect(budget().held).toBeLessThanOrEqual(20_000)
+  })
+
+  it('is written down before it is sent, and given back with its cost counted', async () => {
+    await withBudget(1_000)
+    let write: () => void = () => undefined
+    world.saved = new Promise(resolve => { write = resolve })
+    const asked = start()
+    await until(() => expect(budget().held).toBeGreaterThan(0))
+    expect(world.provider.calls).toEqual([])
+    write()
+    expect(refusal(await asked)).toBeNull()
+    await finish(0, 1_000, 500)
+    expect(budget()).toEqual({ added: 0, spent: 2_000, held: 0 })
+  })
+
+  it('is not sent when they are stopped while it is written, and holds nothing', async () => {
+    await withBudget(1_000)
+    let write: () => void = () => undefined
+    world.saved = new Promise(resolve => { write = resolve })
+    const asked = start()
+    await until(() => expect(budget().held).toBeGreaterThan(0))
+    edit({ paused: true })
+    write()
+    expect(refusal(await asked)).toBe('paused')
+    expect(world.provider.calls).toEqual([])
+    await until(() => expect(budget()).toEqual({ added: 0, spent: 0, held: 0 }))
+  })
+
+  it('holds nothing when it could not be sent', async () => {
+    await withBudget(1_000)
+    world.provider.failing = 'no_host'
+    expect(refusal(await start())).toBe('busy')
+    await until(() => expect(budget()).toEqual({ added: 0, spent: 0, held: 0 }))
+  })
+
+  it('counts an addition made while it runs, and the cost as well', async () => {
+    await withBudget(200)
+    await started()
+    edit({ added: 200 })
+    await finish(0, 10_000, 5_000)
+    expect(budget()).toEqual({ added: 200, spent: 20_000, held: 0 })
+    expect(refusal(await start())).toBeNull()
   })
 })
 

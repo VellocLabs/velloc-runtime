@@ -25,7 +25,7 @@ afterEach(() => {
 
 const LINK = 'https://share.velloc.app/#vshare1.secretsecret'
 const readable = (patch: Partial<Extract<InvitePreview, { ok: true }>> = {}): InvitePreview => ({
-  ok: true, sharerName: 'Sam', modelNames: ['Acme Large', 'Acme Small'], modelCount: 2, perDay: 3 * DOLLAR, isFixed: false, useBy: NOW + 5 * DAY,
+  ok: true, sharerName: 'Sam', modelNames: ['Acme Large', 'Acme Small'], modelCount: 2, perDay: 3 * DOLLAR, isBudget: false, isFixed: false, useBy: NOW + 5 * DAY,
   sharingEnds: NOW + 30 * DAY, nameNeeded: false, asks: [], cannotTell: [], sameSharer: [], ...patch,
 })
 const within = (conn: FakeConnection, child: ReactElement) =>
@@ -335,6 +335,14 @@ describe('the page of a shared provider', () => {
     expect(screen.getByTestId('shared-provider-page').textContent).toContain('Sam limits the effort these models can use.')
   })
 
+  it('shows a budget as what there is in all, with no day and no time it begins anew', async () => {
+    await open(sharedProvider({ allowance: { ...sharedProvider().allowance!, isBudget: true, resetsAt: 0 } }))
+    expect(state()).toContain('Budget')
+    expect(state()).toContain('38% used')
+    expect(state()).toContain('About $3.00 of use in all')
+    expect(state()).not.toMatch(/today|a day|Resets/i)
+  })
+
   it.each<[Partial<SharedProviderView>, string, boolean]>([
     [{ status: 'offline' }, 'is not running.', false],
     [{ status: 'paused' }, "Sam's sharing is paused.", false],
@@ -504,6 +512,8 @@ describe('the row and the mark in the picker', () => {
 
   it.each<[Partial<SharedProviderView>, string]>([
     [{ status: 'allowance_used_up' }, 'Used up for today'],
+    [{ allowance: { ...sharedProvider().allowance!, isBudget: true, resetsAt: 0 } }, '62% left'],
+    [{ status: 'allowance_used_up', allowance: { ...sharedProvider().allowance!, isBudget: true, usedPercent: 100, resetsAt: 0 } }, 'Budget used up'],
     [{ status: 'waiting', checkedAt: null }, 'Waiting for Sam'],
     [{ status: 'paused' }, 'Paused · checked'],
     [{ status: 'stopped' }, 'Sharing ended'],

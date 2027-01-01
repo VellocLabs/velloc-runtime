@@ -60,6 +60,8 @@ describe('trayPlanUsageGroups', () => {
                 { kind: 'five_hour', usedPercent: 6, resetsAt: 100 },
                 { kind: 'daily', subject: 'free_requests', usedPercent: 2 },
                 { kind: 'weekly', usedPercent: 90, resetsAt: 50 },
+                // The host has no word for it.
+                { kind: 'daily', subject: 'shared_budget', usedPercent: 40 },
               ],
             },
           },

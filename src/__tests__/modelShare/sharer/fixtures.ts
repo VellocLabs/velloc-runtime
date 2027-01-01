@@ -5,6 +5,7 @@ import { changePerson, createShare, type Change, type ShareContext, type ShareDr
 import type { ModelSource, SharableModel } from '../../../browser/modelShare/sharer/sharedModels'
 import type { ShareFiles } from '../../../browser/modelShare/sharer/shareStore'
 import { DEFAULT_PRICE, dayEndOf } from '../../../browser/modelShare/sharer/spending'
+import type { BalanceTerms } from '../../../browser/modelShare/space/settings'
 import { NO_SHARE_INFO } from '../../../browser/modelShare/wire'
 import { emptyShareState, type ShareCredential, type SharedModel, type ShareInvite, type ShareState } from '../../../browser/modelShare/sharer/shareState'
 
@@ -53,10 +54,10 @@ export function must<T>(change: Change<T>): { state: ShareState; value: T } {
 /** `state` with one more share. */
 export const shared = (
   state: ShareState,
-  patch: Partial<ShareDraft> = {},
+  patch: Partial<ShareDraft> & { period?: BalanceTerms['period'] } = {},
   models: readonly SharedModel[] = [sharedModel()],
   now = NOW,
-): { state: ShareState; value: ShareInvite } => must(createShare(state, at(now), draft(patch), models))
+): { state: ShareState; value: ShareInvite } => must(createShare(state, at(now), { ...draft(), ...patch }, models))
 
 /** One change of one person, as the sharer makes it. */
 export const setPaused = (state: ShareState, id: string, paused: boolean): Change => changePerson(state, at(NOW), id, { paused })
@@ -65,7 +66,7 @@ export const rename = (state: ShareState, id: string, name: string): Change => c
 /** Someone signed in who joined, and has no computer that a test connects with. */
 export const credential = (share: string, patch: Partial<ShareCredential> = {}, id = patch.id ?? mint(16)): ShareCredential => ({
   id, person: id, user: { id: `user-${id}`, checkedAt: NOW }, computerPaused: false, kind: 'invite', inviteId: share, joinedBy: mint(16), knownLink: null, replacedLink: null, share, name: 'Ada', deviceKey: null, knock: null, tier: 'regular',
-  start: 30_000, ownStart: null, added: null, total: 0, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0,
+  start: 30_000, ownStart: null, added: null, budget: null, total: 0, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0,
   nameTyped: false, ownName: null, info: NO_SHARE_INFO, infoTakenBack: false, isNew: false, redeemedAt: NOW, lastUsedAt: 0, hidden: false, ledger: null, billLost: false, closedBills: [], ...patch,
 })
 

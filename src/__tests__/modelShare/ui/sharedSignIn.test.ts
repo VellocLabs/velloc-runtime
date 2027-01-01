@@ -19,7 +19,7 @@ afterEach(() => {
 })
 
 const readable: Extract<InvitePreview, { ok: true }> = {
-  ok: true, sharerName: 'Kim', modelNames: ['Acme Small'], modelCount: 1, perDay: 3 * DOLLAR, isFixed: false, useBy: NOW + DAY, sharingEnds: NOW + 9 * DAY,
+  ok: true, sharerName: 'Kim', modelNames: ['Acme Small'], modelCount: 1, perDay: 3 * DOLLAR, isBudget: false, isFixed: false, useBy: NOW + DAY, sharingEnds: NOW + 9 * DAY,
   nameNeeded: false, asks: [], cannotTell: [], sameSharer: [],
 }
 const press = (id: string) => act(async () => { fireEvent.click(screen.getByTestId(id)) })

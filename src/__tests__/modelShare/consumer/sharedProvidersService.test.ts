@@ -271,7 +271,7 @@ describe('adding a provider from an invite', () => {
   it('shows what an invite says before anything is sent', async () => {
     const { link } = await sharer.invite({ places: 3 })
     expect(await consumer.service.preview(link)).toMatchObject({
-      ok: true, sharerName: 'Sam', perDay: 30_000, nameNeeded: true, sameSharer: [],
+      ok: true, sharerName: 'Sam', perDay: 30_000, isBudget: false, nameNeeded: true, sameSharer: [],
     })
     expect(sharer.relay.urls).toEqual([])
     expect(consumer.store.all()).toEqual([])

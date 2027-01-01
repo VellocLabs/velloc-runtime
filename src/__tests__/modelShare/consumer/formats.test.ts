@@ -144,10 +144,14 @@ describe('an offer', () => {
       expect(readOffer({ ...offer, ...patch }), JSON.stringify(patch)).toBeNull()
     }
     const odd = [
-      { usedPercent: 101 }, { period: 'week' }, { period: 'none', resetsAt: 0 }, { start: -1 }, { added: 1.5 }, { start: 60_000_000, added: 60_000_000 },
+      { usedPercent: 101 }, { period: 'week' }, { start: -1 }, { added: 1.5 }, { start: 60_000_000, added: 60_000_000 },
       { floor: 1 }, { floor: undefined }, { usedUp: 0 }, { resetsAt: -1 },
     ]
     for (const patch of odd) expect(readOffer({ ...offer, balance: { ...balance, ...patch } }), JSON.stringify(patch)).toBeNull()
+  })
+
+  it('reads a balance that never begins anew, and no time at which it would', () => {
+    expect(readOffer({ ...offer, balance: { ...balance, period: 'none' } })!.balance).toEqual({ ...balance, period: 'none', resetsAt: 0 })
   })
 
   it('reads a balance with a floor below zero or with none, and one that is used up', () => {

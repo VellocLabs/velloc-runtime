@@ -115,10 +115,10 @@ export function readBudgets(
     if (budget && !budgets.has(first!)) budgets.set(first!, budget)
     if (!budget) emptied.add(person)
   }
-  // After those that are whole: one of them may have the same id, and what it says was used stays.
+  // After those that are whole: one of them may have the same id, and what it says was used is theirs too.
   for (const person of emptied) {
-    const { added, spent } = budgets.get(person) ?? kept(person) ?? NO_BUDGET
-    budgets.set(person, { added, spent: Math.max(spent, added * MICROS_PER_UNIT), held: 0 })
+    const { added } = budgets.get(person) ?? kept(person) ?? NO_BUDGET
+    budgets.set(person, { added, spent: Math.max(budgets.get(person)?.spent ?? 0, added * MICROS_PER_UNIT), held: 0 })
   }
   return {
     budgets: Object.fromEntries(budgets),

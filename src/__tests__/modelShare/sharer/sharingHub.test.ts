@@ -9,6 +9,7 @@ import {
   changePerson,
   createShare,
   deleteShare,
+  identify,
   pauseShare,
   replaceDevice,
   revoke,
@@ -28,7 +29,7 @@ import { createWebSocketTransport, type SocketSurface } from '../../../browser/r
 import { memoryDeviceKeys, newDeviceKey, type MemoryDeviceKeys } from '../../deviceKey/memoryKeys'
 import { Link, quiet, record, until, type Recorder } from '../channel/harness'
 import {
-  DAY, NOW, draft, facts, fakeProvider, memoryFiles, midnightAfter, mint, must, setPaused, sharedModel, sourceOf, textDelta, usageDelta, type FakeProvider, type MemoryFiles,
+  DAY, NOW, draft, facts, fakeProvider, memoryFiles, midnightAfter, mint, must, setPaused, sharedModel, sourceOf, storedJson, textDelta, usageDelta, type FakeProvider, type MemoryFiles,
 } from './fixtures'
 
 /** The real channel, but a test may be given the sharer's socket the moment it is made. */
@@ -767,6 +768,30 @@ describe('a model request over a connection', () => {
     // Three dollars, the whole of this person's day.
     await until(() => expect(lastOffer(client)).toMatchObject({ balance: { usedPercent: 100, usedUp: true } }))
     expect((await client.request('modelShare.streamStart', ask(row)))).toMatchObject({ result: { ok: false, refusal: 'allowance_used' } })
+  })
+
+  it('with a budget used up is refused, also after a restart, and served again when more was added', async () => {
+    const person = await join({ period: 'none' } as Partial<ShareDraft>)
+    await hub.change(state => ({ ok: true, state: identify(state, { now: NOW, random: mint }, person.id, 'mia'), value: null }))
+    let client = await ready(person)
+    const request = async () => (await client.request('modelShare.streamStart', ask(LARGE.row)) as { result: unknown }).result
+    expect(await request()).toMatchObject({ ok: true })
+    // Saved before the provider was asked: an app that ends now has it as spent.
+    const held = Object.values((storedJson(files) as { budgets: Record<string, { held: number }> }).budgets)[0]!.held
+    expect(held).toBeGreaterThan(0)
+    provider.calls[0]!.push([textDelta('Hi'), usageDelta(1_000_000, 1_000_000)], true)
+    await until(() => expect(hub.running()).toEqual([]))
+    await hub.dispose()
+    clock += 3 * 24 * 3600_000
+    store = await ShareStore.open(() => files, keys)
+    hub = start()
+    client = await ready(person)
+    await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
+    await until(() => expect(lastOffer(client)).toMatchObject({ balance: { period: 'none', usedPercent: 100, usedUp: true, resetsAt: 0 } }))
+    expect(await request()).toMatchObject({ ok: false, refusal: 'allowance_used' })
+    await hub.change((state, ctx) => changePerson(state, ctx, person.id, { added: 10_000 }))
+    await until(() => expect(lastOffer(client)).toMatchObject({ balance: { added: 10_000, usedPercent: 75, usedUp: false } }))
+    expect(await request()).toMatchObject({ ok: true })
   })
 
   it('marks the provider that turned this account away, until it answers again', async () => {

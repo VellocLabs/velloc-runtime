@@ -67,7 +67,7 @@ describe('reading the stored state', () => {
     ['a pause that is not yes or no', { paused: undefined }],
     ['a negative total', { spent: -1 }],
     ['nothing about balances', { balance: undefined }],
-    ['a balance that never begins anew, which is not counted yet', { balance: { period: 'none', floor: 0, adders: 'creator' } }],
+    ['a balance that begins anew at some other time', { balance: { period: 'week', floor: 0, adders: 'creator' } }],
     ['a floor above zero', { balance: { period: 'day', floor: 1, adders: 'creator' } }],
     ['a floor that is not a whole amount', { balance: { period: 'day', floor: -0.5, adders: 'creator' } }],
     ['somebody unknown adding to balances', { balance: { period: 'day', floor: 0, adders: 'members' } }],
@@ -81,6 +81,7 @@ describe('reading the stored state', () => {
     [{ period: 'day', floor: 0, adders: 'creator' }],
     [{ period: 'day', floor: -25_000, adders: 'admins' }],
     [{ period: 'day', floor: null, adders: 'none' }],
+    [{ period: 'none', floor: 0, adders: 'creator' }],
   ])('keeps how the balances of a share are counted: %j', balance => {
     const [invite] = full.invites
     const read = readShareState({ ...full, invites: [{ ...invite, rules: { ...invite!.rules, balance, more: 1 } }] })!
