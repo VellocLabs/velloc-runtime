@@ -125,7 +125,7 @@ export function PersonRow({ person, share, now, conn, note, menu, onEdit }: {
             <span className={cn('rounded-[6px] px-1.5 py-0.5 font-semibold text-[11px] leading-[15px]', TAGS[tag.tone])} data-testid={`${testId}-state`}>{tag.text}</span>
             {note}
           </div>
-          {about ? <div className="text-muted-foreground text-xs" data-testid={`${testId}-about`}>{about}</div> : null}
+          {about ? <div className="truncate text-muted-foreground text-xs" title={about} data-testid={`${testId}-about`}>{about}</div> : null}
           {notice ? <div className="text-warning text-xs" data-testid={`${testId}-line`}>{notice}</div> : null}
         </div>
         <div className="col-start-1 min-w-0 @[640px]:col-start-auto">

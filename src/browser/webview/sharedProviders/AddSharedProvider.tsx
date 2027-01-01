@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils'
 
 import { needsAgreement, type AddOutcome, type InvitePreview } from '../../modelShare/consumer/sharedProvidersState'
 import { isDisplayText } from '../../modelShare/invite/inviteBody'
-import { shortSystemText, systemText, thisComputer } from '../../modelShare/thisComputer'
+import { shortSystemText, systemText } from '../../modelShare/thisComputer'
 import { SHARE_NAME_MAX } from '../../modelShare/wire'
 import { halfOf } from '../../modelShare/sharer/limits'
 import { waitingText } from '../account/accountTexts'
@@ -113,7 +113,7 @@ export function AddSharedProvider({
   const nameProblem = !contacting && names.provider.trim() !== '' && isNameTaken(names.provider)
     ? t('settings.models.providerNameExists', { name: names.provider.trim() })
     : null
-  const system = readable?.asks.includes('system') ? thisComputer() : null
+  const system = readable?.system ?? null
   const own = names.own.trim()
   const ownProblem = own === ''
     ? names.ownAsked ? t('settings.models.shared.yourNameRequired') : null
@@ -243,6 +243,7 @@ export function AddSharedProvider({
                 name={readable.sharerName}
                 asks={readable.asks}
                 cannotTell={readable.cannotTell}
+                system={system}
                 agreed={infoAgreed}
                 disabled={contacting}
                 onAgree={yes => setInfoFor(yes ? text : '')}

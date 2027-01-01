@@ -44,6 +44,7 @@ import { canMakeDeviceCode, makeDeviceCode } from '../deviceCode'
 import type { DialBudget } from '../dialBudget'
 import { onPageThere } from '../direct/directPage'
 import { reachDirectly } from '../direct/directSocket'
+import { linuxDistribution } from '../linuxDistribution'
 import { thisComputer } from '../thisComputer'
 import { thisComputersKeys, thisComputersKeySlots } from '../thisComputersKeys'
 import { modelsOfOffer, usedOf } from './offerReader'
@@ -137,6 +138,7 @@ export async function startConsumerHalf(
   const { keyId } = first
   /** Why the key cannot be told, as last found; a half that has its key has none. */
   let problem = first.problem
+  const distribution = await linuxDistribution(context)
   const startedAt = (options.now ?? Date.now)()
   const filesOf = options.files ?? (id => stateFilesOver(context, id, SHARED_PROVIDERS_FILE, SHARED_PROVIDERS_UNREADABLE_FILE))
   const store = await SharedProviderStore.open(keyId === undefined ? NO_FILES : filesOf(keyId))
@@ -181,7 +183,7 @@ export async function startConsumerHalf(
     entries: sharedEntries,
     writeEntry: writeSharedProviderEntry,
     onChange: () => options.publish(),
-    system: thisComputer,
+    system: () => thisComputer(distribution),
     userStatement,
     device: { available: canMakeDeviceCode, codeFor: makeDeviceCode },
     openDirect: options.openDirect ?? (() => reachDirectly(options.relay.base)),

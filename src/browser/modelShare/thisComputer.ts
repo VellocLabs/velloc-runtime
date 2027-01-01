@@ -1,18 +1,20 @@
 /**
  * Contract: the system this computer runs, as a person who takes an invite
  * tells the sharer (F-47): the OS with its version, the processor type the app
- * runs as, and the app's version. Null when the host did not say which OS it is. Works in the page
- * and in the worker, which are both handed the host's facts.
+ * runs as, and the app's version. Null when the host did not say which OS it is.
+ * `distribution` is what `linuxDistribution` found; it stands in for the name of
+ * the Linux kernel. The runtime alone asks this: a page shows what the runtime
+ * is going to send.
  */
 import { hardwareOf } from '../../mods/sessionFacts'
 import { getProductName } from '../../branding/productName'
 import { hostFacts } from '../bridge/hostFacts'
 import { readShareSystem, type ShareSystem } from './wire'
 
-export function thisComputer(): ShareSystem | null {
+export function thisComputer(distribution: string | null): ShareSystem | null {
   const arch = hardwareOf(globalThis.navigator?.userAgent)
   const { osVersion, appVersion } = hostFacts()
-  return readShareSystem({ os: osVersion?.trim(), ...(arch ? { arch } : {}), version: appVersion })
+  return readShareSystem({ os: osVersion && (distribution ?? osVersion.trim()), ...(arch ? { arch } : {}), version: appVersion })
 }
 
 /** Windows names its kernel and not its edition: 11 starts at build 22000. */

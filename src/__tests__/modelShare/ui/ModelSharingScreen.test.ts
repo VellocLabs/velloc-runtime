@@ -650,6 +650,8 @@ it('shows what a person said about their computer', async () => {
   ] })
   const part = (id: string, which: 'about' | 'line') => screen.queryByTestId(`model-sharing-person-${id}-${which}`)?.textContent
   expect(part('p1', 'about')).toMatch(/^Windows 11 · x64 · \S.* 1\.155\.3\.80 · New Zealand$/)
+  // Where the line is cut, the whole of it is in the tooltip.
+  expect(screen.getByTestId('model-sharing-person-p1-about').title).toBe(part('p1', 'about'))
   expect(part('p1', 'line')).toBeUndefined()
   expect(part('p3', 'about')).toBeUndefined()
   expect(part('p4', 'line')).toBe('Probably the same computer as Lee, Kim')

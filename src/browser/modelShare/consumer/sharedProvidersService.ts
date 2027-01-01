@@ -806,6 +806,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       const usable = await read(text)
       if (!usable.ok) return usable
       const { snapshot } = usable.invite
+      const system = snapshot.asks.includes('system') ? ports.system?.() ?? null : null
       return {
         ok: true,
         sharerName: snapshot.sharerName,
@@ -819,7 +820,8 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         nameNeeded: snapshot.places > 1,
         asks: [...snapshot.asks],
         cannotTell: snapshot.asks.filter(ask =>
-          (ask === 'device' && ports.device?.available() !== true) || (ask === 'system' && !ports.system?.())),
+          (ask === 'device' && ports.device?.available() !== true) || (ask === 'system' && !system)),
+        system,
         sameSharer: present().filter(record => record.sharerFingerprint === usable.place.sharerFingerprint).map(({ id }) => id),
       }
     },

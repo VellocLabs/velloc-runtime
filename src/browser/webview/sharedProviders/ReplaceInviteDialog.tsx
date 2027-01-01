@@ -156,6 +156,7 @@ export function ReplaceInviteDialog({
             name={sharerName}
             asks={readable.asks}
             cannotTell={readable.cannotTell}
+            system={readable.system}
             agreed={infoAgreed}
             disabled={contacting}
             onAgree={yes => setInfoFor(yes ? text : '')}

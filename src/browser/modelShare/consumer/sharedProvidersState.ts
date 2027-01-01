@@ -5,7 +5,7 @@
  */
 import type { ShareAsk } from '../invite/inviteBody'
 import type { InviteFailure } from '../invite/inviteCode'
-import type { ShareTier } from '../wire'
+import type { ShareSystem, ShareTier } from '../wire'
 import type { TokenCounts } from '../bill/price'
 import type { DisputeReason } from './billBook'
 import type { SharedProviderRecord, SharedProviderStatus } from './sharedProviders'
@@ -153,6 +153,8 @@ export type InvitePreview =
       asks: ShareAsk[]
       /** What of it this computer cannot tell. */
       cannotTell: ShareAsk[]
+      /** The system as it is going to be sent; null: not asked for, or not known. */
+      system: ShareSystem | null
       /** Providers already added from the same sharer: this invite can replace theirs. */
       sameSharer: string[]
     }

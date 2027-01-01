@@ -87,8 +87,8 @@ describe('adding a provider from an invite', () => {
     it('is shown first, and nothing of it is made or sent when nothing is asked', async () => {
       const { rig, made, held, mine } = await rigged()
       const plain = await sharer.invite()
-      expect(await rig.service.preview((await sharer.invite({ asks: ALL })).link)).toMatchObject({ asks: ALL, cannotTell: [] })
-      expect(await rig.service.preview(plain.link)).toMatchObject({ asks: [] })
+      expect(await rig.service.preview((await sharer.invite({ asks: ALL })).link)).toMatchObject({ asks: ALL, cannotTell: [], system })
+      expect(await rig.service.preview(plain.link)).toMatchObject({ asks: [], system: null })
       await rig.service.add(plain.link, 'Ada', undefined, true, true)
       expect([made, held(), mine().told, sharer.relay.asked]).toEqual([[], [NOTHING], [], 0])
       rig.service.dispose()

@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import { __setUiChannelForTest } from '../../../branding/updateChannels'
 import type { BrowserBridgeTransport } from '../../../browser/bridge/browserBridgeProtocol'
+import { forgetHostFactsForTesting, rememberHostFacts } from '../../../browser/bridge/hostFacts'
 import { startConsumerHalf } from '../../../browser/modelShare/consumer/consumerHalf'
-import type { AddOutcome } from '../../../browser/modelShare/consumer/sharedProvidersState'
+import type { AddOutcome, InvitePreview } from '../../../browser/modelShare/consumer/sharedProvidersState'
+import { forgetLinuxDistributionForTesting } from '../../../browser/modelShare/linuxDistribution'
 import type { SharedProvidersHalf } from '../../../browser/modelShare/sharedProvidersGate'
 import { getProviderDefinition } from '../../../config/nexusModelConfig/providers'
 import { withModelProviders } from '../../../models/drivers/driverTransport'
@@ -40,8 +42,8 @@ let account: { keyId: string; text: string } | null = null
 const publish = vi.fn()
 const onKeyTold = vi.fn()
 
-const start = () =>
-  startConsumerHalf(() => ({}) as never, {
+const start = (context: object = {}) =>
+  startConsumerHalf(() => context as never, {
     relay: { base: RELAY_BASE, createSocket: url => sharer.relay.createSocket(url) },
     publish,
     files: keyId => files.get(keyId) ?? files.set(keyId, memoryFiles()).get(keyId)!,
@@ -498,6 +500,22 @@ describe('a shared provider in the runtime', () => {
     const stored = { providers: { configs: { 'shared.0a1b2c3d4e5f': { source: 'shared', displayName: 'Sam' } } } }
     expect(normalizeSettings(stored as never).providers?.configs?.['shared.0a1b2c3d4e5f']).toMatchObject({ source: 'shared', displayName: 'Sam' })
   })
+})
+
+it('shows the distribution of a Linux computer before it is sent, and sends just that', async () => {
+  onTestFinished(() => {
+    forgetHostFactsForTesting()
+    forgetLinuxDistributionForTesting()
+  })
+  rememberHostFacts({ osVersion: 'Linux 7.0.0-56-generic', appVersion: '1.155.4.91' })
+  await half.dispose()
+  const data = new TextEncoder().encode('NAME="Ubuntu"\nVERSION_ID="24.04"\n')
+  half = await start({ host: { request: async () => ({ ok: true, result: { data } }) } })
+  const { link } = await sharer.invite({ asks: ['system'] })
+  const preview = (await half.act('preview', { text: link })) as Extract<InvitePreview, { ok: true }>
+  expect(preview.system).toMatchObject({ os: 'Ubuntu 24.04', version: '1.155.4.91' })
+  expect(await half.act('add', { text: link })).toMatchObject({ ok: true })
+  expect(sharer.hub.state().credentials[0]!.info.system).toEqual(preview.system)
 })
 
 it('takes the agreed risk with the invite', async () => {

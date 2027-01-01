@@ -126,16 +126,18 @@ export type AccountRuntime = {
   context(): RuntimeContext
   profile: ProfileNamesPort
   openBrowser(url: string): Promise<boolean>
+  /** What `linuxDistribution` found. */
+  distribution: string | null
   /** What sharing says while it runs: whether it is on, and whether anything is shared by this person or with them. */
   sharing(): { isOn: boolean; hasShares: boolean }
   log(message: string): void
 }
 
-export function accountPorts({ origin, context, profile, openBrowser, sharing, log }: AccountRuntime): AccountPorts {
+export function accountPorts({ origin, context, profile, openBrowser, distribution, sharing, log }: AccountRuntime): AccountPorts {
   const tokens = hostTokens(origin)
   const http = hostHttp(origin, tokens)
   const system = (): string | null => {
-    const about = thisComputer()
+    const about = thisComputer(distribution)
     return about && fact(shortOsText(about))
   }
   return {
