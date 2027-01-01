@@ -199,6 +199,9 @@ function Menu({ source, state, close }: { source: AccountSource; state: AccountS
       {content}
     </button>
   )
+  const usageItem = usage && openApp ? item('usage', t('account.menu.usage'), () => openApp(usage.type)) : null
+  const sharingItem = sharing && sharingOn ? item('sharing', t('account.menu.sharing'), sharing.open) : null
+  const line = <div className="my-1 h-px bg-border" data-testid="account-menu-line" />
   return (
     <div className="flex flex-col">
       {item('profile', <>
@@ -209,10 +212,10 @@ function Menu({ source, state, close }: { source: AccountSource; state: AccountS
           {identity ? <IdentityLine identity={identity} /> : null}
         </span>
       </>, source.openProfile, 'relative flex items-center gap-2.5 px-1.5 py-1.5')}
-      <div className="my-1 h-px bg-border" />
-      {usage && openApp ? item('usage', t('account.menu.usage'), () => openApp(usage.type)) : null}
-      {sharing && sharingOn ? item('sharing', t('account.menu.sharing'), sharing.open) : null}
-      <div className="my-1 h-px bg-border" />
+      {line}
+      {usageItem}
+      {sharingItem}
+      {usageItem || sharingItem ? line : null}
       {item('sign-out', t('account.signOut'), () => void askAccount(source.conn, 'signOut').then(answer => {
         // The menu is closed by then.
         if (answer.ok) return

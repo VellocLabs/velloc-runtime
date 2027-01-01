@@ -377,6 +377,16 @@ describe('the row at the foot of the sidebar', () => {
     expect(rig.asked).toContainEqual(['openProfile', null])
   })
 
+  it.each([
+    ['one line when nothing stands between the header and signing out', false, ['profile', 'line', 'sign-out']],
+    ['a line on each side of what stands between them', true, ['profile', 'line', 'sharing', 'line', 'sign-out']],
+  ])('has %s', async (_what, sharingOn, parts) => {
+    await accountRig(signedIn, {}, sharingOn).show(row)
+    await click('account-row-button')
+    const shown = within(screen.getByTestId('account-panel')).getAllByTestId(/^account-menu-/)
+    expect(shown.map(part => part.dataset.testid)).toEqual(parts.map(part => `account-menu-${part}`))
+  })
+
   it('has the whole of a long name and a long address in the tooltips of the header', async () => {
     const name = 'Mira '.repeat(20).trim()
     const email = `${'mira.'.repeat(20)}c@example.com`
