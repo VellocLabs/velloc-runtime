@@ -268,6 +268,12 @@ describe('an answer that comes late', () => {
     expect(isBehind(answered.state, 1, view(0))).toBe(false)
   })
 
+  it('is not waited for any longer once there will be none, and not asked for again there', () => {
+    const over = after(0, opened(1), says(1), { on: 'unanswered', link: 1 })
+    expect(isBehind(over.state, 1, view(0))).toBe(false)
+    expect(over.sent).toEqual(['1 want'])
+  })
+
   it('has another asked meanwhile, and neither counts as done before one of them is', () => {
     const both = after(ANSWER_MS + 1, opened(1), opened(2), says(1), says(2))
     expect(both.sent).toEqual(['1 want'])
@@ -460,6 +466,13 @@ describe('a member who says what does not count', () => {
     await say([packMessage({ t: 'want', space: SPACE, streams }), packMessage({ t: 'want', space: SPACE, streams })])
     const given = messagesIn(answers).flatMap(message => (message.t === 'items' ? [message] : []))
     expect(given.map(({ items, of }) => [items.length, of.length])).toEqual([[1, 1]])
+  })
+
+  it('is given all of it when one batch asks for the end of a stream and for the whole', async () => {
+    const { a, say, answers } = await beside()
+    const from = (n: number) => packMessage({ t: 'want', space: SPACE, streams: [{ by: a.id, peer: null, n }] })
+    await say([from(4_000_000_000), from(0), from(5)])
+    expect(messagesIn(answers)).toMatchObject([{ t: 'items', items: [expect.anything()], of: [{ n: 0 }] }])
   })
 
   it('may bring no more than so many items in a minute', async () => {

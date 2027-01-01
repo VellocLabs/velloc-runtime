@@ -24,7 +24,7 @@ const head = (patch: Partial<ItemHead> = {}): ItemHead =>
 
 describe('an item', () => {
   it.each(VECTORS)('is read from the bytes of every version alike: $name', async ({ name, bytes, item, says }) => {
-    const { body, bytes: read, ...rest } = (await openItem(new Uint8Array(Buffer.from(bytes, 'hex'))))!
+    const { body, bytes: read, ...rest } = (await openItem(new Uint8Array(Buffer.from(bytes, 'hex')))) as Item
     expect(rest).toEqual(item)
     expect(Buffer.from(read).toString('hex')).toBe(bytes)
     const [readBody, writeBody] = {

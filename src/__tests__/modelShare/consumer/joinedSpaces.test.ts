@@ -22,6 +22,8 @@ let spaces: JoinedSpaces
 let told: ModelShareOffer[]
 let odd: number
 let line: OfferLine
+/** The sharer does not answer what they are asked. */
+let isSilent: boolean
 const kept: KeptSpaces = (space, creator) => {
   const name = `${space} ${creator}`
   return { read: async () => disk.get(name) ?? null, write: async bytes => void disk.set(name, bytes), remove: async () => void disk.delete(name) }
@@ -32,6 +34,7 @@ beforeEach(async () => {
   disk = new Map()
   told = []
   odd = 0
+  isSilent = false
   spaces = createJoinedSpaces({ kept, now: () => NOW, log: () => undefined })
 })
 afterEach(() => spaces.close())
@@ -58,6 +61,7 @@ const begin = async (space = mint(16), start = 1000): Promise<Sharer> => {
     way: 'relay', sharer: sharer.fingerprint, now: () => NOW,
     enter: first => spaces.enter('p', sharer.fingerprint, me, first),
     say: async batch => {
+      if (isSilent) throw new Error('no answer')
       const answer: unknown[] = (gathered = [])
       await attached.take(batch)
       gathered = null
@@ -147,6 +151,31 @@ describe('the space of a provider', () => {
     spaces = createJoinedSpaces({ kept, now: () => NOW, log: () => undefined })
     const joined = await spaces.enter('p', sharer.fingerprint, me, first.first)
     expect(joined!.node.store().size).toBe(2)
+  })
+
+  it('gives what was known when the sharer does not answer, and with nothing known waits', async () => {
+    const space = mint(16)
+    const { node, first } = await begin(space)
+    isSilent = true
+    line.offer(OFFER)
+    line.space(first, true)
+    await quiet()
+    expect([told.length, odd]).toEqual([0, 0])
+    line.close()
+    isSilent = false
+    const again = await begin(space)
+    line.offer(OFFER)
+    line.space(again.first, true)
+    await until(() => expect(told).toHaveLength(1))
+    line.close()
+    isSilent = true
+    const last = await begin(space, 2_000)
+    line.offer(OFFER)
+    line.space(last.first, true)
+    await until(() => expect(told).toHaveLength(2))
+    expect(told[1]).toMatchObject({ balance: { start: 1000 } })
+    expect(odd).toBe(0)
+    await node.close()
   })
 
   it('makes room for another when the sharer names another, and is gone with the provider', async () => {

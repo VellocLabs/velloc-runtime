@@ -48,7 +48,9 @@ export type SpaceLink = {
 export type Attached = {
   /** What came over the connection. Resolves when it was dealt with and what it gave was sent. */
   take(batch: unknown): Promise<void>
-  /** Resolves when this side has what the other said first that it has; false: that will not be. */
+  /** Something that was sent got no answer, and will not. What was asked for is not waited for any longer. */
+  unanswered(): Promise<void>
+  /** Resolves when this side has what the other said first that it has, or does not wait for it any longer; false: that will not be. */
   ready: Promise<boolean>
   /** Resolves when what opening the connection gives was sent. */
   opened: Promise<void>
@@ -262,12 +264,9 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     link.settle(false)
   }
 
-  /** Security: `given`, the streams answered in this batch already, are not given twice. */
-  const answer = (link: Link, streams: readonly StreamAt[], given: Set<string>): void => {
-    const of = streams.filter(stream => {
-      const key = streamKey(stream)
-      return maySee(audience, link.peer, stream) && !given.has(key) && given.add(key)
-    })
+  /** Security: `asked`, everything one batch asks for, has each stream once, or the answer could be many times as large as what is here. */
+  const answer = (link: Link, asked: Iterable<StreamAt>): void => {
+    const of = Array.from(asked).filter(stream => maySee(audience, link.peer, stream))
     // One message for each stream, so that a batch can be cut between two.
     const parts = of.map(stream => ({ stream, items: itemsAfter(streamOf(store, stream), stream.n) }))
     let message: { items: Uint8Array[]; of: StreamAt[]; size: number } = { items: [], of: [], size: 0 }
@@ -328,16 +327,19 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     const batch = readBatch(raw)
     if (!batch) return strike(link, 'what cannot be read')
     if (!mayBring(link, batch)) return strike(link, 'too much in a minute')
-    const given = new Set<string>()
+    /** Of two questions about one stream the one from the lower number has the other's answer in it. */
+    const asked = new Map<string, StreamAt>()
     for (const message of batch) {
       if (link.deaf) return
       if (message.space !== space) strike(link, 'something of another space')
       else if (message.t === 'digest') {
         step({ on: 'digest', link: link.id, streams: message.streams, isReply: message.isReply })
         link.heard = true
-      } else if (message.t === 'want') answer(link, message.streams, given)
-      else await receive(link, message.items, message.of)
+      } else if (message.t === 'want') {
+        for (const stream of message.streams) if (stream.n < (asked.get(streamKey(stream))?.n ?? Infinity)) asked.set(streamKey(stream), stream)
+      } else await receive(link, message.items, message.of)
     }
+    answer(link, asked.values())
   }
 
   await load()
@@ -362,6 +364,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
         ready,
         opened,
         take: batch => run(() => hear(link, batch)),
+        unanswered: () => run(async () => step({ on: 'unanswered', link: link.id })),
         close() {
           settleReady(false)
           void run(async () => {
