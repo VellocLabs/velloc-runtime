@@ -47,7 +47,8 @@ export type PlanUsageWindow = {
 export function shareWindowAt(window: PlanUsageWindow, now: number): PlanUsageWindow {
   const { share, resetsAt, ...rest } = window
   if (!share || resetsAt === undefined || resetsAt > now) return window
-  return { ...rest, usedPercent: 0, share: { ...share, used: 0, total: share.start } }
+  // Who begins a day with nothing has nothing to use in a new one either.
+  return { ...rest, usedPercent: share.start > 0 ? 0 : 100, share: { ...share, used: 0, total: share.start } }
 }
 
 /** Money figures the UI labels (one catalog string each). */

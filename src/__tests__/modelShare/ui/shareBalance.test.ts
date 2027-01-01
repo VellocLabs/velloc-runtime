@@ -70,6 +70,9 @@ describe('the balance of a share', () => {
     open(daily({ usedPercent: 100, resetsAt: Date.now() - 60_000, share: { name: 'Xiao Wang', sharer: 'Xiao Wang', used: 60_000, total: 60_000, start: 50_000 } }))
     expect(said().slice(1)).toEqual(['Left today', '$5.00', '$0.00 of $5.00 used', ''])
     expect(screen.getByTestId('composer-provider-usage').hasAttribute('data-limit-reached')).toBe(false)
+    cleanup()
+    open(daily({ resetsAt: Date.now() - 60_000, share: { name: 'Xiao Wang', sharer: 'Xiao Wang', used: 900, total: 10_000, start: 0 } }))
+    expect(said().slice(1, 3)).toEqual(["Today's allowance is used up", '$0.00'])
   })
 
   it('says whom to ask by the name of the person, whatever the share is called here', () => {
