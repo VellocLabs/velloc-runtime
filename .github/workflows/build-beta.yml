@@ -631,6 +631,21 @@ jobs:
           fi
           echo "run_id=$RUN" >> "$GITHUB_OUTPUT"
 
+      # A client moves only to a newer build, so a build older than the one the
+      # site serves (a rollback) gets a new build time first. Nothing else of
+      # the verified archive changes. Fetched at this workflow's own commit:
+      # the candidate's may be from before the script.
+      - name: Give an older build a new build time
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.pack.outputs.interface_version || needs.source.outputs.interface_version }}
+          ORIGIN: https://beta.velloc.app
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw' \
+            "repos/$GITHUB_REPOSITORY/contents/scripts/restamp_older_build.mjs?ref=$GITHUB_SHA" > restamp.mjs
+          node restamp.mjs --site candidate/site --origin "$ORIGIN" --version "$V"
+
       - name: Deploy to beta
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

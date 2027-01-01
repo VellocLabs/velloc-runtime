@@ -5,7 +5,9 @@
  * blur (at least 5 min apart). Validates `assets-manifest.json` (`no-cache`); a
  * known `buildId` for that path returns at once. Chunks resolve against the
  * version root, fetched `force-cache`, `priority: "low"`, 4 at a time, bodies
- * drained. Only after every chunk is warm, and only for a different build, the
+ * drained. A build older than the page's is left alone (F-33): the page may come
+ * from the installer, ahead of the site, and a rollback is deployed under a new
+ * build time. Only after every chunk is warm, and only for a different build, the
  * HTML is refreshed. A staged build is applied by reload only while hidden,
  * with no unsaved-edit holds, and when the runtime's restart gate allows it.
  * While `localStorage[UPDATES_PAUSED_KEY]` is '1' it neither checks, stages
@@ -253,6 +255,13 @@ function pageBuildId(): string {
   return meta?.getAttribute('content') ?? ''
 }
 
+const BUILD_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/
+
+/** Whether `buildId` names an earlier build than `pageBuild`; false when either is not a build time. */
+function isOlderBuild(buildId: string, pageBuild: string): boolean {
+  return BUILD_TIME.test(buildId) && BUILD_TIME.test(pageBuild) && buildId < pageBuild
+}
+
 /**
  * The page's restart gate: `true` only when restarting the runtime loses
  * nothing (no turn, task, ask, team, routine run or other client). Registered
@@ -330,6 +339,7 @@ function checkOnce(): Promise<void> {
   }).then((data: { buildId?: string; assets?: Array<{ url: string; type: string }> } | null) => {
     if (!data || !data.buildId || !data.assets || !data.assets.length) return
     const buildId = data.buildId
+    if (isOlderBuild(buildId, pageBuild)) return
 
     // Refresh the HTML only once every chunk is warm, so an interrupted batch never
     // leaves the new document over a half-warm chunk set. Marked only on success.

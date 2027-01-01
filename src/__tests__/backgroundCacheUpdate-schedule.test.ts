@@ -10,6 +10,7 @@ const ORIGIN = 'https://app.velloc.app'
 const ROOT = `${ORIGIN}/v1/`
 const MANIFEST_URL = `${ROOT}assets-manifest.json`
 const PAGE_BUILD = '2026-09-25T04:32:08.561Z'
+const OLDER_BUILD = '2026-09-24T10:00:00.000Z'
 const NEW_BUILD = '2026-09-28T10:00:00.000Z'
 const NEWER_BUILD = '2026-09-29T10:00:00.000Z'
 const FIVE_MIN = 5 * 60 * 1000
@@ -179,6 +180,21 @@ describe('backgroundCacheUpdate — check', () => {
     h.advance(FIVE_MIN)
     await h.tick()
     expect(h.htmlFetches()).toBe(2)
+  })
+
+  it('leaves a build older than the page alone, and takes the next newer one', async () => {
+    // The page is the installer's, ahead of the site.
+    const h = await bootUpdater({ servedBuild: OLDER_BUILD, visibility: 'hidden' })
+    await h.run()
+    expect(h.manifestFetches()).toBe(1)
+    expect(h.fetched).toEqual([MANIFEST_URL])
+    expect(h.reload).not.toHaveBeenCalled()
+
+    h.setServedBuild(NEW_BUILD)
+    h.advance(FIVE_MIN)
+    await h.tick()
+    expect(h.htmlFetches()).toBe(1)
+    expect(h.reload).toHaveBeenCalledTimes(1)
   })
 
   it('retries a failed HTML refresh on the next check', async () => {
