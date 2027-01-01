@@ -92,9 +92,11 @@ import type {
 } from "./models/modelsPageTypes";
 import {
   renderProviderModelCount,
+  picksNoModels,
   renderProviderListRow,
   renderProviderRowMenu,
 } from "./models/ProviderListRow";
+import { unreadableKeyNotice } from "./models/unreadableKeyNotice";
 import type { ApiKeyRowState } from "./models/ApiKeyLabel";
 import { isSharedProviderId } from "../../../../config/sharedProviderId";
 import { SharedProviderPage } from "../../sharedProviders/SharedProviderPage";
@@ -400,6 +402,8 @@ export function ModelsSection({
             : p.mod
             ? isModProviderConnected(configs[p.id])
             : isBuiltInProviderConnected(configs[p.id], registry[p.id]),
+          unreadableKey: unreadableKeyNotice(t, configs[p.id], p.mod ? modProviderName(p, locale) : p.label),
+          isWithoutModels: picksNoModels(p, configs[p.id]),
           kind: p.shared
             ? ("shared" as const)
             : isRouterMod(p.mod)
@@ -414,10 +418,12 @@ export function ModelsSection({
         iconSvg: resolveCustomProviderIconSvg(record.providerIcon, catalog),
         custom: true,
         connected: false,
+        unreadableKey: unreadableKeyNotice(t, configs[record.id], record.displayName),
+        isWithoutModels: false,
         kind: providerConnectionKind(undefined, true),
       })),
     ],
-    [builtInProviders, customRecords, configs, registry, catalog, locale, isProviderAdded],
+    [builtInProviders, customRecords, configs, registry, catalog, locale, t, isProviderAdded],
   );
   const orderedRows = React.useMemo(
     () => orderByProviderIds(addedRows, dragPreview ?? order),
@@ -847,6 +853,7 @@ export function ModelsSection({
     info?.note ??
     (info?.type === "local" ? t("settings.models.localNote") : undefined);
 
+  const unreadableKey = unreadableKeyNotice(t, saved, selectedProvider?.label ?? "");
   const status: ProviderStatus = verifyError
     ? "error"
     : saving || oauth.busy
@@ -857,6 +864,8 @@ export function ModelsSection({
           : "idle"
         : dirty && (form.apiKey || saved?.hasApiKey)
           ? "draft"
+          : unreadableKey
+            ? "unreadableKey"
           : // The broker (registry `info`) is the authority: a provider's config
             // can live in the broker pref without a settings.json mirror.
             saved?.lastVerification || info?.isVerified
@@ -885,6 +894,7 @@ export function ModelsSection({
     verifyError,
     isSigningIn: oauth.busy,
     localBaseUrl,
+    unreadableKey,
   });
   const present = STATUS_PRESENTATION[status];
 
@@ -1197,7 +1207,7 @@ export function ModelsSection({
   const renderModelCount = (row: AddedProviderRow) =>
     renderProviderModelCount(
       {
-        catalog, freshModelIds, t
+        catalog, freshModelIds, t, openProvider
       }, row,
     );
 

@@ -24,6 +24,7 @@ import { normaliseProviderOrder } from '../../../settings/settingsNormalize'
 // Resident-tiny import (no heavy deps) — see services/endpoints/endpointTrust.
 import { publishProviderBaseUrlsFromConfigs } from '../../../models/endpoints/endpointTrust'
 import { isSealedSecret } from '../../../settings/secretValue'
+import type { UnreadableKey } from '../../../utils/storedKeyProblem'
 import { releaseWebProfileAccount } from '../../../mods/provider/webProfilesRuntime'
 import { getPluginConfigsMap, setPluginOptions, withPluginOptions } from '../../../pluginHost/pluginConfigs'
 import { isKnownProvider } from '../../../settings/providerTrust'
@@ -40,6 +41,7 @@ import { lentBuiltInBaseUrl, lentBuiltInDefinitionOf, withLentBuiltInBaseUrls } 
 import { handleSetModBaseUrl } from './modBaseUrlHandler'
 import { CANDIDATE_ENTRY_PREFIX, endChecks, isCandidateEntryId } from './candidateEntries'
 import { handleConnect } from './providerConnect'
+import { credentialOf } from './storedKeyCheck'
 import {
   entryForModelId,
   entryId,
@@ -265,6 +267,8 @@ export type ProvidersAdapterContext = {
     stored: NexusProviderConfig | undefined
     options?: Readonly<Record<string, unknown>>
   }) => Promise<ProviderVerifyResult & { secrets?: Record<string, string>; whenStored?: ReadonlyArray<() => void> }>
+  /** Whether the host opens the provider's stored key (`checkStoredKey`). Absent = not known. */
+  checkStoredKey?: (id: string, config: NexusProviderConfig) => Promise<UnreadableKey | undefined>
   /** Whether the host holds a key of the provider's that settings do not. */
   hostHoldsKey?: (id: string) => Promise<boolean>
   /** Refreshes the listing of a provider whose connection was just stored. */
@@ -468,6 +472,23 @@ export function connectionIdOf(id: string, config: NexusProviderConfig | undefin
   return found
 }
 
+/** The stored credentials the host could not open when last asked, by provider id. */
+const unreadableKeys = new Map<string, { credential: string; why: UnreadableKey }>()
+
+async function findUnreadableKeys(ctx: ProvidersAdapterContext, configs: Record<string, NexusProviderConfig>): Promise<void> {
+  if (!ctx.checkStoredKey) return
+  await Promise.all(Object.entries(configs).map(async ([id, config]) => {
+    const why = await ctx.checkStoredKey!(id, config)
+    if (why) unreadableKeys.set(id, { credential: credentialOf(config), why })
+    else unreadableKeys.delete(id)
+  }))
+}
+
+function unreadableKeyOf(id: string, config: NexusProviderConfig): UnreadableKey | undefined {
+  const found = unreadableKeys.get(id)
+  return found?.credential === credentialOf(config) ? found.why : undefined
+}
+
 /**
  * The WebUI-facing view of the configs: the stored (sealed) `apiKey` is
  * replaced by `hasApiKey`, and named `secrets` by `storedSecrets` (their
@@ -482,8 +503,10 @@ export function redactProviderConfigsForUi(
   for (const [id, config] of Object.entries(configs)) {
     const { apiKey, secrets, secretFingerprint: _fingerprint, webProfile: _through, ...rest } = config
     const names = Object.keys(secrets ?? {})
+    const unreadableKey = unreadableKeyOf(id, config)
     out[id] = {
       ...rest,
+      ...(unreadableKey ? { unreadableKey } : {}),
       ...(apiKey ? { hasApiKey: true, connectionId: connectionIdOf(id, config) } : {}),
       ...(names.length > 0 ? { storedSecrets: names } : {}),
     }
@@ -500,6 +523,7 @@ async function handleList(
 ): Promise<ProvidersBridgeActionMap['list']['result']> {
   const { settings, source } = await readUserLayer(ctx.homeDir, ctx.fs)
   const providers = settings.providers
+  await findUnreadableKeys(ctx, providers?.configs ?? {})
   return {
     configs: redactProviderConfigsForUi(providers?.configs ?? {}),
     activeProviderId: providers?.activeProviderId,
@@ -566,7 +590,7 @@ export async function sealEntry(
   config: NexusProviderConfig,
   ctx: ProvidersAdapterContext,
 ): Promise<SealedEntry> {
-  const { hasApiKey: _flag, connectionId: _id, storedSecrets: _names, secretFingerprint: _sent, ...incoming } = config
+  const { hasApiKey: _flag, connectionId: _id, unreadableKey: _why, storedSecrets: _names, secretFingerprint: _sent, ...incoming } = config
   let fingerprint: string | undefined
   if (ctx.fingerprintKey && incoming.apiKey && !isSealedSecret(incoming.apiKey)) {
     let definitionId = lentBuiltInDefinitionOf(id) ?? id

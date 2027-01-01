@@ -1,4 +1,5 @@
 import type { ProviderConnectionKind } from "../../providerFormHelpers";
+import type { UnreadableKeyNotice } from "./unreadableKeyNotice";
 
 /** A pointer drag of a provider row, live from press to release. */
 export type ProviderDragState = {
@@ -30,6 +31,10 @@ export type AddedProviderRow = {
   custom: boolean;
   /** Built-ins only — custom providers carry no live verification state. */
   connected: boolean;
+  /** Set where the stored key cannot be read; the provider is not connected then. */
+  unreadableKey: UnreadableKeyNotice | null;
+  /** Works, but the person has to pick its models and picked none. */
+  isWithoutModels: boolean;
   /** The line under the name: subscription, API key, plugin, router, local, custom or shared. */
   kind: ProviderConnectionKind;
   /** Who shares it, for a provider of somebody else's (F-47). */
@@ -39,7 +44,7 @@ export type AddedProviderRow = {
 /** The provider a Remove / Delete confirmation is for. */
 export type DeleteTarget = { id: string; name: string; custom: boolean; sharerName?: string };
 
-export type ProviderStatus = "idle" | "verifying" | "ready" | "draft" | "error";
+export type ProviderStatus = "idle" | "verifying" | "ready" | "draft" | "unreadableKey" | "error";
 
 export type TestState =
   | { status: "idle" }

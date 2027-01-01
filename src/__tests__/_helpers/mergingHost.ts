@@ -61,6 +61,7 @@ export function mergingHost(answer: (request: SentRequest) => Answer | Promise<A
       if (wanted && !secret) return refuse('SECRET_UNAVAILABLE', `${payload.providerId} has no ${wanted}`)
       headers[name.toLowerCase()] = secret ? value.replace(/\{\{secret:[^}]+\}\}/, secret) : value
     }
+    if ('host' in headers) return refuse('INVALID_ARGS', 'the Host header is not a caller\'s to set')
     const request: SentRequest = {
       entry: payload.providerId,
       url: payload.url,

@@ -93,3 +93,29 @@ describe('a provider mod editor\'s models section without a key', () => {
     expect(screen.queryByTestId('model-entries')).toBeNull()
   })
 })
+
+describe('a provider mod editor whose stored key cannot be read', () => {
+  it('says so in place of Connected, and what to do', async () => {
+    mount(row(), { hasApiKey: true, unreadableKey: 'keyring' })
+    expect((await screen.findByTestId('mod-provider-status')).textContent).toBe("Key can't be read")
+    expect(screen.getByTestId('mod-provider-unreadable-key').textContent).toContain('unlock the keyring and restart')
+    expect(screen.queryByTestId('mod-provider-model-count')).toBeNull()
+  })
+
+  it('says what to do with the key where a sign-in is stored beside it', async () => {
+    const provider = row()
+    provider.mod = { ...provider.mod!, credentialMethods: ['apiKey', 'login'] }
+    mount(provider, { source: 'mod', hasApiKey: true, account: 'me@example.test', unreadableKey: 'unreadable' })
+    expect((await screen.findByTestId('mod-provider-unreadable-key')).textContent).toContain('Enter it again')
+  })
+
+  it('offers the sign-in again where a sign-in is what is stored', async () => {
+    const provider = row()
+    provider.mod = { ...provider.mod!, credentialMethods: ['login'] }
+    mount(provider, { source: 'mod', account: 'me@example.test', unreadableKey: 'unreadable' })
+    expect(await screen.findByTestId('mod-login-ended')).toBeTruthy()
+    expect(screen.getByTestId('mod-login-signin')).toBeTruthy()
+    expect(screen.queryByTestId('mod-login-signout')).toBeNull()
+    expect(screen.getByTestId('mod-provider-status').textContent).toBe('Not connected')
+  })
+})

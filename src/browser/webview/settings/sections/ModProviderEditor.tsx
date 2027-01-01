@@ -67,6 +67,7 @@ import { ProviderSettingsAppEntry } from "./ProviderSettingsAppEntry";
 import { holdsModSignIn } from "../../../../settings/providerSignIn";
 import { isRouterMod, type RouterPeerRow } from "../modRouterView";
 import { ModRouterPanel } from "./ModRouterPanel";
+import { unreadableKeyNotice } from "./models/unreadableKeyNotice";
 
 /** The name a provider mod's row shows: the vendor's, in the person's language. */
 export function modProviderName(row: BrowserLlmProvider, locale: string | undefined): string {
@@ -328,9 +329,10 @@ function ReadyEditor({
   const holdsToken =
     declaredSecrets.length === 0 ||
     (saved?.storedSecrets ?? []).some((secretName) => declaredSecrets.includes(secretName));
-  const signInEnded = holdsModSignIn(saved) && (signedOut !== undefined || !holdsToken);
+  const signInEnded = holdsModSignIn(saved) && (signedOut !== undefined || !holdsToken || saved?.unreadableKey === "unreadable");
   const connected = isModProviderConnected(saved) && !signInEnded && !verifyFailed;
   const modelCount = saved?.modelEntries?.length ?? saved?.enabledModels?.length ?? provider.models.length;
+  const unreadableKey = unreadableKeyNotice(t, saved, name);
   const [loginError, setLoginError] = React.useState<string | null>(null);
   const [signOutBusy, setSignOutBusy] = React.useState(false);
   // A finished sign-in changed the stored entry (account, secrets): read it again.
@@ -666,17 +668,19 @@ function ReadyEditor({
       >
         <div className="flex flex-wrap items-center gap-2">
           <Badge
-            variant={verifyFailed ? "destructive" : connected ? "success" : "muted"}
+            variant={verifyFailed ? "destructive" : unreadableKey ? "warning" : connected ? "success" : "muted"}
             size="sm"
             data-testid="mod-provider-status"
           >
             {verifyFailed
               ? t("settings.models.chipFailed")
+              : unreadableKey
+                ? unreadableKey.state
               : connected
                 ? t("settings.models.connected")
                 : t("settings.models.notConnected")}
           </Badge>
-          {connected ? (
+          {connected && !unreadableKey ? (
             <span className="text-muted-foreground text-xs" data-testid="mod-provider-model-count">
               {modelCountText(t, modelCount)}
             </span>
@@ -685,6 +689,10 @@ function ReadyEditor({
         {verifyFailed ? (
           <span className="text-destructive text-xs" data-testid="mod-verify-failed">
             {mapErrorCode(t, verifyFailed)}
+          </span>
+        ) : unreadableKey && !(signInEnded && method === "login") ? (
+          <span className="text-muted-foreground text-xs" data-testid="mod-provider-unreadable-key">
+            {unreadableKey.detail}
           </span>
         ) : null}
         {mod.plugin ? (

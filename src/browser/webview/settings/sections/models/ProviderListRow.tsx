@@ -15,7 +15,10 @@ import { Button } from "@/components/ui/button";
 import { ProviderIcon } from "../../../ProviderIcon";
 import { SharedRowFacts, SharedRowStatus } from "../../../sharedProviders/SharedRow";
 
-import type { BrowserLlmCatalog } from "../../../../bridge/protocol/nexus_llm";
+import type { BrowserLlmCatalog, BrowserLlmProvider } from "../../../../bridge/protocol/nexus_llm";
+import type { NexusProviderConfig } from "../../../../../settings/settingsTypes";
+import { isModProviderConnected } from "../../modProviderForm";
+import { isRouterMod } from "../../modRouterView";
 import {
   modelAvailability,
   pickerModelIds,
@@ -44,12 +47,21 @@ export type ProviderModelCountContext = {
   catalog: BrowserLlmCatalog | null | undefined;
   freshModelIds: Record<string, FreshModelIds>;
   t: TranslateFn;
+  openProvider: (id: string) => void;
 };
 
-/** "N models available"; red only when a fresh listing confirmed zero. */
+/** A connected provider whose models the person picks, with none picked. */
+export function picksNoModels(provider: BrowserLlmProvider, saved: NexusProviderConfig | undefined): boolean {
+  const { id, mod, shared } = provider;
+  if (shared || isRouterMod(mod) || mod?.managedBy !== undefined || (!mod && !isRuntimeOnlyProvider(id))) return false;
+  const isConnected = mod ? mod.state === "ready" && isModProviderConnected(saved) : saved?.hasApiKey === true;
+  return isConnected && !saved?.modelEntries?.length && !saved?.enabledModels?.length;
+}
+
+/** "N models available", red only when a fresh listing confirmed zero; or the way to add the first. */
 export function renderProviderModelCount(
   {
-    catalog, freshModelIds, t
+    catalog, freshModelIds, t, openProvider
   }: ProviderModelCountContext,
   row: AddedProviderRow,
 ) {
@@ -59,6 +71,22 @@ export function renderProviderModelCount(
     // Picked from the provider's own listing: the ids must match verbatim.
     row.custom || isRuntimeOnlyProvider(row.id),
   );
+  if (row.isWithoutModels && count === 0) {
+    return (
+      <>
+        <span aria-hidden className="text-muted-foreground">·</span>
+        <span className="truncate text-muted-foreground">{t("settings.models.entries.empty")}</span>
+        <button
+          type="button"
+          className="shrink-0 cursor-pointer text-primary underline underline-offset-2"
+          data-testid={`models-provider-add-models-${row.id}`}
+          onClick={() => openProvider(row.id)}
+        >
+          {t("settings.models.entries.add")}
+        </button>
+      </>
+    );
+  }
   const none = confirmed && count === 0;
   return (
     <>
@@ -235,12 +263,37 @@ export function renderProviderListRow(
           >
             {t(CONNECTION_KIND_KEY[row.kind])}
           </span>
-          {row.kind === "shared" ? <SharedRowFacts id={row.id} /> : renderModelCount(row)}
+          {row.kind === "shared" ? (
+            <SharedRowFacts id={row.id} />
+          ) : row.unreadableKey ? (
+            <>
+              <span aria-hidden className="text-muted-foreground">·</span>
+              <span
+                className="truncate text-muted-foreground"
+                title={row.unreadableKey.detail}
+                data-testid={`models-provider-todo-${row.id}`}
+              >
+                {row.unreadableKey.todo}
+              </span>
+            </>
+          ) : (
+            renderModelCount(row)
+          )}
         </div>
       </div>
       {/* Connected is the normal state, so it is said quietly (a dot and
           muted text); only a provider that is NOT connected is flagged. */}
-      {row.kind === "shared" ? <SharedRowStatus id={row.id} /> : row.custom ? null : row.connected ? (
+      {row.kind === "shared" ? <SharedRowStatus id={row.id} /> : row.unreadableKey ? (
+        <span
+          className="flex shrink-0 items-center gap-1 text-warning text-xs"
+          title={row.unreadableKey.detail}
+          data-testid={`models-provider-status-${row.id}`}
+          data-status="key-unreadable"
+        >
+          <TriangleAlertIcon aria-hidden className="size-3.5" />
+          {row.unreadableKey.state}
+        </span>
+      ) : row.custom ? null : row.connected ? (
         <span
           className="flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs"
           data-testid={`models-provider-status-${row.id}`}
@@ -300,7 +353,7 @@ export function renderProviderRowMenu(
   row: AddedProviderRow,
 ) {
   const isDefault = row.id === activeProviderId;
-  const canBeDefault = row.custom || row.connected;
+  const canBeDefault = (row.custom || row.connected) && !row.unreadableKey;
   const itemClass =
     "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-sm outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-highlight";
   return (

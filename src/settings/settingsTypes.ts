@@ -12,6 +12,7 @@ import type { SettingsModeId } from '../permissions/sessionModes'
 import type { MemoryMaintenanceMode } from '../memory/memoryPaths'
 import type { NexusDocumentInputMode } from '../config/nexusModelConfig/types'
 import type { UserModelDef } from '../config/nexusModelConfig/userModels'
+import type { UnreadableKey } from '../utils/storedKeyProblem'
 import type { ThemeBackdropScope, ThemeModEntry } from '../mods/themeMods'
 
 /** Declarative permission rules — the `settings.json` `permissions` block.
@@ -185,6 +186,9 @@ export type NexusProviderConfig = {
    *  from any other. Says nothing about the key, and holds for this run of
    *  the runtime. Never persisted; ignored on upsert. */
   connectionId?: string
+  /** UI view only: the stored key or sign-in is there, but this computer's
+   *  keystore does not open it in this run. Never persisted; ignored on upsert. */
+  unreadableKey?: UnreadableKey
   /**
    * Named secrets beyond the API key (`ProviderDefinition.secrets` — e.g.
    * OpenRouter's `management_key`), stored sealed like `apiKey`; requests

@@ -58,7 +58,7 @@ export function createRuntimeInstanceCalls(options: {
     listModels: async providerId => {
       const transport = providerHostSources().transport?.()
       if (transport && isProviderSetUp(providerId)) {
-        const outcome = await refreshRuntimeProviderModels(transport, providerId, { pickDefaults: true })
+        const outcome = await refreshRuntimeProviderModels(transport, providerId)
         // An early try: a failure here must not hold back the next listing asked for.
         if (!outcome.ok) forgetListingFailure(providerId)
       }

@@ -23,10 +23,11 @@ export function SharedRowStatus({ id }: { id: string }) {
   const now = useNow()
   const view = useSharedProvider(id)
   if (!view) return null
-  const { tone, text } = rowStatus(view, { t, locale, now })
+  const { tone, text, hint } = rowStatus(view, { t, locale, now })
   return (
     <span
       className={cn('flex shrink-0 items-center gap-1.5 text-xs', tone === 'warn' ? 'text-warning' : 'text-muted-foreground')}
+      title={hint}
       data-testid={`models-provider-status-${id}`}
       data-status={view.status}
     >

@@ -12,8 +12,8 @@ export type SharedTone = 'good' | 'quiet' | 'warn'
 
 const secondsOf = (at: number): number => Math.floor(at / 1000)
 
-/** The right side of the provider's row. */
-export function rowStatus(view: SharedProviderView, { t, locale, now }: Words): { tone: SharedTone; text: string } {
+/** The right side of the provider's row. `hint`: what the few words leave out. */
+export function rowStatus(view: SharedProviderView, { t, locale, now }: Words): { tone: SharedTone; text: string; hint?: string } {
   const quiet = (text: string) => ({ tone: 'quiet' as const, text })
   if (view.checking) return quiet(t('settings.models.shared.checkingShort'))
   if (view.status === 'waiting') return quiet(t('settings.models.shared.waiting', { name: view.sharerName }))
@@ -27,13 +27,19 @@ export function rowStatus(view: SharedProviderView, { t, locale, now }: Words): 
     case 'paused':
       return quiet(t('settings.models.shared.pausedChecked', { when }))
     case 'offline':
-    case 'relay_unreachable':
-    case 'version_mismatch':
       return quiet(t('settings.models.shared.offlineChecked', { when }))
+    case 'relay_unreachable':
+      return { ...quiet(t('settings.models.shared.relayChecked', { when })), hint: t('settings.models.shared.relayUnreachable') }
+    case 'version_mismatch':
+      return {
+        tone: 'warn',
+        text: t('settings.models.shared.versionChecked', { when }),
+        hint: t('settings.models.shared.versionMismatch', { name: view.sharerName }),
+      }
     case 'client_outdated':
     case 'key_locked':
     case 'key_unreadable':
-      return { tone: 'warn', text: t('settings.models.shared.unusable') }
+      return { tone: 'warn', text: t('settings.models.shared.unusable'), hint: keyText(view.status, t) }
     default:
       return { tone: 'warn', text: t('settings.models.shared.ended') }
   }
@@ -44,7 +50,7 @@ export const showsModels = (view: SharedProviderView): boolean =>
   !['waiting', 'stopped', 'ended', 'invite_used', 'invite_invalid', 'invite_lapsed'].includes(view.status)
 
 /** What this computer lacks to prove itself to anybody. */
-function keyText(problem: KeyFailure, name: string, t: TranslateFn): string {
+function keyText(problem: KeyFailure, t: TranslateFn): string {
   switch (problem) {
     case 'client_outdated':
       return t('settings.models.shared.clientOutdated')
@@ -93,7 +99,7 @@ export function stateCard(view: SharedProviderView, { t, locale, now }: Words): 
     case 'client_outdated':
     case 'key_locked':
     case 'key_unreadable':
-      return { tone: 'warn', text: keyText(view.status, name, t), replace: false }
+      return { tone: 'warn', text: keyText(view.status, t), replace: false }
     case 'ended':
       return {
         tone: 'warn',
@@ -168,7 +174,7 @@ export function inviteProblem(
   { t, locale, now }: Words,
 ): string {
   const { problem, sharerName: name = '', useBy } = preview
-  if (isKeyFailure(problem)) return keyText(problem, name, t)
+  if (isKeyFailure(problem)) return keyText(problem, t)
   switch (problem) {
     case 'incomplete':
       return t('settings.models.shared.inviteIncomplete')
@@ -191,7 +197,7 @@ export function refusalText(
   { name, severalPlaces }: { name: string; severalPlaces: boolean },
   { t }: Words,
 ): string {
-  if (isKeyFailure(refusal)) return keyText(refusal, name, t)
+  if (isKeyFailure(refusal)) return keyText(refusal, t)
   switch (refusal) {
     case 'no_places_left':
       return t(severalPlaces ? 'settings.models.shared.inviteNoPlaces' : 'settings.models.shared.inviteAlreadyUsed', { name })

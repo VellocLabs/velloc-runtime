@@ -758,17 +758,17 @@ describe('reconcileEntries', () => {
     expect(reconcileEntries('openrouter', {
       modelEntries: [{ family: 'anthropic/claude-sonnet-*', version: 'latest' }],
     }, toolless)).toBeUndefined()
-    expect(reconcileEntries('openrouter', {}, toolless, { pickDefaults: true })).toBeUndefined()
+    expect(reconcileEntries('openrouter', {}, toolless)).toBeUndefined()
   })
 
   it('nothing to change is undefined; an emptied list stays empty unless it is a first connection', () => {
     expect(reconcileEntries('openrouter', { enabledModels: ['z-ai/glm-5'] }, listed)).toBeUndefined()
     expect(reconcileEntries('openrouter', { modelEntries: [] }, listed)).toBeUndefined()
-    expect(reconcileEntries('openrouter', { modelEntries: [] }, listed, { pickDefaults: true })).toBeUndefined()
-    expect(reconcileEntries('openrouter', { enabledModels: [] }, listed, { pickDefaults: true })).toBeUndefined()
+    expect(reconcileEntries('openrouter', { modelEntries: [] }, listed)).toBeUndefined()
+    expect(reconcileEntries('openrouter', { enabledModels: [] }, listed)).toBeUndefined()
     // First connection: Latest of the catalog's starter-model families the
     // listing has (no Opus listed here), the first one the default.
-    expect(reconcileEntries('openrouter', {}, listed, { pickDefaults: true })).toEqual({
+    expect(reconcileEntries('openrouter', {}, listed)).toEqual({
       next: {
         modelEntries: [
           { family: 'anthropic/claude-haiku-*', version: 'latest', id: 'anthropic/claude-haiku-4.5' },
@@ -1111,13 +1111,13 @@ describe('runtime provider listing, entries and catalog rows', () => {
     expect(contextWindowOf('anthropic/claude-sonnet-*@5.5', 'openrouter')).toBe(1_000_000)
   })
 
-  it('only providers with a key AND entries are polled', async () => {
+  it('only providers with a key AND entries, or no list stored yet, are polled', async () => {
     recordingHost()
     const { transport, opens } = scriptedHost({
       [`GET ${OR}/models`]: json(OPENROUTER_LISTING),
       [`GET ${VC}/models`]: json(VERCEL_LISTING),
     })
-    setRuntimeProviderConfigs({ openrouter: { hasApiKey: true }, 'vercel-ai-gateway': { enabledModels: ['x'] } })
+    setRuntimeProviderConfigs({ openrouter: { hasApiKey: true, modelEntries: [] }, 'vercel-ai-gateway': { enabledModels: ['x'] } })
     await refreshConfiguredRuntimeProviderModels(transport)
     expect(opens).toHaveLength(0)
     setRuntimeProviderConfigs({ 'vercel-ai-gateway': { apiKey: 'NEXUSENC1:x', enabledModels: ['anthropic/claude-sonnet-5.5'] } })

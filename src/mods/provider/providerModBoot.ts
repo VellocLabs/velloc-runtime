@@ -249,7 +249,7 @@ export async function bootProviderMods(deps: ProviderModBootDeps): Promise<void>
   const refreshListing = async (providerId: string): Promise<void> => {
     const transport = deps.transport?.()
     if (!transport || !isProviderSetUp(providerId)) return
-    await refreshRuntimeProviderModels(transport, providerId, { pickDefaults: true })
+    await refreshRuntimeProviderModels(transport, providerId)
   }
   host.configure({
     report,

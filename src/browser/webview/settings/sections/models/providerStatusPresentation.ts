@@ -1,6 +1,7 @@
 import type { TranslateFn } from "../../../i18n/translate";
 import { mapErrorCode } from "../../verifyErrorText";
 import type { ProviderStatus } from "./modelsPageTypes";
+import type { UnreadableKeyNotice } from "./unreadableKeyNotice";
 
 /** How one provider status shows on the status card. */
 export type ProviderStatusPresentation = {
@@ -28,6 +29,7 @@ export function providerStatusPresentation({
   verifyError,
   isSigningIn,
   localBaseUrl,
+  unreadableKey,
 }: {
   t: TranslateFn;
   modelCount: number;
@@ -37,6 +39,7 @@ export function providerStatusPresentation({
   isSigningIn: boolean;
   /** The address asked, for a provider that runs on this computer. */
   localBaseUrl: string | undefined;
+  unreadableKey: UnreadableKeyNotice | null;
 }): Record<ProviderStatus, ProviderStatusPresentation> {
   return {
     verifying: {
@@ -64,6 +67,12 @@ export function providerStatusPresentation({
       detail: selectedId
         ? t("settings.models.detailAdditionalSetup")
         : t("settings.models.detailSelectProvider"),
+    },
+    unreadableKey: {
+      chip: unreadableKey?.state ?? "",
+      chipVariant: "warning",
+      title: unreadableKey?.todo ?? "",
+      detail: unreadableKey?.detail ?? "",
     },
     error: {
       chip: t("settings.models.chipFailed"),

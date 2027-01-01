@@ -9,6 +9,8 @@ import { resolveProviders } from '../mods/provider/providerManifest'
 import {
   configureRuntimeProviders,
   resetRuntimeProviders,
+  isNeverListed,
+  refreshConfiguredRuntimeProviderModels,
   refreshRuntimeProviderModels,
   setRuntimeProviderConfigs,
   type RuntimeProvidersHost,
@@ -76,6 +78,8 @@ function runtimeHost() {
 }
 
 const KEYED: NexusProviderConfig = { source: 'mod', modVersion: '1.0.0', apiKey: 'sealed' }
+/** One whose cached listing is of the plugin as registered here, which states no version. */
+const CURRENT: NexusProviderConfig = { source: 'mod', apiKey: 'sealed' }
 
 function setUp(starterModels: string[] | null = ['gw/fast', 'gw/best', 'gw/gone']) {
   resetModProviderDefinitions()
@@ -97,7 +101,7 @@ afterEach(() => {
   configureRuntimeProviders(undefined)
 })
 
-const connect = () => refreshRuntimeProviderModels(transport, ID, { force: true, pickDefaults: true })
+const connect = () => refreshRuntimeProviderModels(transport, ID, { force: true })
 
 describe('provider mod starter models', () => {
   it('picks the declared ids on a first connection and skips one the listing lacks', async () => {
@@ -127,6 +131,76 @@ describe('provider mod starter models', () => {
     setRuntimeProviderConfigs({ [ID]: { ...KEYED, modelEntries: [{ family: 'gw/other', version: 'latest', id: 'gw/other' }] } })
     await connect()
     expect(written?.modelEntries?.map(e => e.id) ?? ['gw/other']).toEqual(['gw/other'])
+  })
+})
+
+describe('starter models after a first listing that failed', () => {
+  const later = [{ id: 'gw/fast', supportsTools: true }]
+
+  it('are picked by the next listing that succeeds, whoever asks for it', async () => {
+    setUp()
+    setRuntimeProviderConfigs({ [ID]: KEYED })
+    listed = []
+    expect((await connect()).ok).toBe(false)
+    expect(written).toBeUndefined()
+    listed = later
+    expect((await refreshRuntimeProviderModels(transport, ID, { now: Date.now() + 3_600_000 })).ok).toBe(true)
+    expect(written?.modelEntries?.map(e => e.id)).toEqual(['gw/fast'])
+  })
+
+  it('are picked when the catalog is read, without a visit to Settings', async () => {
+    setUp()
+    setRuntimeProviderConfigs({ [ID]: KEYED })
+    await refreshConfiguredRuntimeProviderModels(transport)
+    expect(written?.modelEntries?.map(e => e.id)).toEqual(['gw/fast', 'gw/best'])
+  })
+
+  it('are picked although a fresh listing is cached', async () => {
+    setUp()
+    const cached = JSON.stringify({ models: [{ id: 'gw/fast', supportsTools: true }], fetchedAt: Date.now() })
+    configureRuntimeProviders({
+      writeProviderConfig: async (_id, config) => { written = config },
+      readCache: async () => cached,
+      writeCache: async () => {},
+    })
+    setRuntimeProviderConfigs({ [ID]: CURRENT })
+    expect(await isNeverListed(ID)).toBe(true)
+    listed = []
+    expect((await refreshRuntimeProviderModels(transport, ID)).ok).toBe(true)
+    expect(written?.modelEntries?.map(e => e.id)).toEqual(['gw/fast'])
+  })
+
+  it('do not fail the listing when they cannot be stored', async () => {
+    setUp()
+    configureRuntimeProviders({
+      writeProviderConfig: async () => { throw new Error('held by another program') },
+      readCache: async () => JSON.stringify({ models: [{ id: 'gw/fast', supportsTools: true }], fetchedAt: Date.now() }),
+      writeCache: async () => {},
+    })
+    setRuntimeProviderConfigs({ [ID]: CURRENT })
+    expect((await refreshRuntimeProviderModels(transport, ID)).ok).toBe(true)
+  })
+
+  it('do not replace a list the person stored while the listing was on its way', async () => {
+    setUp()
+    const write = vi.fn(async (..._: Parameters<RuntimeProvidersHost['writeProviderConfig']>) => {})
+    configureRuntimeProviders({ writeProviderConfig: write, readCache: async () => undefined, writeCache: async () => {} })
+    setRuntimeProviderConfigs({ [ID]: KEYED })
+    await connect()
+    const onlyIf = write.mock.calls[0]![2]!.onlyIf!
+    expect([KEYED, { ...KEYED, modelEntries: [] }, undefined].map(onlyIf)).toEqual([true, false, false])
+  })
+
+  it('leave a provider alone that was emptied, or whose plugin names none that is listed', async () => {
+    setUp()
+    setRuntimeProviderConfigs({ [ID]: { ...KEYED, modelEntries: [] } })
+    await refreshConfiguredRuntimeProviderModels(transport)
+    expect(written).toBeUndefined()
+    setUp(['gw/gone'])
+    setRuntimeProviderConfigs({ [ID]: KEYED })
+    await connect()
+    expect(written?.modelEntries).toBeUndefined()
+    expect(await isNeverListed(ID)).toBe(false)
   })
 })
 

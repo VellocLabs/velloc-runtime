@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { forgetHostFactsForTesting, rememberHostFacts } from '../../../browser/bridge/hostFacts'
 import { __setUiChannelForTest } from '../../../branding/updateChannels'
+import { SHARED_PROVIDER_STATUSES } from '../../../browser/modelShare/consumer/sharedProviders'
 import type { InvitePreview, SharedProviderView } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import { REQUEST_BASES_LIMITS } from '../../../browser/modelShare/delta/requestBases'
 import { ModelSharingContext } from '../../../browser/webview/modelSharing/useModelSharing'
@@ -403,7 +404,16 @@ describe('the page of a shared provider', () => {
   })
 
   it.each(['client_outdated', 'key_locked', 'key_unreadable'] as const)('does not say in the list that the sharing ended with %s', status => {
-    expect(rowStatus(sharedProvider({ status }), { t: createTranslate('en'), locale: 'en', now: NOW })).toEqual({ tone: 'warn', text: 'Not usable now' })
+    expect(rowStatus(sharedProvider({ status }), { t: createTranslate('en'), locale: 'en', now: NOW })).toMatchObject({ tone: 'warn', text: 'Not usable now' })
+  })
+
+  it('says offline in the list only of somebody who is, and of the others why not', () => {
+    const said = (status: SharedProviderView['status']) => rowStatus(sharedProvider({ status }), { t: createTranslate('en'), locale: 'en', now: NOW })
+    expect(said('offline').text).toMatch(/^Offline · checked /)
+    expect(said('version_mismatch')).toMatchObject({ tone: 'warn', text: expect.stringMatching(/^Different version · checked /) })
+    expect(said('version_mismatch').hint).toContain('only when both computers run the same version')
+    expect(said('relay_unreachable')).toMatchObject({ tone: 'quiet', text: expect.stringMatching(/^Relay not reached · checked /) })
+    expect(SHARED_PROVIDER_STATUSES.filter(status => said(status).text.startsWith('Offline'))).toEqual(['offline'])
   })
 
   it('counts the days to the end by the calendar', () => {
