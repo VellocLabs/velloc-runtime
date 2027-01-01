@@ -125,7 +125,7 @@ describe('a person\u2019s day as an account', () => {
         expect(roomOf(state, ada, nowMs) > 0).toBe(Math.floor(used / MICROS_PER_UNIT) < allowanceOn(ada, nowMs))
         expect(usedPercent(account)).toBe(used >= allowed ? 100 : Math.min(99, Math.floor((used / allowed) * 100)))
         expect((account.start + account.added) / MICROS_PER_UNIT).toBe(allowanceOn(ada, nowMs))
-        expect(hadOn(ada, nowMs)).toBe(allowanceOn(ada, nowMs))
+        expect(hadOn(state, ada, nowMs)).toBe(allowanceOn(ada, nowMs))
         expect(account.start).toBeGreaterThanOrEqual(0)
       },
     ))

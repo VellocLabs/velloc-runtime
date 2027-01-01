@@ -257,7 +257,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         floor: terms.floor,
         usedPercent: usedPercent(account),
         usedUp: roomLeft(terms, account) <= 0,
-        resetsAt: Math.floor(countedDayEnd(store.state, nowMs()) / 1000),
+        resetsAt: terms.period === 'none' ? 0 : Math.floor(countedDayEnd(store.state, nowMs()) / 1000),
       },
       sharingEnds: credential.sharingEnds,
       // The computer, the person, their share, or its total limit reached: which of them it is stays here.

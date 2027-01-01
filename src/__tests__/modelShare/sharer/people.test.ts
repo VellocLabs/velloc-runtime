@@ -756,7 +756,7 @@ describe('taking someone off the list', () => {
 })
 
 describe('what one person may use', () => {
-  const allowed = (state: ShareState, id: string, now = NOW) => hadOn(personIn(state, id), now * 1000)
+  const allowed = (state: ShareState, id: string, now = NOW) => hadOn(state, personIn(state, id), now * 1000)
   const edit = (state: ShareState, id: string, change: Parameters<typeof changePerson>[3], now = NOW) =>
     must(changePerson(state, at(now), id, change)).state
 

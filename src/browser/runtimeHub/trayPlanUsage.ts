@@ -96,7 +96,8 @@ export function trayPlanUsageGroups(
     const entry = state[providerId]
     const usage = entry?.usage
     if (!usage) return []
-    const windows = usage.windows.filter(window => !hasReset(window, now)).map(hostWindow)
+    // The host has no word for a budget, and would call it a day's.
+    const windows = usage.windows.filter(window => window.subject !== 'shared_budget' && !hasReset(window, now)).map(hostWindow)
     const amounts = hostAmounts(usage.amounts ?? [])
     if (windows.length === 0 && amounts.length === 0) return []
     const name = label(providerId)

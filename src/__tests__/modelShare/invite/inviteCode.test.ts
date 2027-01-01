@@ -107,6 +107,13 @@ describe('writeInvite', () => {
     if (read.result === 'ok') expect(read.invite).toEqual(invite)
   })
 
+  it('says that the amount is a budget, and nothing of it otherwise', async () => {
+    const read = await readInvite((await writeInvite(sample({ isBudget: true, asks: ['system'] }))).link, NOW)
+    expect(read).toMatchObject({ result: 'ok', invite: { snapshot: { isBudget: true, asks: ['system'] } } })
+    expect(inviteToWire(sample({ isBudget: true })).s).toMatchObject({ b: true })
+    expect(inviteToWire(sample()).s).not.toHaveProperty('b')
+  })
+
   it('writes both links around one code, which ends in a digit', async () => {
     const written = await writeInvite(sample())
     expect(written.code.endsWith('0')).toBe(true)

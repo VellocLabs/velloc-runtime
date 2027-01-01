@@ -95,7 +95,9 @@ const usageOf = ({ offer }: Pick<SharedProviderRecord, 'offer'>): PlanUsageSnaps
   offer
     ? {
         windows: [
-          { kind: 'daily', subject: 'shared_allowance', usedPercent: offer.balance.usedPercent, resetsAt: offer.balance.resetsAt * 1000 },
+          offer.balance.period === 'none'
+            ? { kind: 'daily', subject: 'shared_budget', usedPercent: offer.balance.usedPercent }
+            : { kind: 'daily', subject: 'shared_allowance', usedPercent: offer.balance.usedPercent, resetsAt: offer.balance.resetsAt * 1000 },
         ],
       }
     : undefined

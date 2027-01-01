@@ -792,6 +792,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         modelCount: snapshot.modelCount,
         perDay: snapshot.dailyAllowance,
         isFixed: snapshot.isFixed === true,
+        isBudget: snapshot.isBudget === true,
         useBy: snapshot.useBy,
         sharingEnds: snapshot.sharingEnds,
         nameNeeded: snapshot.places > 1,

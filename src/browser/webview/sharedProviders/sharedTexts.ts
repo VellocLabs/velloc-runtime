@@ -55,11 +55,12 @@ function keyText(problem: KeyFailure, name: string, t: TranslateFn): string {
   }
 }
 
-/** What is left of today, as far as the last check knows; null when it says nothing about now. */
+/** What is left of today or of the budget, as far as the last check knows; null when it says nothing about now. */
 export function rowAllowance(view: SharedProviderView, { t, now }: Words): string | null {
-  if (!view.allowance || view.allowance.resetsAt <= now) return null
-  if (view.status === 'allowance_used_up') return t('settings.models.shared.usedUp')
-  return view.status === 'online' ? t('settings.models.shared.leftToday', { pct: Math.floor(100 - view.allowance.usedPercent) }) : null
+  if (!view.allowance || (!view.allowance.isBudget && view.allowance.resetsAt <= now)) return null
+  const { isBudget } = view.allowance
+  if (view.status === 'allowance_used_up') return t(isBudget ? 'settings.models.shared.budgetUsedUp' : 'settings.models.shared.usedUp')
+  return view.status === 'online' ? t(isBudget ? 'settings.models.shared.budgetLeft' : 'settings.models.shared.leftToday', { pct: Math.floor(100 - view.allowance.usedPercent) }) : null
 }
 
 export type SharedCard = {

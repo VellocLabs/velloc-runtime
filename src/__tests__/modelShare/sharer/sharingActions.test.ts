@@ -98,6 +98,24 @@ describe('acting on a person', () => {
     expect(await readInvite(link as string, NOW)).toMatchObject({ result: 'ok', invite: { snapshot: { dailyAllowance: 12_345, isFixed: true } } })
   })
 
+  it('makes a share with a budget, says so in its links, and adds to it', async () => {
+    const isBudget = async (link: unknown) => {
+      const read = await readInvite(link as string, NOW)
+      return read.result === 'ok' ? read.invite.snapshot.isBudget === true : null
+    }
+    expect(await isBudget((await share()).link)).toBe(false)
+    const { inviteId, link } = await share({ period: 'none' })
+    expect(await isBudget(link)).toBe(true)
+    const joined = redeemPlace(state, at(NOW), inviteId as string, deviceKeyText(7), { name: 'Mia' }, 'mia')
+    if (!joined.value.ok) throw new Error(joined.value.refusal)
+    state = joined.state
+    const { id } = joined.value.credential
+    expect(await act('changePerson', { id, added: 500 })).toEqual({ ok: true })
+    expect(await act('changePerson', { id, extraToday: 500 })).toEqual({ ok: false, reason: 'wrong_state' })
+    expect(await isBudget((await act('inviteAgain', { id })).link)).toBe(true)
+    await expect(share({ period: 'week' })).rejects.toMatchObject({ code: 'bad_payload' })
+  })
+
   it('says in a link whether its allowance is halved for who is not signed in', async () => {
     const isFixed = async (link: unknown) => {
       const read = await readInvite(link as string, NOW)

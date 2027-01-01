@@ -204,6 +204,22 @@ describe('someone who does not sign', () => {
   })
 })
 
+it('a small budget leaves as much unsigned as one of a dollar, on both sides', async () => {
+  consumer.service.dispose()
+  await sharer.dispose()
+  kept = { sharer: [], consumer: [] }
+  sharer = await sharerRig({}, undefined, true, {}, { history: keeping(kept.sharer) })
+  consumer = await consumerRig(sharer, { timeouts: TIMES, enforceBills: true, history: keeping(kept.consumer) })
+  // Half of it is theirs: ten cents, of which a twentieth is far less than this reply costs.
+  id = await addShared(sharer, consumer, { dailyAllowance: 2_000, period: 'none' })
+  loseSignatures()
+  await exchange(20_000, long(20_000))
+  await consumer.store.update(id, { bills: NEW_BOOK })
+  const run = await exchange()
+  expect(run.events.at(-1)?.type).toBe('finish')
+  expect(book()).toMatchObject({ dispute: null, seq: 2 })
+})
+
 describe('a sharer who states too much', () => {
   /** More tokens than the 100 KB asked have bytes, and still below what may be used unsigned. */
   const STATED = 120_000

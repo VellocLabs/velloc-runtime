@@ -55,7 +55,7 @@ export type SharedCardAction = 'retry' | 'choose_model' | 'open_settings'
 export type SharedCardText = { title: MessageKey; summary: MessageKey; action: SharedCardAction }
 
 /** The card of a failure; a fact its sentence needs and the failure lacks gets the sentence without it. */
-export function sharedFailureCard({ kind, at, model }: SharedProviderFailure): SharedCardText {
+export function sharedFailureCard({ kind, at, model, isBudget }: SharedProviderFailure): SharedCardText {
   const card = (name: string, action: SharedCardAction, variant = 'summary'): SharedCardText => ({
     title: `providerIssue.shared.${name}.title` as MessageKey,
     summary: `providerIssue.shared.${name}.${variant}` as MessageKey,
@@ -71,6 +71,7 @@ export function sharedFailureCard({ kind, at, model }: SharedProviderFailure): S
     case 'key_unusable':
       return card('keyUnusable', 'open_settings')
     case 'allowance_used_up':
+      if (isBudget) return card('budgetUsedUp', 'choose_model')
       return card('allowanceUsedUp', 'choose_model', at === undefined ? 'summaryNoTime' : 'summary')
     case 'paused':
       return card('paused', 'choose_model')

@@ -16,7 +16,7 @@ import { DAY, DOLLAR, NOW, SHARED_ID, fakeConnection, show, type FakeConnection 
 
 const CODE = 'vshare1.secret0'
 const readable: Extract<InvitePreview, { ok: true }> = {
-  ok: true, sharerName: 'Sam', modelNames: ['Acme Large'], modelCount: 1, perDay: DOLLAR, isFixed: false, useBy: NOW + DAY, sharingEnds: 0,
+  ok: true, sharerName: 'Sam', modelNames: ['Acme Large'], modelCount: 1, perDay: DOLLAR, isBudget: false, isFixed: false, useBy: NOW + DAY, sharingEnds: 0,
   nameNeeded: false, asks: [], cannotTell: [], sameSharer: [],
 }
 

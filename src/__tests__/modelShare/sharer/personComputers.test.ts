@@ -27,7 +27,7 @@ function join(state: ShareState, share: string, seed: number, user: string | nul
 }
 const refusalOf = (result: ReturnType<typeof redeem>) => (result.value.ok ? null : result.value.refusal)
 const row = (state: ShareState, id: string) => state.credentials.find(one => one.id === id)!
-const allowed = (state: ShareState, id: string) => hadOn(row(state, id), MS)
+const allowed = (state: ShareState, id: string) => hadOn(state, row(state, id), MS)
 const used = (state: ShareState, person: string) => spentToday(state, MS)(`invite:${person}`)
 const viewOf = (state: ShareState) => sharerView({
   state, nowMs: MS + 60_000, serving: true, relay: 'online', running: [], lastModel: () => null, refusing: [], offered: () => 1,

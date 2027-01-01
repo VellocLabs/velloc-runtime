@@ -14,6 +14,7 @@ import { NO_SHARE_INFO, SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, readShare
 import { BILLS_ENFORCED, readAll, readSlip, type Slip } from '../bill/bill'
 import { readModelPrice, type ModelPrice } from '../bill/price'
 import { readLedger, type ShareLedger } from './ledger'
+import { readBudgets, type Budgets } from './budgets'
 import { NO_SPENDING, type Spending } from './spending'
 import { isStart, readBalanceTerms, type BalanceTerms } from '../space/settings'
 
@@ -66,6 +67,10 @@ export type ShareCredential = {
   ownStart: number | null
   /** Added to their balance on top of either, for that one local day, `YYYY-MM-DD`. */
   added: { day: string; amount: number } | null
+  /** Which of the `budgets` is theirs, when their balance never begins anew; else null. */
+  budget: string | null
+  /** With a budget only: the keys of the computers whose place this one took, which still have it. */
+  pastKeys?: readonly string[]
   /** Millionths of a US dollar since they joined; null: not known, until it is read from the usage log. */
   total: number | null
   status: CredentialStatus
@@ -160,6 +165,8 @@ export type ShareState = {
   direct: boolean
   /** Null when the record was lost: the day is then rebuilt from the usage log. */
   spending: Spending | null
+  /** By the `budget` of the people who have one. */
+  budgets: Budgets
   /** The shares whose models somebody uses, by `modelUsers`: what is left when the app ends decides what comes back with it. */
   inUse: readonly string[]
   invites: readonly ShareInvite[]
@@ -174,6 +181,7 @@ export function emptyShareState(identity: ShareIdentity): ShareState {
     sharerName: '',
     direct: true,
     spending: NO_SPENDING,
+    budgets: {},
     inUse: [],
     invites: [],
     credentials: [],
@@ -217,6 +225,8 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
   if ((deviceKey === null) !== (knock === null)) return null
   if (deviceKey !== null && !isDeviceKeyText(deviceKey)) return null
   if (knock !== null && !isId(knock)) return null
+  const pastKeys = raw.pastKeys ?? null
+  if (pastKeys !== null && !(Array.isArray(pastKeys) && pastKeys.every(isDeviceKeyText))) return null
   // One of an earlier version is a person's only computer.
   const person = raw.person ?? id
   const user = readUser(raw.user)
@@ -238,6 +248,8 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
     redeemedAt: isTime(raw.redeemedAt) ? raw.redeemedAt : joinedAt,
     lastUsedAt: isTime(raw.lastUsedAt) ? raw.lastUsedAt : 0,
     added: readAdded(raw.added),
+    budget: isId(raw.budget) ? raw.budget : null,
+    ...(pastKeys ? { pastKeys } : {}),
     total: isInt(raw.total, 0, COST_MAX) ? raw.total : null,
     hidden: raw.hidden === true && ended,
     deviceKey: deviceKey as string | null,
@@ -346,6 +358,10 @@ export function readShareState(raw: unknown): ShareState | null {
   const invites = readRows(raw.invites, invite => invite.id, readInviteRow)
   const shares = new Set(invites.flatMap(invite => (invite.rules ? [invite.id] : [])))
   const isBillKept = (raw.billsEnforced === true) === BILLS_ENFORCED
+  const stored = readRows<ShareCredential>(raw.credentials, ({ id }) => id, row => readCredential(row, isBillKept))
+  const joined = stored.filter(({ share }) => shares.has(share))
+  const credentials = readPeople(joined)
+  const isRowLost = !Array.isArray(raw.credentials) || raw.credentials.length !== stored.length || joined.length !== credentials.length
   return {
     hostToken,
     keyFingerprint,
@@ -353,9 +369,6 @@ export function readShareState(raw: unknown): ShareState | null {
     direct: raw.direct !== false,
     spending: readSpending(raw.spending),
     inUse: Array.isArray(raw.inUse) ? raw.inUse.filter(isId) : [],
-    invites,
-    credentials: readPeople(
-      readRows<ShareCredential>(raw.credentials, ({ id }) => id, row => readCredential(row, isBillKept)).filter(({ share }) => shares.has(share)),
-    ),
+    ...readBudgets(raw.budgets, invites, credentials, isRowLost),
   }
 }

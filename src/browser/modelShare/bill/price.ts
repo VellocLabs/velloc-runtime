@@ -8,6 +8,14 @@ const UNSIGNED_SHARE = 0.05
 /** The same in millionths of a dollar, of `had` in hundredths of a cent. */
 export const unsignedMax = (had: number): number => had * MICROS_PER_UNIT * UNSIGNED_SHARE
 
+const UNITS_PER_DOLLAR = 10_000
+/**
+ * What that part is taken of, for somebody who had `had` by now. A budget grows with everything added to it, and a
+ * small one would need a signature for next to nothing, so it counts as 1 US dollar at least and 20 at most.
+ */
+export const signingBase = (period: 'day' | 'none', had: number): number =>
+  period === 'day' ? had : Math.min(20 * UNITS_PER_DOLLAR, Math.max(UNITS_PER_DOLLAR, had))
+
 /** US dollars per million tokens. */
 export type SharePrice = { input: number; output: number; cacheRead: number }
 /** `cacheWrite` absent: a cache write costs what input does. */

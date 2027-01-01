@@ -456,8 +456,8 @@ function Facts({ preview, now, isSignedIn, canSignIn }: { preview: Readable; now
         </Fact>
         <Fact label={t('sharedInvite.allowance')}>
           {isSignedIn || preview.isFixed
-            ? t('settings.models.shared.allowanceAmount', { amount: money(preview.perDay, locale) })
-            : t('sharedInvite.allowanceHalf', { amount: money(halfOf(preview.perDay), locale) })}
+            ? t(preview.isBudget ? 'settings.models.shared.budgetAmount' : 'settings.models.shared.allowanceAmount', { amount: money(preview.perDay, locale) })
+            : t(preview.isBudget ? 'sharedInvite.budgetHalf' : 'sharedInvite.allowanceHalf', { amount: money(halfOf(preview.perDay), locale) })}
         </Fact>
         {preview.sharingEnds > 0 ? (
           <Fact label={t('settings.models.shared.previewEnds')}>{day(preview.sharingEnds, now, locale)}</Fact>
@@ -467,7 +467,7 @@ function Facts({ preview, now, isSignedIn, canSignIn }: { preview: Readable; now
         </Fact>
       </dl>
       <p className="-mt-2 text-muted-foreground text-xs leading-[17px]">{t('sharedInvite.factsNote')}</p>
-      {!isSignedIn && !preview.isFixed && canSignIn ? <SignInHere offer={t('sharedInvite.signInForAll', { amount: money(preview.perDay, locale) })} /> : null}
+      {!isSignedIn && !preview.isFixed && canSignIn ? <SignInHere offer={t(preview.isBudget ? 'sharedInvite.signInForBudget' : 'sharedInvite.signInForAll', { amount: money(preview.perDay, locale) })} /> : null}
     </>
   )
 }

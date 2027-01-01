@@ -137,7 +137,7 @@ function State({ id, conn, view, replace }: {
   const soon = endsSoon(view, words)
   const { allowance } = view
   const current = allowance !== null && showsModels(view)
-  const used = allowance && allowance.resetsAt > now ? Math.round(allowance.usedPercent) : null
+  const used = allowance && (allowance.isBudget || allowance.resetsAt > now) ? Math.round(allowance.usedPercent) : null
   return (
     <>
       <BillDispute conn={conn} view={view} words={words} />
@@ -171,14 +171,14 @@ function State({ id, conn, view, replace }: {
         {current ? (
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-              <h3 className="font-medium">{t('settings.models.shared.allowanceTitle')}</h3>
-              <span className="text-muted-foreground text-xs"><AllowanceLine units={allowance.perDay} /></span>
+              <h3 className="font-medium">{t(allowance.isBudget ? 'settings.models.shared.budgetTitle' : 'settings.models.shared.allowanceTitle')}</h3>
+              <span className="text-muted-foreground text-xs"><AllowanceLine units={allowance.perDay} isBudget={allowance.isBudget} /></span>
             </div>
             {used !== null ? (
               <UseBar
                 used={allowance.usedPercent}
                 limit={100}
-                text={[t('settings.models.shared.allowanceUsed', { pct: used }), resetText(allowance.resetsAt * 1000, now * 1000)]
+                text={[t('settings.models.shared.allowanceUsed', { pct: used }), allowance.isBudget ? null : resetText(allowance.resetsAt * 1000, now * 1000)]
                   .filter(Boolean)
                   .join(' · ')}
               />

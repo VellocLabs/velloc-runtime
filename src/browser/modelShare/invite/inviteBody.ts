@@ -24,7 +24,7 @@ export type InviteSnapshot = {
   /** Display names of the first shared models, at most 8. */
   modelNames: string[]
   modelCount: number
-  /** Per person and day, in hundredths of a US cent. */
+  /** Per person and day, or in all with `isBudget`; in hundredths of a US cent. */
   dailyAllowance: number
   /** Unix seconds. */
   useBy: number
@@ -34,6 +34,8 @@ export type InviteSnapshot = {
   asks: readonly ShareAsk[]
   /** The daily allowance is this person's as it is, also when they are not signed in. */
   isFixed?: true
+  /** The amount does not begin anew: it lasts until it is used up or added to. */
+  isBudget?: true
 }
 
 export type Invite = {
@@ -50,6 +52,8 @@ const TOP_KEYS = ['r', 'i', 'k', 'f', 'c', 's'] as const
 const SNAPSHOT_KEYS = ['n', 'm', 'mc', 'a', 'u', 'e', 'p', 'ap'] as const
 /** Only in an invite that asks for something. */
 const ASKS_KEY = 'w'
+/** True, and only in an invite whose amount is a budget. */
+const BUDGET_KEY = 'b'
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -115,7 +119,9 @@ export function inviteFromWire(wire: unknown): Invite | null {
   const s = wire.s
   if (!isPlainObject(s)) return null
   const asking = ASKS_KEY in s
-  if (!hasExactly(s, asking ? [...SNAPSHOT_KEYS, ASKS_KEY] : SNAPSHOT_KEYS)) return null
+  const isBudget = BUDGET_KEY in s
+  if (!hasExactly(s, [...SNAPSHOT_KEYS, ...(asking ? [ASKS_KEY] : []), ...(isBudget ? [BUDGET_KEY] : [])])) return null
+  if (isBudget && s[BUDGET_KEY] !== true) return null
   const asks = asking ? readAsks(s[ASKS_KEY]) : []
   if (!asks || (asking && asks.length === 0)) return null
   if (!isDisplayText(s.n, 40)) return null
@@ -148,6 +154,7 @@ export function inviteFromWire(wire: unknown): Invite | null {
       places: s.p,
       asks,
       ...(s.ap ? { isFixed: true as const } : {}),
+      ...(isBudget ? { isBudget: true as const } : {}),
     },
   }
 }
@@ -175,6 +182,7 @@ export function inviteToWire(invite: Invite): Record<string, unknown> {
     s: {
       n: s.sharerName, m: [...s.modelNames], mc: s.modelCount, a: s.dailyAllowance, u: s.useBy, e: s.sharingEnds, p: s.places, ap: s.isFixed === true,
       ...(s.asks.length > 0 ? { [ASKS_KEY]: [...s.asks] } : {}),
+      ...(s.isBudget ? { [BUDGET_KEY]: true } : {}),
     },
   }
 }

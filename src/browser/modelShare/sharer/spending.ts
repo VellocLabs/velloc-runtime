@@ -6,6 +6,7 @@
  * hundredths of a US cent. A day is one of this machine's local calendar.
  */
 import { DEFAULT_PRICE, MICROS_PER_UNIT, costMicros, rateOf, rateText, tokensWithin, type EffectivePrice, type ModelPrice, type SharePrice, type TokenCounts } from '../bill/price'
+import { withSpent } from './budgets'
 import { identityOf, personKeyOf, type ShareCredential, type ShareRules, type ShareState } from './shareState'
 
 export { DEFAULT_PRICE, MICROS_PER_UNIT, costMicros, rateOf, rateText, type EffectivePrice, type ModelPrice, type SharePrice, type TokenCounts }
@@ -62,7 +63,7 @@ export function spentToday(state: Pick<ShareState, 'spending'>, nowMs: number): 
   return personKey => (Object.prototype.hasOwnProperty.call(current, personKey) ? current[personKey]! : 0)
 }
 
-/** `identity`: the computer's. Counted for the person's day, for all the computer's days and for their share. */
+/** `identity`: the computer's. Counted for the person's day and budget, for all the computer's days and for their share. */
 export function addCost(state: ShareState, nowMs: number, identity: string, micros: number): ShareState {
   if (!(micros > 0)) return state
   const day = countedDay(state, nowMs)
@@ -72,7 +73,7 @@ export function addCost(state: ShareState, nowMs: number, identity: string, micr
   const share = computer?.share
   const person = computer ? personKeyOf(computer) : identity
   return {
-    ...state,
+    ...(computer ? withSpent(state, computer.id, micros) : state),
     spending: { day, people: { ...kept?.people, [person]: spentToday(state, nowMs)(person) + micros }, ...(isPartial ? { partial: true } : {}) },
     invites: state.invites.map(invite =>
       invite.id === share && invite.rules

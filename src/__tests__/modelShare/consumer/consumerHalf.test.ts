@@ -210,6 +210,19 @@ describe('a shared provider in the runtime', () => {
     await until(() => expect(half.state().providers[0]!.status).toBe('paused'))
   })
 
+  it('shows a budget among the usage figures, with no time at which it begins anew', async () => {
+    const id = await add()
+    await sharer.hub.change(state => ({
+      ok: true, value: null,
+      state: {
+        ...state,
+        invites: state.invites.map(invite => ({ ...invite, rules: { ...invite.rules!, balance: { ...invite.rules!.balance, period: 'none' as const } } })),
+      },
+    }))
+    await until(() => expect(cachedUsage(id)?.windows).toEqual([{ kind: 'daily', subject: 'shared_budget', usedPercent: 0 }]))
+    expect(half.state().providers[0]!.allowance).toMatchObject({ isBudget: true, resetsAt: 0 })
+  })
+
   it('is untrusted whatever the settings say, and no peer a mod may use', async () => {
     const id = await add()
     expect(resolveProviderTrust({ configs: { [id]: { source: 'shared', trust: 'trusted' } } } as never, id)).toBe('untrusted')

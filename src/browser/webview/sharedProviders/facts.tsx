@@ -83,15 +83,15 @@ export function AskedInfo({ name, asks, cannotTell, agreed, disabled, onAgree }:
   )
 }
 
-/** The allowance's name, when it has one, and its amount, in a line. */
-export function AllowanceLine({ units }: { units: number }) {
+/** The allowance's name, when it has one, and its amount, in a line; a budget has its amount alone. */
+export function AllowanceLine({ units, isBudget }: { units: number; isBudget: boolean }) {
   const t = useT()
   const locale = useLocale()
-  const nameKey = allowanceNameKey(units)
+  const nameKey = isBudget ? null : allowanceNameKey(units)
   return (
     <span>
       {nameKey ? <><span>{t(nameKey)}</span> · </> : null}
-      <span>{t('settings.models.shared.allowanceAmount', { amount: money(units, locale) })}</span>
+      <span>{t(isBudget ? 'settings.models.shared.budgetAmount' : 'settings.models.shared.allowanceAmount', { amount: money(units, locale) })}</span>
     </span>
   )
 }

@@ -51,6 +51,15 @@ describe('the card', () => {
     expect(onChooseModel).toHaveBeenCalledTimes(1)
   })
 
+  it('says of a budget that more can be added, and nothing of a day', () => {
+    const failure = { kind: 'allowance_used_up', sharer: 'Sam', isBudget: true } as const
+    expect(sharedFailureOf(sharedFailureMessage(failure))).toEqual(failure)
+    const { container } = show(failure)
+    expect(container.textContent).toContain('The budget is used up')
+    expect(container.textContent).toContain('Sam can add more.')
+    expect(container.textContent).not.toMatch(/today|tomorrow|again at/i)
+  })
+
   it('offers the settings when access was taken away', () => {
     const onOpenModelSettings = vi.fn()
     const { getByTestId, queryByTestId } = show({ kind: 'stopped', sharer: 'Sam' }, { onOpenModelSettings })

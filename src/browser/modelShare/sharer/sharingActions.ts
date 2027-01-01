@@ -92,7 +92,7 @@ const COPY_MAX = 8_192
 const INVITE_NAMES_MAX = 8
 const INVITE_NAME_LENGTH = 80
 
-/** The link for `invite`, as `state` stands now. `isFixed`: its allowance is not halved for who is not signed in. */
+/** The link for `invite`, as `state` stands now. `isFixed`: its allowance is not halved for who is not signed in; `isBudget`: it never begins anew. */
 export async function inviteLinks(
   state: ShareState,
   invite: ShareInvite,
@@ -100,6 +100,7 @@ export async function inviteLinks(
   asks: readonly ShareAsk[],
   fingerprint: string,
   isFixed = false,
+  isBudget = false,
 ): Promise<InviteLinks> {
   return writeInvite({
     room: await sha256(base64UrlDecode(state.hostToken)!),
@@ -118,6 +119,7 @@ export async function inviteLinks(
       places: Math.min(invite.places, PEOPLE_LIMIT_MAX),
       asks,
       ...(isFixed ? { isFixed: true as const } : {}),
+      ...(isBudget ? { isBudget: true as const } : {}),
     },
   })
 }
@@ -129,7 +131,7 @@ function readId(payload: unknown, more: Record<string, Kind> = {}): Dict & { id:
   return read as Dict & { id: string }
 }
 
-const EDIT_KINDS = { name: 'string', allowance: 'number', extraToday: 'number', paused: 'boolean' } as const satisfies Record<keyof PersonEdit, Kind>
+const EDIT_KINDS = { name: 'string', allowance: 'number', extraToday: 'number', added: 'number', paused: 'boolean' } as const satisfies Record<keyof PersonEdit, Kind>
 
 function readPersonEdit(payload: unknown): { id: string; edit: PersonEdit } {
   const { id, ...edit } = fields(payload, ['id', ...Object.keys(EDIT_KINDS)])
@@ -158,6 +160,7 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
         state, own === null ? invite : { ...invite, start: own }, ports.offered(share), shareOf(state, share)?.asks ?? [], ports.fingerprint,
         // The whole of the link's stays theirs too, once their account is known.
         own !== null || !!person?.user,
+        shareOf(state, share)?.balance.period === 'none',
       )),
     }
   }
@@ -222,13 +225,15 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
         })) }
       }
       case 'createShare': {
-        const { about: sharerName, draft, models } = readShare(payload, 'sharerName', true)
+        const { period = 'day', ...given } = typeof payload === 'object' && payload !== null ? (payload as Dict) : {}
+        if (period !== 'day' && period !== 'none') throw wireError('bad_payload', 'period is day or none')
+        const { about: sharerName, draft, models } = readShare(given, 'sharerName', true)
         if (!isDisplayText(sharerName, SHARE_NAME_MAX)) return { ok: false, reason: 'bad_value' }
         const problem = await choiceProblem(ports.models, models!, [])
         if (problem) return { ok: false, reason: problem }
         const priced = await withPrices(ports.models, models!)
         const made = await ports.change((state, ctx) =>
-          createShare({ ...state, sharerName }, ctx, draft as ShareDraft, modelsFrom(ctx, priced, [])))
+          createShare({ ...state, sharerName }, ctx, { ...(draft as ShareDraft), period }, modelsFrom(ctx, priced, [])))
         // The link names the models, so what they are has to be known first.
         if (made.ok) {
           ports.onName?.(sharerName)

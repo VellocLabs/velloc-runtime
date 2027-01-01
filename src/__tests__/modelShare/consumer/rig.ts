@@ -3,7 +3,7 @@ import { vi } from 'vitest'
 import { base64UrlEncode } from '../../../browser/modelShare/base64url'
 import { SharedProviderStore } from '../../../browser/modelShare/consumer/sharedProviders'
 import { createSharedProvidersService, type SharedProvidersPorts } from '../../../browser/modelShare/consumer/sharedProvidersService'
-import { createShare, type ShareDraft } from '../../../browser/modelShare/sharer/people'
+import { createShare } from '../../../browser/modelShare/sharer/people'
 import { createSharingHub, type SharingHub, type SharingHubDeps } from '../../../browser/modelShare/sharer/sharingHub'
 import { inviteLinks } from '../../../browser/modelShare/sharer/sharingActions'
 import type { ShareInvite } from '../../../browser/modelShare/sharer/shareState'
@@ -93,7 +93,7 @@ export type SharerRig = {
   fingerprint: string
   clock: { ms: number }
   relay: FakeRelay
-  invite(patch?: Partial<ShareDraft>): Promise<{ row: ShareInvite; link: string }>
+  invite(patch?: Parameters<typeof draft>[0]): Promise<{ row: ShareInvite; link: string }>
   dispose(): Promise<void>
 }
 
@@ -172,7 +172,7 @@ export function later(ms: number): void {
 }
 
 /** Adds the sharer's provider and returns its id. */
-export async function addShared(sharer: SharerRig, consumer: ConsumerRig, draftPatch: Partial<ShareDraft> = {}): Promise<string> {
+export async function addShared(sharer: SharerRig, consumer: ConsumerRig, draftPatch: Parameters<typeof draft>[0] = {}): Promise<string> {
   const { link } = await sharer.invite(draftPatch)
   const added = await consumer.service.add(link, 'Ada')
   if (!added.ok) throw new Error(added.refusal)

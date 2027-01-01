@@ -59,9 +59,10 @@ import { createRequestIntake, type RequestIntakeLimits } from './requestIntake'
 import type { ShareRequest } from './requestReader'
 import { allowedTiers, liveModel, tierFor, type LiveModel, type ModelSource } from './sharedModels'
 import { markUsed, shareOf, standingOf, type Standing } from './people'
-import { identityOf, personKeyOf, type ShareCredential, type ShareRules, type ShareState } from './shareState'
-import { addCost, costMicros, limitReached, rateOf, rateText, reserve, type ModelPrice, type TokenCounts } from './spending'
+import { identityOf, personKeyOf, type ShareCredential, type ShareRules, type SharedModel, type ShareState } from './shareState'
+import { MICROS_PER_UNIT, addCost, costMicros, limitReached, rateOf, rateText, reserve, type ModelPrice, type TokenCounts } from './spending'
 import { roomOf } from '../space/ofShare'
+import { withHeld } from './budgets'
 
 export type ShareRequestLimits = RequestGateLimits & RequestIntakeLimits & {
   /** Further pieces of large requests one person may send in a minute. */
@@ -264,6 +265,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   /** By row: the price of the model a router last sent it to, to reserve the next request at. */
   const routedPrices = new Map<string, ModelPrice>()
   const counting = new Set<Promise<void>>()
+  /** Requests the file holds something for, until they are refused or counted as `counting`. */
+  const starting = new Set<Promise<void>>()
   const line = createRequestGate({ perMinute: Infinity, perPerson: 1, total: Infinity, waiting: 1, waitMs: limits.lineWaitMs }, () => ports.now())
   const sending = createPace(limits.upload, limits.startHoldMs, () => ports.now())
   const receiving = createPace(limits.download, limits.readHoldMs, () => ports.now())
@@ -277,9 +280,14 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       else held.delete(credentialId)
     }
   }
-  /** By all computers of the person together. */
-  const heldBy = (person: string): number =>
-    Array.from(held).reduce((sum, [id, { micros }]) => (ports.credential(id)?.person === person ? sum + micros : sum), 0)
+  /** By all computers of the person together, and by all that use the same budget. */
+  const heldBy = ({ person, budget }: ShareCredential): number =>
+    Array.from(held).reduce((sum, [id, { micros }]) => {
+      const other = ports.credential(id)
+      return other && (other.person === person || (budget !== null && other.budget === budget)) ? sum + micros : sum
+    }, 0)
+  /** Keeps in the file what a request that uses a budget may cost, so that it counts also when the app ends before the reply does. */
+  const keepHeld = (credentialId: string, micros: number): Promise<void> => ports.keep(state => withHeld(state, credentialId, micros))
 
   const refuse = (refusal: ShareRefusal, busyMs = 0): ModelShareStreamStartReply =>
     ({ ok: false, refusal, ...(refusal === 'busy' ? { retryAfterSeconds: Math.max(BUSY_RETRY_SECONDS, Math.ceil(busyMs / 1000)) } : {}) })
@@ -292,6 +300,21 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     if (!credential || standing !== 'usable') return { refusal: standing === 'usable' ? 'revoked' : standing }
     const share = shareOf(ports.state(), credential.share)
     return !share || limitReached(share) ? { refusal: 'paused' } : { credential, share }
+  }
+
+  /** For a request whose reservation is held already: the rules and the model as they are now, or why it may not be sent any more. */
+  const stillAllowed = (caller: Caller, device: string | null, asked: SharedModel, via: BrowserBridgeTransport): { share: ShareRules; model: SharedModel } | { refusal: ShareRefusal } => {
+    const now = checkCaller(caller.credentialId)
+    if ('refusal' in now) return now
+    const { credential, share } = now
+    if (credential.deviceKey !== device) return { refusal: 'revoked' }
+    const model = share.models.find(({ row }) => row === asked.row)
+    if (!model) return { refusal: 'model_not_shared' }
+    const together = Array.from(held.values()).reduce((sum, one) => (one.share === credential.share ? sum + one.micros : sum), 0)
+    const fits = roomOf(ports.state(), credential, ports.now()) >= heldBy(credential) && share.totalLimit * MICROS_PER_UNIT - share.spent >= together
+    const isSame = model.providerId === asked.providerId && model.modelId === asked.modelId && ports.send() === via
+    // Asked again, it is looked at anew.
+    return fits && isSame && !disposed && !caller.signal.aborted ? { share, model } : { refusal: 'busy' }
   }
 
   const hasAccess = (credentialId: string): boolean => {
@@ -570,10 +593,13 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       for (const step of undo.splice(0).reverse()) step()
     }
     let asked: { id: string; label: string } | null = null
+    /** What the file holds for this request. */
+    let kept = 0
+    let isStarted = (): void => undefined
     try {
       const live = await findModel(caller.credentialId, request.row)
       const via = ports.send()
-      // Things may have changed while it waited; from here to the send nothing else runs.
+      // Things may have changed while it waited; from here to the send nothing else runs, but for the write of what a budget holds.
       const now = checkCaller(caller.credentialId)
       const refusal: ShareRefusal | null =
         'refusal' in now ? now.refusal : !live ? 'model_not_shared' : !via || disposed || caller.signal.aborted ? 'busy' : null
@@ -585,7 +611,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       // A model reads no more than its window holds; what a router's model does is not known here.
       const inputTokens = live.members ? request.estimatedInputTokens : Math.min(request.estimatedInputTokens, live.facts.contextLength)
       const together = Array.from(held.values()).reduce((sum, one) => (one.share === credential.share ? sum + one.micros : sum), 0)
-      const reserved = reserve({ person: heldBy(credential.person), share: together }, {
+      const reserved = reserve({ person: heldBy(credential), share: together }, {
         share,
         room: roomOf(ports.state(), credential, ports.now()),
         price: routedPrices.get(live.model.row) ?? live.price,
@@ -597,6 +623,36 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         return refuse(reserved.refusal)
       }
       undo.push(hold(credential.id, credential.share, reserved.micros))
+      const startedMs = ports.now()
+      const provider = { id: live.model.providerId, label: live.facts.providerLabel }
+      asked = provider
+      const sends: RequestLogRow[] = []
+      let terms: { share: ShareRules; model: SharedModel } = { share, model: live.model }
+      if (credential.budget !== null) {
+        kept = reserved.micros
+        undo.push(() => {
+          if (kept > 0) keepHeld(credential.id, -kept).catch(error => ports.log(`[modelShare] giving back what a request held failed: ${String(error)}`))
+        })
+        const start = new Promise<void>(resolve => { isStarted = resolve })
+        starting.add(start)
+        void start.then(() => starting.delete(start))
+        try {
+          await keepHeld(credential.id, kept)
+        } catch (error) {
+          // Not sent: an app that ends now would forget what it costs.
+          release()
+          ports.log(`[modelShare] saving what a request may cost failed: ${String(error)}`)
+          return refuse('busy')
+        }
+        // The sharer may have changed anything while it was written.
+        const still = stillAllowed(caller, device, live.model, via)
+        if ('refusal' in still) {
+          release()
+          return refuse(still.refusal)
+        }
+        terms = still
+      }
+      // Only now: a place is kept for a while after its reply, and a request that is not sent has none.
       const spot = crypto.randomUUID()
       if (!ports.takeSpot(caller.credentialId, spot, live.facts.displayName)) {
         release()
@@ -605,11 +661,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       undo.push(() => ports.endReply(caller.credentialId, spot))
 
       noteSharingUsed()
-      const startedMs = ports.now()
-      const provider = { id: live.model.providerId, label: live.facts.providerLabel }
-      asked = provider
-      const sends: RequestLogRow[] = []
-      const outgoing = buildPayload(caller.credentialId, share, request, live, reserved.maxOutputTokens, sends)
+      const outgoing = buildPayload(caller.credentialId, terms.share, request, { ...live, model: terms.model }, reserved.maxOutputTokens, sends)
       const { streamId } = (await ask(via, 'streamStart', outgoing)) as { streamId: string }
       const stopper = new AbortController()
       const stopped = new Promise<null>(resolve => stopper.signal.addEventListener('abort', () => resolve(null)))
@@ -660,11 +712,14 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         const micros = rows.reduce((sum, row) => sum + row.costMicros!, 0)
         if (counts.size >= COUNTS_MAX) counts.delete(counts.keys().next().value!)
         counts.set(billId, { request: requestCount, reply: stream.count.numbers(ending.outcome === 'ok') })
+        // Given back in the same write that counts the cost.
+        const back = kept
+        kept = 0
         release()
         // In the turn that gives the reservation back, so nothing slips in between.
         const counted = ports.apply(state =>
           changeLedger(
-            markUsed(addCost(state, ports.now(), identity, micros), Math.floor(ports.now() / 1000), caller.credentialId),
+            markUsed(addCost(withHeld(state, caller.credentialId, -back), ports.now(), identity, micros), Math.floor(ports.now() / 1000), caller.credentialId),
             caller.credentialId,
             // Not on the bill of a computer that took this one's place. While nobody has to sign, a bill whose lines get no slips makes way for a new one, so that no statement grows for ever.
             ledger => ports.credential(caller.credentialId)?.deviceKey !== device ? ledger : billed(!bills.enforced && (ledger?.lines.length ?? 0) >= UNSIGNED_LINES ? null : ledger, Math.max(ports.now(), (ledger?.created ?? 0) + 1), { id: billId, row: request.row, parts, started: startedMs, ended: ports.now(), request: hash, reply: stream.replyBytes }),
@@ -702,6 +757,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       const { code } = readFailure({ type: 'provider_error', message: String(error) }).chunk.error
       if (asked && code === 'provider_refused') ports.providerAnswered(asked, true)
       return refuse(!asked || code === 'provider_failed' || code === 'provider_busy' ? 'busy' : 'provider_refused')
+    } finally {
+      isStarted()
     }
   }
 
@@ -732,6 +789,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       disposed = true
       intake.dispose()
       for (const stream of Array.from(streams.values())) stop(stream)
+      // Not for ever: a host that does not answer leaves it counted as spent.
+      if (starting.size > 0) await Promise.race([Promise.all(starting), pause(STOP_WAIT_MS)])
       while (counting.size > 0) await Promise.all(counting)
     },
   }

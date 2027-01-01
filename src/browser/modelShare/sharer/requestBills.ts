@@ -16,6 +16,7 @@ import type { ShareHistory, SlipNote } from '../bill/history'
 import { lineHash } from '../bill/lines'
 import { placesThatDiffer } from '../bill/trace'
 import { firstOpen, isSignatureDue, statementOf, takeSlipOf } from './ledger'
+import { signingBase } from '../bill/price'
 import { hadOn } from '../space/ofShare'
 import type { ShareRequestPorts } from './shareRequests'
 import type { ShareState } from './shareState'
@@ -34,7 +35,7 @@ export type RequestBills = {
 
 /** `counted`: what this side counted of the request with this id, once; undefined when it knows no more. */
 export function createRequestBills(
-  ports: Pick<ShareRequestPorts, 'credential' | 'apply' | 'keep' | 'fingerprint' | 'log' | 'enforceBills' | 'now'> & { history?: ShareHistory },
+  ports: Pick<ShareRequestPorts, 'state' | 'credential' | 'apply' | 'keep' | 'fingerprint' | 'log' | 'enforceBills' | 'now'> & { history?: ShareHistory },
   counted: (requestId: string) => OwnCount | undefined = () => undefined,
 ): RequestBills {
   const enforced = ports.enforceBills ?? BILLS_ENFORCED
@@ -88,7 +89,9 @@ export function createRequestBills(
     of,
     due(credentialId) {
       const credential = ports.credential(credentialId)
-      if (!credential || !isSignatureDue(credential.ledger, hadOn(credential, ports.now()))) return null
+      if (!credential) return null
+      const had = hadOn(ports.state(), credential, ports.now())
+      if (!isSignatureDue(credential.ledger, signingBase(credential.budget === null ? 'day' : 'none', had))) return null
       if (enforced) return of(credentialId)
       ports.log(`[modelShare] bill: ${credential.ledger!.lines.length} replies are not signed for; a request would wait here`)
       return null

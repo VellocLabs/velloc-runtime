@@ -70,16 +70,16 @@ function readRow(value: unknown): ModelShareOfferRow | null {
   }
 }
 
-/** A balance with a figure out of its bounds is none, and so is the offer it came in. One that never begins anew is not shown yet, so it is none too. */
+/** A balance with a figure out of its bounds is none, and so is the offer it came in. */
 function readBalance(value: unknown): OfferBalance | null {
   if (!isDict(value)) return null
   const { period, start, added, floor, usedPercent, usedUp, resetsAt } = value
-  if (period !== 'day') return null
+  if (period !== 'day' && period !== 'none') return null
   if (!isWithin(start, 0, ALLOWANCE_MAX) || !isWithin(added, 0, ALLOWANCE_MAX) || start + added > ALLOWANCE_MAX) return null
   if (floor !== null && !isWithin(floor, -ALLOWANCE_MAX, 0)) return null
   if (typeof usedPercent !== 'number' || !(usedPercent >= 0 && usedPercent <= 100)) return null
   if (!isFlag(usedUp) || !isWithin(resetsAt, 0, TIME_MAX)) return null
-  return { period, start, added, floor, usedPercent, usedUp, resetsAt }
+  return { period, start, added, floor, usedPercent, usedUp, resetsAt: period === 'none' ? 0 : resetsAt }
 }
 
 export function readOffer(value: unknown): ModelShareOffer | null {

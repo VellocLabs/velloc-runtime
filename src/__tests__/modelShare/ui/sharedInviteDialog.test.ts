@@ -21,7 +21,7 @@ afterEach(() => {
 
 const catalog = { providers: [{ id: SHARED_ID, label: 'Sam', iconSvg: '', enabled: true, models: [] }] } as unknown as BrowserLlmCatalog
 const readable: Extract<InvitePreview, { ok: true }> = {
-  ok: true, sharerName: 'Kim', modelNames: ['Acme Small'], modelCount: 1, perDay: DOLLAR, isFixed: false, useBy: NOW + DAY, sharingEnds: NOW + 9 * DAY,
+  ok: true, sharerName: 'Kim', modelNames: ['Acme Small'], modelCount: 1, perDay: DOLLAR, isBudget: false, isFixed: false, useBy: NOW + DAY, sharingEnds: NOW + 9 * DAY,
   nameNeeded: false, asks: [], cannotTell: [], sameSharer: [],
 }
 const link = (seq: number, code: string, preview: InvitePreview = readable): ArrivedInvite => ({ seq, text: `vshare1.${code}`, preview })
@@ -46,6 +46,13 @@ const add = async () => {
   await press('shared-risk-accept')
   await press('shared-add-confirm')
 }
+
+it('shows a budget as what there is in all', async () => {
+  await open(link(1, 'secret0', { ...readable, isBudget: true, isFixed: true }))
+  const text = screen.getByTestId('shared-preview').textContent!
+  expect(text).toContain('About $1.00 of use in all')
+  expect(text).not.toContain('a day')
+})
 
 it('shows the invite of a link with the focus on the title, without its code, and sends nothing', async () => {
   const { actions } = await open(link(1, 'secret0'))

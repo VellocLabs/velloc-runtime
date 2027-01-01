@@ -280,6 +280,20 @@ describe('the people on the list', () => {
     expect(text('p2')).not.toContain('Total')
   })
 
+  it('says of a budget what was used of all of it, and adds to it from the menu', async () => {
+    const budget = { added: 2 * DOLLAR, used: DOLLAR }
+    const { conn } = await open({
+      roster: [person({ budget, dailyAllowance: 5 * DOLLAR }), person({ id: 'p2', name: 'Kim', budget: { added: 0, used: 3 * DOLLAR } })],
+      shares: [share({ period: 'none' })],
+    })
+    expect(text('p1')).toContain('Used $1.00 / $5.00')
+    expect(text('p2')).toContain('Budget used up')
+    expect(screen.getByTestId('model-sharing-screen').textContent).not.toMatch(/today|a day/i)
+    expect(await menuTexts('p1')).toEqual(['Send a new invite link\u2026', 'Add $1.00', 'Add $3.00', 'Pause', 'Delete\u2026'])
+    for (const action of ['add-1', 'add-3']) await fromMenu('p1', action)
+    expect(changes(conn)).toEqual([['changePerson', { id: 'p1', added: 3 * DOLLAR }], ['changePerson', { id: 'p1', added: 5 * DOLLAR }]])
+  })
+
   it('says how each one is connected now', async () => {
     await open({
       roster: [person({ id: 'near', way: 'direct' }), person({ id: 'far', way: 'relay', using: true }), person({ id: 'away' })],
@@ -381,6 +395,21 @@ describe('the people on the list', () => {
       await save()
       expect(changes(conn)).toEqual([['changePerson', { id: 'p1', name: 'Dee', allowance: 10 * DOLLAR, extraToday: 4 * DOLLAR, paused: true }]])
       await waitFor(() => expect(screen.queryByTestId('model-sharing-person-dialog')).toBeNull())
+    })
+
+    it('adds to a budget, and changes what it began with', async () => {
+      const { conn } = await edit({ budget: { added: 2 * DOLLAR, used: DOLLAR }, dailyAllowance: 5 * DOLLAR })
+      const dialog = screen.getByTestId('model-sharing-person-dialog')
+      expect(dialog.textContent).toContain('Starting amount')
+      expect(dialog.textContent).toContain('Add to the budget')
+      await showAbout()
+      expect(dialog.textContent).toContain('$1.00 / $5.00')
+      await press('model-sharing-person-allowance-generous')
+      await press('model-sharing-person-add-3')
+      expect(screen.getByTestId('model-sharing-person-added').textContent).toBe('$5.00 added')
+      expect(dialog.textContent).not.toMatch(/today|midnight|a day/i)
+      await save()
+      expect(changes(conn)).toEqual([['changePerson', { id: 'p1', allowance: 10 * DOLLAR, added: 5 * DOLLAR }]])
     })
 
     it('sends nothing when nothing was changed', async () => {
@@ -728,12 +757,24 @@ describe('creating an invite', () => {
       dailyAllowance: 3 * DOLLAR, totalLimit: 50 * DOLLAR, effortCapped: true, windowLimit: 500_000, spotCount: 8, asks: ['system', 'country'],
     })
     expect(draft).not.toHaveProperty('needsApproval')
+    expect(draft).not.toHaveProperty('period')
     expect(draft.sharingEnds).toBe(endOfDayIn(30))
     await press('model-sharing-invite-copy')
     // The address alone, so that it can be pasted as one.
     expect(clipboard.writeClipboard.mock.calls).toEqual([[LINK]])
     expect(screen.getByTestId('model-sharing-invite-link').textContent).toContain('https://share.example/s#vshare1.')
     expect(document.body.innerHTML).not.toContain('SECRETCODE')
+  })
+
+  it('makes a share with a budget for each person, and a daily one unless that is picked', async () => {
+    const { conn } = await dialog()
+    await press(`model-sharing-tick-${KEY}`)
+    expect(screen.getByTestId('model-sharing-allowance').textContent).not.toContain('Budget')
+    await press('model-sharing-more')
+    await pick('model-sharing-period', 'none')
+    expect(screen.getByRole('radiogroup', { name: 'Budget for each person' })).toBeTruthy()
+    await press('model-sharing-invite-create')
+    expect(changes(conn)[0]![1]).toMatchObject({ period: 'none', dailyAllowance: 3 * DOLLAR, totalLimit: 50 * DOLLAR, places: 5 })
   })
 
   it('asks each person for what is switched on', async () => {
@@ -891,6 +932,15 @@ describe('the shares', () => {
   ])('say how they run: %s', async (run, patch, more) => {
     await open({ shares: [share(patch)], ...more })
     expect(row().dataset.run).toBe(run)
+  })
+
+  it('say a budget as one, and keep that kind when they are edited', async () => {
+    await open({ shares: [share({ period: 'none' })] })
+    expect(row().textContent).toContain('$3.00 budget each')
+    await fromMenu('s1', 'edit')
+    expect(screen.getByRole('radiogroup', { name: 'Budget for each person' })).toBeTruthy()
+    expect(screen.getByTestId('model-sharing-edit-dialog').textContent).not.toMatch(/a day|midnight/i)
+    expect(screen.queryByTestId('model-sharing-period')).toBeNull()
   })
 
   it('each have their own people and use', async () => {

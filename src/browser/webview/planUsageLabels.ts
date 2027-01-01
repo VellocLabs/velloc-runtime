@@ -21,6 +21,9 @@ export function windowLabelKey(w: PlanUsageWindow, short: boolean): MessageKey {
   if (w.subject === 'shared_allowance') {
     return short ? 'tokenUsage.windowShort.sharedAllowance' : 'tokenUsage.window.sharedAllowance'
   }
+  if (w.subject === 'shared_budget') {
+    return short ? 'tokenUsage.windowShort.sharedBudget' : 'tokenUsage.window.sharedBudget'
+  }
   return `tokenUsage.${short ? 'windowShort' : 'window'}.${w.kind}` as MessageKey
 }
 
@@ -28,6 +31,7 @@ export function windowLabelKey(w: PlanUsageWindow, short: boolean): MessageKey {
  *  the quick picker's footer, where each figure is `label value`. */
 export function compactWindowLabelKey(w: PlanUsageWindow): MessageKey {
   if (w.subject === 'free_requests') return 'modelPicker.quota.freeRequests'
+  if (w.subject === 'shared_budget') return 'modelPicker.quota.sharedBudget'
   return `modelPicker.quota.${w.kind}` as MessageKey
 }
 

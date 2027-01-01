@@ -55,7 +55,8 @@ export type SharedProviderView = {
     stated: { input: number; output: number; cost: number }
     most: { input: number; output: number } | null
   } | null
-  allowance: { tier: ShareTier; perDay: number; usedPercent: number; resetsAt: number; sharingEnds: number } | null
+  /** `isBudget`: `perDay` is all there is, until the sharer adds to it, and `resetsAt` is 0. */
+  allowance: { tier: ShareTier; isBudget: boolean; perDay: number; usedPercent: number; resetsAt: number; sharingEnds: number } | null
   models: { row: string; displayName: string; contextLength: number; effortCapped: boolean }[]
 }
 export type SharedProvidersState = { providers: SharedProviderView[] }
@@ -96,6 +97,7 @@ export function viewOf(record: SharedProviderRecord, checking: boolean, way: Lin
     billDispute: disputeOf(record),
     allowance: offer && {
       tier: offer.tier,
+      isBudget: offer.balance.period === 'none',
       perDay: offer.balance.start + offer.balance.added,
       usedPercent: offer.balance.usedPercent,
       resetsAt: offer.balance.resetsAt,
@@ -141,6 +143,8 @@ export type InvitePreview =
       perDay: number
       /** It is not halved for who is not signed in. */
       isFixed: boolean
+      /** `perDay` is not for a day: it lasts until it is used up. */
+      isBudget: boolean
       useBy: number
       sharingEnds: number
       /** The person has to say what they call themselves. */
