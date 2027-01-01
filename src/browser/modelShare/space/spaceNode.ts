@@ -92,7 +92,7 @@ export type SpaceNode = {
   /** Those who are in, and whether somebody is; those a link let in count for who let them in. */
   members(): ReadonlySet<string>
   isIn(member: string): boolean
-  /** Takes them out, and gives those who stay another secret. With nobody named it changes the secret alone. Rejects when this member may not. */
+  /** Takes them out, and gives those who stay another secret. With nobody named it changes the secret alone. Rejects, and nothing changed, when this member is not the creator, or it could not be saved or signed. */
   exclude(gone: readonly string[]): Promise<void>
   /** What was said between this member and those `isGone` names is not kept any longer, so that there is room for others. */
   forget(isGone: (member: string) => boolean): Promise<void>
@@ -336,27 +336,20 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   }
   /**
    * After something came or was said: a new secret is opened, this member's record follows it, and what those said who
-   * are not in any longer is let go of.
+   * are not in any longer is let go of. `onLearnt`: who is in is known, and nothing was said yet.
    */
-  const learn = async (): Promise<void> => {
-    if (!belonging.takesProof()) return
+  const learn = async (onLearnt: () => void = () => {}): Promise<void> => {
+    if (!belonging.takesProof()) return onLearnt()
     for (let round = 0; round < LEARN_ROUNDS_MAX; round += 1) {
-      const { rows, isChanged, again } = await belonging.learn(store)
+      const { rows, isChanged } = await belonging.learn(store)
       if (rulesIn(store, creator) !== null) {
         const mine = Array.from(store).filter(([, name]) => isMember(name.by) && (name.peer === null || isMember(name.peer)) && maySee(audience, me.fingerprint, name))
         if (mine.length < store.size) hold(new Map(mine))
       }
       if (isChanged) step({ on: 'anew' })
-      const said = await say(again.length > 0 ? await newSecretFor(again) : rows)
-      if (said === 0 && !isChanged) return
+      if (round === 0) onLearnt()
+      if ((await say(rows)) === 0 && !isChanged) return
     }
-  }
-  /** What takes `gone` out. What this member has to remember of it is saved before anybody hears of it. */
-  const newSecretFor = async (gone: readonly string[]): Promise<Row[]> => {
-    const rows = await belonging.exclude(store, gone)
-    keep()
-    await save()
-    return rows
   }
 
   const receive = async (link: Link, packed: readonly Uint8Array[], of: readonly StreamAt[]): Promise<void> => {
@@ -388,10 +381,12 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     if (of.length > 0) step({ on: 'answered', link: link.id, of })
     else step({ on: 'told', link: link.id, streams: byStream(items).map(([name, group]) => ({ ...name, n: Math.max(...group.map(({ n }) => n)) })) })
     if (fresh.length === 0) return
-    // First who is in by it, as it is passed on to them alone.
-    await learn()
-    spread(fresh.filter(({ by }) => isMember(by)), link.peer)
-    deps.onChange?.()
+    try {
+      // To those who are in by it, and before what this member says to it, which the others understand by it.
+      await learn(() => spread(fresh.filter(({ by }) => isMember(by)), link.peer))
+    } finally {
+      deps.onChange?.()
+    }
   }
 
   const mayBring = (link: Link, batch: readonly SpaceMessage[]): boolean => {
@@ -494,7 +489,18 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     members: belonging.members,
     isIn: belonging.isIn,
     exclude: gone => run(async () => {
-      await say(await newSecretFor(gone))
+      const { rows, undo } = await belonging.exclude(store, gone)
+      try {
+        // Nobody has the new secret before it is kept here, as nobody else could give it back.
+        keep()
+        await save()
+        if (isUnsaved && deps.files) throw new Error('the new secret could not be saved')
+        await say(rows)
+      } catch (error) {
+        undo()
+        keep()
+        throw error
+      }
       await learn()
     }),
     forget: isGone => run(async () => {

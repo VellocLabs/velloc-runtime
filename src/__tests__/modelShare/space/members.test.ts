@@ -13,7 +13,7 @@ import { MEMBERS_MAX, readMember, recordOf, writeMember } from '../../../browser
 import { packMessage } from '../../../browser/modelShare/space/messages'
 import { rulesIn } from '../../../browser/modelShare/space/rules'
 import { newDeviceKey } from '../../deviceKey/memoryKeys'
-import { SpaceNet, heldBy, seeded, type Member } from './net'
+import { SpaceNet, heldBy, memoryFile, seeded, type Member } from './net'
 
 const SPACE = 'AAAAAAAAAAAAAAAAAAAAAA'
 const START = 1_800_000_000_000
@@ -264,8 +264,7 @@ describe('somebody who is taken out', () => {
     net.cut(a!, b!)
     net.cut(a!, c!)
     await a!.node.exclude([b!.id])
-    await b!.node.exclude([])
-    await b!.node.exclude([])
+    await b!.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings({ ...rulesAt(a!, b!), version: 9, epoch: 9, kept: [b!.id] }) }])
     await net.settle()
     net.connect(a!, c!)
     await net.settle()
@@ -273,31 +272,63 @@ describe('somebody who is taken out', () => {
     expect([inFor(a!), inFor(c!)]).toEqual([idsOf([a!, c!]), idsOf([a!, c!])])
   })
 
-  it('stays out when another admin takes out somebody else at the same time', async () => {
-    for (let times = 0; times < 4; times += 1) {
-      const [a, b, c, d] = await room(4)
-      await withAdmins(a!, [b!])
-      meet([a!, b!, c!, d!])
-      await net.settle()
-      net.cut(a!, b!)
-      await Promise.all([a!.node.exclude([d!.id]), b!.node.exclude([c!.id])])
-      net.connect(a!, b!)
-      await net.settle()
-      for (const member of [a!, b!]) expect(inFor(member)).toEqual(idsOf([a!, b!]))
-      expect(rulesAt(a!, a!).secretId).toBe(rulesAt(a!, b!).secretId)
-      for (const member of [a!, b!, c!, d!]) net.leave(member)
-    }
-  })
-
-  it('is taken out by the creator alone where members do not see each other', async () => {
-    const [a, b, c] = await room(3, { rosterSeenBy: 'sharers' })
-    await withAdmins(a!, [b!], { rosterSeenBy: 'sharers' })
+  it('is taken out by the creator alone, and no rules of an admin from before bring them back', async () => {
+    const [a, b, c] = await room(3)
+    await withAdmins(a!, [b!])
     meet([a!, b!, c!])
     await net.settle()
     await expect(b!.node.exclude([c!.id])).rejects.toThrow('may not')
+    await expect(b!.node.exclude([])).rejects.toThrow('may not')
+    net.cut(a!, b!)
+    net.cut(b!, c!)
     await a!.node.exclude([c!.id])
+    // Meanwhile the admin changes the name twice, and an admin who wants to can say anything of who is in.
+    for (const version of [3, 4]) {
+      await b!.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings({ ...rulesAt(a!, b!), version, name: `name ${version}`, epoch: version === 4 ? 9 : 1, kept: [c!.id] }) }])
+    }
+    net.connect(a!, b!)
     await net.settle()
-    for (const member of [a!, b!]) expect(inFor(member)).toEqual(idsOf([a!, b!]))
+    for (const member of [a!, b!]) {
+      expect(inFor(member)).toEqual(idsOf([a!, b!]))
+      expect(rulesAt(a!, member)).toMatchObject({ name: 'name 4', epoch: 2, kept: [b!.id] })
+    }
+  })
+
+  it('stays in when that could not be signed or saved, also later', async () => {
+    for (const broken of ['sign', 'write'] as const) {
+      let isBroken = false
+      const key = await newDeviceKey()
+      const files = memoryFile()
+      const { write } = files
+      files.write = async bytes => (isBroken && broken === 'write' ? Promise.reject(new Error('disk full')) : write(bytes))
+      const a = await comes(null, 'a', { key: { ...key, sign: (...args) => (isBroken && broken === 'sign' ? Promise.reject(new Error('locked')) : key.sign(...args)) }, files })
+      await a.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings(await rulesOf(a.id)) }])
+      const b = await comes(a.id, 'b')
+      net.connect(a, b)
+      await net.settle()
+      isBroken = true
+      await expect(a.node.exclude([b.id])).rejects.toThrow(broken === 'sign' ? 'locked' : 'saved')
+      isBroken = false
+      await net.settle()
+      expect([a.node.isIn(b.id), rulesAt(a, b).epoch]).toEqual([true, 1])
+      await a.node.exclude([])
+      await net.settle()
+      expect([a.node.isIn(b.id), rulesAt(a, b).epoch, recordOf(a.node.store(), b.id)!.epoch]).toEqual([true, 2, 2])
+    }
+  })
+
+  it('is out for a member who hears of it over another, who stays known to them throughout', async () => {
+    const [a, b, c] = await room(3)
+    net.connect(a!, b!)
+    net.connect(b!, c!)
+    await net.settle()
+    const before = net.sent.length
+    await a!.node.exclude([])
+    await net.settle()
+    expect(inFor(c!)).toEqual(idsOf([a!, b!, c!]))
+    // Nothing was let go of, so nothing is asked for again.
+    const asked = net.sent.slice(before).filter(({ from, batch }) => from === c!.id && JSON.stringify(batch).includes('"want"'))
+    expect(asked).toEqual([])
   })
 
   it('cannot be kept in by a member whose key is none', async () => {
@@ -324,23 +355,6 @@ describe('somebody who is taken out', () => {
     net.connect(a!, b!)
     await net.settle()
     expect(inFor(b!)).toEqual(idsOf([a!, b!, late]))
-  })
-
-  it('is out all the same when two admins do something at once, and all end with one secret', async () => {
-    const [a, b, c, d] = await room(4)
-    await a!.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings(await rulesOf(a!.id, { version: 2, admins: [a!.id, b!.id] })) }])
-    meet([a!, b!, c!, d!])
-    await net.settle()
-    net.cut(a!, b!)
-    await Promise.all([a!.node.exclude([]), b!.node.exclude([])])
-    net.connect(a!, b!)
-    await net.settle()
-    const rules = [a!, b!, c!, d!].map(({ node }) => rulesIn(node.store(), a!.id) as ToldSettings)
-    expect(new Set(rules.map(({ secretId }) => secretId)).size).toBe(1)
-    for (const member of [a!, b!, c!, d!]) {
-      expect(inFor(member)).toEqual(idsOf([a!, b!, c!, d!]))
-      for (const other of [a!, b!, c!, d!]) expect(recordOf(member.node.store(), other.id)!.epoch).toBe(2)
-    }
   })
 })
 

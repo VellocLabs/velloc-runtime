@@ -3,8 +3,9 @@
  * (F-47). Pure, and the same for everyone who holds the same items.
  *
  * Security: who the creator is comes with what led here, an invite or the id
- * of the space, and never from an item. Who else may change the rules is for
- * the creator alone to say; rules of somebody the creator does not name now
+ * of the space, and never from an item. Who else may change the rules, and who
+ * is in, is for the creator alone to say: the epoch, its secret and who stays
+ * are those of the creator's own rules. Rules of somebody the creator does not name now
  * count for nothing, also those from when they were named.
  */
 import type { Audience } from './audience'
@@ -25,7 +26,8 @@ export function rulesIn(store: ItemStore, creator: string): ToldSettings | 'newe
     if (told === 'newer') return told
     if (told && (told.version > best.told.version || (told.version === best.told.version && hash < best.hash))) best = { told, hash }
   }
-  return { ...best.told, admins: own.admins }
+  const { admins, epoch, secretId, kept } = own
+  return { ...best.told, admins, epoch, secretId, kept }
 }
 
 /** As little as in any space while the rules are not there or not understood. */

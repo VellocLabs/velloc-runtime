@@ -53,7 +53,7 @@ const rows = (start: number, spent = 0): Row[] => [
 type Sharer = { node: SpaceNode; attached: Attached; first: readonly unknown[] }
 /** The sharer's end of a new connection, over which this side hears what they say. */
 const begin = async (space = mint(16), start = 1000): Promise<Sharer> => {
-  const node = await openSpaceNode({ space, creator: sharer.fingerprint, me: sharer, now: () => NOW })
+  const node = await openSpaceNode({ space, creator: sharer.fingerprint, me: sharer, now: () => NOW, letIn: member => member === me.fingerprint })
   await node.write(rows(start))
   let gathered: unknown[] | null = []
   const attached = node.attach({ peer: me.fingerprint, way: 'relay', send: batch => void (gathered ? gathered.push(...batch) : line.space(batch, false)) }, true)
