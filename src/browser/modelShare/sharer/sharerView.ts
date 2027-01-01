@@ -15,6 +15,8 @@ import type { ModelChoice } from './sharedModels'
 import { personKeyOf, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
 import { MICROS_PER_UNIT, addedOn, limitReached, spentToday } from './spending'
 import { hadOn, roomOf } from '../space/ofShare'
+import type { BalanceTerms } from '../space/settings'
+import { budgetOf } from './budgets'
 
 /**
  * `invited`: a new invite of their own is waiting to be used; `lapsed`: it was
@@ -60,13 +62,15 @@ export type PersonView = {
   using: boolean
   /** How their computer is connected to this one now; null: it is not. */
   way: LegWay | null
-  /** Today's, with what was added for today. */
+  /** Today's, with what was added for today; with a budget all they were given since they joined. */
   dailyAllowance: number
   /** Their own, whatever the share gives; null: they have the share's. */
   ownAllowance: number | null
   /** Added for today, gone at midnight. */
   extraToday: number
   usedToday: number
+  /** What was added to their budget and what they used of it; null: their allowance is a daily one. */
+  budget: { added: number; used: number } | null
   /** Since they joined; null: not known. */
   total: number | null
   /** 0: never. */
@@ -83,8 +87,9 @@ export type LinkStanding = 'open' | 'lapsed' | 'full'
 /** One share: its link, its models and its limits. */
 export type ShareView = Pick<ShareInvite, 'id' | 'label' | 'places' | 'used' | 'tier' | 'sharingEnds' | 'useBy'> &
   Pick<ShareRules, 'asks' | 'effortCapped' | 'windowLimit' | 'totalLimit' | 'spotCount' | 'paused'> & {
-    /** What each of its people has for a day. */
+    /** What each of its people has for a day, or to begin with when `period` is `none`. */
     dailyAllowance: number
+    period: BalanceTerms['period']
     link: LinkStanding
     /** The name of someone stopped or removed who may know the link, which is why more places give it a new one; null: there is none. */
     linkKnownTo: string | null
@@ -204,6 +209,7 @@ export function sharerView(input: SharerViewInput): SharerView {
     const codes = new Set(rows.flatMap(({ info }) => (info.device ? [info.device.code] : [])))
     // Those taken off the list count too: it was this person who used them.
     const totals = state.credentials.filter(credential => credential.person === person).map(({ total }) => total)
+    const budget = budgetOf(state, leading)
     return {
       id: person, name, nameTyped, share, ownAllowance: ownStart, computers,
       user: user?.id ?? null,
@@ -215,9 +221,10 @@ export function sharerView(input: SharerViewInput): SharerView {
       ownName: ownName === name ? null : ownName,
       isNew: rows.some(({ isNew }) => isNew),
       paused: paused || isAllPaused(rows),
-      dailyAllowance: hadOn(leading, nowMs),
+      dailyAllowance: hadOn(state, leading, nowMs),
       extraToday: addedOn(leading, nowMs),
       usedToday: units(today(personKeyOf(leading))),
+      budget: budget && { added: budget.added, used: units(budget.spent) },
       total: totals.includes(null) ? null : units(totals.reduce<number>((sum, total) => sum + total!, 0)),
       lastUsedAt: Math.max(...rows.map(({ lastUsedAt }) => lastUsedAt)),
       joinedAt: Math.min(...rows.map(({ joinedAt }) => joinedAt)),
@@ -235,7 +242,7 @@ export function sharerView(input: SharerViewInput): SharerView {
     const { id, label, places, used, tier, start, sharingEnds, useBy } = invite
     const { asks, effortCapped, windowLimit, totalLimit, spotCount, paused, spent, since } = rules
     return [{
-      id, label, places, used, tier, dailyAllowance: start, sharingEnds, useBy, asks, effortCapped, windowLimit, totalLimit, spotCount,
+      id, label, places, used, tier, dailyAllowance: start, period: rules.balance.period, sharingEnds, useBy, asks, effortCapped, windowLimit, totalLimit, spotCount,
       paused,
       people: peopleIn(state, id, now),
       link: used >= places ? 'full' : isOpen(invite, now) ? 'open' : 'lapsed',

@@ -114,10 +114,11 @@ export function SharedGroup({
   }
 
   const change = (id: string, edit: PersonEdit): Promise<object | null> => act('changePerson', { id, ...edit })
-  const addForToday = async ({ id, extraToday }: PersonView, units: number): Promise<void> => {
-    const whole = (asked.current.get(id) ?? extraToday) + units
+  /** To their budget, or for today. */
+  const addMore = async ({ id, extraToday, budget }: PersonView, units: number): Promise<void> => {
+    const whole = (asked.current.get(id) ?? budget?.added ?? extraToday) + units
     asked.current.set(id, whole)
-    await change(id, { extraToday: whole })
+    await change(id, budget ? { added: whole } : { extraToday: whole })
     if (asked.current.get(id) === whole) asked.current.delete(id)
   }
   /** Who was stopped may know the link, which got a new address if it was open. */
@@ -149,8 +150,8 @@ export function SharedGroup({
       ...(isOver(person) ? [] : [
         ...QUICK_ADDS.map(dollars => ({
           id: `add-${dollars}`,
-          label: t('modelSharing.people.addAmountToday', { amount: money(dollars * UNITS_PER_DOLLAR, locale) }),
-          run: () => void addForToday(person, dollars * UNITS_PER_DOLLAR),
+          label: t(person.budget ? 'modelSharing.budget.addAmount' : 'modelSharing.people.addAmountToday', { amount: money(dollars * UNITS_PER_DOLLAR, locale) }),
+          run: () => void addMore(person, dollars * UNITS_PER_DOLLAR),
         })),
         paused
           ? { id: 'resume', label: t('modelSharing.people.resume'), run: () => void change(id, { paused: false }) }
@@ -395,7 +396,7 @@ function ShareRow({
       <div className="flex flex-wrap items-center gap-x-[22px] gap-y-1 px-3.5 py-2.5 text-muted-foreground text-xs">
         <Chip icon={UsersIcon} text={t('modelSharing.shares.joined', { used, total: places })} />
         <Chip icon={BoxIcon} text={models.length === 1 ? t('modelSharing.shares.modelsOne') : t('modelSharing.shares.models', { count: models.length })} />
-        <Chip icon={WalletIcon} text={t('modelSharing.shares.eachDay', { amount: money(dailyAllowance, locale) })} title={t('modelSharing.shares.eachDayHint')} />
+        <Chip icon={WalletIcon} text={t(share.period === 'none' ? 'modelSharing.budget.each' : 'modelSharing.shares.eachDay', { amount: money(dailyAllowance, locale) })} title={t('modelSharing.shares.eachDayHint')} />
         {spent.used >= totalLimit * LIMIT_NEAR ? (
           <Chip
             icon={GaugeIcon}

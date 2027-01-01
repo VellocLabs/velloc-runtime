@@ -109,6 +109,9 @@ export function ShareDialog({
     return { least: Math.max(1, share.used), most: share.places + Math.max(0, PEOPLE_LIMIT_MAX - share.people) }
   })
   const [places, setPlaces] = useState(share?.places ?? PLACES_DEFAULT)
+  /** A budget lasts until it is used up. Picked in a new one only. */
+  const [period, setPeriod] = useState<ShareView['period']>(share?.period ?? 'day')
+  const isBudget = period === 'none'
   const [allowance, setAllowance] = useState(() => draftOf(daily, share?.dailyAllowance ?? TIER_AMOUNTS.regular))
   const [limit, setLimit] = useState(() => draftOf(total, share?.totalLimit ?? 50 * UNITS_PER_DOLLAR))
   /** `keep`: the date in force, passed or not. */
@@ -161,7 +164,7 @@ export function ShareDialog({
       if (await act('changeShare', { id: share.id, ...rules })) onClose()
       return
     }
-    const answer = await act<InviteLinkAnswer>('createShare', { sharerName: sharer, ...rules })
+    const answer = await act<InviteLinkAnswer>('createShare', { sharerName: sharer, ...rules, ...(isBudget ? { period } : {}) })
     if (answer) setMade(answer)
   }
   const testId = share ? 'model-sharing-edit-dialog' : 'model-sharing-invite-dialog'
@@ -214,9 +217,9 @@ export function ShareDialog({
             ) : null}
           </Segments>
           <AmountSegments
-            label={t('modelSharing.invite.allowanceLabel')}
-            customLabel={t('modelSharing.limits.customLabel')}
-            hint={t('modelSharing.invite.allowanceHint')}
+            label={t(isBudget ? 'modelSharing.budget.label' : 'modelSharing.invite.allowanceLabel')}
+            customLabel={t(isBudget ? 'modelSharing.budget.customLabel' : 'modelSharing.limits.customLabel')}
+            hint={t(isBudget ? 'modelSharing.budget.hint' : 'modelSharing.invite.allowanceHint')}
             presets={daily}
             draft={allowance}
             onChange={setAllowance}
@@ -239,6 +242,16 @@ export function ShareDialog({
                   onBlur={leaveFrom}
                   problem={sharerProblem ?? (tried && sharer === '' ? t('modelSharing.invite.needsName') : null)}
                   testId="model-sharing-invite-from"
+                />
+              )}
+              {share ? null : (
+                <PickOption
+                  label={t('modelSharing.budget.kind')}
+                  about={t('modelSharing.budget.kindHint')}
+                  value={period}
+                  choices={[{ value: 'day', label: t('modelSharing.budget.daily') }, { value: 'none', label: t('modelSharing.budget.lasting') }]}
+                  onChange={picked => setPeriod(picked === 'none' ? 'none' : 'day')}
+                  testId="model-sharing-period"
                 />
               )}
               <PickOption

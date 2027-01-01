@@ -67,6 +67,7 @@ export function failureEvent(failure: SharedFailure, facts: FailureFacts): Error
     sharer: facts.sharer,
     ...(facts.model !== undefined ? { model: facts.model } : {}),
     ...(seconds ? { at: seconds * 1000 } : {}),
+    ...(kind === 'allowance_used_up' && facts.offer?.balance.period === 'none' ? { isBudget: true as const } : {}),
   }
   return {
     type: 'error',

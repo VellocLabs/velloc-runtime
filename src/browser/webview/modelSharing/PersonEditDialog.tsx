@@ -24,7 +24,7 @@ import { RowMenu, type MenuAction } from './RowMenu'
 import { AmountSegments, NAMED_TIERS, draftOf, unitsIn, type AmountDraft, type Preset } from './amounts'
 import { Hint, NameField } from './fields'
 import { ActFailure, DIALOG_CLASS, Fold } from './parts'
-import { isHalved, isOver, lastUsedText, overText } from './PersonRow'
+import { isHalved, isOver, lastUsedText, overText, usedOf } from './PersonRow'
 import { dayAndClock, listed, money, UNITS_PER_DOLLAR, regionName, typedAmount } from './sharingFormat'
 import { nameProblem } from './ShareDialog'
 import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
@@ -59,7 +59,7 @@ export function PersonEditDialog({ person, share, sharing, conn, now, onRelinked
   const [allowance, setAllowance] = useState<AmountDraft>(() => person.ownAllowance === null
     ? { pick: 'link', custom: typedAmount(linkAmount) }
     : draftOf(presets.slice(1), person.ownAllowance))
-  /** What is added here to what they have for today. */
+  /** What is added here to what they have for today, or to their budget. */
   const [more, setMore] = useState(0)
   /** What they had when it was first saved, so that saving again after a lost answer adds nothing twice. */
   const [had, setHad] = useState<number | null>(null)
@@ -77,7 +77,8 @@ export function PersonEditDialog({ person, share, sharing, conn, now, onRelinked
   const own = allowance.pick === 'link' ? null : units
   /** Once it is over for someone, only their name can change. */
   const usable = person.endedAt === 0
-  const added = (had ?? person.extraToday) + more
+  const { budget } = person
+  const added = (had ?? budget?.added ?? person.extraToday) + more
   const ready = name !== '' && !problem && (!usable || units !== null) && !busy
 
   /** What is asked first about one of several computers. */
@@ -97,7 +98,7 @@ export function PersonEditDialog({ person, share, sharing, conn, now, onRelinked
     const changes = {
       ...(name !== before.name ? { name } : {}),
       ...(usable && own !== before.ownAllowance ? { allowance: own } : {}),
-      ...(usable && more > 0 ? { extraToday: added } : {}),
+      ...(usable && more > 0 ? (budget ? { added } : { extraToday: added }) : {}),
       ...(usable && stopped !== before.paused ? { paused: stopped } : {}),
     }
     if (more > 0) setHad(added - more)
@@ -139,9 +140,9 @@ export function PersonEditDialog({ person, share, sharing, conn, now, onRelinked
             <>
               <div className={SECTION}>
                 <AmountSegments
-                  label={t('modelSharing.people.allowance')}
+                  label={t(budget ? 'modelSharing.budget.start' : 'modelSharing.people.allowance')}
                   hint={t(isHalved(person) || (person.user === null && allowance.pick === 'link') ? 'modelSharing.people.halfHint' : allowance.pick === 'link' ? 'modelSharing.people.allowanceLinkHint' : 'modelSharing.people.allowanceHint')}
-                  customLabel={t('modelSharing.limits.customLabel')}
+                  customLabel={t(budget ? 'modelSharing.budget.customLabel' : 'modelSharing.limits.customLabel')}
                   presets={presets}
                   draft={allowance}
                   onChange={setAllowance}
@@ -149,7 +150,7 @@ export function PersonEditDialog({ person, share, sharing, conn, now, onRelinked
                 />
               </div>
               <div role="group" aria-labelledby="model-sharing-add-today" className={cn('flex flex-col gap-1.5', SECTION)}>
-                <span id="model-sharing-add-today" className="font-semibold text-sm">{t('modelSharing.people.addToday')}</span>
+                <span id="model-sharing-add-today" className="font-semibold text-sm">{t(budget ? 'modelSharing.budget.addTo' : 'modelSharing.people.addToday')}</span>
                 <div className="flex flex-wrap items-center gap-2.5">
                   {MORE_TODAY.map(dollars => {
                     const step = dollars * UNITS_PER_DOLLAR
@@ -168,10 +169,10 @@ export function PersonEditDialog({ person, share, sharing, conn, now, onRelinked
                     )
                   })}
                   <span role="status" className="text-muted-foreground text-xs" data-testid="model-sharing-person-added">
-                    {added > 0 ? t('modelSharing.people.addedToday', { amount: money(added, locale) }) : null}
+                    {added > 0 ? t(budget ? 'modelSharing.budget.added' : 'modelSharing.people.addedToday', { amount: money(added, locale) }) : null}
                   </span>
                 </div>
-                <Hint>{t('modelSharing.people.addTodayHint')}</Hint>
+                {budget ? null : <Hint>{t('modelSharing.people.addTodayHint')}</Hint>}
               </div>
               <div className={cn('flex flex-col items-start gap-1.5', SECTION)}>
                 <Button
@@ -352,7 +353,7 @@ function About({ person, share, conn, now, onAct }: {
       key: 'usage',
       title: t('modelSharing.people.colUsage'),
       rows: [
-        ['modelSharing.people.today', `${money(person.usedToday, locale)} / ${money(person.dailyAllowance, locale)}`],
+        [person.budget ? 'modelSharing.budget.usedLabel' : 'modelSharing.people.today', `${money(usedOf(person), locale)} / ${money(person.dailyAllowance, locale)}`],
         ...(person.total === null ? [] : [['modelSharing.people.totalLabel', money(person.total, locale)] satisfies Row]),
       ],
     },

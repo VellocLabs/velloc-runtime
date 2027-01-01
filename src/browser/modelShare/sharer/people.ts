@@ -17,8 +17,10 @@ import { isDisplayText, readAsks } from '../invite/inviteBody'
 import { isComplete, NO_SHARE_INFO, readShareInfo, RENEWED_ASKS, SHARE_NAME_MAX, toldOf, type RedeemRequest, type ShareRefusal, type ShareTier } from '../wire'
 import { COMPUTERS_KEPT_MAX, COMPUTERS_MAX, DAILY_ALLOWANCE_MAX, FURTHER_COMPUTERS_MAX, INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, SHARES_MAX, WINDOW_LIMITS } from './limits'
 import { addedOn, countedDay, dayEndOf, spentToday } from './spending'
+import { budgetOf, withAdded, withNewBudget, withOneBudget } from './budgets'
 import { CLOSED_BILLS_MAX, personKeyOf, PLACES_MAX, type SharedModel, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
-import { INVITE_SPACE } from '../space/settings'
+import { startOf } from '../space/ofShare'
+import { termsFor, type BalanceTerms } from '../space/settings'
 
 /** How long someone who was revoked is still told so. */
 export const ENDED_ANSWER_SECONDS = 24 * 3600
@@ -123,7 +125,7 @@ export type ShareDraft = {
   label: string
   places: number
   tier: ShareTier
-  /** What each of its people has for a day: what their balance begins every day with. */
+  /** What the balance of each of its people begins with: every day, or once with `period` `none`. */
   dailyAllowance: number
   /** 0 means no end date. */
   sharingEnds: number
@@ -158,7 +160,8 @@ const isDraft = (draft: ShareDraft, now: number): boolean =>
 export function createShare(
   state: ShareState,
   ctx: ShareContext,
-  draft: ShareDraft,
+  /** `period`: absent, the balance begins anew each day. Only said here: it stays what it is. */
+  draft: ShareDraft & { period?: BalanceTerms['period'] },
   models: readonly SharedModel[],
 ): Change<ShareInvite> {
   if (!isDraft(draft, ctx.now) || draft.places > PEOPLE_LIMIT_MAX) return refused('bad_value')
@@ -172,7 +175,7 @@ export function createShare(
     used: 0,
     cancelled: false,
     forCredential: null,
-    rules: { models, asks, effortCapped, windowLimit, totalLimit, spotCount, balance: INVITE_SPACE.balance, paused: false, spent: 0, since: 0 },
+    rules: { models, asks, effortCapped, windowLimit, totalLimit, spotCount, balance: termsFor(draft.period ?? 'day'), paused: false, spent: 0, since: 0 },
   }
   return { ok: true, state: { ...state, invites: [...state.invites, share] }, value: share }
 }
@@ -401,14 +404,18 @@ function withFreedPlace(state: ShareState, ctx: ShareContext, shareId: string): 
  * The computer is signed in to the account `userId`. One whose account is known
  * already keeps it. Is the account somebody's of the same share, the two become
  * one person: the name of who joined first stays, what was used and what was
- * added for today add up, the lower allowance of their own holds, a pause of
+ * added add up, the lower allowance of their own holds, a pause of
  * either holds for both, and a place is free again if the share has room for
  * somebody new. With too many computers, or joined by a link that adds none to
- * them, they stay two, and this one stays without an account.
+ * them, they stay two, and this one stays without an account; a budget they share even then.
  *
  * `before`: what the share's room is measured by, when the computer has only just come back in `state`.
  */
 export function identify(state: ShareState, ctx: ShareContext, credentialId: string, userId: string, before: ShareState = state): ShareState {
+  return withOneBudget(identified(state, ctx, credentialId, userId, before), credentialId, userId)
+}
+
+function identified(state: ShareState, ctx: ShareContext, credentialId: string, userId: string, before: ShareState): ShareState {
   const credential = credentialOf(state, credentialId)
   if (!credential || credential.user || hasEnded(credential)) return state
   const user = { id: userId, checkedAt: ctx.now }
@@ -466,7 +473,7 @@ export function redeemPlace(
   const refuse = (refusal: ShareRefusal) => ({ state, value: { ok: false as const, refusal } })
   /** Answers the computer as it is with its account, when that was not known yet. */
   const taken = (next: ShareState, id: string) => {
-    const known = userId === null ? next : identify(next, ctx, id, userId, state)
+    const known = userId === null ? withOneBudget(next, id) : identify(next, ctx, id, userId, state)
     return { state: known, value: { ok: true as const, credential: credentialOf(known, id)! } }
   }
   const invite = state.invites.find(({ id }) => id === inviteId)
@@ -534,6 +541,7 @@ export function redeemPlace(
     start: invite.start,
     ownStart: first?.ownStart ?? null,
     added: first?.added ?? null,
+    budget: rulesOf(state, invite)?.balance.period === 'none' ? id : null,
     total: 0,
     status: 'active',
     paused: false,
@@ -549,9 +557,11 @@ export function redeemPlace(
     replacedLink: null,
     ...device,
   }
-  const next = { ...counted, credentials: [...counted.credentials, credential] }
+  const added = { ...counted, credentials: [...counted.credentials, credential] }
+  // Who was here before goes on with what was left of their budget.
+  const next = credential.budget === null ? added : withOneBudget(withNewBudget(added, id), id)
   // Who left and comes back with another computer counts again.
-  return withinLimit(state, next, inviteId, ctx.now) ? { state: next, value: { ok: true, credential } } : refuse('no_places_left')
+  return withinLimit(state, next, inviteId, ctx.now) ? { state: next, value: { ok: true, credential: credentialOf(next, id)! } } : refuse('no_places_left')
 }
 
 // ---- people ------------------------------------------------------------------
@@ -619,6 +629,8 @@ export type PersonEdit = {
   allowance?: number | null
   /** All that is added for today, in place of what was; 0: nothing. */
   extraToday?: number
+  /** All that is added to their budget, in place of what was; only for somebody who has one. */
+  added?: number
   /** Stopped, they are refused until they are let back in; their place stays theirs, and the link they know changes. */
   paused?: boolean
 }
@@ -628,16 +640,20 @@ export function changePerson(state: ShareState, ctx: ShareContext, person: strin
   const listed = computersOf(state, person).filter(({ hidden }) => !hidden)
   const [credential] = listed
   if (!credential) return refused('not_found')
-  const { name, allowance, extraToday, paused } = edit
-  if (listed.every(hasEnded) && (allowance !== undefined || extraToday !== undefined || paused !== undefined)) return refused('wrong_state')
+  const { name, allowance, extraToday, added, paused } = edit
+  if (listed.every(hasEnded) && (allowance !== undefined || added !== undefined || extraToday !== undefined || paused !== undefined)) return refused('wrong_state')
   if (name !== undefined && !isDisplayText(name, SHARE_NAME_MAX)) return refused('bad_value')
   if (allowance !== undefined && allowance !== null && !isAllowance(allowance)) return refused('bad_value')
   if (extraToday !== undefined && !isAllowance(extraToday)) return refused('bad_value')
+  // Each kind of balance has its own way to be added to.
+  if (budgetOf(state, credential) ? extraToday !== undefined : added !== undefined) return refused('wrong_state')
+  if (added !== undefined && (!isAllowance(added) || startOf(credential) + added > DAILY_ALLOWANCE_MAX)) return refused('bad_value')
   // The sharer is the creator of their share's space, and its only admin.
-  if (extraToday !== undefined && extraToday > 0 && shareOf(state, credential.share)?.balance.adders === 'none') return refused('wrong_state')
+  if (((extraToday ?? 0) > 0 || (added ?? 0) > 0) && shareOf(state, credential.share)?.balance.adders === 'none') return refused('wrong_state')
   let next = paused === true && !credential.paused ? withoutLinkOf(state, ctx, listed) : state
   // With each of them stopped by itself the person is shown as stopped, and goes on with all of them.
   if (paused === false && isAllPaused(listed)) for (const { id } of listed) next = withCredential(next, id, { computerPaused: false })
+  if (added !== undefined) next = withAdded(next, credential.id, added)
   return done(withPerson(next, person, {
     ...(name !== undefined && name !== credential.name ? { name, nameTyped: false } : {}),
     ...(allowance !== undefined ? { ownStart: allowance } : {}),

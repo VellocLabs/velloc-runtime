@@ -40,6 +40,9 @@ const TAGS = {
   stopped: 'bg-[color-mix(in_oklab,var(--destructive)_16%,var(--background))] text-destructive',
 }
 
+/** What they used of what they have: today's, or all of it with a budget. */
+export const usedOf = ({ budget, usedToday }: Pick<PersonView, 'budget' | 'usedToday'>): number => budget?.used ?? usedToday
+
 function tagOf(person: PersonView, share: ShareView, now: number, locale: string, t: TranslateFn): { text: string; tone: keyof typeof TAGS } {
   const { standing } = person
   if (isOver(person)) return { text: overText(person, share, now, locale, t), tone: 'quiet' }
@@ -47,7 +50,7 @@ function tagOf(person: PersonView, share: ShareView, now: number, locale: string
   if (standing === 'invited') return { text: t('modelSharing.people.statusNotUsed'), tone: 'quiet' }
   if (standing === 'lapsed') return { text: t('modelSharing.people.statusNotUsedInTime'), tone: 'quiet' }
   if (person.using) return { text: t('modelSharing.people.statusActive'), tone: 'good' }
-  if (person.usedToday >= person.dailyAllowance) return { text: t('modelSharing.people.statusUsedUp'), tone: 'warning' }
+  if (usedOf(person) >= person.dailyAllowance) return { text: t(person.budget ? 'modelSharing.budget.usedUp' : 'modelSharing.people.statusUsedUp'), tone: 'warning' }
   return { text: t(person.isNew ? 'modelSharing.people.statusNew' : 'modelSharing.people.statusJoined'), tone: 'quiet' }
 }
 
@@ -86,7 +89,8 @@ export function PersonRow({ person, share, now, conn, note, menu, onEdit }: {
   const t = useT()
   const locale = useLocale()
   const [open, setOpen] = useState(false)
-  const { id, name, info, computers, total, usedToday, dailyAllowance } = person
+  const { id, name, info, computers, total, budget, dailyAllowance } = person
+  const usedNow = usedOf(person)
   const testId = `model-sharing-person-${id}`
   const tag = tagOf(person, share, now, locale, t)
   const systems = computers.flatMap(one => (one.info.system ? [shortOsText(one.info.system).split(' · ')[0]!] : []))
@@ -104,10 +108,11 @@ export function PersonRow({ person, share, now, conn, note, menu, onEdit }: {
     ...(person.billLost ? [t('modelSharing.people.billLost')] : []),
     ...(person.sameComputer.length > 0 ? [t('modelSharing.people.sameComputer', { names: listed(person.sameComputer, t) })] : []),
   ].join(' · ')
-  const today = { used: money(usedToday, locale), limit: money(dailyAllowance, locale) }
+  const today = { used: money(usedNow, locale), limit: money(dailyAllowance, locale) }
   const extras = [
     ...(isHalved(person) ? [t('modelSharing.people.half')] : []),
     ...(person.ownAllowance !== null ? [t('modelSharing.people.ownAllowance')] : []),
+    ...(budget && budget.added > 0 ? [t('modelSharing.budget.added', { amount: money(budget.added, locale) })] : []),
     ...(person.extraToday > 0 ? [t('modelSharing.people.addedToday', { amount: money(person.extraToday, locale) })] : []),
   ]
   return (
@@ -124,12 +129,12 @@ export function PersonRow({ person, share, now, conn, note, menu, onEdit }: {
           {notice ? <div className="text-warning text-xs" data-testid={`${testId}-line`}>{notice}</div> : null}
         </div>
         <div className="col-start-1 min-w-0 @[640px]:col-start-auto">
-          <div aria-hidden className="text-sm tabular-nums">{t('modelSharing.people.todayShort', today)}</div>
+          <div aria-hidden className="text-sm tabular-nums">{t(budget ? 'modelSharing.budget.usedShort' : 'modelSharing.people.todayShort', today)}</div>
           <Meter
-            used={usedToday}
+            used={usedNow}
             limit={dailyAllowance}
-            text={t('modelSharing.people.usedToday', today)}
-            className={cn('mt-[5px] mb-1 h-1 max-w-[150px]', usedToday >= dailyAllowance * 0.8 ? '[&>div]:bg-warning' : '[&>div]:bg-success')}
+            text={t(budget ? 'modelSharing.budget.used' : 'modelSharing.people.usedToday', today)}
+            className={cn('mt-[5px] mb-1 h-1 max-w-[150px]', usedNow >= dailyAllowance * 0.8 ? '[&>div]:bg-warning' : '[&>div]:bg-success')}
           />
           <div className="text-muted-foreground text-xs tabular-nums">
             {total === null ? null : (

@@ -11,7 +11,7 @@ import { base64UrlEncode } from '../base64url'
 import { BILLS_ENFORCED, isSignedBy, readStatement, signSlip, type BillLine, type BillParties, type BillStatement, type Slip } from '../bill/bill'
 import { mostInput } from '../bill/expected'
 import type { ShareHistory } from '../bill/history'
-import { MICROS_PER_UNIT, unsignedMax } from '../bill/price'
+import { MICROS_PER_UNIT, signingBase, unsignedMax } from '../bill/price'
 import { createReplyCount, kindOf, requestNumbers, traceOf } from '../bill/trace'
 import type { ModelShareChunk } from '../wire'
 import { acceptDisputed, begunAgain, takeStatement, withAsked, withoutAsked, type AgreedPrice, type BillBook, type Seen, type SeenCall } from './billBook'
@@ -160,7 +160,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
         }
         return { book: await takeStatement(from, statement, isOwn, priceOf(now), uncheckedMax, lineMax, seen), refusals, made }
       }
-      let taken = await step(book, unsignedMax(had))
+      let taken = await step(book, balance ? unsignedMax(signingBase(balance.period, had)) : 0)
       // While nothing hangs on it, a sharer who lost the bill and began a new one is followed.
       // Security: this side's record is not lost, so nothing is taken unchecked: any number of bills could be begun.
       if (!enforce && book.created !== null && statement.created > book.created) {

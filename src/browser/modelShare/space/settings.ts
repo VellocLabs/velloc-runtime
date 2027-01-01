@@ -50,11 +50,10 @@ const isAmount = (value: unknown, min: number, max: number): value is number =>
 /** Whether `value` can be what a member has when a period begins. */
 export const isStart = (value: unknown): value is number => isAmount(value, 0, DAILY_ALLOWANCE_MAX)
 
-/** A balance that never begins anew is not counted yet, so its terms are none. */
 export function readBalanceTerms(raw: unknown): BalanceTerms | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
   const { period, floor, adders } = raw as Record<string, unknown>
-  if (period !== 'day' || !ADDERS.includes(adders)) return null
+  if ((period !== 'day' && period !== 'none') || !ADDERS.includes(adders)) return null
   if (floor !== null && !isAmount(floor, -DAILY_ALLOWANCE_MAX, 0)) return null
   return { period, floor, adders: adders as BalanceTerms['adders'] }
 }
@@ -68,3 +67,6 @@ export const INVITE_SPACE = {
   approval: false,
   balance: { period: 'day', floor: 0, adders: 'creator' },
 } as const satisfies Omit<SpaceSettings, 'id' | 'admins' | 'balance'> & { balance: BalanceTerms }
+
+/** How the balance of each person of a share is counted: anew each day, or as a budget that lasts until it is used up. */
+export const termsFor = (period: BalanceTerms['period']): BalanceTerms => ({ ...INVITE_SPACE.balance, period })

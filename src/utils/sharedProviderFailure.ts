@@ -35,6 +35,8 @@ export type SharedProviderFailure = {
   model?: string
   /** Epoch ms: when the allowance starts again, or when sharing ended. */
   at?: number
+  /** What is used up does not start again: the sharer can add to it. */
+  isBudget?: true
 }
 
 /**
@@ -66,6 +68,7 @@ export function sharedFailureOf(text: string): SharedProviderFailure | undefined
       sharer: facts.sharer,
       ...(typeof facts.model === 'string' ? { model: facts.model } : {}),
       ...(typeof facts.at === 'number' && Number.isFinite(facts.at) ? { at: facts.at } : {}),
+      ...(facts.isBudget === true ? { isBudget: true as const } : {}),
     }
   } catch {
     return undefined
