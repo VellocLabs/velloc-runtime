@@ -26,7 +26,8 @@ export type SpaceMessage =
   /** Names what is new at the sender, up to each number, to somebody who gets it whole from others. */
   | { t: 'have'; space: string; streams: readonly StreamAt[] }
   /** What is new is to be named to the sender from now on, or to be sent whole again. */
-  | { t: 'prune' | 'graft'; space: string }
+  | { t: 'prune'; space: string }
+  | { t: 'graft'; space: string }
   /** Whom else the sender is connected to, and whether directly. Each says all of it. */
   | { t: 'peers'; space: string; peers: readonly { member: string; isDirect: boolean }[] }
   /**
@@ -108,7 +109,8 @@ function readMessage(raw: unknown): SpaceMessage | 'unknown' | null {
     const answered = of === undefined ? [] : readEach(of, STREAMS_MAX, readStream)
     return read && answered && { t, space, items: read, of: answered }
   }
-  if (t === 'prune' || t === 'graft') return { t, space }
+  if (t === 'prune') return { t, space }
+  if (t === 'graft') return { t, space }
   if (t === 'peers') {
     const read = readEach(peers, PEERS_MAX, value => {
       const [member, way] = Array.isArray(value) ? (value as unknown[]) : []
@@ -128,6 +130,9 @@ function readVia({ from, to, id, data, open, more, end }: Record<string, unknown
 }
 
 /** The messages in `raw`; null when it is no batch, or something in it is not what it says it is. */
+/** Whether a packed batch has to come before those that are sent after it: the parts of what goes over a member have no number. */
+export const keepsOrder = (batch: readonly unknown[]): boolean => batch.some(one => (one as { t?: unknown }).t === 'via')
+
 export function readBatch(raw: unknown): SpaceMessage[] | null {
   if (!Array.isArray(raw) || raw.length > BATCH_MESSAGES_MAX) return null
   const read = (raw as unknown[]).map(readMessage)

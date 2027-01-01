@@ -25,7 +25,7 @@ import { createBelonging } from './belonging'
 import { sameBody } from './bodies'
 import { KINDS, nextNumber, openItem, signItem, type Item, type ItemHead } from './item'
 import { EMPTY_STORE, itemAt, itemsAfter, putItems, streamKey, streamOf, type ItemStore, type StreamName } from './itemStore'
-import { BATCH_CHARS_MAX, packMessage, readBatch, type SpaceMessage, type StreamAt } from './messages'
+import { BATCH_CHARS_MAX, BATCH_MESSAGES_MAX, packMessage, readBatch, type SpaceMessage, type StreamAt } from './messages'
 import { audienceIn, rulesIn } from './rules'
 import { createSpreading } from './spreading'
 import { createThroughMembers } from './throughMembers'
@@ -35,7 +35,7 @@ import { NO_SYNC, digestFor, isBehind, isOpenAt, nextLook, syncStep, type SyncEv
 const MESSAGES_PER_MINUTE = 120
 const ITEMS_PER_MINUTE = 1_000
 /** Parts of what goes through a member, which have bounds of their own on their bytes. */
-const PARTS_PER_MINUTE = 1_200
+const PARTS_PER_MINUTE = 2_400
 /** After this many things nobody may send, a connection is not listened to. */
 const STRIKES_MAX = 20
 const SAVE_MS = 1_000
@@ -256,7 +256,8 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     space, me: me.fingerprint, now, isMember,
     isOn: () => audience.forwarding === 'members' && audience.rosterSeenBy === 'members' && !isClosed,
     forwards: () => deps.forwards?.() !== false,
-    neighbours: () => reached().flatMap(({ peer, way }) => (way === 'member' ? [] : [{ member: peer, isDirect: way === 'direct' }])),
+    neighbours: () => reached().flatMap(({ id, peer, way }) => (way === 'member' ? [] : [{ member: peer, isDirect: way === 'direct', link: id }])),
+    isOpen: link => links.has(link),
     send(to, message) {
       const link = linkTo(to)
       if (!link) return
@@ -316,7 +317,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       for (const message of messages) {
         const packed = packMessage(message)
         const length = JSON.stringify(packed).length
-        if (batch.length > 0 && size + length > BATCH_CHARS_MAX / 2) {
+        if (batch.length === BATCH_MESSAGES_MAX || (batch.length > 0 && size + length > BATCH_CHARS_MAX / 2)) {
           link.send(batch)
           batch = []
           size = 0
@@ -499,7 +500,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       else if (message.t === 'prune' || message.t === 'graft') spreading.hear(link.peer, message.t)
       // A way through a member is no part of another: nothing goes over more than one.
       else if (link.way === 'member') strike(link, 'something for another over a way through a member')
-      else if (message.t === 'peers') through.hearPeers(link.peer, message.peers)
+      else if (message.t === 'peers') through.hearPeers(link.peer, link.id, message.peers)
       else through.hearVia(link.peer, message)
     }
     answer(link, asked.values())
@@ -610,6 +611,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     async close() {
       if (isClosed) return
       through.close()
+      flush()
       isClosed = true
       clearTimeout(looking)
       await queue

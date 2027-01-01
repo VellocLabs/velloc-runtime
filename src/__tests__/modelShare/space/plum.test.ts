@@ -228,11 +228,22 @@ describe('something new', () => {
     }
   })
 
+  it('is waited for also when another names much that is not there', () => {
+    const view: PlumView = { now: 0, upto: () => 0, takes: () => true, tells: () => true }
+    let state = NO_PLUM
+    for (const peer of ['odd', 'b']) state = plumStep(state, { on: 'opened', peer }, view).state
+    state = plumStep(state, { on: 'has', from: 'odd', isNews: true, streams: Array.from({ length: 64 }, (_, at) => ({ by: `none${at}`, n: 1 })) }, view).state
+    state = plumStep(state, { on: 'has', from: 'b', isNews: true, streams: [{ by: 'x', n: 1 }] }, view).state
+    expect(plumStep(state, { on: 'look' }, { ...view, now: MISSING_MS }).graft.find(({ peer }) => peer === 'b')!.streams).toEqual([{ by: 'x', n: 1 }])
+  })
+
   it('remembers so much of a member and no more', () => {
     const view: PlumView = { now: 0, upto: () => 0, takes: () => true, tells: () => true }
     let { state } = plumStep(NO_PLUM, { on: 'opened', peer: 'a' }, view)
     state = plumStep(state, { on: 'has', from: 'a', isNews: true, streams: Array.from({ length: 1_000 }, (_, at) => ({ by: `x${at}`, n: 1 })) }, view).state
     expect([state.missing.size, state.peers.get('a')!.has.size]).toEqual([64, 64])
+    for (let at = 0; at < 100; at += 1) state = plumStep(state, { on: 'new', from: 'a', streams: [{ by: `y${at}`, n: 1 }], isPushed: true }, view).state
+    expect(state.came.size).toBe(64)
   })
 })
 
@@ -266,6 +277,31 @@ describe('members who pass it on', () => {
     }
     const whole = net.sent.slice(before).flatMap(({ batch }) => batch as { t: string; items?: unknown[] }[]).reduce((sum, { t, items }) => sum + (t === 'items' ? items!.length : 0), 0)
     expect(whole).toBe(6 * 5)
+    for (const { node } of members) await node.close()
+  })
+
+  it('ask who named something for it when it does not come, and have it then', async () => {
+    const { net, members } = await room(3)
+    const [a, b, c] = members
+    // After this each of two has one who sends things whole, and one who names them.
+    for (let round = 0; round < 9; round += 1) {
+      await says(members[round % 3]!, round)
+      await net.settle()
+    }
+    const before = net.sent.length
+    // What goes whole is lost once, whoever sends it.
+    const lost = new Set<string>()
+    net.way = ({ from, to, batch }) => {
+      const isWhole = (batch as { t: string; of?: unknown[] }[]).some(({ t, of }) => t === 'items' && (of?.length ?? 0) === 0)
+      if (!isWhole || to !== c!.id || lost.has(from)) return [batch]
+      lost.add(from)
+      return []
+    }
+    await says(a!, 50)
+    await net.settle()
+    expect(heldBy(c!)).toBe(heldBy(a!))
+    const toldBy = net.sent.slice(before).filter(({ from }) => from === c!.id).flatMap(({ batch }) => (batch as { t: string }[]).map(({ t }) => t))
+    expect([toldBy.includes('graft'), toldBy.includes('want'), heldBy(b!) === heldBy(a!)]).toEqual([true, true, true])
     for (const { node } of members) await node.close()
   })
 

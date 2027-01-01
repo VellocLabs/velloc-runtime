@@ -25,6 +25,9 @@ export const PART_BYTES = 32 * 1024
 const WHOLE_BYTES_MAX = 1024 * 1024
 const PAIR_PER_MINUTE = 256 * 1024
 const ALL_PER_MINUTE = 1024 * 1024
+/** The same in parts, also small ones; together with this member's own well below what the next one listens to. */
+const PAIR_PARTS = 300
+const ALL_PARTS = 800
 /** Sockets others open here: of one member, and in all. */
 const OPEN_OF_ONE = 4
 const OPEN_MAX = 16
@@ -33,18 +36,21 @@ const [OPEN, CLOSED] = [1, 3]
 
 export type Via = Extract<SpaceMessage, { t: 'via' }>
 export type Neighbour = { member: string; isDirect: boolean }
+/** `link`: which connection to them is used now. */
+export type Connected = Neighbour & { link: number }
 
 export type ThroughMembers = {
   /** Tells those connected what changed of who is connected here. */
   tell(): void
-  hearPeers(from: string, peers: readonly Neighbour[]): void
+  /** `link`: the connection it came over. */
+  hearPeers(from: string, link: number, peers: readonly Neighbour[]): void
   hearVia(from: string, message: Via): void
   /** Null when nobody connected here is connected to them. */
   dial(to: string): SocketSurface | null
   close(): void
 }
 
-type Socket = { hop: string; other: string; end(code: number): void; take(message: Via): void; isTheirs: boolean }
+type Socket = { hop: string; other: string; end(code: number): void; /** Ends it, and says so. */ abort(): void; take(message: Via): void; isTheirs: boolean }
 type Listener = (event: unknown) => void
 
 export function createThroughMembers(deps: {
@@ -57,25 +63,28 @@ export function createThroughMembers(deps: {
   forwards(): boolean
   isMember(member: string): boolean
   /** Those this member is connected to, and not only through another. */
-  neighbours(): readonly Neighbour[]
+  neighbours(): readonly Connected[]
+  isOpen(link: number): boolean
   send(to: string, message: SpaceMessage): void
   onDial?(from: string, socket: SocketSurface): void
 }): ThroughMembers {
   const { space, me } = deps
-  const tables = new Map<string, ReadonlyMap<string, boolean>>()
-  const told = new Map<string, string>()
+  const tables = new Map<string, { link: number; ways: ReadonlyMap<string, boolean> }>()
+  /** What they were told last, and over which connection: another one begins with nothing. */
+  const told = new Map<string, { link: number; text: string }>()
   const sockets = new Map<string, Socket>()
-  const spent = new Map<string, { since: number; bytes: number }>()
+  const spent = new Map<string, { since: number; bytes: number; parts: number }>()
 
   const keyOf = (hop: string, other: string, id: string): string => `${hop} ${other} ${id}`
   const isLinked = (member: string): boolean => deps.neighbours().some(one => one.member === member)
-  const mayUse = (what: string, bytes: number, most: number): boolean => {
+  const mayUse = (what: string, bytes: number, most: number, mostParts: number): boolean => {
     const now = deps.now()
-    const before = spent.get(what)
-    const held = before && now - before.since < 60_000 && now >= before.since ? before : { since: now, bytes: 0 }
+    for (const [key, { since }] of spent) if (now - since >= 60_000 || now < since) spent.delete(key)
+    const held = spent.get(what) ?? { since: now, bytes: 0, parts: 0 }
     held.bytes += bytes
+    held.parts += 1
     spent.set(what, held)
-    return held.bytes <= most
+    return held.bytes <= most && held.parts <= mostParts
   }
 
   const open = (hop: string, other: string, id: string, isTheirs: boolean): SocketSurface => {
@@ -101,6 +110,10 @@ export function createThroughMembers(deps: {
     }
     sockets.set(key, {
       hop, other, isTheirs, end,
+      abort() {
+        say({ data: new Uint8Array(0), isMore: false, end: NO_WAY })
+        end(NO_WAY)
+      },
       take({ data, isMore, end: code }) {
         size += data.byteLength
         if (size > WHOLE_BYTES_MAX) {
@@ -108,7 +121,9 @@ export function createThroughMembers(deps: {
           return end(NO_WAY)
         }
         if (data.byteLength > 0) parts.push(data)
-        if (!isMore && parts.length > 0) {
+        // An end that comes alone is none of a message that was not whole yet.
+        const isWhole = !isMore && (code === null || data.byteLength > 0)
+        if (isWhole && parts.length > 0) {
           const whole = concatBytes(...parts)
           parts = []
           size = 0
@@ -126,6 +141,10 @@ export function createThroughMembers(deps: {
         if (readyState !== OPEN || typeof data === 'string') return
         const bytes = data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer)
         for (let at = 0; at < bytes.byteLength; at += PART_BYTES) {
+          if (!mayUse(`own ${hop}`, 0, 0, PAIR_PARTS)) {
+            say({ data: new Uint8Array(0), isMore: false, end: NO_WAY })
+            return end(NO_WAY)
+          }
           say({ data: bytes.slice(at, at + PART_BYTES), isMore: at + PART_BYTES < bytes.byteLength, end: null })
         }
       },
@@ -142,30 +161,32 @@ export function createThroughMembers(deps: {
   /** Ends the sockets whose way is not there any more. */
   const endLost = (): void => {
     for (const { hop, other, end } of Array.from(sockets.values())) {
-      if (!deps.isOn() || !isLinked(hop) || tables.get(hop)?.has(other) !== true || !deps.isMember(other)) end(NO_WAY)
+      if (!deps.isOn() || !isLinked(hop) || !deps.isMember(hop) || tables.get(hop)?.ways.has(other) !== true || !deps.isMember(other)) end(NO_WAY)
     }
   }
-  const refuse = (to: string, other: string, { id }: Via): void =>
-    deps.send(to, { t: 'via', space, from: other, to, id, isOpening: false, data: new Uint8Array(0), isMore: false, end: NO_WAY })
+  /** Ends it for `to`, in the name of who is at the other end. */
+  const refuse = (hop: string, other: string, { id }: Via, by = other, to = hop): void =>
+    deps.send(hop, { t: 'via', space, from: by, to, id, isOpening: false, data: new Uint8Array(0), isMore: false, end: NO_WAY })
 
   return {
     tell() {
       const all = deps.isOn() ? deps.neighbours().filter(({ member }) => deps.isMember(member)) : []
-      for (const gone of Array.from(tables.keys())) if (!isLinked(gone)) tables.delete(gone)
+      for (const [from, { link }] of Array.from(tables)) if (!deps.isOpen(link)) tables.delete(from)
       for (const gone of Array.from(told.keys())) if (!all.some(({ member }) => member === gone)) told.delete(gone)
-      for (const { member } of all) {
+      for (const { member, link } of all) {
         const peers = deps.forwards() ? all.filter(other => other.member !== member) : []
         const text = JSON.stringify(peers.map(({ member: other, isDirect }) => [other, isDirect]).sort())
-        if (text === (told.get(member) ?? '[]')) continue
-        told.set(member, text)
-        deps.send(member, { t: 'peers', space, peers })
+        const before = told.get(member)
+        if (text === (before?.link === link ? before.text : '[]')) continue
+        told.set(member, { link, text })
+        deps.send(member, { t: 'peers', space, peers: peers.map(({ member: other, isDirect }) => ({ member: other, isDirect })) })
       }
       endLost()
     },
-    hearPeers(from, peers) {
+    hearPeers(from, link, peers) {
       // It can come before the rules that it is used by.
       if (!isLinked(from)) return
-      tables.set(from, new Map(peers.map(({ member, isDirect }) => [member, isDirect])))
+      tables.set(from, { link, ways: new Map(peers.map(({ member, isDirect }) => [member, isDirect])) })
       endLost()
     },
     hearVia(from, message) {
@@ -174,7 +195,7 @@ export function createThroughMembers(deps: {
       if (to !== me) {
         if (other !== from) return
         const mayPass = deps.forwards() && deps.isMember(to) && isLinked(to)
-          && mayUse(`${from} ${to}`, data.byteLength, PAIR_PER_MINUTE) && mayUse('all', data.byteLength, ALL_PER_MINUTE)
+          && mayUse(`${from} ${to}`, data.byteLength, PAIR_PER_MINUTE, PAIR_PARTS) && mayUse('all', data.byteLength, ALL_PER_MINUTE, ALL_PARTS)
         if (mayPass) return deps.send(to, message)
         // What misses a part is worth nothing, so both hear that it is over.
         if (message.end === null) refuse(from, to, message)
@@ -184,24 +205,28 @@ export function createThroughMembers(deps: {
       if (other === me || !deps.isMember(other)) return
       const held = sockets.get(keyOf(from, other, id))
       if (held) return held.take(message)
-      if (!message.isOpening || message.end !== null) return
+      if (message.end !== null) return
+      // It belongs to one that ended here, or to this member before a restart.
+      if (!message.isOpening) return refuse(from, other, message, me, other)
       const theirs = Array.from(sockets.values()).filter(({ isTheirs }) => isTheirs)
       const isFull = theirs.length >= OPEN_MAX || theirs.filter(one => one.other === other).length >= OPEN_OF_ONE
-      if (!deps.onDial || isFull) return deps.send(from, { t: 'via', space, from: me, to: other, id, isOpening: false, data: new Uint8Array(0), isMore: false, end: NO_WAY })
+      if (!deps.onDial || isFull) return refuse(from, other, message, me, other)
       // The table of the one in the middle may be later than what it passes on.
-      if (!tables.get(from)?.has(other)) tables.set(from, new Map([...(tables.get(from) ?? []), [other, false]]))
+      const link = deps.neighbours().find(({ member }) => member === from)!.link
+      const known = tables.get(from)
+      if (!known?.ways.has(other)) tables.set(from, { link, ways: new Map([...(known?.ways ?? []), [other, false]]) })
       deps.onDial(other, open(from, other, id, true))
       sockets.get(keyOf(from, other, id))?.take(message)
     },
     dial(to) {
       if (!deps.isOn() || to === me || !deps.isMember(to)) return null
-      const hops = deps.neighbours().filter(({ member }) => deps.isMember(member) && tables.get(member)?.has(to))
-      const rank = ({ member, isDirect }: Neighbour): number => Number(isDirect) + Number(tables.get(member)!.get(to))
+      const hops = deps.neighbours().filter(({ member }) => deps.isMember(member) && tables.get(member)?.ways.has(to))
+      const rank = ({ member, isDirect }: Neighbour): number => Number(isDirect) + Number(tables.get(member)!.ways.get(to))
       const [best] = hops.sort((a, b) => rank(b) - rank(a))
       return best ? open(best.member, to, base64UrlEncode(crypto.getRandomValues(new Uint8Array(8))), false) : null
     },
     close() {
-      for (const { end } of Array.from(sockets.values())) end(NO_WAY)
+      for (const { abort } of Array.from(sockets.values())) abort()
     },
   }
 }

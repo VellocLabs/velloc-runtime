@@ -110,7 +110,11 @@ export function plumStep(before: PlumState, event: PlumEvent, view: PlumView): P
       break
     case 'new': {
       const { from, streams } = event
-      for (const { by, n } of streams) came.set(by, { n, from })
+      for (const { by, n } of streams) {
+        came.delete(by)
+        came.set(by, { n, from })
+      }
+      for (const oldest of came.keys()) if (came.size > AUTHORS_MAX) came.delete(oldest)
       if (from !== null) {
         heardFrom(from, streams)
         // Who sends something whole takes this side for eager.
@@ -145,7 +149,9 @@ export function plumStep(before: PlumState, event: PlumEvent, view: PlumView): P
       heardFrom(event.from, event.streams)
       if (!event.isNews) break
       for (const { by, n } of event.streams) {
-        if (n <= view.upto(by) || !view.takes(by) || (!missing.has(by) && missing.size >= AUTHORS_MAX)) continue
+        // Each has room of their own, so that nobody takes that of the others with names that are none.
+        const isFull = Array.from(missing.values()).filter(({ from }) => from.some(({ peer }) => peer === event.from)).length >= AUTHORS_MAX
+        if (n <= view.upto(by) || !view.takes(by) || (isFull && !missing.get(by)?.from.some(({ peer }) => peer === event.from))) continue
         const { from, due } = missing.get(by) ?? { from: [], due: view.now + MISSING_MS }
         missing.set(by, { from: [...from.filter(({ peer }) => peer !== event.from), { peer: event.from, n }], due })
       }
