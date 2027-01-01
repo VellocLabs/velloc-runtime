@@ -6,6 +6,7 @@
  * Security: an offer row names the model by an opaque id and its display name.
  * The provider and the model's own id stay here.
  */
+import type { ModelSpeed } from '../../../models/usage/modelSpeed'
 import { THINKING_TIER_ORDER } from '../../../config/nexusModelConfig/providers/shared/listing'
 import type { ModelShareOfferRow } from '../wire'
 import { SHARED_MODELS_MAX, type SharedModel, type ShareRules, type ShareState } from './shareState'
@@ -88,7 +89,7 @@ export function tierFor(allowed: readonly string[], facts: SharableModel, asked:
 export const windowFor = ({ windowLimit }: Pick<ShareRules, 'windowLimit'>, { contextLength }: Pick<SharableModel, 'contextLength'>): number =>
   windowLimit === 0 ? contextLength : Math.min(windowLimit, contextLength)
 
-export function offerRow(share: ShareRules, model: SharedModel, facts: SharableModel): ModelShareOfferRow {
+export function offerRow(share: ShareRules, model: SharedModel, facts: SharableModel, speed?: ModelSpeed): ModelShareOfferRow {
   const tiers = allowedTiers(share, model, facts)
   const price = priceOf(facts, model)
   const isListPrice = !facts.router && (price.longer !== undefined || !samePrice(price, DEFAULT_PRICE))
@@ -107,6 +108,7 @@ export function offerRow(share: ShareRules, model: SharedModel, facts: SharableM
     effortCapped: tiers.length < facts.thinkingTiers.length,
     billed: facts.router ? null : price,
     ...(isListPrice ? { price: { input: price.input, output: price.output, cacheRead: price.cacheRead } } : {}),
+    ...(speed ? { speed } : {}),
   }
 }
 
@@ -179,7 +181,11 @@ export type SharedModelView = {
   refresh(): Promise<boolean>
 }
 
-export function createSharedModelView(state: () => ShareState, source: ModelSource): SharedModelView {
+export function createSharedModelView(
+  state: () => ShareState,
+  source: ModelSource,
+  speedOf: (model: SharedModel) => ModelSpeed | undefined = () => undefined,
+): SharedModelView {
   const facts = new Map<string, SharableModel>()
   let started = 0
   let kept = 0
@@ -188,7 +194,7 @@ export function createSharedModelView(state: () => ShareState, source: ModelSour
   const offer = (share: ShareRules): ModelShareOfferRow[] =>
     share.models.flatMap(model => {
       const live = liveModel(model, facts.get(keyOf(model)) ?? null)
-      return live ? [offerRow(share, model, live.facts)] : []
+      return live ? [offerRow(share, model, live.facts, speedOf(model))] : []
     })
   const seen = (): string => JSON.stringify(shares().map(offer))
   return {

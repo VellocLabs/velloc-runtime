@@ -97,6 +97,7 @@ import { UiStateStore, uiStateDbPath } from '../uiState/uiStateStore'
 import { registerProviderLoginCapability } from './providerLoginCapability'
 import { registerProviderKeyRequestCapability } from './providerKeyRequestCapability'
 import { registerProviderUsageCapability } from './providerUsageCapability'
+import { registerModelSpeedCapability } from './modelSpeedCapability'
 import { registerProviderStatusCapability } from './providerStatusCapability'
 import { getProviderCredentials } from '../../mods/provider/login/credentialDeps'
 import { getProviderKeyRequests } from '../../mods/provider/keyRequest/providerKeyRequests'
@@ -395,6 +396,7 @@ export class RuntimeHub {
       this.broker,
       () => this.context.webUiBridge.directBridge,
     )
+    registerModelSpeedCapability(this.registry, this.broker, () => this.context.webUiBridge.directBridge ?? null)
     // Provider status views (F-27): what a provider mod's module left in
     // its store, shaped and clamped, on `providers/status`.
     registerProviderStatusCapability(this.registry, this.broker)

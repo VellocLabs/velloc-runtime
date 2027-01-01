@@ -33,6 +33,7 @@ import type { RuntimeNotification } from '../runtimeProtocol'
 import { attachWorkspaceStore } from '../webview/workspaceStore'
 import { attachProviderLoginStore } from '../webview/providerLoginStore'
 import { attachProviderUsageStore } from '../webview/providerUsageStore'
+import { attachModelSpeedStore } from '../webview/modelSpeedStore'
 import { attachProviderStatusStore } from '../webview/providerStatusStore'
 import { buildGlicInitPayload, resolveBootLocaleTag } from './nexusBoot'
 import { installPerClientTheme } from './perClientTheme'
@@ -689,6 +690,7 @@ export async function remoteBootAndRender(
   // closed connection to this one (`WorkspaceStore.attach`).
   attachWorkspaceStore(getRuntimeConnection)
   attachProviderUsageStore(getRuntimeConnection)
+  attachModelSpeedStore(getRuntimeConnection)
   attachProviderLoginStore(getRuntimeConnection)
   attachProviderStatusStore(getRuntimeConnection)
 

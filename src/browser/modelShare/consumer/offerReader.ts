@@ -8,6 +8,7 @@
  * from named fields; names pass the same check as an invite's, and a row may
  * not say anything about where or how a request is sent.
  */
+import { readModelSpeed } from '../../../models/usage/modelSpeed'
 import type { ProviderModelInfo } from '../../../config/nexusModelConfig/providerDefinition'
 import { THINKING_TIER_ORDER } from '../../../config/nexusModelConfig/providers/shared/listing'
 import { readModelPrice } from '../bill/price'
@@ -52,6 +53,7 @@ function readRow(value: unknown): ModelShareOfferRow | null {
   const thinkingTiers = THINKING_TIER_ORDER.filter(tier => given.includes(tier))
   const defaultThinkingTier = thinkingTiers.find(tier => tier === value.defaultThinkingTier) ?? null
   const price = readPrice(value.price)
+  const speed = readModelSpeed(value.speed)
   return {
     row,
     displayName,
@@ -67,6 +69,7 @@ function readRow(value: unknown): ModelShareOfferRow | null {
     effortCapped,
     billed,
     ...(price ? { price } : {}),
+    ...(speed ? { speed } : {}),
   }
 }
 

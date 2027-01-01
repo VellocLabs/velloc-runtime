@@ -13,6 +13,16 @@
  * answers read `sends` alone and carry no file path, project root or agent id;
  * the `INSIGHT_BY` answers carry paths and project roots.
  */
+import {
+  FIRST_TOKEN_BUCKET_MS,
+  modelSpeedKey,
+  RATE_BUCKET,
+  SPEED_SPAN_MIN_MS,
+  SPEED_TOKENS_MIN,
+  summarizeSpeeds,
+  type ModelSpeedState,
+  type SpeedBucket,
+} from './modelSpeed'
 import type {
   BrowserBridgeAction,
   BrowserBridgeCapability,
@@ -256,6 +266,7 @@ export const QUERY_SPAN_MAX_MS = 90 * DAY_MS
 export const SWITCH_ROWS_MAX = 100
 /** Successful sends one `request` read lists at most, newest first. */
 export const REQUEST_ROWS_MAX = 100
+const SPEED_ROWS_MAX = 20_000
 const BUCKET_ROWS_MAX = 100_000
 
 export class RequestLogQueryError extends Error {
@@ -629,6 +640,45 @@ export class RequestLogStore {
     if (query.by === 'request') return this.requests(query)
     if (query.by === 'hour' || query.by === 'day') return this.buckets(query)
     return insightQuery((sql, params, maxRows) => this.read(sql, params, maxRows), { ...query, by: query.by })
+  }
+
+  /**
+   * The median speeds of the sends that succeeded in the range, by provider and
+   * model; a router's sends count for the router's row as well.
+   */
+  async speeds(from: number, to: number): Promise<ModelSpeedState> {
+    await this.ensureSchema()
+    const read = async (value: string, condition: string): Promise<SpeedBucket[]> => {
+      const result = await this.read(
+        `SELECT p.text, m.text, r.text, w.text, ${value} AS bucket, COUNT(*)
+        FROM sends s
+          JOIN names p ON p.id = s.provider
+          JOIN names m ON m.id = s.model
+          LEFT JOIN names r ON r.id = s.router
+          LEFT JOIN names w ON w.id = s.router_row
+        WHERE s.started_ms >= ? AND s.started_ms < ? AND s.outcome = ${OUTCOME_OK} AND ${condition}
+        GROUP BY s.provider, s.model, s.router, s.router_row, bucket`,
+        [Math.floor(from), Math.ceil(to)],
+        SPEED_ROWS_MAX,
+      )
+      return result.rows.flatMap(row => {
+        const router = readText(row[2])
+        const routerRow = readText(row[3])
+        const bucket = { value: readNumber(row[4]), count: readNumber(row[5]) }
+        const target = { key: modelSpeedKey(readText(row[0]) ?? '', readText(row[1]) ?? ''), ...bucket }
+        return router && routerRow ? [target, { key: modelSpeedKey(router, routerRow), ...bucket }] : [target]
+      })
+    }
+    const span = '(s.duration_ms - s.first_content_ms)'
+    const firstToken = await read(
+      `(s.first_content_ms / ${FIRST_TOKEN_BUCKET_MS}) * ${FIRST_TOKEN_BUCKET_MS}`,
+      's.first_content_ms IS NOT NULL',
+    )
+    const rate = await read(
+      `(s.output_tokens * 1000 / ${span} / ${RATE_BUCKET}) * ${RATE_BUCKET}`,
+      `s.output_tokens > ${SPEED_TOKENS_MIN} AND ${span} >= ${SPEED_SPAN_MIN_MS}`,
+    )
+    return summarizeSpeeds(firstToken, rate)
   }
 
   private async buckets(query: RequestLogQuery): Promise<RequestLogQueryResult> {

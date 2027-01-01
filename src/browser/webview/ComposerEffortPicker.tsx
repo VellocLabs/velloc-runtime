@@ -14,7 +14,9 @@ import {
 import { cn } from "@/lib/utils";
 
 import { useT, type TranslateFn } from "./i18n";
-import { activeModelLabel, findActiveModel } from "./activeModel";
+import { activeModelKey, activeModelLabel, findActiveModel } from "./activeModel";
+import { useModelSpeed } from "./modelSpeedStore";
+import type { ModelSpeed } from "../../models/usage/modelSpeed";
 import type { RoutedVia } from "../../models/drivers/providerRouter";
 import { servingRouteMember } from "./routeDisplay";
 import { ComposerProviderUsage } from "./ProviderUsageIndicator";
@@ -120,6 +122,13 @@ export function effortTierName(t: TranslateFn, tier: string): string {
   }
 }
 
+function speedLine(t: TranslateFn, speed: ModelSpeed): string {
+  const seconds = (speed.firstTokenMs / 1000).toFixed(1);
+  return speed.tokensPerSecond === undefined
+    ? t("composerEffort.firstToken", { seconds })
+    : t("composerEffort.speed", { seconds, rate: String(speed.tokensPerSecond) });
+}
+
 export function ComposerEffortPicker({
   isForeground = true,
 }: {
@@ -145,6 +154,10 @@ export function ComposerEffortPicker({
     ? servingRouteMember(ctx.catalog, ctx.selection, ctx.routeMember)
     : null;
   const shown = member ?? active;
+  // A route's figures are those of the route as a whole, which is also what
+  // somebody it is shared with is told.
+  const timed = ctx ? activeModelKey(ctx.catalog, ctx.selection) : null;
+  const speed = useModelSpeed(timed?.providerId, timed?.modelId, ctx?.routeMember);
   const stops = shown
     ? resolveEffortStops(shown.model, ctx?.selection?.thinkingTier)
     : null;
@@ -154,9 +167,14 @@ export function ComposerEffortPicker({
     <ComposerProviderUsage
       label={activeModelLabel(member ?? active)}
       title={
-        member
-          ? t("composerEffort.viaRoute", { route: activeModelLabel(active) })
-          : undefined
+        [
+          member
+            ? t("composerEffort.viaRoute", { route: activeModelLabel(active) })
+            : undefined,
+          speed ? speedLine(t, speed) : undefined,
+        ]
+          .filter(Boolean)
+          .join("\n") || undefined
       }
       isForeground={isForeground}
     />
