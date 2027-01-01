@@ -78,10 +78,6 @@ const BEFORE: Record<string, Record<string, { contextWindow?: number; maxOutputT
     'glm-5.2': { contextWindow: ONE_M },
     'glm-5.3-flash': { contextWindow: ONE_M },
   },
-  kimi: {
-    'kimi-for-coding': { contextWindow: 1_048_576 },
-    'kimi-for-coding-highspeed': { contextWindow: 262_144 },
-  },
   minimax: {
     'MiniMax-M3': { contextWindow: ONE_M },
     'MiniMax-M2.7': { contextWindow: 204_800 },

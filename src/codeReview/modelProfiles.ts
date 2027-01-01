@@ -48,6 +48,7 @@ export const REVIEW_MODEL_IDENTITIES: readonly ReviewModelIdentity[] = Object.fr
   identity('k3.1-pro-highspeed', 'kimi', 'flagship', 'delegation-specialist'),
   identity('k3', 'kimi', 'balanced', 'delegation-specialist', ['moonshotai/kimi-k3']),
   identity('k3-256k', 'kimi', 'balanced', 'fallback-no-team'),
+  identity('k3.2-flash', 'kimi', 'fast', 'fallback-no-team'),
   identity('kimi-for-coding', 'kimi', 'fast', 'fallback-no-team'),
   identity('kimi-for-coding-highspeed', 'kimi', 'fast', 'fallback-no-team'),
   identity('glm-5.4', 'zhipu', 'flagship', 'fallback-no-team'),

@@ -158,14 +158,9 @@
       "maxOutputTokens": 131072,
       "supportsImageInput": true
     },
-    "kimi-for-coding": {
+    "k3.2-flash": {
       "contextWindow": 1048576,
-      "maxOutputTokens": 32768,
-      "supportsImageInput": true
-    },
-    "kimi-for-coding-highspeed": {
-      "contextWindow": 262144,
-      "maxOutputTokens": 32768,
+      "maxOutputTokens": 1048576,
       "supportsImageInput": true
     }
   },
