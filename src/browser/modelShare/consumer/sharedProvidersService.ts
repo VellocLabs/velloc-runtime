@@ -59,6 +59,8 @@ import { createSharedSource } from './sharedSource'
 import { NEW_BOOK } from './billBook'
 import { createBillKeeper } from './billKeeper'
 import { createInfoRenewal } from './infoRenewal'
+import { createJoinedSpaces, type EnterSpace } from './joinedSpaces'
+import type { KeptSpaces } from '../space/spaceFiles'
 import type { ShareHistory } from '../bill/history'
 
 export type SharedProvidersPorts = {
@@ -86,6 +88,8 @@ export type SharedProvidersPorts = {
   enforceBills?: boolean
   /** Where the lines of bills are kept with their slips; absent: nowhere. */
   history?: ShareHistory
+  /** Where the items of the spaces this computer is in are kept; absent: nowhere. */
+  spaces?: KeptSpaces
   timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number; directAnswerMs?: number; lookMs?: number; silentMs?: number; directSteps?: LadderSteps; dialSteps?: LadderSteps }
   /** Calls back when the network is back or the computer woke; returns how to stop that. */
   onReturn?(back: () => void): () => void
@@ -230,6 +234,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   const noteReached = (id: string, status: SharedProviderStatus): void =>
     note(id, { status, checkedAt: nowMs(), onlineAt: nowMs() })
   const bases = createRequestBases()
+  const spaces = createJoinedSpaces({ now: nowMs, log, ...(ports.spaces ? { kept: ports.spaces } : {}) })
   const dropRequests = (credentialId: string | null | undefined): void => bases.retain(person => person !== credentialId)
 
   /** Whose last try found no key to ask, which is said to whoever asked and kept nowhere. */
@@ -272,6 +277,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       keep(): boolean
       isAway(): boolean
       onUnreached(failure: LinkFailure): void
+      enterSpace: EnterSpace
     },
   ): SharerConnection => {
     const place = credentialId ?? knock
@@ -303,6 +309,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         }
       },
       onOffer,
+      now: nowMs,
       // Only a connection somebody keeps is worth it.
       ...(held ? { ...held, openDirect: () => (read()?.direct ? (ports.openDirect?.() ?? null) : null) } : {}),
       ...(ports.timeouts?.directSteps !== undefined ? { directMs: ports.timeouts.directSteps } : {}),
@@ -362,6 +369,11 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         keep: () => isKept(id),
         isAway,
         onUnreached: failure => noteFailure(id, failure),
+        enterSpace: async first => {
+          const record = store.get(id)
+          const key = record && (await keyOfPlace(record))
+          return record && key && connections.get(id) === made ? spaces.enter(id, record.sharerFingerprint, key, first) : null
+        },
       })
       connections.set(id, made)
     }
@@ -620,6 +632,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   const forget = async (record: SharedProviderRecord): Promise<void> => {
     drop(record.id)
     await store.remove(record.id)
+    await spaces.drop(record.id)
   }
 
   const newId = (): string =>
@@ -835,6 +848,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       connections.clear()
       ways.clear()
       bases.clear()
+      void spaces.close()
     },
   }
 }

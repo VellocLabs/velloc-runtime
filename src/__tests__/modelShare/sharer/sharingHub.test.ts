@@ -16,12 +16,13 @@ import {
   type ShareDraft,
 } from '../../../browser/modelShare/sharer/people'
 import { onSharingUsed } from '../../../browser/modelShare/sharingUse'
+import { createJoinedSpaces, offerLine } from '../../../browser/modelShare/consumer/joinedSpaces'
 import { createSharingHub, type SharingHub } from '../../../browser/modelShare/sharer/sharingHub'
 import type { SharedModel, ShareInvite } from '../../../browser/modelShare/sharer/shareState'
 import type { KnockHashes } from '../../../browser/modelShare/sharer/relayLink'
 import type { ModelSource } from '../../../browser/modelShare/sharer/sharedModels'
 import { ShareStore } from '../../../browser/modelShare/sharer/shareStore'
-import { CLOSE_SHARE_REFUSED, readRedeemReply, type RedeemReply } from '../../../browser/modelShare/wire'
+import { CLOSE_SHARE_REFUSED, readRedeemReply, type ModelShareOffer, type RedeemReply } from '../../../browser/modelShare/wire'
 import type { PeerAddress } from '../../../browser/modelShare/direct/peerWire'
 import { HOST_PROXY_TABLE, LEGACY_WEBUI_CAPABILITIES } from '../../../browser/runtimeHub'
 import type { EvtFrame, Frame, HelloFrame, ResFrame, WelcomeFrame } from '../../../browser/runtimeProtocol'
@@ -154,16 +155,22 @@ type Client = Dialled & {
   request(route: string, payload?: unknown): Promise<ResFrame>
   offers(): EvtFrame[]
   replies(): EvtFrame[]
+  /** Sees each frame. */
+  watch: ((frame: Frame) => void) | null
 }
 const connect = (person: Person, hello: Partial<HelloFrame> = {}): Client => {
   const dialled = dial({ kind: 'credential', credentialId: base64UrlDecode(person.id)!, key: person.device })
   const transport = createWebSocketTransport(dialled.socket)
   const frames: Frame[] = []
-  transport.onFrame(frame => frames.push(frame))
+  transport.onFrame(frame => {
+    frames.push(frame)
+    client.watch?.(frame)
+  })
   transport.send({ kind: 'hello', v: 1, client: { clientId: 'c', kind: 'browser', userAgent: 'Secret/1' }, auth: { mode: 'local' }, ...hello } as never)
   let next = 0
-  return {
+  const client: Client = {
     ...dialled,
+    watch: null,
     frames,
     async request(route, payload) {
       const id = `q${(next += 1)}`
@@ -176,16 +183,32 @@ const connect = (person: Person, hello: Partial<HelloFrame> = {}): Client => {
       return res!
     },
     offers: () => frames.filter((frame): frame is EvtFrame => frame.kind === 'evt' && frame.topic === 'modelShare/offer'),
-    // Subscribing brings an empty one first.
-    replies: () => frames.filter((frame): frame is EvtFrame => frame.kind === 'evt' && frame.topic.startsWith('modelShare/reply/') && frame.payload !== null),
+    replies: () => frames.filter((frame): frame is EvtFrame => frame.kind === 'evt' && frame.topic.startsWith('modelShare/reply/') && 'id' in (frame.payload as object)),
   }
+  return client
 }
-const ready = async (person: Person): Promise<Client & { welcome: WelcomeFrame }> => {
+/** `told`: the offers with what the space says of this person's balance, as the consumer puts them together. */
+const ready = async (person: Person): Promise<Client & { welcome: WelcomeFrame; told: ModelShareOffer[] }> => {
   const client = connect(person)
+  const told: ModelShareOffer[] = []
+  const spaces = createJoinedSpaces({ now: () => clock, log: () => undefined })
+  const line = offerLine({
+    way: 'relay', sharer: store.key.fingerprint, now: () => clock,
+    enter: first => spaces.enter('p', store.key.fingerprint, person.device, first),
+    say: async batch => ((await client.request('modelShare.space', { space: batch })) as { result?: { space: unknown } }).result?.space,
+    onOffer: offer => void told.push(offer),
+    onOdd: () => undefined,
+  })
+  client.watch = frame => {
+    if (frame.kind !== 'evt') return
+    if (frame.topic === 'modelShare/offer') return line.offer(frame.payload)
+    const { space } = (frame.payload ?? {}) as { space?: unknown }
+    if (space !== undefined) line.space(space, frame.form === 'snapshot')
+  }
   await until(() => expect(client.frames.some(frame => frame.kind === 'welcome')).toBe(true))
   const welcome = client.frames[0] as WelcomeFrame
   await client.request('topics.subscribe', { topics: [{ topic: `modelShare/reply/${welcome.connectionId}` }] })
-  return { ...client, welcome }
+  return Object.assign(client, { welcome, told })
 }
 const closedWith = async (client: Dialled, reason: string): Promise<void> => {
   await until(() => expect(client.seen.closes).toHaveLength(1))
@@ -343,13 +366,13 @@ describe('what a consumer can reach', () => {
     const { welcome } = await ready(await join())
     expect(welcome.bootstrap).toBeUndefined()
     expect(welcome.scope).toEqual({ mode: 'observe', sessions: [] })
-    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave', 'forgetInfo', 'renewInfo', 'direct', 'directAddresses', 'streamStart', 'streamCancel', 'sign'] }])
+    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave', 'forgetInfo', 'renewInfo', 'direct', 'directAddresses', 'streamStart', 'streamCancel', 'sign', 'space'] }])
   })
 
   it('is this closed list', () => {
     expect(hub.registry.capabilities()).toEqual(['modelShare'])
     expect(hub.registry.publicSurface()).toEqual(
-      ['direct', 'directAddresses', 'forgetInfo', 'leave', 'renewInfo', 'sign', 'streamCancel', 'streamStart'].map(act => ({ route: `modelShare.${act}`, stability: 'beta' })),
+      ['direct', 'directAddresses', 'forgetInfo', 'leave', 'renewInfo', 'sign', 'space', 'streamCancel', 'streamStart'].map(act => ({ route: `modelShare.${act}`, stability: 'beta' })),
     )
   })
 
@@ -465,8 +488,8 @@ describe('the offer', () => {
       await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
       await until(() => expect(client.offers()).toHaveLength(1))
     }
-    expect(lastOffer(adaClient)).toMatchObject({ sharerName: 'Sam', balance: { period: 'day', start: 15_000, added: 0, floor: 0, usedPercent: 0, usedUp: false }, userKnown: false, paused: false, models: [{ row: LARGE.row }] })
-    expect(lastOffer(bobClient)).toMatchObject({ balance: { start: 5_000 } })
+    await until(() => expect(adaClient.told.at(-1)).toMatchObject({ sharerName: 'Sam', balance: { period: 'day', start: 15_000, added: 0, floor: 0, usedPercent: 0, usedUp: false }, userKnown: false, paused: false, models: [{ row: LARGE.row }] }))
+    await until(() => expect(bobClient.told.at(-1)).toMatchObject({ balance: { start: 5_000 } }))
     await hub.change(state => setPaused(state, ada.id, true))
     await until(() => expect(lastOffer(adaClient)).toMatchObject({ paused: true }))
     expect(lastOffer(bobClient)).toMatchObject({ paused: false })
@@ -474,6 +497,7 @@ describe('the offer', () => {
     await hub.change(state => ({ ok: true, state: { ...state }, value: null }))
     await quiet()
     expect([adaClient.offers().length, bobClient.offers().length]).toEqual([2, 1])
+    for (const client of [adaClient, bobClient]) expect(client.frames.filter(frame => frame.kind === 'evt' && 'space' in (frame.payload as object))).toHaveLength(1)
     expect(JSON.stringify(bobClient.frames)).not.toContain(ada.id)
   })
 
@@ -486,10 +510,10 @@ describe('the offer', () => {
       await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
       await until(() => expect(client.offers()).toHaveLength(1))
       await hub.change((state, ctx) => changePerson(state, ctx, person.id, { allowance: 100_000, extraToday: 50_000 }))
-      await until(() => expect(lastOffer(client)).toMatchObject({ balance: { start: 100_000, added: 50_000 }, tier: 'custom' }))
+      await until(() => expect(client.told.at(-1)).toMatchObject({ balance: { start: 100_000, added: 50_000 }, tier: 'custom' }))
       clock += 30_000
       await vi.advanceTimersByTimeAsync(31_000)
-      await until(() => expect(lastOffer(client)).toMatchObject({ balance: { start: 100_000, added: 0 } }))
+      await until(() => expect(client.told.at(-1)).toMatchObject({ balance: { start: 100_000, added: 0 } }))
     } finally {
       vi.useRealTimers()
     }
@@ -503,7 +527,7 @@ describe('the offer', () => {
     hub = start()
     const client = await ready(person)
     await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
-    await until(() => expect(lastOffer(client)).toMatchObject({ balance: { start: 100_000, added: 50_000 } }))
+    await until(() => expect(client.told.at(-1)).toMatchObject({ balance: { start: 100_000, added: 50_000 } }))
   })
 
   it('changes nothing for an action that was still at work when sharing was turned off', async () => {
@@ -766,7 +790,7 @@ describe('a model request over a connection', () => {
     await until(() => expect(client.replies()).toHaveLength(1))
     expect(client.replies()[0]!.payload).toMatchObject({ id: asked.id, seq: 0, done: true, chunks: [textDelta('Hi'), { type: 'message_delta' }] })
     // Three dollars, the whole of this person's day.
-    await until(() => expect(lastOffer(client)).toMatchObject({ balance: { usedPercent: 100, usedUp: true } }))
+    await until(() => expect(client.told.at(-1)).toMatchObject({ balance: { usedPercent: 100, usedUp: true } }))
     expect((await client.request('modelShare.streamStart', ask(row)))).toMatchObject({ result: { ok: false, refusal: 'allowance_used' } })
   })
 
@@ -787,10 +811,10 @@ describe('a model request over a connection', () => {
     hub = start()
     client = await ready(person)
     await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
-    await until(() => expect(lastOffer(client)).toMatchObject({ balance: { period: 'none', usedPercent: 100, usedUp: true, resetsAt: 0 } }))
+    await until(() => expect(client.told.at(-1)).toMatchObject({ balance: { period: 'none', usedPercent: 100, usedUp: true, resetsAt: 0 } }))
     expect(await request()).toMatchObject({ ok: false, refusal: 'allowance_used' })
     await hub.change((state, ctx) => changePerson(state, ctx, person.id, { added: 10_000 }))
-    await until(() => expect(lastOffer(client)).toMatchObject({ balance: { added: 10_000, usedPercent: 75, usedUp: false } }))
+    await until(() => expect(client.told.at(-1)).toMatchObject({ balance: { added: 10_000, usedPercent: 75, usedUp: false } }))
     expect(await request()).toMatchObject({ ok: true })
   })
 

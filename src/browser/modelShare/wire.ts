@@ -16,7 +16,11 @@ import { isDisplayText, SHARE_ASKS, type ShareAsk } from './invite/inviteBody'
 
 export const MODEL_SHARE_CAPABILITY = 'modelShare'
 export const MODEL_SHARE_OFFER_TOPIC = 'modelShare/offer'
-/** The replies to this connection's requests, in parts (`ModelShareReplyPart`). Only that connection may subscribe to it. */
+/**
+ * What is for one connection alone; only that connection may subscribe to it. The replies to its requests, in parts
+ * (`ModelShareReplyPart`), and `{ space }`, a batch of what the sharer says of their space (`space/messages.ts`). The
+ * snapshot is such a batch: what the sharer has that this consumer may see.
+ */
 export const modelShareReplyTopic = (connectionId: string): string => `modelShare/reply/${connectionId}`
 export const MODEL_SHARE_LEAVE_ACTION = 'leave'
 /** Has the sharer delete what the caller told about themselves when they joined. */
@@ -26,6 +30,9 @@ export const MODEL_SHARE_FORGET_INFO_ACTION = 'forgetInfo'
  * before. What the sharer does not have of them already is not taken.
  */
 export const MODEL_SHARE_RENEW_INFO_ACTION = 'renewInfo'
+
+/** `{ space }`: a batch of what the consumer says of the space, answered with one as `{ space }`. */
+export const MODEL_SHARE_SPACE_ACTION = 'space'
 
 /**
  * Asks for a direct connection between the two computers. `{ offer }` is
@@ -236,7 +243,7 @@ export type ModelShareOfferRow = {
   price?: { input: number; output: number; cacheRead: number }
 }
 
-/** What a person is told of their own balance in the sharer's space; amounts in hundredths of a US cent. */
+/** A person's own balance in the sharer's space, as its items say; amounts in hundredths of a US cent. */
 export type OfferBalance = {
   /** `day`: it begins anew at `resetsAt`. `none`: it never does. */
   period: 'day' | 'none'
@@ -253,11 +260,13 @@ export type OfferBalance = {
   resetsAt: number
 }
 
-/** `modelShare/offer`: the subscribing credential's own view. */
-export type ModelShareOffer = {
+/** What a consumer has of a sharer: what `modelShare/offer` said last, and the balance that the items of the space say. */
+export type ModelShareOffer = ModelShareOfferSaid & { balance: OfferBalance }
+
+/** `modelShare/offer`: the subscribing credential's own view. What they may use is not in it: that is in the space. */
+export type ModelShareOfferSaid = {
   sharerName: string
   tier: ShareTier
-  balance: OfferBalance
   /** Unix seconds; 0 means sharing has no end date. */
   sharingEnds: number
   paused: boolean

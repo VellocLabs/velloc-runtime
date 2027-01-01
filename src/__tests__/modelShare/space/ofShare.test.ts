@@ -21,9 +21,9 @@ describe('a share as a space', () => {
   it('has the rules of one sharer and the people they invited, under its own id', async () => {
     const { state, value: share } = shared(await freshState(), { dailyAllowance: 7_000 })
     expect(spaceOf(state, share.id)).toEqual({
-      id: share.id,
+      id: share.id, version: 1, epoch: 1, ledgerPeriod: 1, name: '',
       admins: [state.keyFingerprint],
-      whoShares: 'creator', rosterSeenBy: 'sharers', ledgerSeenBy: 'pair', join: 'linkSecret', approval: false,
+      whoShares: 'creator', rosterSeenBy: 'sharers', ledgerSeenBy: 'pair', forwarding: 'none', join: 'linkSecret', approval: false,
       balance: { period: 'day', start: 7_000, floor: 0, adders: 'creator' },
     })
     expect(spaceOf(state, share.id)).toMatchObject(INVITE_SPACE)

@@ -1,0 +1,162 @@
+/**
+ * Contract: the spaces this computer is in as somebody who uses models
+ * (F-47), one for each shared provider, and how a connection's two words come
+ * together: what the sharer offers, and what the space says this person may
+ * use. `offerLine` gives both as one, whenever either changed.
+ *
+ * Security: who created the space is known from the invite. A sharer names
+ * the space of a place themselves, so another name takes the place of the
+ * last, with nothing kept of it.
+ */
+import type { DeviceKey } from '../../deviceKey/deviceKey'
+import { balanceTold } from '../space/ledger'
+import { readBatch } from '../space/messages'
+import type { KeptSpaces } from '../space/spaceFiles'
+import { openSpaceNode, type Attached, type SpaceLink, type SpaceNode } from '../space/spaceNode'
+import type { ModelShareOffer, ModelShareOfferSaid } from '../wire'
+import { readOfferSaid } from './offerReader'
+
+export type JoinedSpace = { node: SpaceNode; /** Runs when what others said changed something. */ watch(listener: () => void): () => void }
+
+/** The space that `first`, the sharer's first word on a connection, is about; null: it names none. */
+export type EnterSpace = (first: unknown) => Promise<JoinedSpace | null>
+
+export type JoinedSpaces = {
+  enter(id: string, creator: string, me: DeviceKey, first: unknown): Promise<JoinedSpace | null>
+  /** Nothing of the provider's space is kept. */
+  drop(id: string): Promise<void>
+  close(): Promise<void>
+}
+
+export function createJoinedSpaces({ kept, now, log }: { kept?: KeptSpaces; now(): number; log(message: string): void }): JoinedSpaces {
+  type Held = JoinedSpace & { creator: string }
+  const held = new Map<string, Held>()
+  /** One change of the list after the other, so that two connections that begin together are in one space. */
+  let turn: Promise<unknown> = Promise.resolve()
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const done = turn.then(work)
+    turn = done.catch(() => undefined)
+    return done
+  }
+  const giveUp = async (id: string): Promise<void> => {
+    const last = held.get(id)
+    if (!last) return
+    held.delete(id)
+    await last.node.close()
+    await kept?.(last.node.space, last.creator).remove().catch(error => log(`[sharedProviders] removing a space failed: ${String(error)}`))
+  }
+  return {
+    enter: (id, creator, me, first) => inTurn(async () => {
+      const space = readBatch(first)?.[0]?.space
+      if (space === undefined) return null
+      const last = held.get(id)
+      if (last && last.node.space === space && last.creator === creator && last.node.me === me.fingerprint) return last
+      await giveUp(id)
+      const listeners = new Set<() => void>()
+      const files = kept?.(space, creator)
+      const node = await openSpaceNode({
+        space, creator, me, now, log, ...(files ? { files } : {}),
+        onChange: () => Array.from(listeners).forEach(listener => listener()),
+      })
+      const made: Held = {
+        node, creator,
+        watch: listener => {
+          listeners.add(listener)
+          return () => void listeners.delete(listener)
+        },
+      }
+      held.set(id, made)
+      return made
+    }),
+    drop: id => inTurn(() => giveUp(id)),
+    close: () => inTurn(async () => {
+      const all = Array.from(held.values())
+      held.clear()
+      await Promise.all(all.map(({ node }) => node.close()))
+    }),
+  }
+}
+
+export type OfferLineDeps = {
+  way: SpaceLink['way']
+  /** Who the sharer is, by the fingerprint of their key. */
+  sharer: string
+  enter: EnterSpace
+  now(): number
+  /** Sends a batch and gives the one it is answered with. */
+  say(batch: readonly unknown[]): Promise<unknown>
+  onOffer(offer: ModelShareOffer): void
+  /** The sharer says something this version does not understand, or not what this one needs to hear. */
+  onOdd(): void
+}
+
+export type OfferLine = {
+  /** A batch about the space. `isFirst`: what the sharer says when the connection begins. */
+  space(batch: unknown, isFirst: boolean): void
+  offer(raw: unknown): void
+  close(): void
+}
+
+export function offerLine(deps: OfferLineDeps): OfferLine {
+  let said: ModelShareOfferSaid | null = null
+  let joined: JoinedSpace | null = null
+  let attached: Attached | null = null
+  let isReady = false
+  let isClosed = false
+  let told = ''
+  let unwatch: (() => void) | undefined
+  /** What came while the space was being opened waits for it. */
+  let entering: Promise<void> = Promise.resolve()
+
+  const tell = (again = false): void => {
+    if (!said || !joined || !isReady || isClosed) return
+    const { node } = joined
+    const balance = balanceTold(node.store(), node.creator, node.me, deps.now())
+    if (!balance) return deps.onOdd()
+    const offer = { ...said, balance }
+    const text = JSON.stringify(offer)
+    if (!again && text === told) return
+    told = text
+    deps.onOffer(offer)
+  }
+  const begin = async (first: unknown): Promise<void> => {
+    attached?.close()
+    unwatch?.()
+    isReady = false
+    joined = await deps.enter(first)
+    if (isClosed) return
+    if (!joined) return deps.onOdd()
+    const line = joined.node.attach({
+      peer: deps.sharer,
+      way: deps.way,
+      // One that is not answered is asked for again by who needs the answer.
+      send: batch => void deps.say(batch).then(answer => line.take(answer), () => undefined),
+    }, false)
+    attached = line
+    unwatch = joined.watch(() => tell())
+    void line.ready.then(ready => {
+      if (attached !== line || isClosed) return
+      isReady = ready
+      if (ready) tell()
+      else deps.onOdd()
+    })
+    await line.take(first)
+  }
+
+  return {
+    space(batch, isFirst) {
+      entering = entering.then(() => (isFirst ? begin(batch) : attached?.take(batch))).catch(() => void (isClosed || deps.onOdd()))
+    },
+    offer(raw) {
+      const read = readOfferSaid(raw)
+      if (!read) return deps.onOdd()
+      said = read
+      tell(true)
+    },
+    close() {
+      isClosed = true
+      unwatch?.()
+      attached?.close()
+    },
+  }
+}

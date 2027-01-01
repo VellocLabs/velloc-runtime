@@ -8,8 +8,8 @@
  * are served by `shareRequests.ts`.
  *
  * Security: this is a second `ConnectionHub` with a registry and a broker of
- * its own, so a consumer can reach `modelShare.*` and `modelShare/offer` and
- * nothing else of the runtime. Who a connection belongs to is what its channel
+ * its own, so a consumer can reach `modelShare.*`, `modelShare/offer` and what
+ * is for their connection alone, and nothing else of the runtime. Who a connection belongs to is what its channel
  * proved, never what its `hello` says.
  */
 import { CapabilityRegistry } from '../../runtimeHub/CapabilityRegistry'
@@ -37,10 +37,11 @@ import {
   MODEL_SHARE_OFFER_TOPIC,
   modelShareReplyTopic,
   MODEL_SHARE_SIGN_ACTION,
+  MODEL_SHARE_SPACE_ACTION,
   MODEL_SHARE_STREAM_CANCEL_ACTION,
   MODEL_SHARE_STREAM_START_ACTION,
   readRedeemRequest,
-  type ModelShareOffer,
+  type ModelShareOfferSaid,
   type ModelShareOfferRow,
   type RedeemReply,
   type ShareRefusal,
@@ -69,10 +70,11 @@ import { randomBase64Url, type ShareStore } from './shareStore'
 import { mayBeUsed } from '../sharingUse'
 import { SPOT_HOLD_MS } from './limits'
 import { endReply, fitSpots, mergeSpots, releaseSpots, takeSpot, type SpotRules, type SpotTable } from './spots'
-import { MICROS_PER_UNIT, countedDayEnd, limitReached } from './spending'
-import { hadOf, roomLeft, usedPercent } from '../space/balance'
+import { MICROS_PER_UNIT, limitReached } from './spending'
+import { hadOf } from '../space/balance'
 import { accountOf } from '../space/ofShare'
-import { INVITE_SPACE } from '../space/settings'
+import type { KeptSpaces } from '../space/spaceFiles'
+import { createSharedSpaces } from './sharedSpaces'
 
 /**
  * Connections a minute that proved to be one person's, or to hold one invite,
@@ -105,6 +107,8 @@ export type SharingHubDeps = {
   enforceBills?: boolean
   /** Where the lines of bills are kept with their slips; absent: nowhere. */
   history?: ShareHistory
+  /** Where the items of its spaces are kept; absent: nowhere. */
+  spaces?: KeptSpaces
   store: ShareStore
   runtimeVersion: string
   /** Milliseconds. */
@@ -239,26 +243,15 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
 
   // ---- the hub -----------------------------------------------------------------
 
-  const offerFor = (peer: string | undefined): ModelShareOffer | undefined => {
+  const offerFor = (peer: string | undefined): ModelShareOfferSaid | undefined => {
     const credential = peer === undefined ? undefined : credentialOf(peer)
     if (!credential) return undefined
     const standing = standingOf(store.state, credential, nowSeconds())
     const share = shareOf(store.state, credential.share)
     const account = accountOf(store.state, credential, nowMs())
-    const terms = share?.balance ?? INVITE_SPACE.balance
     return {
       sharerName: store.state.sharerName,
       tier: hadOf(account) === credential.start * MICROS_PER_UNIT ? credential.tier : 'custom',
-      balance: {
-        period: terms.period,
-        // The two together are what the consumer checks its bill against.
-        start: account.start / MICROS_PER_UNIT,
-        added: account.added / MICROS_PER_UNIT,
-        floor: terms.floor,
-        usedPercent: usedPercent(account),
-        usedUp: roomLeft(terms, account) <= 0,
-        resetsAt: terms.period === 'none' ? 0 : Math.floor(countedDayEnd(store.state, nowMs()) / 1000),
-      },
       sharingEnds: credential.sharingEnds,
       // The computer, the person, their share, or its total limit reached: which of them it is stays here.
       paused: credential.paused || credential.computerPaused || credential.billLost || !share || share.paused || limitReached(share),
@@ -297,7 +290,21 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     matches: id => id.startsWith(modelShareReplyTopic('')),
     // Security: a reply goes to the connection that asked for it, and to no other of any person.
     authorize: (id, conn) => conn.peer !== undefined && id === modelShareReplyTopic(conn.connectionId),
-    async *snapshot() {},
+    async *snapshot(id, conn) {
+      const leg = Array.from(legs).find(({ handle }) => handle.info()?.connectionId === conn.connectionId)
+      const first = leg && await spaces.open(conn.connectionId, {
+        credentialId: leg.id,
+        way: leg.way,
+        push: batch => void broker.publish(id, { space: batch }, { type: 'space' }),
+      }).catch(error => {
+        log(`[modelShare] beginning with a space failed: ${String(error)}`)
+        // They connect again; without their balance they could use nothing.
+        setTimeout(() => leg.socket.close(CLOSE_NORMAL), 0)
+        return null
+      })
+      if (first && hub.list().some(({ connectionId }) => connectionId === conn.connectionId)) yield { type: 'space', payload: { space: first } }
+      else spaces.ended(conn.connectionId)
+    },
   })
 
   /** A connection that was ended for a new place of the same person has no say in that place. */
@@ -323,6 +330,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       [MODEL_SHARE_STREAM_START_ACTION]: { scope: 'observe', stability: 'beta' },
       [MODEL_SHARE_STREAM_CANCEL_ACTION]: { scope: 'observe', stability: 'beta' },
       [MODEL_SHARE_SIGN_ACTION]: { scope: 'observe', stability: 'beta' },
+      [MODEL_SHARE_SPACE_ACTION]: { scope: 'observe', stability: 'beta', guard: payload => Array.isArray((payload as { space?: unknown } | null)?.space) },
     },
     handle: async request => {
       const { peer } = request.conn
@@ -331,6 +339,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         if (request.route.act === MODEL_SHARE_STREAM_START_ACTION) return requests.start(caller, request.payload)
         if (request.route.act === MODEL_SHARE_STREAM_CANCEL_ACTION) return requests.cancel(caller, request.payload)
         if (request.route.act === MODEL_SHARE_SIGN_ACTION) return requests.sign(caller, request.payload)
+        if (request.route.act === MODEL_SHARE_SPACE_ACTION) return { space: await spaces.take(caller.connectionId, (request.payload as { space: unknown }).space) }
         if (request.route.act === MODEL_SHARE_DIRECT_ACTION) return answerDirect(peer, (request.payload as { offer: string }).offer)
         if (request.route.act === MODEL_SHARE_DIRECT_ADDRESSES_ACTION) {
           const { addresses } = request.payload as { addresses: PeerAddress[] | null }
@@ -377,6 +386,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     heartbeatTimeoutMs: Infinity,
     onConnectionClosed: info => {
       told.delete(info.connectionId)
+      spaces.ended(info.connectionId)
       requests.connectionEnded(info.connectionId)
       broker.dropTopic(modelShareReplyTopic(info.connectionId))
     },
@@ -533,6 +543,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     settleSpots()
     requests.peopleChanged()
     publishOffers()
+    spaces.tell()
     publishKnocks().catch(error => log(`[modelShare] hashing knock values failed: ${String(error)}`))
     armDeadline()
     changed()
@@ -638,6 +649,8 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       throw error
     }),
   }
+
+  const spaces = createSharedSpaces({ state: () => store.state, key, now: nowMs, log, ...(deps.spaces ? { kept: deps.spaces } : {}) })
 
   /** `only`: the person a direct connection was made for; nobody else is let in on it. */
   const acceptLeg = (under: SocketSurface, only?: string): void => {
@@ -785,8 +798,9 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       for (const socket of [...sockets, ...Array.from(reaching.values(), made => made.socket)]) socket.close(CLOSE_NORMAL)
       legs.clear()
       // What the cut replies cost is counted before the last save.
-      return requests.dispose().then(() => {
+      return requests.dispose().then(async () => {
         spots.clear()
+        await spaces.dispose()
         return store.flush()
       })
     },

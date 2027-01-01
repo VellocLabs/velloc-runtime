@@ -1,0 +1,395 @@
+/**
+ * Contract: one member's part in one space (F-47): the items they hold, and
+ * what they say to the members they are connected to until all hold the same.
+ * `attach` adds a connection to another member, `write` says something of this
+ * member's own; what is the same as what is there already is not said again.
+ * It does one thing after the other, and sends what one of them gave at once.
+ *
+ * What is written for one member goes to that member alone; what is for all
+ * goes on over every connection whose member may see it.
+ *
+ * Security: who is at the other end of a connection is what the channel
+ * proved. Nothing is taken or given that `audience.ts` does not allow for that
+ * member. An item has to be signed by a member that is known here. A connection
+ * that sends too much, or what nobody may send, is no longer listened to; what
+ * else it carries goes on.
+ */
+import type { DeviceKey } from '../../deviceKey/deviceKey'
+import { fingerprintOf } from '../../deviceKey/deviceKey'
+import { base64UrlDecode, base64UrlEncode } from '../base64url'
+import { maySee, type Audience } from './audience'
+import { sameBody } from './bodies'
+import { nextNumber, openItem, signItem, type Item, type ItemHead } from './item'
+import { EMPTY_STORE, itemAt, itemsAfter, putItems, streamKey, streamOf, type ItemStore, type StreamName } from './itemStore'
+import { BATCH_CHARS_MAX, packMessage, readBatch, type SpaceMessage, type StreamAt } from './messages'
+import { audienceIn, rulesIn } from './rules'
+import { NO_SYNC, digestFor, nextLook, syncStep, type SyncEvent, type SyncState, type SyncView } from './sync'
+
+/** What one connection may bring in a minute. */
+const MESSAGES_PER_MINUTE = 120
+const ITEMS_PER_MINUTE = 1_000
+/** After this many things nobody may send, a connection is not listened to. */
+const STRIKES_MAX = 20
+const SAVE_MS = 1_000
+const FILE_VERSION = 1
+
+export type SpaceFiles = { read(): Promise<Uint8Array | null>; write(bytes: Uint8Array): Promise<void> }
+
+export type SpaceLink = {
+  /** The fingerprint of the other member's key. */
+  peer: string
+  way: 'relay' | 'direct'
+  /** Takes one batch as it goes into a frame. */
+  send(batch: readonly unknown[]): void
+}
+
+export type Attached = {
+  /** What came over the connection. Resolves when it was dealt with and what it gave was sent. */
+  take(batch: unknown): Promise<void>
+  /** Resolves when this side has what the other said first that it has; false: that will not be. */
+  ready: Promise<boolean>
+  /** Resolves when what opening the connection gives was sent. */
+  opened: Promise<void>
+  close(): void
+}
+
+/** Something to say: what about, to whom, and what. */
+export type Row = Pick<ItemHead, 'kind' | 'key' | 'peer' | 'body'>
+
+export type SpaceNodeDeps = {
+  /** The id of the space and the fingerprint of its creator's key. */
+  space: string
+  creator: string
+  me: Pick<DeviceKey, 'publicKey' | 'publicText' | 'fingerprint' | 'sign'>
+  /** Whether this side let that member in itself. */
+  letIn?(member: string): boolean
+  files?: SpaceFiles
+  now?(): number
+  /** What is held changed by what somebody else said. */
+  onChange?(): void
+  log?(message: string): void
+}
+
+export type SpaceNode = {
+  readonly space: string
+  readonly creator: string
+  readonly me: string
+  store(): ItemStore
+  audience(): Audience
+  /** `speaks`: this side says first what it has. */
+  attach(link: SpaceLink, speaks: boolean): Attached
+  /** Resolves when it is said to those connected. Rejects when this computer's key does not sign. */
+  write(rows: readonly Row[]): Promise<void>
+  /** What was said between this member and those `isGone` names is not kept any longer, so that there is room for others. */
+  forget(isGone: (member: string) => boolean): Promise<void>
+  /** Saves what is not saved; nothing is sent or saved after it. */
+  close(): Promise<void>
+}
+
+type Link = SpaceLink & {
+  id: number
+  since: number
+  messages: number
+  items: number
+  strikes: number
+  deaf: boolean
+  heard: boolean
+  settle(isReady: boolean): void
+}
+
+export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
+  const { space, creator, me } = deps
+  const now = deps.now ?? (() => Date.now())
+  const log = deps.log ?? (() => {})
+  let store: ItemStore = EMPTY_STORE
+  let audience = audienceIn(store, creator)
+  let sync: SyncState = NO_SYNC
+  const links = new Map<number, Link>()
+  const out = new Map<number, SpaceMessage[]>()
+  let linkIds = 0
+  let isClosed = false
+  let isUnsaved = false
+  let saving: ReturnType<typeof setTimeout> | undefined
+  let looking: ReturnType<typeof setTimeout> | undefined
+  let queue: Promise<unknown> = Promise.resolve()
+
+  const isMember = (who: string): boolean => who === me.fingerprint || who === creator || deps.letIn?.(who) === true
+  const takes = (stream: StreamName): boolean => isMember(stream.by) && maySee(audience, me.fingerprint, stream)
+  const post = (link: number, message: SpaceMessage): void => void out.set(link, [...(out.get(link) ?? []), message])
+
+  // ---- keeping -----------------------------------------------------------------
+
+  const hold = (next: ItemStore): void => {
+    if (next === store) return
+    store = next
+    const before = audience
+    audience = audienceIn(store, creator)
+    nameMore(before)
+    isUnsaved = true
+    if (deps.files && !isClosed) saving ??= setTimeout(() => void save(), SAVE_MS)
+  }
+  async function save(): Promise<void> {
+    clearTimeout(saving)
+    saving = undefined
+    if (!isUnsaved || !deps.files) return
+    isUnsaved = false
+    const items = Array.from(store.values()).flatMap(stream => Array.from(stream.items.values(), ({ bytes }) => base64UrlEncode(bytes)))
+    await deps.files.write(new TextEncoder().encode(JSON.stringify({ version: FILE_VERSION, space, creator, items }))).catch(error => {
+      isUnsaved = true
+      log(`[space] saving what members said failed: ${String(error)}`)
+    })
+  }
+  /** What cannot be read is asked for again. */
+  const load = async (): Promise<void> => {
+    const bytes = await deps.files?.read().catch(() => null)
+    if (!bytes) return
+    let raw: unknown
+    try {
+      raw = JSON.parse(new TextDecoder().decode(bytes))
+    } catch {
+      return
+    }
+    const { version, space: of, creator: by, items } = (raw ?? {}) as Record<string, unknown>
+    if (version !== FILE_VERSION || of !== space || by !== creator || !Array.isArray(items)) return
+    const opened = await Promise.all((items as unknown[]).map(async text => {
+      const item = typeof text === 'string' ? base64UrlDecode(text) : null
+      return item && openItem(item)
+    }))
+    for (const [name, group] of byStream(opened.filter((item): item is Item => item?.space === space))) store = putItems(store, name, group, true).store
+    audience = audienceIn(store, creator)
+  }
+
+  // ---- sending -----------------------------------------------------------------
+
+  /** One connection for each other member, the direct one where there are two. */
+  const reached = (): Link[] => {
+    const best = new Map<string, Link>()
+    for (const link of links.values()) {
+      const other = best.get(link.peer)
+      if (!link.deaf && (!other || link.way === 'direct' || other.way !== 'direct')) best.set(link.peer, link)
+    }
+    return Array.from(best.values())
+  }
+  /** Passes on what is new here to those who may see it. `from`: who it came from. */
+  const spread = (items: readonly Item[], from: string | null): void => {
+    for (const link of reached()) {
+      if (link.peer === from) continue
+      const theirs = items.filter(item => item.keep === 0 && item.by !== link.peer && maySee(audience, link.peer, item))
+      if (theirs.length > 0) post(link.id, { t: 'items', space, items: theirs.map(({ bytes }) => bytes), of: [] })
+    }
+  }
+  /** Rules that came, or others than before, can let somebody see more than they were told is here. */
+  function nameMore(before: Audience): void {
+    for (const link of reached()) {
+      const streams = digestFor(view(), link.id).filter(stream => !maySee(before, link.peer, stream))
+      if (streams.length > 0) post(link.id, { t: 'digest', space, streams, isReply: true })
+    }
+  }
+  const flush = (): void => {
+    for (const [id, messages] of out) {
+      const link = links.get(id)
+      if (!link) continue
+      let batch: unknown[] = []
+      let size = 0
+      for (const message of messages) {
+        const packed = packMessage(message)
+        const length = JSON.stringify(packed).length
+        if (batch.length > 0 && size + length > BATCH_CHARS_MAX / 2) {
+          link.send(batch)
+          batch = []
+          size = 0
+        }
+        batch.push(packed)
+        size += length
+      }
+      if (batch.length > 0) link.send(batch)
+    }
+    out.clear()
+  }
+
+  const view = (): SyncView => ({ space, store, now: now(), takes, tells: (link, stream) => maySee(audience, links.get(link)!.peer, stream) })
+  const step = (event: SyncEvent): void => {
+    const result = syncStep(sync, event, view())
+    sync = result.state
+    for (const { link, message } of result.send) post(link, message)
+  }
+  /** The end of everything that is done. */
+  const settle = (): void => {
+    flush()
+    const waitsOn = new Set(Array.from(sync.fetching.values(), ({ link }) => link))
+    for (const link of links.values()) if (link.heard && !waitsOn.has(link.id)) link.settle(true)
+    clearTimeout(looking)
+    const at = nextLook(sync)
+    if (at !== null && !isClosed) looking = setTimeout(() => void run(async () => step({ on: 'look' })), Math.max(0, at - now()) + 1)
+  }
+  function run<T>(work: () => Promise<T>): Promise<T> {
+    const done = queue.then(async () => {
+      try {
+        return await work()
+      } finally {
+        settle()
+      }
+    })
+    queue = done.catch(() => undefined)
+    return done
+  }
+
+  // ---- what others say -----------------------------------------------------------
+
+  const strike = (link: Link, why: string): void => {
+    link.strikes += 1
+    if (link.strikes === 1) log(`[space] a member sent what does not count: ${why}`)
+    if (link.strikes < STRIKES_MAX || link.deaf) return
+    link.deaf = true
+    log('[space] a member sent too much that does not count and is not listened to')
+    step({ on: 'closed', link: link.id })
+    link.settle(false)
+  }
+
+  const answer = (link: Link, streams: readonly StreamAt[]): void => {
+    const of = streams.filter(stream => maySee(audience, link.peer, stream))
+    const items = of.flatMap(stream => itemsAfter(streamOf(store, stream), stream.n))
+    // One message for each stream, so that a batch can be cut between two.
+    const parts = of.map(stream => ({ stream, items: items.filter(item => streamKey(item) === streamKey(stream)) }))
+    let message: { items: Uint8Array[]; of: StreamAt[]; size: number } = { items: [], of: [], size: 0 }
+    const post1 = (): void => {
+      if (message.of.length > 0) post(link.id, { t: 'items', space, items: message.items, of: message.of })
+      message = { items: [], of: [], size: 0 }
+    }
+    for (const part of parts) {
+      const size = part.items.reduce((sum, { bytes }) => sum + bytes.byteLength * 1.4, 0)
+      if (message.size + size > BATCH_CHARS_MAX / 2) post1()
+      message.items.push(...part.items.map(({ bytes }) => bytes))
+      message.of.push(part.stream)
+      message.size += size
+    }
+    post1()
+  }
+
+  const receive = async (link: Link, packed: readonly Uint8Array[], of: readonly StreamAt[]): Promise<void> => {
+    const held = new Set(Array.from(store.values()).flatMap(stream => Array.from(stream.items.values(), ({ hash }) => hash)))
+    const items: Item[] = []
+    for (const bytes of packed) {
+      if (held.has(await fingerprintOf(bytes))) continue
+      const item = await openItem(bytes)
+      if (item?.space === space) items.push(item)
+      else strike(link, 'an item that is not signed or of another space')
+    }
+    const isAsked = (stream: StreamName): boolean =>
+      of.some(one => streamKey(one) === streamKey(stream)) && sync.fetching.get(streamKey(stream))?.link === link.id
+    const fresh: Item[] = []
+    for (const [name, group] of byStream(items)) {
+      if (!takes(name)) {
+        // Before the rules are here, they may come to allow it; it is asked for then.
+        if (rulesIn(store, creator) !== null) strike(link, 'an item that is not for this member')
+        continue
+      }
+      const put = putItems(store, name, group, isAsked(name))
+      hold(put.store)
+      fresh.push(...put.taken)
+      if (put.lacks === 'full') strike(link, 'more than a member may say')
+    }
+    if (of.length > 0) step({ on: 'answered', link: link.id, of })
+    else step({ on: 'told', link: link.id, streams: byStream(items).map(([name, group]) => ({ ...name, n: Math.max(...group.map(({ n }) => n)) })) })
+    if (fresh.length === 0) return
+    spread(fresh, link.peer)
+    deps.onChange?.()
+  }
+
+  const mayBring = (link: Link, batch: readonly SpaceMessage[]): boolean => {
+    if (now() - link.since >= 60_000 || now() < link.since) Object.assign(link, { since: now(), messages: 0, items: 0 })
+    link.messages += batch.length
+    link.items += batch.reduce((sum, message) => sum + (message.t === 'items' ? message.items.length : 0), 0)
+    return link.messages <= MESSAGES_PER_MINUTE && link.items <= ITEMS_PER_MINUTE
+  }
+
+  const hear = async (link: Link, raw: unknown): Promise<void> => {
+    if (!links.has(link.id) || link.deaf) return
+    const batch = readBatch(raw)
+    if (!batch) return strike(link, 'what cannot be read')
+    if (!mayBring(link, batch)) return strike(link, 'too much in a minute')
+    for (const message of batch) {
+      if (link.deaf) return
+      if (message.space !== space) strike(link, 'something of another space')
+      else if (message.t === 'digest') {
+        step({ on: 'digest', link: link.id, streams: message.streams, isReply: message.isReply })
+        link.heard = true
+      } else if (message.t === 'want') answer(link, message.streams)
+      else await receive(link, message.items, message.of)
+    }
+  }
+
+  await load()
+
+  return {
+    space,
+    creator,
+    me: me.fingerprint,
+    store: () => store,
+    audience: () => audience,
+    attach(over, speaks) {
+      linkIds += 1
+      let settleReady!: (isReady: boolean) => void
+      const ready = new Promise<boolean>(resolve => (settleReady = resolve))
+      const link: Link = { ...over, id: linkIds, since: now(), messages: 0, items: 0, strikes: 0, deaf: false, heard: false, settle: settleReady }
+      const opened = run(async () => {
+        if (isClosed) return
+        links.set(link.id, link)
+        step({ on: 'opened', link: link.id, speaks })
+      })
+      return {
+        ready,
+        opened,
+        take: batch => run(() => hear(link, batch)),
+        close() {
+          settleReady(false)
+          void run(async () => {
+            links.delete(link.id)
+            step({ on: 'closed', link: link.id })
+          })
+        },
+      }
+    },
+    write: rows => run(async () => {
+      if (isClosed) return
+      const written: Item[] = []
+      for (const row of rows) {
+        const name = { by: me.fingerprint, peer: row.peer }
+        const there = itemAt(store, name, row.kind, row.key)
+        if (there && sameBody(there.body, row.body)) continue
+        const { head } = streamOf(store, name)
+        const item = await signItem(me, { ...row, space, n: nextNumber(head, now()), prev: head, keep: 0, at: now() })
+        const put = putItems(store, name, [item], false)
+        if (put.lacks) log(`[space] there is no room for what this member says (${row.kind})`)
+        hold(put.store)
+        written.push(...put.taken)
+      }
+      if (written.length > 0) spread(written, null)
+    }),
+    forget: isGone => run(async () => {
+      const left = Array.from(store).filter(([, { by, peer }]) => ![by, peer].some(who => who !== null && who !== me.fingerprint && who !== creator && isGone(who)))
+      if (left.length < store.size) hold(new Map(left))
+    }),
+    async close() {
+      if (isClosed) return
+      isClosed = true
+      clearTimeout(looking)
+      await queue
+      for (const link of links.values()) link.settle(false)
+      links.clear()
+      clearTimeout(looking)
+      await save()
+    },
+  }
+}
+
+function byStream(items: readonly Item[]): (readonly [StreamName, Item[]])[] {
+  const groups = new Map<string, readonly [StreamName, Item[]]>()
+  for (const item of items) {
+    const key = streamKey(item)
+    const group = groups.get(key) ?? [{ by: item.by, peer: item.peer }, []]
+    group[1].push(item)
+    groups.set(key, group)
+  }
+  return Array.from(groups.values())
+}
