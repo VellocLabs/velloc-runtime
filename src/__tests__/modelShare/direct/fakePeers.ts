@@ -65,6 +65,8 @@ class FakePeer extends Target {
   connectionState = 'new'
   localDescription: { sdp: string } | null = null
   readonly channel = new FakeChannel()
+  /** Addresses of the other side that came after its description. */
+  readonly told: string[] = []
   constructor(private readonly net: PeerNet, readonly name: string) {
     super()
   }
@@ -73,8 +75,28 @@ class FakePeer extends Target {
   }
   async setLocalDescription(): Promise<void> {
     this.localDescription = { sdp: `v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=${this.name}\r\n` }
+    if (this.net.late) {
+      this.iceGatheringState = 'gathering'
+      // One public address is enough for a description to be given soon.
+      this.fire('icecandidate', { candidate: { type: 'srflx', address: '203.0.113.1', relatedAddress: '0.0.0.0', protocol: 'udp' } })
+      setTimeout(() => this.finds(), LATE_MS)
+      return
+    }
+    this.complete()
+  }
+  private finds(): void {
+    const address = `203.0.113.${this.net.peers.indexOf(this) + 10}`
+    const candidate = `candidate:1 1 udp 1 ${address} 50000 typ srflx raddr 0.0.0.0 rport 0`
+    this.fire('icecandidate', { candidate: { candidate, type: 'srflx', address, relatedAddress: '0.0.0.0', protocol: 'udp', usernameFragment: this.name } })
+    this.complete()
+  }
+  private complete(): void {
     this.iceGatheringState = 'complete'
     this.fire('icegatheringstatechange')
+  }
+  async addIceCandidate({ candidate, usernameFragment }: { candidate: string; usernameFragment: string }): Promise<void> {
+    this.told.push(`${usernameFragment} ${candidate.split(' ')[4]}`)
+    this.net.heard()
   }
   async setRemoteDescription({ type, sdp }: { type: string; sdp: string }): Promise<void> {
     if (type !== 'answer') return
@@ -84,7 +106,8 @@ class FakePeer extends Target {
       this.channel.opened(other.channel)
       other.channel.opened(this.channel)
     }
-    if (this.net.reachable) queueMicrotask(meet)
+    if (this.net.late) this.net.meeting = { peers: [this, other], meet }
+    else if (this.net.reachable) queueMicrotask(meet)
     else this.net.waiting.push(meet)
   }
   turn(state: string): void {
@@ -96,10 +119,16 @@ class FakePeer extends Target {
   }
 }
 
+/** After a description with one public address was given. */
+const LATE_MS = 250
+
 /** Computers that can reach each other, or not. Each connection asked for is held by a page of its own. */
 export class PeerNet {
   readonly peers: FakePeer[] = []
   reachable = true
+  /** Each finds the address the other needs only after its description was given. */
+  late = false
+  meeting: { peers: FakePeer[]; meet: () => void } | null = null
   /** Those that would have met had the net been `reachable`. */
   readonly waiting: (() => void)[] = []
   readonly requests: PeerRequest[] = []
@@ -114,6 +143,13 @@ export class PeerNet {
       return peer as never
     })
     return port1
+  }
+
+  /** They meet once each was told the other's late address. */
+  heard(): void {
+    if (!this.meeting?.peers.every(peer => peer.told.length > 0)) return
+    this.meeting.meet()
+    this.meeting = null
   }
 
   /** Lets those meet that are still trying. */

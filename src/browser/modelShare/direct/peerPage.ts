@@ -1,7 +1,7 @@
 /**
  * Contract: one direct connection, held by the runtime host page for the
  * runtime (F-47) and loaded when the first is asked for. It gathers this
- * side's addresses, says its description once, and then carries whole
+ * side's addresses, says its description once and each address found after it, and then carries whole
  * messages both ways in order. It ends when either side closes, when the way
  * between the two is lost, or when it never came about; the port says so once.
  * What was handed over before a `close` is still sent, unless the way is interrupted.
@@ -10,7 +10,7 @@ import { MAX_MESSAGE_BYTES } from '../channel/limits'
 import { createPartJoiner, partsOf } from './parts'
 import type { FromPeerPage, PeerRequest, ToPeerPage } from './peerWire'
 
-/** An address found later than this is not waited for. */
+/** An address found later than this is not waited for, and follows the description. */
 const GATHER_MS = 1_500
 /** Left for further addresses once every network's public IPv4 one is known: a STUN server that is silent holds nothing up. */
 const MORE_MS = 100
@@ -26,7 +26,7 @@ const QUEUE_HIGH = 1024 * 1024
 const QUEUE_LOW = 256 * 1024
 
 type Peer = Pick<RTCPeerConnection,
-  'createDataChannel' | 'setLocalDescription' | 'setRemoteDescription' | 'localDescription' | 'iceGatheringState' |
+  'createDataChannel' | 'setLocalDescription' | 'setRemoteDescription' | 'addIceCandidate' | 'localDescription' | 'iceGatheringState' |
   'connectionState' | 'addEventListener' | 'close'>
 
 export function servePeer(
@@ -101,6 +101,14 @@ export function servePeer(
         say({ t: 'interrupted' })
       } else if (made.connectionState === 'connected') say({ t: 'restored' })
     })
+    let isDescribed = false
+    made.addEventListener('icecandidate', ({ candidate }) => {
+      if (!isDescribed || over || !candidate?.candidate || !candidate.usernameFragment || candidate.protocol !== 'udp') return
+      say({ t: 'address', address: { candidate: candidate.candidate, of: candidate.usernameFragment } })
+    })
+    made.addEventListener('icegatheringstatechange', () => {
+      if (made.iceGatheringState === 'complete' && !over) say({ t: 'gathered' })
+    })
     // Agreed on beforehand, so a channel the other side opens on its own is never listened to.
     const data = made.createDataChannel('model-share', { negotiated: true, id: 0 })
     channel = data
@@ -125,6 +133,7 @@ export function servePeer(
     if (request.offer !== undefined) await made.setRemoteDescription({ type: 'offer', sdp: request.offer })
     await made.setLocalDescription()
     await gathered(made)
+    isDescribed = true
     if (!over) say({ t: 'description', sdp: made.localDescription!.sdp })
   }
 
@@ -132,7 +141,11 @@ export function servePeer(
     if (over) return
     const message = event.data
     if (message.t === 'answer') peer?.setRemoteDescription({ type: 'answer', sdp: message.sdp }).catch(end)
-    else if (message.t === 'data') {
+    else if (message.t === 'address') {
+      // One of an earlier try, or one the browser cannot use, is no reason to end.
+      const { candidate, of } = message.address
+      peer?.addIceCandidate({ candidate, sdpMLineIndex: 0, usernameFragment: of }).catch(() => undefined)
+    } else if (message.t === 'data') {
       if (closing) return
       const bytes = message.data.byteLength
       for (const part of partsOf(new Uint8Array(message.data))) queue.push({ part, done: 0 })

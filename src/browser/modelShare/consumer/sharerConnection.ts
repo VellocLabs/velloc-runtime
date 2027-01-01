@@ -22,11 +22,14 @@ import { RELAY_BEAT_MS, askRelay, watchRelay } from '../relayBeat'
 import { base64UrlDecode } from '../base64url'
 import type { DeviceKey } from '../../deviceKey/deviceKey'
 import { ChannelFailure, openConsumerChannel } from '../channel'
-import { MODEL_SHARE_DIRECT_ACTION, MODEL_SHARE_OFFER_TOPIC, modelShareReplyTopic, type ModelShareOffer } from '../wire'
+import {
+  MODEL_SHARE_DIRECT_ACTION, MODEL_SHARE_DIRECT_ADDRESSES_ACTION, MODEL_SHARE_OFFER_TOPIC, modelShareReplyTopic, type ModelShareOffer,
+} from '../wire'
 import { readOffer } from './offerReader'
 import { LinkError, failureOfClose, watchedKey, type LinkFailure } from './relayDial'
 import { STOOD_MS, createDialBudget, jittered, type Allowance, type GuestPace } from '../dialBudget'
-import { giveUpWhenAwaited } from '../direct/directSocket'
+import { giveUpWhenAwaited, type ReachDirectly } from '../direct/directSocket'
+import type { PeerAddress } from '../direct/peerWire'
 import { isOffline } from '../networkReturn'
 import { createLadder, type LadderSteps } from './ladder'
 
@@ -42,11 +45,8 @@ export type SharerConnectionOptions = {
   dial(): Promise<SocketSurface>
   identity(): Promise<SharerIdentity>
   onOffer(offer: ModelShareOffer): void
-  /**
-   * An open direct connection to the sharer, whom `exchange` gives this side's
-   * description and gets theirs from. Rejects when there is none. Null: not wanted or not possible here.
-   */
-  openDirect?(): ((exchange: (offer: string) => Promise<unknown>) => Promise<SocketSurface>) | null
+  /** Makes a direct connection to the sharer. Null: not wanted or not possible here. */
+  openDirect?(): ReachDirectly | null
   /** Which way what comes next goes; null: not connected. */
   onWay?(way: LinkWay | null): void
   /** When this sharer may be dialled, and what may be dialled with nobody waiting. */
@@ -122,8 +122,8 @@ const ALIVE_MS = { relay: RELAY_BEAT_MS, direct: 5_000 }
 /** Asked while nothing else is under way, so an answer takes one way there and back. */
 const PROBE_TIMEOUT_MS = { relay: 5_000, direct: 2_000 }
 const MINUTE = 60_000
-/** Adds up to about an hour before the last. */
-const DIRECT_MS: LadderSteps = { soon: 1_000, steps: [30_000, 2 * MINUTE, 5 * MINUTE, ...Array<number>(6).fill(10 * MINUTE), 30 * MINUTE] }
+/** The first tries often fail by the relay being slow, not by the way. Adds up to about an hour before the last. */
+const DIRECT_MS: LadderSteps = { soon: 1_000, steps: [5_000, 10_000, 30_000, 2 * MINUTE, 5 * MINUTE, ...Array<number>(6).fill(10 * MINUTE), 30 * MINUTE] }
 /** After a deploy of the relay the sharer dials first. */
 const DIAL_MS: LadderSteps = { soon: 5_000, steps: [2 * MINUTE, 5 * MINUTE, ...Array<number>(5).fill(10 * MINUTE), 30 * MINUTE] }
 /** One that lasted this long says that the way is good. */
@@ -145,6 +145,7 @@ type Open = {
   connection: RuntimeConnection
   /** Has the sharer answer a description. No answer says nothing about this connection while others are using it. */
   askDirect(offer: string): Promise<unknown>
+  passAddresses(own: PeerAddress[] | null): Promise<unknown>
   /** Ends it when the relay does not answer. The sharer is not asked. */
   askRelay(): Promise<void>
   ended: boolean
@@ -261,6 +262,8 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
             if (!isBusy()) ping(PROBE_TIMEOUT_MS.relay).catch(() => undefined)
             throw error
           }),
+      passAddresses: own =>
+        ask(`modelShare.${MODEL_SHARE_DIRECT_ADDRESSES_ACTION}`, { addresses: own }, { timeoutMs: options.directAnswerTimeoutMs ?? DIRECT_ANSWER_TIMEOUT_MS }, true),
       askRelay: () => askRelay(under, PING_TIMEOUT_MS).catch(() => {
         open.ended = true
         connection.close()
@@ -378,7 +381,7 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       if (!by) return
       let made: Open
       try {
-        made = await connect('direct', () => by(over.askDirect))
+        made = await connect('direct', () => by(over.askDirect, over.passAddresses))
       } catch {
         // With the relay's connection gone nothing was learnt about this way.
         if (!over.ended) directBy(Date.now() + directSteps.failed())

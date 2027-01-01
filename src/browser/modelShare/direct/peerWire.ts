@@ -12,11 +12,18 @@ export type PeerRequest = {
   offer?: string
 }
 
-export type ToPeerPage = { t: 'answer'; sdp: string } | { t: 'data'; data: ArrayBuffer } | { t: 'close' }
+/** One address of a side, found after its description was given; `of` says which connection it belongs to. */
+export type PeerAddress = { candidate: string; of: string }
+
+export type ToPeerPage = { t: 'answer'; sdp: string } | { t: 'address'; address: PeerAddress } | { t: 'data'; data: ArrayBuffer } | { t: 'close' }
 
 export type FromPeerPage =
   /** This side's description, for the other one. */
   | { t: 'description'; sdp: string }
+  /** One the description does not have. */
+  | { t: 'address'; address: PeerAddress }
+  /** No further address will be found. */
+  | { t: 'gathered' }
   | { t: 'open' }
   /** The way between the two is interrupted, or there again. */
   | { t: 'interrupted' }
@@ -27,8 +34,11 @@ export type FromPeerPage =
   | { t: 'closed' }
 
 const DESCRIPTION_MAX = 16 * 1024
-/** Addresses taken from one description; a computer has a few. */
-const CANDIDATES_MAX = 24
+/** Addresses taken for one connection; a computer has a few. */
+export const CANDIDATES_MAX = 24
+/** How many more addresses of the other side one connection takes. */
+export type AddressRoom = { left: number }
+export const addressRoom = (): AddressRoom => ({ left: CANDIDATES_MAX })
 
 /** `address` can be another computer: on the local network or beyond it. */
 function isReachable(address: string): boolean {
@@ -43,21 +53,42 @@ function isReachable(address: string): boolean {
   return /^[0-9a-f-]{36}\.local$/i.test(address)
 }
 
+function isTried(candidate: string): boolean {
+  const [, , transport = '', , address = ''] = candidate.trim().split(/\s+/)
+  return transport.toLowerCase() === 'udp' && isReachable(address)
+}
+
 /**
  * `sdp` with the candidates this side is ready to try.
  *
  * Security: each candidate has this computer send packets to an address the
  * other person's computer names. This computer itself, link-local and
  * multicast addresses, names to be looked up, and TCP are left out, and there
- * is a limit to how many.
+ * is a limit to how many. Those that follow the description count with it.
  */
-export function withTriedCandidates(sdp: string): string {
-  let taken = 0
+export function withTriedCandidates(sdp: string, room: AddressRoom = addressRoom()): string {
   return sdp.split('\n').filter(line => {
     if (!/^\s*a=candidate:/i.test(line)) return true
-    const [, , transport = '', , address = ''] = line.trim().split(/\s+/)
-    return transport.toLowerCase() === 'udp' && isReachable(address) && (taken += 1) <= CANDIDATES_MAX
+    return isTried(line) && (room.left -= 1) >= 0
   }).join('\n')
+}
+
+/** Those of `addresses` this side is ready to try, by the rule of `withTriedCandidates`. */
+export function triedAddresses(addresses: readonly PeerAddress[], room: AddressRoom): PeerAddress[] {
+  return addresses.filter(({ candidate }) => isTried(candidate) && (room.left -= 1) >= 0)
+}
+
+/**
+ * Whether `value` is a list of addresses that follow a description.
+ *
+ * Security: it comes from the other person's computer. Each is one line.
+ */
+export function isAddressList(value: unknown): value is PeerAddress[] {
+  return Array.isArray(value) && value.length <= CANDIDATES_MAX && value.every((item: unknown) => {
+    const { candidate, of } = (item ?? {}) as Record<string, unknown>
+    return typeof candidate === 'string' && /^candidate:[\x20-\x7e]{1,500}$/.test(candidate) &&
+      typeof of === 'string' && /^[\w+/-]{1,256}$/.test(of)
+  })
 }
 
 /**

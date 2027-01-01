@@ -21,6 +21,7 @@ import type { KnockHashes } from '../../../browser/modelShare/sharer/relayLink'
 import type { ModelSource } from '../../../browser/modelShare/sharer/sharedModels'
 import { ShareStore } from '../../../browser/modelShare/sharer/shareStore'
 import { CLOSE_SHARE_REFUSED, readRedeemReply, type RedeemReply } from '../../../browser/modelShare/wire'
+import type { PeerAddress } from '../../../browser/modelShare/direct/peerWire'
 import { HOST_PROXY_TABLE, LEGACY_WEBUI_CAPABILITIES } from '../../../browser/runtimeHub'
 import type { EvtFrame, Frame, HelloFrame, ResFrame, WelcomeFrame } from '../../../browser/runtimeProtocol'
 import { createWebSocketTransport, type SocketSurface } from '../../../browser/runtimeTransport'
@@ -54,6 +55,14 @@ let knocks: KnockHashes[]
 let provider: FakeProvider
 let unsigned: number
 let directs: Link[]
+/** Addresses each direct connection was given, and those this side finds. */
+let given: PeerAddress[][]
+let finds: PeerAddress[] | null
+const addressesOf = () => {
+  const own: PeerAddress[] = []
+  given.push(own)
+  return { addAddresses: (more: readonly PeerAddress[]) => void own.push(...more), moreAddresses: async () => finds, isGathered: () => finds === null }
+}
 let models: ModelSource
 const DESCRIPTION = 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n'
 
@@ -74,7 +83,7 @@ const start = (): SharingHub => {
       link.consumer.readyState = 0
       link.sharer.readyState = 0
       directs.push(link)
-      return { socket: link.sharer.surface, description: Promise.resolve(DESCRIPTION) }
+      return { socket: link.sharer.surface, description: Promise.resolve(DESCRIPTION), ...addressesOf() }
     },
   })
   return made
@@ -85,6 +94,8 @@ beforeEach(async () => {
   knocks = []
   unsigned = 0
   directs = []
+  given = []
+  finds = null
   models = sourceOf(facts())
   provider = fakeProvider()
   files = memoryFiles()
@@ -331,13 +342,13 @@ describe('what a consumer can reach', () => {
     const { welcome } = await ready(await join())
     expect(welcome.bootstrap).toBeUndefined()
     expect(welcome.scope).toEqual({ mode: 'observe', sessions: [] })
-    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave', 'forgetInfo', 'renewInfo', 'direct', 'streamStart', 'streamCancel', 'sign'] }])
+    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave', 'forgetInfo', 'renewInfo', 'direct', 'directAddresses', 'streamStart', 'streamCancel', 'sign'] }])
   })
 
   it('is this closed list', () => {
     expect(hub.registry.capabilities()).toEqual(['modelShare'])
     expect(hub.registry.publicSurface()).toEqual(
-      ['direct', 'forgetInfo', 'leave', 'renewInfo', 'sign', 'streamCancel', 'streamStart'].map(act => ({ route: `modelShare.${act}`, stability: 'beta' })),
+      ['direct', 'directAddresses', 'forgetInfo', 'leave', 'renewInfo', 'sign', 'streamCancel', 'streamStart'].map(act => ({ route: `modelShare.${act}`, stability: 'beta' })),
     )
   })
 
@@ -882,6 +893,21 @@ describe('a direct connection', () => {
     expect((await client.request('modelShare.direct', { offer: `${DESCRIPTION}m=audio 9 RTP 0\r\n` })).ok).toBe(false)
     expect((await client.request('modelShare.direct', null)).ok).toBe(false)
     expect(directs).toHaveLength(0)
+  })
+
+  it('passes on the addresses that follow, for the person who asked for it', async () => {
+    const [ada, ben] = [await ready(await join()), await ready(await join())]
+    const [theirs, own]: PeerAddress[] = ['203.0.113.7', '198.51.100.9'].map(address => ({ candidate: `candidate:1 1 udp 1 ${address} 5000 typ srflx`, of: 'abcd' }))
+    finds = [own!]
+    expect(await ada.request('modelShare.direct', { offer: DESCRIPTION })).toMatchObject({ result: { answer: DESCRIPTION, more: true } })
+    expect(await ada.request('modelShare.directAddresses', { addresses: [theirs] })).toMatchObject({ ok: true })
+    expect(await ben.request('modelShare.directAddresses', { addresses: [theirs] })).toMatchObject({ ok: true })
+    expect(given).toEqual([[theirs]])
+    expect(await ada.request('modelShare.directAddresses', { addresses: null })).toMatchObject({ result: { addresses: [own] } })
+    expect(await ben.request('modelShare.directAddresses', { addresses: null })).toMatchObject({ result: { addresses: null } })
+    for (const odd of [null, {}, { addresses: 'x' }, { addresses: [{ candidate: 'x', of: 'abcd' }] }]) {
+      expect((await ada.request('modelShare.directAddresses', odd)).ok).toBe(false)
+    }
   })
 
   it('that opens after the sharer went back to the relay is closed', async () => {

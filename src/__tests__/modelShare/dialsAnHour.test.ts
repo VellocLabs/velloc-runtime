@@ -116,6 +116,16 @@ describe('the one who uses shared models', () => {
     expect(ends).toEqual(Array(30).fill('finish'))
   }, 60_000)
 
+  it('asks for a direct connection again within seconds when the first try came to nothing', async () => {
+    net.reachable = false
+    id = await addShared(sharer, consumer)
+    await hours.pass(2 * SECOND)
+    net.cut()
+    net.reachable = true
+    expect(await dialsOf(() => hours.pass(7 * SECOND))).toBe(0)
+    expect(consumer.service.wayOf(id)).toBe('direct')
+  }, 60_000)
+
   it('dials nothing on no network, whatever is asked', async () => {
     await connected()
     offline()

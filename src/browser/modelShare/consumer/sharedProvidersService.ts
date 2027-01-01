@@ -41,6 +41,7 @@ import { statusOfFailure, statusOfOffer, statusOfRedeemRefusal, type SharedFailu
 import { redeemOver } from './redeem'
 import { LinkError, dialSharer, type LinkFailure } from './relayDial'
 import { createDialBudget, type DialBudget } from '../dialBudget'
+import type { ReachDirectly } from '../direct/directSocket'
 import type { LadderSteps } from './ladder'
 import { createSharerConnection, type LinkWay, type SharerConnection } from './sharerConnection'
 import { agreedPrices, type SharedProviderRecord, type SharedProviderStatus, type SharedProviderStore } from './sharedProviders'
@@ -73,7 +74,7 @@ export type SharedProvidersPorts = {
   /** The system of this computer. */
   system?(): ShareSystem | null
   /** An open direct connection, given how to exchange descriptions with the sharer; absent: this runtime cannot hold one. */
-  openDirect?: () => ((exchange: (offer: string) => Promise<unknown>) => Promise<SocketSurface>) | null
+  openDirect?: () => ReachDirectly | null
   /**
    * The account service's statement of this computer's user id; null while the person is not signed in, or it has run out.
    * `renews`: one that has run out is renewed first, for as long as that may take.

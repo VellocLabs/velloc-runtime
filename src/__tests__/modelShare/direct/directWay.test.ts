@@ -86,6 +86,13 @@ describe('the way between two computers', () => {
     expect(consumer.store.get(id)!.bills.seq).toBe(1)
   })
 
+  it('is direct when each side finds the address that is needed late', async () => {
+    net.late = true
+    id = await addShared(sharer, consumer)
+    await isDirect()
+    expect(net.peers.map(peer => peer.told.length)).toEqual([1, 1])
+  })
+
   it('is the relay when the computers cannot reach each other, without a second try soon', async () => {
     net.reachable = false
     id = await addShared(sharer, consumer)

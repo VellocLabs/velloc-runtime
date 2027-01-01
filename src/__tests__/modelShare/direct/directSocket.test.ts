@@ -4,7 +4,7 @@ import { dropDirectPage, hasDirectPage, onPageThere, setDirectPage } from '../..
 import { giveUpWhenAwaited, openDirect, reachDirectly, stunFor, whenOpen, type DirectConnection } from '../../../browser/modelShare/direct/directSocket'
 import { PART_BYTES, createPartJoiner, partsOf } from '../../../browser/modelShare/direct/parts'
 import { servePeer } from '../../../browser/modelShare/direct/peerPage'
-import { isDescription, withTriedCandidates, type FromPeerPage } from '../../../browser/modelShare/direct/peerWire'
+import { addressRoom, isAddressList, isDescription, triedAddresses, withTriedCandidates, type FromPeerPage, type PeerAddress } from '../../../browser/modelShare/direct/peerWire'
 import type { SocketSurface } from '../../../browser/runtimeTransport'
 import { until } from '../channel/harness'
 import { PeerNet } from './fakePeers'
@@ -59,6 +59,25 @@ describe('a description from the other computer', () => {
     expect(withTriedCandidates(data + line('192.168.1.5', 'tcp'))).toBe(data)
     const many = Array.from({ length: 60 }, (_, index) => line(`192.168.1.${index + 1}`)).join('')
     expect(withTriedCandidates(data + many).match(/a=candidate/g)).toHaveLength(24)
+  })
+
+  const later = (address: string, transport?: string): PeerAddress => ({ candidate: line(address, transport).trim().slice(2), of: 'abcd' })
+  it('is followed by addresses under the same rule, which count with its own', () => {
+    const room = addressRoom()
+    withTriedCandidates(data + Array.from({ length: 22 }, (_, index) => line(`192.168.1.${index + 1}`)).join(''), room)
+    const more = [later('127.0.0.1'), later('203.0.113.1', 'tcp'), later('router.local'), later('203.0.113.2'), later('203.0.113.3'), later('203.0.113.4')]
+    expect(triedAddresses(more, room)).toEqual([later('203.0.113.2'), later('203.0.113.3')])
+  })
+
+  it('is followed by well-formed addresses only', () => {
+    expect(isAddressList([])).toBe(true)
+    expect(isAddressList([later('203.0.113.2')])).toBe(true)
+    const odd = [
+      null, {}, 'candidate:1', [null], [{ candidate: later('203.0.113.2').candidate }], [{ ...later('203.0.113.2'), of: '' }],
+      [{ candidate: 'x', of: 'abcd' }], [{ candidate: 'candidate:1 1 udp 1 203.0.113.2 1 typ host\r\na=x', of: 'abcd' }],
+      [{ candidate: `candidate:${'1'.repeat(600)}`, of: 'abcd' }], Array(25).fill(later('203.0.113.2')),
+    ]
+    for (const value of odd) expect(isAddressList(value)).toBe(false)
   })
 
   it('keeps every address when each of three servers sees another one, on several networks', () => {
@@ -296,6 +315,38 @@ describe('two computers', () => {
     dropDirectPage(page.port1)
     expect(closes).toEqual([1006])
     expect(hasDirectPage()).toBe(false)
+  })
+
+  it('reach each other by addresses that were found after the descriptions', async () => {
+    net.late = true
+    const own = await reachDirectly(RELAY, net.open)!(
+      async offer => {
+        other = openDirect([], offer, net.open)!
+        return { answer: await other.description, more: !other.isGathered() }
+      },
+      async mine => {
+        if (!mine) return { addresses: await other.moreAddresses() }
+        other.addAddresses(mine)
+        return null
+      },
+    )
+    opened.push(own, other.socket)
+    expect(net.peers.map(peer => peer.told)).toEqual([['peer-1 203.0.113.11'], ['peer-0 203.0.113.10']])
+  })
+
+  it('say that no address will follow once all are known, or the connection is over', async () => {
+    const made = openDirect([], undefined, net.open)!
+    await made.description
+    expect(made.isGathered()).toBe(true)
+    expect(await made.moreAddresses()).toBeNull()
+    made.socket.close()
+    net.late = true
+    const ended = openDirect([], undefined, net.open)!
+    await ended.description
+    expect(ended.isGathered()).toBe(false)
+    const asked = ended.moreAddresses()
+    ended.socket.close()
+    expect(await asked).toBeNull()
   })
 
   it('come to nothing when they cannot reach each other', async () => {
