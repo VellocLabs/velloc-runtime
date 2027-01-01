@@ -362,9 +362,10 @@ describe('the row at the foot of the sidebar', () => {
     expect(screen.queryByTestId('account-panel')).toBeNull()
   })
 
-  it('opens the profile by the keys alone', async () => {
+  it('reaches the header with the arrow key, as a button that Enter presses', async () => {
     const rig = accountRig(signedIn)
     await rig.show(row)
+    fireEvent.pointerDown(document.body)
     await click('account-row-button')
     await act(async () => { fireEvent.keyDown(screen.getByTestId('account-panel'), { key: 'ArrowDown' }) })
     const header = screen.getByTestId('account-menu-profile')
