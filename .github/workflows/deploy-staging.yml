@@ -93,6 +93,21 @@ jobs:
             echo "source_commit=$(jq -r .sourceCommit artifact/manifest.json)"
           } >> "$GITHUB_OUTPUT"
 
+      # A client moves only to a newer build, so a build older than the one the
+      # site serves (a rollback) gets a new build time first. Nothing else of
+      # the verified archive changes. Fetched at this workflow's own commit:
+      # the candidate's may be from before the script.
+      - name: Give an older build a new build time
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.meta.outputs.interface_version }}
+          ORIGIN: https://${{ env.SITE }}.velloc.app
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw' \
+            "repos/$GITHUB_REPOSITORY/contents/scripts/restamp_older_build.mjs?ref=$GITHUB_SHA" > restamp.mjs
+          node restamp.mjs --site candidate/site --origin "$ORIGIN" --version "$V"
+
       # The preview changes with every merge, and a deploy replaces the whole
       # site. A desktop runs the build it started with, and its remote pages
       # open that build's entry (F-24), so the builds served until now stay.

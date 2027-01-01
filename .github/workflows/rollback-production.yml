@@ -1,8 +1,10 @@
 name: C · Rollback Production
 
 # Restores a previously published release to app.velloc.app by redeploying its
-# archived bytes; never a rebuild of an old tag (toolchain and deps drift).
-# The Cloudflare dashboard rollback is faster for a fresh regression, but not
+# archived bytes under a new build time, which is what makes clients take them;
+# never a rebuild of an old tag (toolchain and deps drift).
+# The Cloudflare dashboard rollback keeps the old build time: only a client that
+# has not taken the newer build yet follows it. It is also wrong
 # right after an interface bump: the previous version serves only the older
 # /runtime/v<N>/ and 404s every binary on the newer one. This workflow refuses that
 # case. (G-3)
@@ -72,6 +74,21 @@ jobs:
             echo "candidate_id=$(jq -r .candidateId artifact/manifest.json)"
             echo "source_commit=$(jq -r .sourceCommit artifact/manifest.json)"
           } >> "$GITHUB_OUTPUT"
+
+      # A client moves only to a newer build, so a build older than the one the
+      # site serves (a rollback) gets a new build time first. Nothing else of
+      # the verified archive changes. Fetched at this workflow's own commit:
+      # the candidate's may be from before the script.
+      - name: Give an older build a new build time
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.meta.outputs.interface_version }}
+          ORIGIN: https://app.velloc.app
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw' \
+            "repos/$GITHUB_REPOSITORY/contents/scripts/restamp_older_build.mjs?ref=$GITHUB_SHA" > restamp.mjs
+          node restamp.mjs --site candidate/site --origin "$ORIGIN" --version "$V"
 
       - name: Deploy to production
         env:
