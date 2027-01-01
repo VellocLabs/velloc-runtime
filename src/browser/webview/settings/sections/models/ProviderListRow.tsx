@@ -53,7 +53,7 @@ export type ProviderModelCountContext = {
 /** A connected provider whose models the person picks, with none picked. */
 export function picksNoModels(provider: BrowserLlmProvider, saved: NexusProviderConfig | undefined): boolean {
   const { id, mod, shared } = provider;
-  if (shared || isRouterMod(mod) || mod?.managedBy !== undefined || !isRuntimeOnlyProvider(id)) return false;
+  if (shared || isRouterMod(mod) || mod?.managedBy !== undefined || (!mod && !isRuntimeOnlyProvider(id))) return false;
   const isConnected = mod ? mod.state === "ready" && isModProviderConnected(saved) : saved?.hasApiKey === true;
   return isConnected && !saved?.modelEntries?.length && !saved?.enabledModels?.length;
 }

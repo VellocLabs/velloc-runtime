@@ -1111,13 +1111,13 @@ describe('runtime provider listing, entries and catalog rows', () => {
     expect(contextWindowOf('anthropic/claude-sonnet-*@5.5', 'openrouter')).toBe(1_000_000)
   })
 
-  it('only providers with a key AND entries are polled', async () => {
+  it('only providers with a key AND entries, or no list stored yet, are polled', async () => {
     recordingHost()
     const { transport, opens } = scriptedHost({
       [`GET ${OR}/models`]: json(OPENROUTER_LISTING),
       [`GET ${VC}/models`]: json(VERCEL_LISTING),
     })
-    setRuntimeProviderConfigs({ openrouter: { hasApiKey: true }, 'vercel-ai-gateway': { enabledModels: ['x'] } })
+    setRuntimeProviderConfigs({ openrouter: { hasApiKey: true, modelEntries: [] }, 'vercel-ai-gateway': { enabledModels: ['x'] } })
     await refreshConfiguredRuntimeProviderModels(transport)
     expect(opens).toHaveLength(0)
     setRuntimeProviderConfigs({ 'vercel-ai-gateway': { apiKey: 'NEXUSENC1:x', enabledModels: ['anthropic/claude-sonnet-5.5'] } })
