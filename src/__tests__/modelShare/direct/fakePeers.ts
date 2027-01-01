@@ -78,7 +78,8 @@ class FakePeer extends Target {
     if (this.net.late) {
       this.iceGatheringState = 'gathering'
       // One public address is enough for a description to be given soon.
-      this.fire('icecandidate', { candidate: { type: 'srflx', address: '203.0.113.1', relatedAddress: '0.0.0.0', protocol: 'udp' } })
+      const first = { type: 'srflx', address: '203.0.113.1', relatedAddress: '0.0.0.0', protocol: 'udp' }
+      setTimeout(() => this.fire('icecandidate', { candidate: first }), 0)
       setTimeout(() => this.finds(), LATE_MS)
       return
     }

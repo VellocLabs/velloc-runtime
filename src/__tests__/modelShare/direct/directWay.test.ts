@@ -194,7 +194,7 @@ it('a check whose direct connection is lost at once asks through the relay', asy
 it('a sharer who never answers the question leaves what the relay carries alone', async () => {
   await sharer.dispose()
   consumer.service.dispose()
-  sharer = await sharerRig({}, () => ({ socket: openDirect([], undefined, net.open)!.socket, description: new Promise(() => {}) }))
+  sharer = await sharerRig({}, () => ({ ...openDirect([], undefined, net.open)!, description: new Promise(() => {}) }))
   consumer = await consumerRig(sharer, {
     openDirect: () => reachDirectly(RELAY_BASE, net.open),
     timeouts: { openMs: 1000, pairMs: 1000, replyMs: 1000, directAnswerMs: 30 },
