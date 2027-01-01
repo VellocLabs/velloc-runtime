@@ -12,6 +12,7 @@
  */
 import { fingerprintOf, type DeviceKey } from '../../deviceKey/deviceKey'
 import { base64UrlDecode } from '../base64url'
+import { keepsOrder } from '../space/messages'
 import { NOTHING_SAID, saidByOthers, type SaidByOthers } from '../space/ledger'
 import { membersOf, periodOf, rowsToTell, spaceOf } from '../space/ofShare'
 import type { KeptSpaces } from '../space/spaceFiles'
@@ -164,6 +165,11 @@ export function createSharedSpaces(deps: SharedSpacesDeps): SharedSpaces {
       await line.attached.take(batch)
       if (line.answering !== mine) return []
       line.answering = null
+      // An answer and what is pushed do not come in the order they were sent in.
+      if (mine.some(keepsOrder)) {
+        mine.forEach(line.push)
+        return []
+      }
       const [first = [], ...rest] = mine
       rest.forEach(line.push)
       return first

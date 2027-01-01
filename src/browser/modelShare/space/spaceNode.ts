@@ -6,7 +6,7 @@
  * It does one thing after the other, and sends what one of them gave at once.
  *
  * What is written for one member goes to that member alone; what is for all
- * goes on over every connection whose member may see it. Of two connections to
+ * goes from member to member (`spreading.ts`) to those who may see it. Of two connections to
  * one member a single one carries it, and when that one ends, what went over
  * it is named again over the other.
  *
@@ -18,24 +18,30 @@
  */
 import type { DeviceKey } from '../../deviceKey/deviceKey'
 import { fingerprintOf } from '../../deviceKey/deviceKey'
+import type { SocketSurface } from '../../runtimeTransport'
 import { base64UrlDecode, base64UrlEncode } from '../base64url'
 import { mayKnowOf, maySee, type Audience } from './audience'
 import { createBelonging } from './belonging'
 import { sameBody } from './bodies'
 import { KINDS, nextNumber, openItem, signItem, type Item, type ItemHead } from './item'
 import { EMPTY_STORE, itemAt, itemsAfter, putItems, streamKey, streamOf, type ItemStore, type StreamName } from './itemStore'
-import { BATCH_CHARS_MAX, packMessage, readBatch, type SpaceMessage, type StreamAt } from './messages'
+import { BATCH_CHARS_MAX, BATCH_MESSAGES_MAX, packMessage, readBatch, type SpaceMessage, type StreamAt } from './messages'
 import { audienceIn, rulesIn } from './rules'
+import { createSpreading } from './spreading'
+import { createThroughMembers } from './throughMembers'
 import { NO_SYNC, digestFor, isBehind, isOpenAt, nextLook, syncStep, type SyncEvent, type SyncState, type SyncView } from './sync'
 
 /** What one connection may bring in a minute. */
 const MESSAGES_PER_MINUTE = 120
 const ITEMS_PER_MINUTE = 1_000
+/** Parts of what goes through a member, which have bounds of their own on their bytes. */
+const PARTS_PER_MINUTE = 3_000
 /** After this many things nobody may send, a connection is not listened to. */
 const STRIKES_MAX = 20
 const SAVE_MS = 1_000
 /** One for a secret that came, one for the record that follows, and one to see that nothing more does. */
 const LEARN_ROUNDS_MAX = 4
+const RANK = { member: 0, relay: 1, direct: 2 } as const
 const FILE_VERSION = 1
 
 export type SpaceFiles = { read(): Promise<Uint8Array | null>; write(bytes: Uint8Array): Promise<void> }
@@ -43,7 +49,8 @@ export type SpaceFiles = { read(): Promise<Uint8Array | null>; write(bytes: Uint
 export type SpaceLink = {
   /** The fingerprint of the other member's key. */
   peer: string
-  way: 'relay' | 'direct'
+  /** `member`: through another member, `dial` and `onDial`. */
+  way: 'relay' | 'direct' | 'member'
   /** Takes one batch as it goes into a frame. */
   send(batch: readonly unknown[]): void
 }
@@ -74,6 +81,10 @@ export type SpaceNodeDeps = {
   now?(): number
   /** What is held changed by what somebody else said. */
   onChange?(): void
+  /** Whether this member passes on between others, where the rules let members do that; absent: it does. */
+  forwards?(): boolean
+  /** Another member, as they say, reaches this one through a third. Absent: nobody can. */
+  onDial?(from: string, socket: SocketSurface): void
   log?(message: string): void
 }
 
@@ -96,6 +107,8 @@ export type SpaceNode = {
   exclude(gone: readonly string[]): Promise<void>
   /** What was said between this member and those `isGone` names is not kept any longer, so that there is room for others. */
   forget(isGone: (member: string) => boolean): Promise<void>
+  /** An open way to a member through another, for a channel to run over; null: there is none. */
+  dial(member: string): SocketSurface | null
   /** Saves what is not saved; nothing is sent or saved after it. */
   close(): Promise<void>
 }
@@ -105,6 +118,7 @@ type Link = SpaceLink & {
   since: number
   messages: number
   items: number
+  parts: number
   strikes: number
   deaf: boolean
   heard: boolean
@@ -213,24 +227,62 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
 
   // ---- sending -----------------------------------------------------------------
 
-  /** One connection for each other member, the direct one where there are two. */
+  /** One connection for each other member, the best there is. */
   const reached = (): Link[] => {
     const best = new Map<string, Link>()
     for (const link of links.values()) {
       const other = best.get(link.peer)
-      if (!link.deaf && (!other || link.way === 'direct' || other.way !== 'direct')) best.set(link.peer, link)
+      if (!link.deaf && (!other || RANK[link.way] >= RANK[other.way])) best.set(link.peer, link)
     }
     return Array.from(best.values())
   }
-  /** Passes on what is new here to those who may see it. `from`: who it came from. */
-  const spread = (items: readonly Item[], from: string | null): void => {
+  const linkTo = (peer: string): Link | undefined => reached().find(link => link.peer === peer)
+  const spreading = createSpreading({
+    space, now, takes, tells,
+    upto: stream => streamOf(store, stream).top,
+    peers: () => reached().map(({ peer }) => peer),
+    send(peer, message, about) {
+      const link = linkTo(peer)
+      if (!link) return
+      for (const stream of about) link.passed.add(streamKey(stream))
+      post(link.id, message)
+    },
+    ask(peer, streams) {
+      const link = linkTo(peer)
+      if (link) step({ on: 'named', link: link.id, streams })
+    },
+  })
+  const through = createThroughMembers({
+    space, me: me.fingerprint, now, isMember,
+    isOn: () => audience.forwarding === 'members' && audience.rosterSeenBy === 'members' && !isClosed,
+    forwards: () => deps.forwards?.() !== false,
+    neighbours: () => reached().flatMap(({ id, peer, way }) => (way === 'member' ? [] : [{ member: peer, isDirect: way === 'direct', link: id }])),
+    isOpen: link => links.has(link),
+    send(to, message) {
+      const link = linkTo(to)
+      if (!link) return
+      post(link.id, message)
+      // What a socket is given to send comes at any time; it goes out with the others.
+      later()
+    },
+    ...(deps.onDial ? { onDial: deps.onDial } : {}),
+  })
+  let isLater = false
+  const later = (): void => {
+    if (isLater) return
+    isLater = true
+    void run(async () => void (isLater = false))
+  }
+  /** Passes on what is new here to those who may see it. `from`: who it came from. `isPushed`: without being asked. */
+  const spread = (items: readonly Item[], from: string | null, isPushed = false): void => {
     for (const link of reached()) {
       if (link.peer === from) continue
-      const theirs = items.filter(item => item.keep === 0 && item.by !== link.peer && tells(link.peer, item))
+      const theirs = items.filter(item => item.peer !== null && item.keep === 0 && item.by !== link.peer && tells(link.peer, item))
       if (theirs.length === 0) continue
       for (const item of theirs) link.passed.add(streamKey(item))
       post(link.id, { t: 'items', space, items: theirs.map(({ bytes }) => bytes), of: [] })
     }
+    spreading.spread(items, from, isPushed)
   }
   /** Rules that came, or others than before, can let somebody see more than they were told is here. */
   function nameMore(before: Audience): void {
@@ -265,7 +317,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       for (const message of messages) {
         const packed = packMessage(message)
         const length = JSON.stringify(packed).length
-        if (batch.length > 0 && size + length > BATCH_CHARS_MAX / 2) {
+        if (batch.length === BATCH_MESSAGES_MAX || (batch.length > 0 && size + length > BATCH_CHARS_MAX / 2)) {
           link.send(batch)
           batch = []
           size = 0
@@ -287,11 +339,18 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   /** The end of everything that is done. */
   const settle = (): void => {
     nameToNew()
+    if ((spreading.next() ?? Infinity) <= now()) spreading.look()
+    through.tell()
     flush()
     for (const link of links.values()) if (link.heard && !isBehind(sync, link.id, view())) link.settle(true)
     clearTimeout(looking)
-    const at = nextLook(sync)
-    if (at !== null && !isClosed) looking = setTimeout(() => void run(async () => step({ on: 'look' })), Math.max(0, at - now()) + 1)
+    const at = Math.min(nextLook(sync) ?? Infinity, spreading.next() ?? Infinity)
+    if (at !== Infinity && !isClosed) {
+      looking = setTimeout(() => void run(async () => {
+        spreading.look()
+        step({ on: 'look' })
+      }), Math.max(0, at - now()) + 1)
+    }
   }
   function run<T>(work: () => Promise<T>): Promise<T> {
     const done = queue.then(async () => {
@@ -320,6 +379,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   /** Security: `asked`, everything one batch asks for, has each stream once, or the answer could be many times as large as what is here. */
   const answer = (link: Link, asked: Iterable<StreamAt>): void => {
     const of = Array.from(asked).filter(stream => tells(link.peer, stream))
+    spreading.has(link.peer, of.map(stream => ({ ...stream, n: streamOf(store, stream).top })), false)
     // One message for each stream, so that a batch can be cut between two.
     const parts = of.map(stream => ({ stream, items: itemsAfter(streamOf(store, stream), stream.n) }))
     let message: { items: Uint8Array[]; of: StreamAt[]; size: number } = { items: [], of: [], size: 0 }
@@ -366,10 +426,15 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   }
 
   const receive = async (link: Link, packed: readonly Uint8Array[], of: readonly StreamAt[]): Promise<void> => {
-    const held = new Set(Array.from(store.values()).flatMap(stream => Array.from(stream.items.values(), ({ hash }) => hash)))
+    const held = new Map(Array.from(store.values()).flatMap(stream => Array.from(stream.items.values(), item => [item.hash, item] as const)))
     const items: Item[] = []
+    const again: Item[] = []
     for (const bytes of packed) {
-      if (held.has(await fingerprintOf(bytes))) continue
+      const there = held.get(await fingerprintOf(bytes))
+      if (there) {
+        again.push(there)
+        continue
+      }
       const item = await openItem(bytes)
       if (item === 'newer') continue
       if (item?.space === space) items.push(item)
@@ -393,20 +458,25 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     }
     if (of.length > 0) step({ on: 'answered', link: link.id, of })
     else step({ on: 'told', link: link.id, streams: byStream(items).map(([name, group]) => ({ ...name, n: Math.max(...group.map(({ n }) => n)) })) })
+    // Something newer in place of it can be here by now.
+    again.push(...items.filter(item => !fresh.includes(item) && item.n <= streamOf(store, item).top))
+    if (of.length === 0 && again.length > 0 && again.length === packed.length) spreading.again(link.peer, again)
     if (fresh.length === 0) return
     try {
       // To those who are in by it, and before what this member says to it, which the others understand by it.
-      await learn(() => spread(fresh.filter(({ by }) => isMember(by)), link.peer))
+      await learn(() => spread(fresh.filter(({ by }) => isMember(by)), link.peer, of.length === 0))
     } finally {
       deps.onChange?.()
     }
   }
 
   const mayBring = (link: Link, batch: readonly SpaceMessage[]): boolean => {
-    if (now() - link.since >= 60_000 || now() < link.since) Object.assign(link, { since: now(), messages: 0, items: 0 })
-    link.messages += batch.length
+    if (now() - link.since >= 60_000 || now() < link.since) Object.assign(link, { since: now(), messages: 0, items: 0, parts: 0 })
+    const parts = batch.filter(({ t }) => t === 'via').length
+    link.parts += parts
+    link.messages += batch.length - parts
     link.items += batch.reduce((sum, message) => sum + (message.t === 'items' ? message.items.length : 0), 0)
-    return link.messages <= MESSAGES_PER_MINUTE && link.items <= ITEMS_PER_MINUTE
+    return link.messages <= MESSAGES_PER_MINUTE && link.items <= ITEMS_PER_MINUTE && link.parts <= PARTS_PER_MINUTE
   }
 
   const hear = async (link: Link, raw: unknown): Promise<void> => {
@@ -421,10 +491,17 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       if (message.space !== space) strike(link, 'something of another space')
       else if (message.t === 'digest') {
         step({ on: 'digest', link: link.id, streams: message.streams, isReply: message.isReply })
+        spreading.has(link.peer, message.streams, false)
         link.heard = true
       } else if (message.t === 'want') {
         for (const stream of message.streams) if (stream.n < (asked.get(streamKey(stream))?.n ?? Infinity)) asked.set(streamKey(stream), stream)
-      } else await receive(link, message.items, message.of)
+      } else if (message.t === 'items') await receive(link, message.items, message.of)
+      else if (message.t === 'have') spreading.has(link.peer, message.streams, true)
+      else if (message.t === 'prune' || message.t === 'graft') spreading.hear(link.peer, message.t)
+      // A way through a member is no part of another: nothing goes over more than one.
+      else if (link.way === 'member') strike(link, 'something for another over a way through a member')
+      else if (message.t === 'peers') through.hearPeers(link.peer, link.id, message)
+      else through.hearVia(link.peer, message)
     }
     answer(link, asked.values())
   }
@@ -471,7 +548,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       linkIds += 1
       let settleReady!: (isReady: boolean) => void
       const ready = new Promise<boolean>(resolve => (settleReady = resolve))
-      const link: Link = { ...over, id: linkIds, since: now(), messages: 0, items: 0, strikes: 0, deaf: false, heard: false, isKnown: false, passed: new Set(), settle: settleReady }
+      const link: Link = { ...over, id: linkIds, since: now(), messages: 0, items: 0, parts: 0, strikes: 0, deaf: false, heard: false, isKnown: false, passed: new Set(), settle: settleReady }
       const opened = run(async () => {
         if (isClosed) return
         links.set(link.id, link)
@@ -530,8 +607,11 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       const left = Array.from(store).filter(([, { by, peer }]) => ![by, peer].some(who => who !== null && who !== me.fingerprint && who !== creator && isGone(who)))
       if (left.length < store.size) hold(new Map(left))
     }),
+    dial: member => through.dial(member),
     async close() {
       if (isClosed) return
+      through.close()
+      flush()
       isClosed = true
       clearTimeout(looking)
       await queue

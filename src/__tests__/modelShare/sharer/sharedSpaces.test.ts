@@ -136,6 +136,21 @@ describe('what somebody connected is told', () => {
     expect([spaces.saidOf(row.id), spaces.saidOf(mint(16))]).toEqual([NOTHING_SAID, NOTHING_SAID])
   })
 
+  it('sends what one passes to another in the order it came, also while it answers them', async () => {
+    const space = { ...inviteTerms(), whoShares: 'members', rosterSeenBy: 'members', ledgerSeenBy: 'members', forwarding: 'members' } as const
+    state = { ...state, invites: state.invites.map(invite => (invite.rules ? { ...invite, rules: { ...invite.rules, space } } : invite)) }
+    const [ada, bob] = [await joins(), await joins()]
+    const atAda = await connect(ada.row.id)
+    const atBob = await connect(bob.row.id)
+    const part = (id: number) => packMessage({
+      t: 'via', space: share, from: ada.person.fingerprint, to: bob.person.fingerprint, id: mint(8), isOpening: true, data: new Uint8Array(32 * 1024).fill(id), isMore: false, end: null,
+    })
+    const wants = packMessage({ t: 'want', space: share, streams: [{ by: key.fingerprint, peer: null, n: 0 }] })
+    const answers = await Promise.all([spaces.take(atBob.connectionId, [wants]), spaces.take(atAda.connectionId, [part(1)]), spaces.take(atAda.connectionId, [part(2)]), spaces.take(atBob.connectionId, [wants])])
+    const parts = (batches: readonly (readonly unknown[])[]): number[] => batches.flatMap(batch => (readBatch(batch) ?? []).flatMap(one => (one.t === 'via' && one.data.byteLength > 0 ? [one.data[0]!] : [])))
+    expect([parts(answers), parts(atBob.pushed)]).toEqual([[], [1, 2]])
+  })
+
   it('hears what somebody used of others who share in it', async () => {
     const space = { ...inviteTerms(), whoShares: 'members', rosterSeenBy: 'members', ledgerSeenBy: 'members' } as const
     state = { ...state, invites: state.invites.map(invite => (invite.rules ? { ...invite, rules: { ...invite.rules, space } } : invite)) }

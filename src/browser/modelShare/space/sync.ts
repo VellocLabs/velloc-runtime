@@ -58,6 +58,8 @@ export type SyncEvent =
   | { on: 'unanswered'; link: LinkId; of: readonly StreamName[] }
   /** Unasked, items of these streams came up to the number each says, and are in the store as far as nothing before them is missing. */
   | { on: 'told'; link: LinkId; streams: readonly StreamAt[] }
+  /** It said that it has these, and is to be asked for them now, also when another was asked and did not answer yet. */
+  | { on: 'named'; link: LinkId; streams: readonly StreamAt[] }
   /** The store or the rules changed, or time passed. */
   | { on: 'look' }
   /** Others are members than before: what was not taken of somebody may be now, so everything may be asked for again. */
@@ -126,12 +128,14 @@ export function syncStep(before: SyncState, event: SyncEvent, view: SyncView): S
       change(event.link, { open })
       break
     }
-    case 'told': {
+    case 'told':
+    case 'named': {
       const held = links.get(event.link)
       if (!held) break
       const heard = new Map(held.heard)
       for (const { by, peer, n } of event.streams) {
         if (n > (heard.get(streamKey({ by, peer }))?.n ?? 0)) remember(heard, { by, peer, n, sum: null })
+        if (event.on === 'named' && fetching.get(streamKey({ by, peer }))?.link !== event.link) fetching.delete(streamKey({ by, peer }))
       }
       change(event.link, { heard })
       break
