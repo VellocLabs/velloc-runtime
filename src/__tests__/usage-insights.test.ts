@@ -118,6 +118,7 @@ describe('usage log insights', () => {
         filesCreated: 1,
         filesReadBeforeChange: 1,
       },
+      forOthers: { requests: 0, failures: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
     })
   })
 
@@ -139,6 +140,44 @@ describe('usage log insights', () => {
       ['D:/ws', 2, 100, 4, 2, 5],
       [undefined, 1, 100, 0, 0, 0],
     ])
+  })
+
+  it('sums what was used by people models are shared with apart from the projects, as one figure and no person in it', async () => {
+    const { store, queries } = await seeded()
+    const shared = (at: number, extra: Partial<RequestLogRow> = {}) => store.record(send(T0 + at, { sessionId: undefined, project: undefined, source: 'shared', costMicros: 40, ...extra }))
+    await shared(1, { person: 'ada' })
+    await shared(2, { person: 'bob' })
+    await shared(3, { person: 'bob', outcome: 'failed', failureKind: 'rate_limit', usage: {} })
+    const forOthers = { requests: 3, failures: 1, inputTokens: 200, outputTokens: 20, cacheReadTokens: 2000, cacheWriteTokens: 0 }
+    const projects = await store.query({ ...range, by: 'project' })
+    const total = await store.query({ ...range, by: 'total' })
+    if (projects.by !== 'project' || total.by !== 'total') throw new Error('another answer')
+    expect(projects.forOthers).toEqual(forOthers)
+    expect(total.forOthers).toEqual(forOthers)
+    // Counted in the sums as before: theirs and the one title request of no project.
+    expect(projects.projects.find(row => row.project === undefined)).toMatchObject({ requests: 4, inputTokens: 300 })
+    expect(total.total.requests).toBe(7)
+    expect(JSON.stringify([projects, total])).not.toMatch(/ada|bob|person|cost/i)
+    // The client's SQLite is built without window functions; the one of these tests has them.
+    expect(queries.filter(q => /\bOVER\b/i.test(q.sql))).toEqual([])
+  })
+
+  it('has nothing used by others in a project, in a range without requests, or when nothing was shared', async () => {
+    const { store } = await seeded()
+    await store.record(send(T0 + 1, { sessionId: undefined, project: undefined, person: 'ada', source: 'shared' }))
+    const none = { requests: 0, failures: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
+    for (const by of ['total', 'project'] as const) {
+      expect(await store.query({ ...range, by, project: 'D:/ws' })).toMatchObject({ forOthers: none })
+      expect(await store.query({ from: T0 - HOUR_MS, to: T0, by })).toMatchObject({ forOthers: none })
+      expect(await store.query({ from: T0 + HOUR_MS, to: range.to, by })).toMatchObject({ forOthers: none })
+    }
+  })
+
+  it('sums what others used also when more projects exist than are listed', async () => {
+    const { store } = makeStore()
+    for (let i = 0; i <= PROJECT_ROWS_MAX; i++) await store.record(send(T0 + i, { project: `D:/p${i}` }))
+    await store.record(send(T0 + 1, { project: undefined, person: 'ada', source: 'shared', usage: { inputTokens: 1 } }))
+    expect(await store.query({ ...range, by: 'project' })).toMatchObject({ truncated: true, forOthers: { requests: 1, inputTokens: 1 } })
   })
 
   it('groups requests by purpose and caller tag, sub-agents apart', async () => {

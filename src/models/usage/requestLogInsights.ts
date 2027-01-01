@@ -6,7 +6,8 @@
  * returns groups only, never a row of either table.
  *
  * Security: these answers carry project roots and file paths. Only a caller
- * granted every grouping may ask for them (`usageGrantOf`).
+ * granted every grouping may ask for them (`usageGrantOf`). `forOthers` is one
+ * sum over everyone: it says nothing of who or how many they are.
  */
 import type { SqlValue } from '../../browser/bridge/protocol/sqlite'
 import { FILE_OP_CODES, HOUR_MS, DAY_MS, NAME_ID, OUTCOME_ABORTED, OUTCOME_FAILED, OUTCOME_OK } from './requestLogSchema'
@@ -114,9 +115,11 @@ export type InsightFileType = FileSums & { ext: string; files: number }
 /** The sums of every file the ranking would list at any offset; `files` counts them. */
 export type InsightRankingTotal = FileSums & { files: number }
 
+/** `forOthers`: of the requests of the range, those made for people models are shared with, all of them in one sum. They
+ *  are of no project, so they are counted in `total` and in the row without `project`, and are none when narrowed to one. */
 export type InsightResult =
-  | { by: 'total'; total: InsightTotal }
-  | { by: 'project'; projects: InsightProject[]; truncated: boolean }
+  | { by: 'total'; total: InsightTotal; forOthers: TokenSums }
+  | { by: 'project'; projects: InsightProject[]; truncated: boolean; forOthers: TokenSums }
   | { by: 'purpose'; purposes: InsightPurpose[]; truncated: boolean }
   | { by: 'session'; sessions: InsightSession[]; truncated: boolean }
   | { by: 'person'; people: InsightPerson[]; truncated: boolean }
@@ -209,7 +212,7 @@ export async function insightQuery(read: InsightRead, query: InsightQuery): Prom
 async function total(read: InsightRead, query: InsightQuery): Promise<InsightResult> {
   const sendParams: SqlValue[] = []
   const fileParams: SqlValue[] = []
-  const [sends, fileRows] = await Promise.all([
+  const [sends, fileRows, others] = await Promise.all([
     read(`SELECT ${TOKEN_COLUMNS} FROM sends s WHERE ${where('s', query, sendParams)}`, sendParams),
     // One row per file in the range, then summed: a file's first applied read and change are compared within its own row.
     read(
@@ -226,6 +229,7 @@ async function total(read: InsightRead, query: InsightQuery): Promise<InsightRes
       ) g`,
       fileParams,
     ),
+    forOthers(read, query),
   ])
   const s = sends.rows[0] ?? []
   const f = fileRows.rows[0] ?? []
@@ -239,14 +243,22 @@ async function total(read: InsightRead, query: InsightQuery): Promise<InsightRes
       filesCreated: num(f[FILE_SUMS.length + 2]),
       filesReadBeforeChange: num(f[FILE_SUMS.length + 3]),
     },
+    forOthers: others,
   }
+}
+
+/** What the people models are shared with used in the range, all of them in one sum. */
+async function forOthers(read: InsightRead, query: InsightQuery): Promise<TokenSums> {
+  const params: SqlValue[] = []
+  const result = await read(`SELECT ${TOKEN_COLUMNS} FROM sends s WHERE ${where('s', query, params)} AND s.person IS NOT NULL`, params)
+  return tokensAt(result.rows[0] ?? [], 0)
 }
 
 async function projects(read: InsightRead, query: InsightQuery): Promise<InsightResult> {
   const params: SqlValue[] = []
   const sendRange = where('s', query, params)
   const fileRange = where('f', query, params)
-  const result = await read(
+  const [result, others] = await Promise.all([read(
     `SELECT n.text, SUM(t.c0), SUM(t.c1), SUM(t.c2), SUM(t.c3), SUM(t.c4), SUM(t.c5),
       SUM(t.d0), SUM(t.d1), SUM(t.d2), SUM(t.d3), SUM(t.d4), SUM(t.d5), SUM(t.d6)
     FROM (
@@ -262,12 +274,12 @@ async function projects(read: InsightRead, query: InsightQuery): Promise<Insight
     ORDER BY SUM(t.c2) + SUM(t.c3) + SUM(t.c4) + SUM(t.c5) DESC, SUM(t.d5) DESC, n.text
     LIMIT ${PROJECT_ROWS_MAX + 1}`,
     params,
-  )
+  ), forOthers(read, query)])
   const list = result.rows.slice(0, PROJECT_ROWS_MAX).map((row): InsightProject => {
     const project = text(row[0])
     return { ...(project !== undefined ? { project } : {}), ...tokensAt(row, 1), ...filesAt(row, 7) }
   })
-  return { by: 'project', projects: list, truncated: result.rows.length > PROJECT_ROWS_MAX }
+  return { by: 'project', projects: list, truncated: result.rows.length > PROJECT_ROWS_MAX, forOthers: others }
 }
 
 async function purposes(read: InsightRead, query: InsightQuery): Promise<InsightResult> {
