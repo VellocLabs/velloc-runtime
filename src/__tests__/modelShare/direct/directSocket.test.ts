@@ -334,6 +334,21 @@ describe('two computers', () => {
     expect(net.peers.map(peer => peer.told)).toEqual([['peer-1 203.0.113.11'], ['peer-0 203.0.113.10']])
   })
 
+  it('give many late addresses in lists the other side takes', async () => {
+    const { port1, port2 } = new MessageChannel()
+    const made = openDirect([], undefined, () => port1)!
+    for (let index = 1; index <= 30; index += 1) {
+      port2.postMessage({ t: 'address', address: { candidate: `candidate:1 1 udp 1 203.0.113.${index} 5000 typ srflx`, of: 'abcd' } } satisfies FromPeerPage)
+    }
+    port2.postMessage({ t: 'gathered' } satisfies FromPeerPage)
+    await until(() => expect(made.isGathered()).toBe(true))
+    const lists = [await made.moreAddresses(), await made.moreAddresses()]
+    expect(lists.map(list => list?.length)).toEqual([24, 6])
+    expect(lists.every(isAddressList)).toBe(true)
+    expect(await made.moreAddresses()).toBeNull()
+    made.socket.close()
+  })
+
   it('say that no address will follow once all are known, or the connection is over', async () => {
     const made = openDirect([], undefined, net.open)!
     await made.description

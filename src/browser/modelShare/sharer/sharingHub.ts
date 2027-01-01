@@ -460,6 +460,11 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     ...(deps.enforceBills !== undefined ? { enforceBills: deps.enforceBills } : {}),
   }, deps.requestLimits)
 
+  const mayBeDirect = (id: string): boolean => {
+    const credential = credentialOf(id)
+    return store.state.direct && !!credential && standingOf(store.state, credential, nowSeconds()) === 'usable'
+  }
+
   const settleLegs = (): void => {
     const now = nowSeconds()
     for (const leg of Array.from(legs)) {
@@ -476,6 +481,8 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         leg.socket.close(CLOSE_NORMAL)
       }
     }
+    // One being set up would still give out addresses of this computer.
+    for (const [id, made] of Array.from(reaching)) if (!mayBeDirect(id)) made.socket.close(CLOSE_NORMAL)
   }
 
   const settleSpots = (): void => {
@@ -682,9 +689,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   }
 
   const answerDirect = async (id: string, offer: string): Promise<{ answer: string; more: boolean } | { off: true }> => {
-    const credential = credentialOf(id)
-    const wanted = store.state.direct && credential && standingOf(store.state, credential, nowSeconds()) === 'usable'
-    if (!wanted || disposed || tooMany(`direct ${id}`, CONNECTIONS_PER_MINUTE.credential)) return { off: true }
+    if (!mayBeDirect(id) || disposed || tooMany(`direct ${id}`, CONNECTIONS_PER_MINUTE.credential)) return { off: true }
     const made = deps.answerDirect?.(offer)
     if (!made) return { off: true }
     const { socket } = made

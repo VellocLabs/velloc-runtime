@@ -262,8 +262,11 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
             if (!isBusy()) ping(PROBE_TIMEOUT_MS.relay).catch(() => undefined)
             throw error
           }),
-      passAddresses: own =>
-        ask(`modelShare.${MODEL_SHARE_DIRECT_ADDRESSES_ACTION}`, { addresses: own }, { timeoutMs: options.directAnswerTimeoutMs ?? DIRECT_ANSWER_TIMEOUT_MS }, true),
+      passAddresses: async own => {
+        // The person may have gone back to the relay meanwhile.
+        if (!options.openDirect?.()) throw new Error('no direct connection is wanted')
+        return ask(`modelShare.${MODEL_SHARE_DIRECT_ADDRESSES_ACTION}`, { addresses: own }, { timeoutMs: options.directAnswerTimeoutMs ?? DIRECT_ANSWER_TIMEOUT_MS }, true)
+      },
       askRelay: () => askRelay(under, PING_TIMEOUT_MS).catch(() => {
         open.ended = true
         connection.close()

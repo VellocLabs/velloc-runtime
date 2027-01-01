@@ -93,6 +93,16 @@ describe('the way between two computers', () => {
     expect(net.peers.map(peer => peer.told.length)).toEqual([1, 1])
   })
 
+  it('gives no address that is found after the person went back to the relay', async () => {
+    net.late = true
+    id = await addShared(sharer, consumer)
+    await until(() => expect(net.peers).toHaveLength(2))
+    await consumer.service.setDirect(id, false)
+    await quiet(400)
+    expect(net.peers.map(peer => peer.told)).toEqual([[], []])
+    expect(consumer.service.wayOf(id)).toBe('relay')
+  })
+
   it('is the relay when the computers cannot reach each other, without a second try soon', async () => {
     net.reachable = false
     id = await addShared(sharer, consumer)

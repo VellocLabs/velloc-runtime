@@ -910,6 +910,15 @@ describe('a direct connection', () => {
     }
   })
 
+  it('that is being set up ends, and gives out no more addresses, once the sharer goes back to the relay', async () => {
+    const client = await ready(await join())
+    finds = [{ candidate: 'candidate:1 1 udp 1 198.51.100.9 5000 typ srflx', of: 'abcd' }]
+    await client.request('modelShare.direct', { offer: DESCRIPTION })
+    await store.change(state => ({ state: { ...state, direct: false }, value: null }))
+    expect(directs[0]!.sharer.closeCode).toBe(1000)
+    expect(await client.request('modelShare.directAddresses', { addresses: null })).toMatchObject({ result: { addresses: null } })
+  })
+
   it('that opens after the sharer went back to the relay is closed', async () => {
     const ada = await join()
     const client = await ready(ada)

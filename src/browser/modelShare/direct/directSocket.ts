@@ -32,7 +32,7 @@ export type DirectConnection = {
   accept(answer: string): void
   addAddresses(addresses: readonly PeerAddress[]): void
   /**
-   * Resolves with those found since the description or the last call, once there are any. Null: there will be none, the
+   * Resolves with some of those found and not given yet, once there are any: as many as one list may have. Null: there will be none, the
    * connection is open or over, or somebody else asked meanwhile.
    */
   moreAddresses(): Promise<PeerAddress[] | null>
@@ -82,7 +82,7 @@ export function openDirect(
     if (!giveAddresses || (isPending && found.length === 0 && !isGathered)) return
     const give = giveAddresses
     giveAddresses = null
-    give(isPending && found.length > 0 ? found.splice(0) : null)
+    give(isPending && found.length > 0 ? found.splice(0, CANDIDATES_MAX) : null)
   }
   const finish = (): void => {
     if (readyState === CLOSED) return
