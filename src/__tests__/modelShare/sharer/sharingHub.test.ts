@@ -464,8 +464,8 @@ describe('the offer', () => {
       await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
       await until(() => expect(client.offers()).toHaveLength(1))
     }
-    expect(lastOffer(adaClient)).toMatchObject({ sharerName: 'Sam', dailyAllowance: 15_000, userKnown: false, paused: false, models: [{ row: LARGE.row }] })
-    expect(lastOffer(bobClient)).toMatchObject({ dailyAllowance: 5_000 })
+    expect(lastOffer(adaClient)).toMatchObject({ sharerName: 'Sam', balance: { period: 'day', start: 15_000, added: 0, floor: 0, usedPercent: 0, usedUp: false }, userKnown: false, paused: false, models: [{ row: LARGE.row }] })
+    expect(lastOffer(bobClient)).toMatchObject({ balance: { start: 5_000 } })
     await hub.change(state => setPaused(state, ada.id, true))
     await until(() => expect(lastOffer(adaClient)).toMatchObject({ paused: true }))
     expect(lastOffer(bobClient)).toMatchObject({ paused: false })
@@ -485,10 +485,10 @@ describe('the offer', () => {
       await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
       await until(() => expect(client.offers()).toHaveLength(1))
       await hub.change((state, ctx) => changePerson(state, ctx, person.id, { allowance: 100_000, extraToday: 50_000 }))
-      await until(() => expect(lastOffer(client)).toMatchObject({ dailyAllowance: 150_000, tier: 'custom' }))
+      await until(() => expect(lastOffer(client)).toMatchObject({ balance: { start: 100_000, added: 50_000 }, tier: 'custom' }))
       clock += 30_000
       await vi.advanceTimersByTimeAsync(31_000)
-      await until(() => expect(lastOffer(client)).toMatchObject({ dailyAllowance: 100_000 }))
+      await until(() => expect(lastOffer(client)).toMatchObject({ balance: { start: 100_000, added: 0 } }))
     } finally {
       vi.useRealTimers()
     }
@@ -502,7 +502,7 @@ describe('the offer', () => {
     hub = start()
     const client = await ready(person)
     await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
-    await until(() => expect(lastOffer(client)).toMatchObject({ dailyAllowance: 150_000 }))
+    await until(() => expect(lastOffer(client)).toMatchObject({ balance: { start: 100_000, added: 50_000 } }))
   })
 
   it('changes nothing for an action that was still at work when sharing was turned off', async () => {
@@ -517,7 +517,7 @@ describe('the offer', () => {
     const person = await join()
     const add = () => hub.change((state, ctx) => changePerson(state, ctx, person.id, { extraToday: 10_000 }))
     await Promise.all([add(), add(), add()])
-    expect(hub.state().credentials[0]!.extra!.amount).toBe(10_000)
+    expect(hub.state().credentials[0]!.added!.amount).toBe(10_000)
   })
 
   it('follows a context window that is only known later, while the person is connected', async () => {
@@ -765,7 +765,7 @@ describe('a model request over a connection', () => {
     await until(() => expect(client.replies()).toHaveLength(1))
     expect(client.replies()[0]!.payload).toMatchObject({ id: asked.id, seq: 0, done: true, chunks: [textDelta('Hi'), { type: 'message_delta' }] })
     // Three dollars, the whole of this person's day.
-    await until(() => expect(lastOffer(client).usedPercent).toBe(100))
+    await until(() => expect(lastOffer(client)).toMatchObject({ balance: { usedPercent: 100, usedUp: true } }))
     expect((await client.request('modelShare.streamStart', ask(row)))).toMatchObject({ result: { ok: false, refusal: 'allowance_used' } })
   })
 

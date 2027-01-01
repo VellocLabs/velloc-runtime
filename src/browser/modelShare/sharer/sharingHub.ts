@@ -69,7 +69,10 @@ import { randomBase64Url, type ShareStore } from './shareStore'
 import { mayBeUsed } from '../sharingUse'
 import { SPOT_HOLD_MS } from './limits'
 import { endReply, fitSpots, mergeSpots, releaseSpots, takeSpot, type SpotRules, type SpotTable } from './spots'
-import { allowanceOn, countedDayEnd, limitReached, usedPercentOf } from './spending'
+import { MICROS_PER_UNIT, countedDayEnd, limitReached } from './spending'
+import { hadOf, roomLeft, usedPercent } from '../space/balance'
+import { accountOf } from '../space/ofShare'
+import { INVITE_SPACE } from '../space/settings'
 
 /**
  * Connections a minute that proved to be one person's, or to hold one invite,
@@ -241,14 +244,21 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     if (!credential) return undefined
     const standing = standingOf(store.state, credential, nowSeconds())
     const share = shareOf(store.state, credential.share)
-    const allowance = allowanceOn(credential, nowMs())
+    const account = accountOf(store.state, credential, nowMs())
+    const terms = share?.balance ?? INVITE_SPACE.balance
     return {
       sharerName: store.state.sharerName,
-      tier: allowance === credential.dailyAllowance ? credential.tier : 'custom',
-      // Today's with what was added: the consumer checks its bill against it.
-      dailyAllowance: allowance,
-      usedPercent: usedPercentOf(store.state, nowMs(), personKeyOf(credential), allowance),
-      resetsAt: Math.floor(countedDayEnd(store.state, nowMs()) / 1000),
+      tier: hadOf(account) === credential.start * MICROS_PER_UNIT ? credential.tier : 'custom',
+      balance: {
+        period: terms.period,
+        // The two together are what the consumer checks its bill against.
+        start: account.start / MICROS_PER_UNIT,
+        added: account.added / MICROS_PER_UNIT,
+        floor: terms.floor,
+        usedPercent: usedPercent(account),
+        usedUp: roomLeft(terms, account) <= 0,
+        resetsAt: Math.floor(countedDayEnd(store.state, nowMs()) / 1000),
+      },
       sharingEnds: credential.sharingEnds,
       // The computer, the person, their share, or its total limit reached: which of them it is stays here.
       paused: credential.paused || credential.computerPaused || credential.billLost || !share || share.paused || limitReached(share),

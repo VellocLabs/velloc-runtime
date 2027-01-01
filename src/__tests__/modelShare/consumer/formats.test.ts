@@ -105,8 +105,9 @@ describe('an offer', () => {
     thinkingTiers: ['high', 'low', 'odd'], defaultThinkingTier: 'low', tools: true, images: true, pdfs: false, providerTools: false, effortCapped: false, billed: { input: 1, output: 2, cacheRead: 0.1 },
     price: { input: 1, output: 2, cacheRead: 0.1 },
   }
+  const balance = { period: 'day', start: 30_000, added: 0, floor: 0, usedPercent: 12, usedUp: false, resetsAt: 1_800_000_000 }
   const offer = {
-    sharerName: 'Sam', tier: 'regular', dailyAllowance: 30_000, usedPercent: 12, resetsAt: 1_800_000_000, sharingEnds: 0, paused: false,
+    sharerName: 'Sam', tier: 'regular', balance, sharingEnds: 0, paused: false,
     direct: true, models: [row],
   }
 
@@ -139,8 +140,19 @@ describe('an offer', () => {
   })
 
   it('is none when a figure is out of range', () => {
-    for (const patch of [{ usedPercent: 101 }, { tier: 'x' }, { sharerName: '' }, { paused: 'no' }, { models: {} }]) {
+    for (const patch of [{ tier: 'x' }, { sharerName: '' }, { paused: 'no' }, { models: {} }, { balance: undefined }]) {
       expect(readOffer({ ...offer, ...patch }), JSON.stringify(patch)).toBeNull()
+    }
+    const odd = [
+      { usedPercent: 101 }, { period: 'week' }, { period: 'none', resetsAt: 0 }, { start: -1 }, { added: 1.5 }, { start: 60_000_000, added: 60_000_000 },
+      { floor: 1 }, { floor: undefined }, { usedUp: 0 }, { resetsAt: -1 },
+    ]
+    for (const patch of odd) expect(readOffer({ ...offer, balance: { ...balance, ...patch } }), JSON.stringify(patch)).toBeNull()
+  })
+
+  it('reads a balance with a floor below zero or with none, and one that is used up', () => {
+    for (const patch of [{ floor: -500 }, { floor: null }, { added: 5, usedUp: true, usedPercent: 100 }, { resetsAt: 0 }]) {
+      expect(readOffer({ ...offer, balance: { ...balance, ...patch } })!.balance, JSON.stringify(patch)).toEqual({ ...balance, ...patch })
     }
   })
 })

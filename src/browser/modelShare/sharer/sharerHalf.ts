@@ -36,13 +36,14 @@ import { ShareStore, type ShareFilesOf } from './shareStore'
 import { afterAppStart } from './afterAppStart'
 import { createSharingHub, type SharingHub } from './sharingHub'
 
-export const MODEL_SHARING_FILE = 'model-sharing.json'
+/** The spaces this computer's key shares its models in, with their people. */
+export const SPACES_FILE = 'spaces.json'
 /** What the name of a kept file that could not be read begins with. */
-export const MODEL_SHARING_UNREADABLE_FILE = 'model-sharing.unreadable'
+export const SPACES_UNREADABLE_FILE = 'spaces.unreadable'
 
 /** The stored state of each key. */
 export const shareFilesOver = (context: () => RuntimeContext): ShareFilesOf => keyId =>
-  stateFilesOver(context, keyId, MODEL_SHARING_FILE, MODEL_SHARING_UNREADABLE_FILE)
+  stateFilesOver(context, keyId, SPACES_FILE, SPACES_UNREADABLE_FILE)
 
 /**
  * A new sharer in the place of a stored one that cannot be used; no half may be running. What others shared with a key

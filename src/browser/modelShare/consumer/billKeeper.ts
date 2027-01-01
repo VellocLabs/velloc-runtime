@@ -137,8 +137,11 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
       // Another place meanwhile: this is about the last one.
       if (!now || now.credentialId !== record.credentialId) return
       const book = now.bills
-      const dailyAllowance = now.offer?.dailyAllowance
-      const lineMax = dailyAllowance === undefined ? Infinity : dailyAllowance * MICROS_PER_UNIT
+      const balance = now.offer?.balance
+      // What the period gave this person, of which a part may go unsigned.
+      const had = balance ? balance.start + balance.added : 0
+      // No reply costs more than all of that down to the floor.
+      const lineMax = !balance || balance.floor === null ? Infinity : (had - balance.floor) * MICROS_PER_UNIT
       const known = seenCalls(statement.lines)
       const step = async (from: BillBook, uncheckedMax: number): Promise<{ book: BillBook; refusals: string[]; made: [BillLine, Slip][] }> => {
         const refusals: string[] = []
@@ -157,7 +160,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
         }
         return { book: await takeStatement(from, statement, isOwn, priceOf(now), uncheckedMax, lineMax, seen), refusals, made }
       }
-      let taken = await step(book, unsignedMax(dailyAllowance ?? 0))
+      let taken = await step(book, unsignedMax(had))
       // While nothing hangs on it, a sharer who lost the bill and began a new one is followed.
       // Security: this side's record is not lost, so nothing is taken unchecked: any number of bills could be begun.
       if (!enforce && book.created !== null && statement.created > book.created) {

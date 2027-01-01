@@ -96,9 +96,9 @@ export function viewOf(record: SharedProviderRecord, checking: boolean, way: Lin
     billDispute: disputeOf(record),
     allowance: offer && {
       tier: offer.tier,
-      perDay: offer.dailyAllowance,
-      usedPercent: offer.usedPercent,
-      resetsAt: offer.resetsAt,
+      perDay: offer.balance.start + offer.balance.added,
+      usedPercent: offer.balance.usedPercent,
+      resetsAt: offer.balance.resetsAt,
       sharingEnds: offer.sharingEnds,
     },
     models: (offer?.models ?? []).map(({ row, displayName, contextLength, effortCapped }) => ({ row, displayName, contextLength, effortCapped })),

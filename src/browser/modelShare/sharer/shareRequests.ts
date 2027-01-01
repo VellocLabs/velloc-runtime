@@ -60,7 +60,8 @@ import type { ShareRequest } from './requestReader'
 import { allowedTiers, liveModel, tierFor, type LiveModel, type ModelSource } from './sharedModels'
 import { markUsed, shareOf, standingOf, type Standing } from './people'
 import { identityOf, personKeyOf, type ShareCredential, type ShareRules, type ShareState } from './shareState'
-import { addCost, allowanceOn, costMicros, limitReached, rateOf, rateText, reserve, type ModelPrice, type TokenCounts } from './spending'
+import { addCost, costMicros, limitReached, rateOf, rateText, reserve, type ModelPrice, type TokenCounts } from './spending'
+import { roomOf } from '../space/ofShare'
 
 export type ShareRequestLimits = RequestGateLimits & RequestIntakeLimits & {
   /** Further pieces of large requests one person may send in a minute. */
@@ -584,10 +585,9 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       // A model reads no more than its window holds; what a router's model does is not known here.
       const inputTokens = live.members ? request.estimatedInputTokens : Math.min(request.estimatedInputTokens, live.facts.contextLength)
       const together = Array.from(held.values()).reduce((sum, one) => (one.share === credential.share ? sum + one.micros : sum), 0)
-      const reserved = reserve(ports.state(), ports.now(), { person: heldBy(credential.person), share: together }, {
+      const reserved = reserve({ person: heldBy(credential.person), share: together }, {
         share,
-        person: personKeyOf(credential),
-        dailyAllowance: allowanceOn(credential, ports.now()),
+        room: roomOf(ports.state(), credential, ports.now()),
         price: routedPrices.get(live.model.row) ?? live.price,
         inputTokens,
         maxOutputTokens: Math.min(request.maxOutputTokens ?? live.facts.defaultOutputTokens, live.facts.maxOutputTokens),

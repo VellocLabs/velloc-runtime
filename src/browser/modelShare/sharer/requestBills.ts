@@ -16,7 +16,7 @@ import type { ShareHistory, SlipNote } from '../bill/history'
 import { lineHash } from '../bill/lines'
 import { placesThatDiffer } from '../bill/trace'
 import { firstOpen, isSignatureDue, statementOf, takeSlipOf } from './ledger'
-import { allowanceOn } from './spending'
+import { hadOn } from '../space/ofShare'
 import type { ShareRequestPorts } from './shareRequests'
 import type { ShareState } from './shareState'
 
@@ -88,7 +88,7 @@ export function createRequestBills(
     of,
     due(credentialId) {
       const credential = ports.credential(credentialId)
-      if (!credential || !isSignatureDue(credential.ledger, allowanceOn(credential, ports.now()))) return null
+      if (!credential || !isSignatureDue(credential.ledger, hadOn(credential, ports.now()))) return null
       if (enforced) return of(credentialId)
       ports.log(`[modelShare] bill: ${credential.ledger!.lines.length} replies are not signed for; a request would wait here`)
       return null

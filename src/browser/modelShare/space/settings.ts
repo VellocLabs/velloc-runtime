@@ -1,0 +1,70 @@
+/**
+ * Contract: the rules of a space (F-47). A space is where people share models:
+ * who may share in it, who sees its members and what they used, how somebody
+ * joins, and how each member's balance is counted. One sharer with the people
+ * they invited is the space `INVITE_SPACE` describes. Amounts are hundredths of
+ * a US cent.
+ *
+ * Security: rules read back from disk are not trusted. Those that break a
+ * bound, or that this version cannot count by, are none, which serves nobody.
+ */
+import { DAILY_ALLOWANCE_MAX } from '../sharer/limits'
+
+/** How a member's balance is counted. */
+export type BalanceRules = {
+  /** `day`: it begins anew with each day of the sharer's calendar. `none`: it never does. */
+  period: 'day' | 'none'
+  /** What a member has when a period begins, unless they were given an amount of their own. */
+  start: number
+  /** Nobody is served below it; 0 at most. Null: there is none, and a balance only says who used how much. */
+  floor: number | null
+  /** Who may add to a member's balance. */
+  adders: 'none' | 'creator' | 'admins'
+}
+
+export type SpaceSettings = {
+  /** 16 bytes, base64url. */
+  id: string
+  /** Whose models the members use: the creator's alone, or every member's. */
+  whoShares: 'creator' | 'members'
+  /** Who is told who the members are. */
+  rosterSeenBy: 'sharers' | 'members'
+  /** Who is told what passed between two members: those two, or every member. */
+  ledgerSeenBy: 'pair' | 'members'
+  /** What lets somebody in: a secret their link carries, or a password they type. */
+  join: 'linkSecret' | 'password'
+  /** A member has to let a newcomer in. */
+  approval: boolean
+  /** The fingerprints of the keys that may change these rules; the creator's first. */
+  admins: readonly string[]
+  balance: BalanceRules
+}
+
+/** What a share keeps of them: the amount stands beside it, on the share and on each of its people. */
+export type BalanceTerms = Omit<BalanceRules, 'start'>
+
+const ADDERS: readonly unknown[] = ['none', 'creator', 'admins']
+const isAmount = (value: unknown, min: number, max: number): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+
+/** Whether `value` can be what a member has when a period begins. */
+export const isStart = (value: unknown): value is number => isAmount(value, 0, DAILY_ALLOWANCE_MAX)
+
+/** A balance that never begins anew is not counted yet, so its terms are none. */
+export function readBalanceTerms(raw: unknown): BalanceTerms | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const { period, floor, adders } = raw as Record<string, unknown>
+  if (period !== 'day' || !ADDERS.includes(adders)) return null
+  if (floor !== null && !isAmount(floor, -DAILY_ALLOWANCE_MAX, 0)) return null
+  return { period, floor, adders: adders as BalanceTerms['adders'] }
+}
+
+/** What holds in every space of one sharer and the people they invited. */
+export const INVITE_SPACE = {
+  whoShares: 'creator',
+  rosterSeenBy: 'sharers',
+  ledgerSeenBy: 'pair',
+  join: 'linkSecret',
+  approval: false,
+  balance: { period: 'day', floor: 0, adders: 'creator' },
+} as const satisfies Omit<SpaceSettings, 'id' | 'admins' | 'balance'> & { balance: BalanceTerms }

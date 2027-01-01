@@ -7,14 +7,16 @@ import {
 import { rebuildSpending, rebuildTotals } from '../../../browser/modelShare/sharer/sharerHalf'
 import { readShareState, type ShareRules, type ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { tokensWithin } from '../../../browser/modelShare/bill/price'
-import { DEFAULT_PRICE, addCost, costMicros, dayOf, isSpendingMissing, limitReached, reserve, spentToday, usedPercentOf, withRebuilt } from '../../../browser/modelShare/sharer/spending'
+import { DEFAULT_PRICE, MICROS_PER_UNIT, addCost, costMicros, dayOf, isSpendingMissing, limitReached, reserve, spentToday, withRebuilt } from '../../../browser/modelShare/sharer/spending'
+import { roomLeft, usedPercent, type Account } from '../../../browser/modelShare/space/balance'
+import { INVITE_SPACE } from '../../../browser/modelShare/space/settings'
 import { readInvite } from '../../../browser/modelShare/invite/inviteCode'
 import { NOW, at, credential, facts, freshState, shared, sharedModel, sourceOf } from './fixtures'
 
 const PRICE = { input: 3, output: 15, cacheRead: 0.3 }
 const NOW_MS = NOW * 1000
 const rules = (patch: Partial<ShareRules> = {}): ShareRules => ({
-  models: [sharedModel()], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, paused: false, spent: 0, since: 0, ...patch,
+  models: [sharedModel()], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, balance: INVITE_SPACE.balance, paused: false, spent: 0, since: 0, ...patch,
 })
 
 describe('choosing the models of a share', () => {
@@ -179,6 +181,11 @@ describe('the two limits', () => {
     share: rules(), person: 'ada', dailyAllowance: 100, price: PRICE, inputTokens: 100, maxOutputTokens: 8000, ...patch,
   })
   const none = { person: 0, share: 0 }
+  /** The person's day in `state`: what `dailyAllowance` allows them, and what they used of it. */
+  const dayIn = (state: ShareState, nowMs: number, person: string, dailyAllowance: number): Account =>
+    ({ start: dailyAllowance * MICROS_PER_UNIT, added: 0, earned: 0, spent: spentToday(state, nowMs)(person) })
+  const reserveIn = (state: ShareState, nowMs: number, held: typeof none, { person, dailyAllowance, ...request }: ReturnType<typeof ask>) =>
+    reserve(held, { ...request, room: roomLeft(INVITE_SPACE.balance, dayIn(state, nowMs, person, dailyAllowance)) })
 
   it('counts in whole millionths of a dollar, a cache write as input unless it has a price', () => {
     const tokens = { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }
@@ -213,33 +220,33 @@ describe('the two limits', () => {
     const state = await freshState()
     // $0.10 less the input leaves 6646 output tokens.
     for (const within of [{ dailyAllowance: 1000 }, { dailyAllowance: 9000, share: rules({ totalLimit: 1000 }) }]) {
-      const taken = reserve(state, NOW_MS, none, ask(within))
+      const taken = reserveIn(state, NOW_MS, none, ask(within))
       expect(taken).toMatchObject({ ok: true, maxOutputTokens: 6646 })
       expect((taken as { micros: number }).micros).toBeLessThanOrEqual(100_000)
     }
-    expect(reserve(state, NOW_MS, none, ask())).toEqual({ ok: false, refusal: 'allowance_used' })
+    expect(reserveIn(state, NOW_MS, none, ask())).toEqual({ ok: false, refusal: 'allowance_used' })
   })
 
   it('tells a limit that is used up from one that running requests fill', async () => {
     const state = await freshState()
     const wide = ask({ dailyAllowance: 1000 })
-    expect(reserve(state, NOW_MS, { person: 90_000, share: 90_000 }, wide)).toEqual({ ok: false, refusal: 'busy' })
-    expect(reserve(addCost(state, NOW_MS, 'ada', 90_000), NOW_MS, none, wide)).toEqual({ ok: false, refusal: 'allowance_used' })
+    expect(reserveIn(state, NOW_MS, { person: 90_000, share: 90_000 }, wide)).toEqual({ ok: false, refusal: 'busy' })
+    expect(reserveIn(addCost(state, NOW_MS, 'ada', 90_000), NOW_MS, none, wide)).toEqual({ ok: false, refusal: 'allowance_used' })
     const small = rules({ totalLimit: 1000 })
-    expect(reserve(state, NOW_MS, { person: 0, share: 90_000 }, { ...wide, share: small })).toEqual({ ok: false, refusal: 'busy' })
-    expect(reserve(state, NOW_MS, none, { ...wide, share: { ...small, spent: 90_000 } })).toEqual({ ok: false, refusal: 'paused' })
+    expect(reserveIn(state, NOW_MS, { person: 0, share: 90_000 }, { ...wide, share: small })).toEqual({ ok: false, refusal: 'busy' })
+    expect(reserveIn(state, NOW_MS, none, { ...wide, share: { ...small, spent: 90_000 } })).toEqual({ ok: false, refusal: 'paused' })
   })
 
   it('reserves a long prompt, and the reply to it, at the higher price', async () => {
     const price = { input: 1, output: 2, cacheRead: 0.1, longer: [{ above: 1000, input: 3, output: 5, cacheRead: 0.3 }] }
-    const at = async (inputTokens: number) => reserve(await freshState(), NOW_MS, none, ask({ price, inputTokens, maxOutputTokens: 100 }))
+    const at = async (inputTokens: number) => reserveIn(await freshState(), NOW_MS, none, ask({ price, inputTokens, maxOutputTokens: 100 }))
     expect(await at(1000)).toEqual({ ok: true, micros: 1200, maxOutputTokens: 100 })
     expect(await at(1001)).toEqual({ ok: true, micros: 3503, maxOutputTokens: 100 })
   })
 
   it('lets a free model through while a limit has room', async () => {
     const free = ask({ price: { input: 0, output: 0, cacheRead: 0 } })
-    expect(reserve(await freshState(), NOW_MS, none, free)).toEqual({ ok: true, micros: 0, maxOutputTokens: 8000 })
+    expect(reserveIn(await freshState(), NOW_MS, none, free)).toEqual({ ok: true, micros: 0, maxOutputTokens: 8000 })
   })
 
   it('counts for the person\u2019s day and for the total of their share, which no new day clears', async () => {
@@ -257,8 +264,8 @@ describe('the two limits', () => {
 
   it('shows 100 percent only when nothing is left', async () => {
     const state = await freshState()
-    expect(usedPercentOf(addCost(state, NOW_MS, 'ada', 9_999), NOW_MS, 'ada', 100)).toBe(99)
-    expect(usedPercentOf(addCost(state, NOW_MS, 'ada', 10_000), NOW_MS, 'ada', 100)).toBe(100)
+    expect(usedPercent(dayIn(addCost(state, NOW_MS, 'ada', 9_999), NOW_MS, 'ada', 100))).toBe(99)
+    expect(usedPercent(dayIn(addCost(state, NOW_MS, 'ada', 10_000), NOW_MS, 'ada', 100))).toBe(100)
   })
 
   it('rebuilds a lost record from the day\u2019s usage rows', async () => {

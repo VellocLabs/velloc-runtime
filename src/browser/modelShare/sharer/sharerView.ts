@@ -13,7 +13,8 @@ import type { RelayLinkState } from './relayLink'
 import type { LegWay, RefusingProvider, RunningReply } from './sharingHub'
 import type { ModelChoice } from './sharedModels'
 import { personKeyOf, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
-import { MICROS_PER_UNIT, allowanceOn, extraOn, limitReached, spentToday } from './spending'
+import { MICROS_PER_UNIT, addedOn, limitReached, spentToday } from './spending'
+import { hadOn, roomOf } from '../space/ofShare'
 
 /**
  * `invited`: a new invite of their own is waiting to be used; `lapsed`: it was
@@ -80,8 +81,10 @@ export type PersonView = {
 export type LinkStanding = 'open' | 'lapsed' | 'full'
 
 /** One share: its link, its models and its limits. */
-export type ShareView = Pick<ShareInvite, 'id' | 'label' | 'places' | 'used' | 'tier' | 'dailyAllowance' | 'sharingEnds' | 'useBy'> &
+export type ShareView = Pick<ShareInvite, 'id' | 'label' | 'places' | 'used' | 'tier' | 'sharingEnds' | 'useBy'> &
   Pick<ShareRules, 'asks' | 'effortCapped' | 'windowLimit' | 'totalLimit' | 'spotCount' | 'paused'> & {
+    /** What each of its people has for a day. */
+    dailyAllowance: number
     link: LinkStanding
     /** The name of someone stopped or removed who may know the link, which is why more places give it a new one; null: there is none. */
     linkKnownTo: string | null
@@ -167,7 +170,7 @@ export function sharerView(input: SharerViewInput): SharerView {
   const isRecent = (credential: ShareCredential): boolean => {
     if (nowMs - credential.lastUsedAt * 1000 >= IN_USE_MS || standingOf(state, credential, now) !== 'usable') return false
     const rules = shareOf(state, credential.share)
-    return rules !== null && !limitReached(rules) && units(today(personKeyOf(credential))) < allowanceOn(credential, nowMs)
+    return rules !== null && !limitReached(rules) && roomOf(state, credential, nowMs) > 0
   }
   const busy = input.serving
     ? new Set([...replying, ...state.credentials.filter(isRecent).map(({ id }) => id)])
@@ -196,13 +199,13 @@ export function sharerView(input: SharerViewInput): SharerView {
       .sort((a, b) => b.lastUsedAt - a.lastUsedAt || b.redeemedAt - a.redeemedAt)
     const lead = [...computers].sort((a, b) => STANDINGS.indexOf(a.standing) - STANDINGS.indexOf(b.standing))[0]!
     const leading = rows.find(({ id }) => id === lead.id)!
-    const { name, nameTyped, share, paused, ownAllowance, ownName, user } = leading
+    const { name, nameTyped, share, paused, ownStart, ownName, user } = leading
     const ways = computers.map(({ way }) => way)
     const codes = new Set(rows.flatMap(({ info }) => (info.device ? [info.device.code] : [])))
     // Those taken off the list count too: it was this person who used them.
     const totals = state.credentials.filter(credential => credential.person === person).map(({ total }) => total)
     return {
-      id: person, name, nameTyped, share, ownAllowance, computers,
+      id: person, name, nameTyped, share, ownAllowance: ownStart, computers,
       user: user?.id ?? null,
       info: lead.info,
       infoTakenBack: lead.infoTakenBack,
@@ -212,8 +215,8 @@ export function sharerView(input: SharerViewInput): SharerView {
       ownName: ownName === name ? null : ownName,
       isNew: rows.some(({ isNew }) => isNew),
       paused: paused || isAllPaused(rows),
-      dailyAllowance: allowanceOn(leading, nowMs),
-      extraToday: extraOn(leading, nowMs),
+      dailyAllowance: hadOn(leading, nowMs),
+      extraToday: addedOn(leading, nowMs),
       usedToday: units(today(personKeyOf(leading))),
       total: totals.includes(null) ? null : units(totals.reduce<number>((sum, total) => sum + total!, 0)),
       lastUsedAt: Math.max(...rows.map(({ lastUsedAt }) => lastUsedAt)),
@@ -229,10 +232,10 @@ export function sharerView(input: SharerViewInput): SharerView {
   const shares = state.invites.flatMap((invite): ShareView[] => {
     const { rules } = invite
     if (!rules || invite.cancelled) return []
-    const { id, label, places, used, tier, dailyAllowance, sharingEnds, useBy } = invite
+    const { id, label, places, used, tier, start, sharingEnds, useBy } = invite
     const { asks, effortCapped, windowLimit, totalLimit, spotCount, paused, spent, since } = rules
     return [{
-      id, label, places, used, tier, dailyAllowance, sharingEnds, useBy, asks, effortCapped, windowLimit, totalLimit, spotCount,
+      id, label, places, used, tier, dailyAllowance: start, sharingEnds, useBy, asks, effortCapped, windowLimit, totalLimit, spotCount,
       paused,
       people: peopleIn(state, id, now),
       link: used >= places ? 'full' : isOpen(invite, now) ? 'open' : 'lapsed',

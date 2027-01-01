@@ -30,7 +30,8 @@ import { ACCEPTED, NO_TRACE, type Slip } from '../../../browser/modelShare/bill/
 import { NO_SHARE_INFO } from '../../../browser/modelShare/wire'
 import { readShareState } from '../../../browser/modelShare/sharer/shareState'
 import type { ShareInvite, ShareState } from '../../../browser/modelShare/sharer/shareState'
-import { addCost, allowanceOn } from '../../../browser/modelShare/sharer/spending'
+import { addCost } from '../../../browser/modelShare/sharer/spending'
+import { hadOn } from '../../../browser/modelShare/space/ofShare'
 import { DAY, NOW, at, deviceKeyText, draft, freshState, midnightAfter, must, rename, setPaused, shared, sharedModel } from './fixtures'
 
 let empty: ShareState
@@ -59,7 +60,7 @@ describe('redeeming', () => {
   it('makes a credential of its own, with what the share gives each person', () => {
     const { state, share, person } = withPerson(empty, 1, { dailyAllowance: 10_000, tier: 'light' })
     expect(person).toMatchObject({
-      name: 'P1', dailyAllowance: 10_000, tier: 'light', status: 'active', joinedAt: NOW, deviceKey: deviceKeyText(1), share: share.id,
+      name: 'P1', start: 10_000, tier: 'light', status: 'active', joinedAt: NOW, deviceKey: deviceKeyText(1), share: share.id,
     })
     expect(person.knock).not.toBe(share.knock)
     expect(state.credentials).toHaveLength(1)
@@ -118,7 +119,7 @@ describe('redeeming', () => {
     const back = redeemPlace(left, at(NOW + 9), share.id, deviceKeyText(1), { name: 'Mia' })
     expect(back.value).toMatchObject({ ok: true, credential: { id: person.id } })
     expect(personIn(back.state, person.id)).toMatchObject({
-      status: 'active', endedAt: 0, ownName: 'Mia', name: person.name, ledger, paused: true, ownAllowance: 5_000, isNew: true, redeemedAt: NOW + 9,
+      status: 'active', endedAt: 0, ownName: 'Mia', name: person.name, ledger, paused: true, ownStart: 5_000, isNew: true, redeemedAt: NOW + 9,
     })
     expect(personIn(back.state, person.id).knock).not.toBe(person.knock)
     expect(shareIn(back.state, share.id).used).toBe(1)
@@ -199,9 +200,11 @@ describe('making a share', () => {
     const [one, two] = [sharedModel(), sharedModel({ modelId: 'acme-small' })]
     const first = shared(empty, { totalLimit: 7, spotCount: 2 }, [one])
     const second = shared(first.state, { effortCapped: false }, [two])
+    // Each person's balance begins anew every day, is served down to nothing, and only the sharer adds to it.
+    const balance = { period: 'day', floor: 0, adders: 'creator' }
     expect(second.state.invites.map(({ rules }) => rules)).toEqual([
-      { models: [one], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 7, spotCount: 2, paused: false, spent: 0, since: 0 },
-      { models: [two], asks: [], effortCapped: false, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, paused: false, spent: 0, since: 0 },
+      { models: [one], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 7, spotCount: 2, balance, paused: false, spent: 0, since: 0 },
+      { models: [two], asks: [], effortCapped: false, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, balance, paused: false, spent: 0, since: 0 },
     ])
   })
 
@@ -266,10 +269,11 @@ describe('changing a share', () => {
     const { state, share, person } = withPerson(empty)
     const invited = must(replaceDevice(state, at(NOW), person.id))
     const edit = { tier: 'custom' as const, dailyAllowance: 12_345, sharingEnds: NOW + DAY }
+    const kept = { tier: edit.tier, start: edit.dailyAllowance, sharingEnds: edit.sharingEnds }
     const changed = must(changeShare(invited.state, at(NOW), share.id, edit)).state
-    expect(personIn(changed, person.id)).toMatchObject(edit)
-    expect(shareIn(changed, invited.value.id)).toMatchObject({ ...edit, useBy: NOW + DAY })
-    expect(join(changed, invited.value.id, 2).person).toMatchObject({ id: person.id, ...edit })
+    expect(personIn(changed, person.id)).toMatchObject(kept)
+    expect(shareIn(changed, invited.value.id)).toMatchObject({ ...kept, useBy: NOW + DAY })
+    expect(join(changed, invited.value.id, 2).person).toMatchObject({ id: person.id, ...kept })
   })
 
   it('changes its title, models and limits, and nothing else', () => {
@@ -752,7 +756,7 @@ describe('taking someone off the list', () => {
 })
 
 describe('what one person may use', () => {
-  const allowed = (state: ShareState, id: string, now = NOW) => allowanceOn(personIn(state, id), now * 1000)
+  const allowed = (state: ShareState, id: string, now = NOW) => hadOn(personIn(state, id), now * 1000)
   const edit = (state: ShareState, id: string, change: Parameters<typeof changePerson>[3], now = NOW) =>
     must(changePerson(state, at(now), id, change)).state
 
@@ -789,7 +793,7 @@ describe('what one person may use', () => {
     const lower = must(changeShare(more, at(NOW), share.id, { dailyAllowance: 1 })).state
     expect(allowed(lower, id)).toBe(60_001)
     expect(allowed(edit(lower, id, { allowance: 0 }), id)).toBe(60_000)
-    expect(personIn(edit(more, id, { extraToday: 0 }), id).extra).toBeNull()
+    expect(personIn(edit(more, id, { extraToday: 0 }), id).added).toBeNull()
   })
 
   it('has its midnight among the deadlines while something is added, and only then', () => {
@@ -808,7 +812,7 @@ describe('what one person may use', () => {
     ]) expect(changePerson(state, at(NOW), id, { paused: true, ...bad }), JSON.stringify(bad)).toEqual({ ok: false, reason: 'bad_value' })
     expect(allowed(edit(state, id, { extraToday: 100_000_000 }), id)).toBe(100_000_000)
     expect(personIn(edit(state, id, { name: 'Ada', allowance: 5, extraToday: 2, paused: true }), id)).toMatchObject({
-      name: 'Ada', nameTyped: false, ownAllowance: 5, extra: { amount: 2 }, paused: true,
+      name: 'Ada', nameTyped: false, ownStart: 5, added: { amount: 2 }, paused: true,
     })
   })
 

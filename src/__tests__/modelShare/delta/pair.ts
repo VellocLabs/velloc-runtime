@@ -55,7 +55,7 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
   const model = sharedModel()
   const clock = { ms: NOW * 1000 }
   const share = shared(await freshState(), { dailyAllowance: 100_000_000, totalLimit: 100_000_000 }, [model])
-  const person = credential(share.value.id, { dailyAllowance: 100_000_000 })
+  const person = credential(share.value.id, { start: 100_000_000 })
   const state = { ...share.state, credentials: [person] }
   const takers = new Map<string, ReplyTaker>()
   const make = (): ShareRequests => createShareRequests({

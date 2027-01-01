@@ -16,8 +16,9 @@
 import { isDisplayText, readAsks } from '../invite/inviteBody'
 import { isComplete, NO_SHARE_INFO, readShareInfo, RENEWED_ASKS, SHARE_NAME_MAX, toldOf, type RedeemRequest, type ShareRefusal, type ShareTier } from '../wire'
 import { COMPUTERS_KEPT_MAX, COMPUTERS_MAX, DAILY_ALLOWANCE_MAX, FURTHER_COMPUTERS_MAX, INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, SHARES_MAX, WINDOW_LIMITS } from './limits'
-import { countedDay, dayEndOf, extraOn, spentToday } from './spending'
+import { addedOn, countedDay, dayEndOf, spentToday } from './spending'
 import { CLOSED_BILLS_MAX, personKeyOf, PLACES_MAX, type SharedModel, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
+import { INVITE_SPACE } from '../space/settings'
 
 /** How long someone who was revoked is still told so. */
 export const ENDED_ANSWER_SECONDS = 24 * 3600
@@ -95,7 +96,7 @@ function withCredential(state: ShareState, id: string, patch: Partial<ShareCrede
 }
 
 /** What a person has of their own is written to all their computers alike. */
-function withPerson(state: ShareState, person: string, patch: Partial<Pick<ShareCredential, 'name' | 'nameTyped' | 'ownAllowance' | 'extra' | 'paused'>>): ShareState {
+function withPerson(state: ShareState, person: string, patch: Partial<Pick<ShareCredential, 'name' | 'nameTyped' | 'ownStart' | 'added' | 'paused'>>): ShareState {
   return { ...state, credentials: state.credentials.map(credential => (credential.person === person ? { ...credential, ...patch } : credential)) }
 }
 
@@ -122,6 +123,7 @@ export type ShareDraft = {
   label: string
   places: number
   tier: ShareTier
+  /** What each of its people has for a day: what their balance begins every day with. */
   dailyAllowance: number
   /** 0 means no end date. */
   sharingEnds: number
@@ -161,16 +163,16 @@ export function createShare(
 ): Change<ShareInvite> {
   if (!isDraft(draft, ctx.now) || draft.places > PEOPLE_LIMIT_MAX) return refused('bad_value')
   if (state.invites.filter(isLive).length >= SHARES_MAX) return refused('share_limit')
-  const { asks, effortCapped, windowLimit, totalLimit, spotCount, places, ...invite } = draft
+  const { asks, effortCapped, windowLimit, totalLimit, spotCount, places, label, tier, dailyAllowance: start, sharingEnds } = draft
   const share: ShareInvite = {
-    ...invite,
-    ...freshLink(ctx, draft.sharingEnds),
+    label, tier, start, sharingEnds,
+    ...freshLink(ctx, sharingEnds),
     id: ctx.random(16),
     places,
     used: 0,
     cancelled: false,
     forCredential: null,
-    rules: { models, asks, effortCapped, windowLimit, totalLimit, spotCount, paused: false, spent: 0, since: 0 },
+    rules: { models, asks, effortCapped, windowLimit, totalLimit, spotCount, balance: INVITE_SPACE.balance, paused: false, spent: 0, since: 0 },
   }
   return { ok: true, state: { ...state, invites: [...state.invites, share] }, value: share }
 }
@@ -205,12 +207,12 @@ export function changeShare(state: ShareState, ctx: ShareContext, id: string, ed
   const share = liveShare(state, id)
   if (!share) return refused('not_found')
   const { models = share.rules.models, ...changed } = edit
-  const { label, places, tier, dailyAllowance, asks, effortCapped, windowLimit, totalLimit, spotCount } =
-    { ...share, ...share.rules, ...changed }
+  const before = { ...share, ...share.rules, dailyAllowance: share.start }
+  const { label, places, tier, dailyAllowance: start, asks, effortCapped, windowLimit, totalLimit, spotCount } = { ...before, ...changed }
   const { sharingEnds } = edit
   const ends = sharingEnds ?? share.sharingEnds
   // The date in force may have passed; only a new one has to be ahead.
-  if (!isDraft({ ...share, ...share.rules, ...changed, sharingEnds: sharingEnds ?? 0 }, ctx.now) || places < share.used) return refused('bad_value')
+  if (!isDraft({ ...before, ...changed, sharingEnds: sharingEnds ?? 0 }, ctx.now) || places < share.used) return refused('bad_value')
   const mine = state.credentials.filter(credential => credential.share === id)
   const relink = places > share.places && linkKnownTo(state, share) !== null
   const next: ShareState = {
@@ -220,18 +222,18 @@ export function changeShare(state: ShareState, ctx: ShareContext, id: string, ed
         return {
           ...share,
           ...(relink ? freshLink(ctx, ends) : { useBy: sharingEnds === undefined ? share.useBy : useByOf(share.createdAt, ends) }),
-          label, places, tier, dailyAllowance, sharingEnds: ends,
+          label, places, tier, start, sharingEnds: ends,
           rules: { ...share.rules, models, asks, effortCapped, windowLimit, totalLimit, spotCount },
         }
       }
       if (!mine.some(credential => credential.id === invite.forCredential)) return invite
       return {
-        ...invite, tier, dailyAllowance,
+        ...invite, tier, start,
         ...(sharingEnds === undefined || !isOpen(invite, ctx.now) ? {} : { sharingEnds, useBy: useByOf(invite.createdAt, sharingEnds) }),
       }
     }),
     credentials: state.credentials.map(credential =>
-      credential.share === id ? { ...credential, tier, dailyAllowance, sharingEnds: ends, info: readShareInfo(credential.info, asks) } : credential),
+      credential.share === id ? { ...credential, tier, start, sharingEnds: ends, info: readShareInfo(credential.info, asks) } : credential),
   }
   return withinLimit(state, next, id, ctx.now) ? done(next) : refused('people_limit')
 }
@@ -284,7 +286,7 @@ export function replaceDevice(state: ShareState, ctx: ShareContext, credentialId
   const credential = credentialOf(state, credentialId)
   const share = credential && liveShare(state, credential.share)
   if (!credential || !share) return refused('not_found')
-  const { sharingEnds, tier, dailyAllowance } = share
+  const { sharingEnds, tier, start } = share
   if (sharingEnds !== 0 && sharingEnds <= ctx.now) return refused('wrong_state')
   if (isSomebodyElse(state, credential)) return refused('wrong_state')
   const invite: ShareInvite = {
@@ -294,7 +296,7 @@ export function replaceDevice(state: ShareState, ctx: ShareContext, credentialId
     places: 1,
     used: 0,
     tier,
-    dailyAllowance,
+    start,
     sharingEnds,
     cancelled: false,
     forCredential: credentialId,
@@ -417,13 +419,13 @@ export function identify(state: ShareState, ctx: ShareContext, credentialId: str
   const { person } = others[0]!
   const nowMs = ctx.now * 1000
   const first = [credential, ...others].reduce((one, other) => (other.joinedAt < one.joinedAt ? other : one))
-  const own = [credential, others[0]!].flatMap(({ ownAllowance }) => (ownAllowance === null ? [] : [ownAllowance]))
-  const extra = Math.min(DAILY_ALLOWANCE_MAX, extraOn(credential, nowMs) + extraOn(others[0]!, nowMs))
+  const own = [credential, others[0]!].flatMap(({ ownStart }) => (ownStart === null ? [] : [ownStart]))
+  const added = Math.min(DAILY_ALLOWANCE_MAX, addedOn(credential, nowMs) + addedOn(others[0]!, nowMs))
   const joined = withPerson(withCredential(state, credentialId, { user, person }), person, {
     name: first.name,
     nameTyped: first.nameTyped,
-    ownAllowance: own.length === 0 ? null : Math.min(...own),
-    extra: extra === 0 ? null : { day: countedDay(state, nowMs), amount: extra },
+    ownStart: own.length === 0 ? null : Math.min(...own),
+    added: added === 0 ? null : { day: countedDay(state, nowMs), amount: added },
     paused: credential.paused || others[0]!.paused || isAllPaused(others),
   })
   const merged = withMergedDay(joined, personKeyOf(credential), personKeyOf(others[0]!))
@@ -529,9 +531,9 @@ export function redeemPlace(
     isNew: true,
     share: inviteId,
     tier: invite.tier,
-    dailyAllowance: invite.dailyAllowance,
-    ownAllowance: first?.ownAllowance ?? null,
-    extra: first?.extra ?? null,
+    start: invite.start,
+    ownStart: first?.ownStart ?? null,
+    added: first?.added ?? null,
     total: 0,
     status: 'active',
     paused: false,
@@ -631,13 +633,15 @@ export function changePerson(state: ShareState, ctx: ShareContext, person: strin
   if (name !== undefined && !isDisplayText(name, SHARE_NAME_MAX)) return refused('bad_value')
   if (allowance !== undefined && allowance !== null && !isAllowance(allowance)) return refused('bad_value')
   if (extraToday !== undefined && !isAllowance(extraToday)) return refused('bad_value')
+  // The sharer is the creator of their share's space, and its only admin.
+  if (extraToday !== undefined && extraToday > 0 && shareOf(state, credential.share)?.balance.adders === 'none') return refused('wrong_state')
   let next = paused === true && !credential.paused ? withoutLinkOf(state, ctx, listed) : state
   // With each of them stopped by itself the person is shown as stopped, and goes on with all of them.
   if (paused === false && isAllPaused(listed)) for (const { id } of listed) next = withCredential(next, id, { computerPaused: false })
   return done(withPerson(next, person, {
     ...(name !== undefined && name !== credential.name ? { name, nameTyped: false } : {}),
-    ...(allowance !== undefined ? { ownAllowance: allowance } : {}),
-    ...(extraToday !== undefined ? { extra: extraToday === 0 ? null : { day: countedDay(state, ctx.now * 1000), amount: extraToday } } : {}),
+    ...(allowance !== undefined ? { ownStart: allowance } : {}),
+    ...(extraToday !== undefined ? { added: extraToday === 0 ? null : { day: countedDay(state, ctx.now * 1000), amount: extraToday } } : {}),
     ...(paused !== undefined ? { paused } : {}),
   }))
 }
@@ -736,7 +740,7 @@ export function nextDeadline(state: ShareState, now: number): number | null {
     ...state.credentials.map(credential =>
       hasEnded(credential) ? credential.endedAt + ENDED_ANSWER_SECONDS : credential.sharingEnds),
     // Midnight takes what was added for the day.
-    ...(state.credentials.some(credential => extraOn(credential, now * 1000) > 0) ? [Math.floor(dayEndOf(now * 1000) / 1000) - 1] : []),
+    ...(state.credentials.some(credential => addedOn(credential, now * 1000) > 0) ? [Math.floor(dayEndOf(now * 1000) / 1000) - 1] : []),
   ].filter(moment => moment >= now && moment > 0)
   // Each of these still holds during its last second.
   return moments.length === 0 ? null : Math.min(...moments) + 1
