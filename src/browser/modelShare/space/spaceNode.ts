@@ -446,7 +446,14 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   }
 
   await load()
-  await learn()
+  try {
+    await learn()
+  } catch (error) {
+    // Nobody gets this node, so nobody could stop it from saving.
+    isClosed = true
+    clearTimeout(saving)
+    throw error
+  }
 
   return {
     space,

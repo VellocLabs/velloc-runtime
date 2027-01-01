@@ -387,6 +387,36 @@ describe('somebody who is taken out', () => {
     expect([b.node.members().size, b.node.isIn(newcomer.id), b.node.isIn(odd.id)]).toEqual([MEMBERS_MAX, true, false])
   })
 
+  it('is not in by being let in alone, where the space has a secret, also when it is full or the secret changes', async () => {
+    const a = await comes(null, 'a', { letIn: () => true })
+    await a.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings(await rulesOf(a.id)) }])
+    const letIn = await newDeviceKey()
+    expect(a.node.isIn(letIn.fingerprint)).toBe(false)
+    await a.node.exclude([])
+    expect(a.node.isIn(letIn.fingerprint)).toBe(false)
+  })
+
+  it('leaves nothing that saves later when the space could not be opened', async () => {
+    const [a, b] = await room(2)
+    net.connect(a!, b!)
+    await net.settle()
+    const files = memoryFile()
+    await b!.node.close()
+    const saved = JSON.parse(new TextDecoder().decode(b!.files.stored!)) as { items: string[] }
+    await a!.node.exclude([])
+    await a!.node.close()
+    // Everything the creator holds, so that there is something new to learn, and a key that does not sign.
+    const theirs = JSON.parse(new TextDecoder().decode(a!.files.stored!)) as { items: string[] }
+    files.stored = new TextEncoder().encode(JSON.stringify({ ...saved, items: theirs.items }))
+    let writes = 0
+    const write = files.write
+    files.write = async bytes => { writes += 1; await write(bytes) }
+    const key = { ...b!.key, sign: () => Promise.reject(new Error('locked')) }
+    await expect(net.join(a!.id, { key, files })).rejects.toThrow('locked')
+    await new Promise(resolve => setTimeout(resolve, 1_500))
+    expect(writes).toBe(0)
+  })
+
   it('is out also for who had not heard their new proof yet, once the rules name who stays', async () => {
     const a = await comes(null, 'a')
     await a.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings(await rulesOf(a.id, { rosterSeenBy: 'sharers', ledgerSeenBy: 'pair' })) }])
