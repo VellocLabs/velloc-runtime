@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
 // @ts-expect-error — plain .mjs build script, no types
-import { newBuildTime, readLiveInfo, restamp } from '../../scripts/restamp_older_build.mjs'
+import { carryRestamped, newBuildTime, readLiveInfo, restamp } from '../../scripts/restamp_older_build.mjs'
 
 const OLD = '20261230T101112131Z'
 const LIVE = '20261231T235807113Z'
@@ -85,7 +85,7 @@ describe('restamp', () => {
         .toEqual({ buildId: NOW_ISO, assets: [{ url: 'assets/a.js', type: 'js' }] })
     }
     expect(JSON.parse(read('build-info.json'))).toEqual({
-      ...staged, buildKey: key, entryPath: `/runtime/v4/b/${key}/`, sourceCommit: 'aaaaaaa', restampedFrom: OLD,
+      ...staged, buildKey: key, entryPath: `/runtime/v4/b/${key}/`, sourceCommit: 'aaaaaaa', restamped: { [key]: OLD },
     })
     expect(read('assets', 'a.js')).toBe('code')
     // A window still running the build under its old time keeps its entry.
@@ -97,6 +97,45 @@ describe('restamp', () => {
     expect(() => restamp(tree, NOW_ISO)).toThrow(/mobile\.html/)
     expect(read('index.html')).toBe(page('2026-12-30T10:11:12.131Z'))
     expect(existsSync(join(tree, 'b', '20270101T120000000Z'))).toBe(false)
+  })
+})
+
+describe('carryRestamped', () => {
+  const FIRST = '20261230T101112131Z'
+  const STAMPED = '20270101T120000000Z'
+  let tree: string
+  const page = (iso: string) => `<meta name="nexus-build-time" content="${iso}">`
+  const info = () => JSON.parse(readFileSync(join(tree, 'build-info.json'), 'utf8'))
+
+  beforeEach(() => {
+    tree = mkdtempSync(join(tmpdir(), 'restamp-carry-'))
+    mkdirSync(join(tree, 'b', FIRST), { recursive: true })
+    for (const name of ['index.html', 'mobile.html']) {
+      writeFileSync(join(tree, 'b', FIRST, name), page('2026-12-30T10:11:12.131Z'))
+    }
+    writeFileSync(join(tree, 'b', FIRST, 'assets-manifest.json'), '{"buildId":"2026-12-30T10:11:12.131Z","assets":[]}')
+    writeFileSync(join(tree, 'build-info.json'), JSON.stringify({ buildKey: '20270102T000000000Z' }))
+  })
+  afterEach(() => { rmSync(tree, { recursive: true, force: true }) })
+
+  it('serves a restamped build on after the next deploy, and the one after that', () => {
+    for (let deploy = 0; deploy < 2; deploy += 1) {
+      const live = deploy === 0 ? { restamped: { [STAMPED]: FIRST } } : info()
+      rmSync(join(tree, 'b', STAMPED), { recursive: true, force: true })
+      writeFileSync(join(tree, 'build-info.json'), JSON.stringify({ buildKey: '20270102T000000000Z' }))
+      expect(carryRestamped(tree, live)).toEqual([STAMPED])
+      expect(readFileSync(join(tree, 'b', STAMPED, 'mobile.html'), 'utf8')).toBe(page(NOW_ISO))
+      expect(JSON.parse(readFileSync(join(tree, 'b', STAMPED, 'assets-manifest.json'), 'utf8')).buildId).toBe(NOW_ISO)
+      expect(info()).toEqual({ buildKey: '20270102T000000000Z', restamped: { [STAMPED]: FIRST } })
+    }
+  })
+
+  it('leaves out a build that is no longer staged, and anything that is not a build key', () => {
+    const live = { restamped: { [STAMPED]: '20261101T000000000Z', '../../x': FIRST, '20270101T130000000Z': '../x' } }
+    expect(carryRestamped(tree, live)).toEqual([])
+    expect(carryRestamped(tree, null)).toEqual([])
+    expect(carryRestamped(tree, undefined)).toEqual([])
+    expect(info()).toEqual({ buildKey: '20270102T000000000Z' })
   })
 })
 
