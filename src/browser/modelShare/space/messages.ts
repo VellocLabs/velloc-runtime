@@ -28,8 +28,8 @@ export type SpaceMessage =
   /** What is new is to be named to the sender from now on, or to be sent whole again. */
   | { t: 'prune'; space: string }
   | { t: 'graft'; space: string }
-  /** Whom else the sender is connected to, and whether directly. Each says all of it. */
-  | { t: 'peers'; space: string; peers: readonly { member: string; isDirect: boolean }[] }
+  /** Whom else the sender is connected to, and whether directly. Each says all of it, and the one with the highest `n` holds. */
+  | { t: 'peers'; space: string; n: number; peers: readonly { member: string; isDirect: boolean }[] }
   /**
    * A part of what `from` sends to `to` over somebody connected to both. `id`: which of their connections, 8 bytes, which
    * `isOpening` begins and `end` ends, with a close code. `isMore`: the next part belongs to the same message.
@@ -57,7 +57,7 @@ export function packMessage(message: SpaceMessage): Record<string, unknown> {
     case 'have': return { t, space, streams: message.streams.map(packStream) }
     case 'prune':
     case 'graft': return { t, space }
-    case 'peers': return { t, space, peers: message.peers.map(({ member, isDirect }) => [member, isDirect ? 1 : 0]) }
+    case 'peers': return { t, space, n: message.n, peers: message.peers.map(({ member, isDirect }) => [member, isDirect ? 1 : 0]) }
     case 'via': {
       const { from, to, id, isOpening, data, isMore, end } = message
       return {
@@ -116,7 +116,8 @@ function readMessage(raw: unknown): SpaceMessage | 'unknown' | null {
       const [member, way] = Array.isArray(value) ? (value as unknown[]) : []
       return isFixedBytes(member, 32) ? { member, isDirect: way === 1 } : null
     })
-    return read && { t, space, peers: read }
+    const { n } = raw as { n?: unknown }
+    return read && Number.isSafeInteger(n) && (n as number) >= 0 ? { t, space, n: n as number, peers: read } : null
   }
   return t === 'via' ? readVia(raw as Record<string, unknown>, space) : 'unknown'
 }
@@ -130,8 +131,8 @@ function readVia({ from, to, id, data, open, more, end }: Record<string, unknown
 }
 
 /** The messages in `raw`; null when it is no batch, or something in it is not what it says it is. */
-/** Whether a packed batch has to come before those that are sent after it: neither `via` nor `peers` has a number. */
-export const keepsOrder = (batch: readonly unknown[]): boolean => batch.some(one => ['via', 'peers'].includes(String((one as { t?: unknown }).t)))
+/** Whether a packed batch has to come before those that are sent after it: the parts of what goes over a member have no number. */
+export const keepsOrder = (batch: readonly unknown[]): boolean => batch.some(one => (one as { t?: unknown }).t === 'via')
 
 export function readBatch(raw: unknown): SpaceMessage[] | null {
   if (!Array.isArray(raw) || raw.length > BATCH_MESSAGES_MAX) return null

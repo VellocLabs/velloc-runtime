@@ -500,7 +500,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       else if (message.t === 'prune' || message.t === 'graft') spreading.hear(link.peer, message.t)
       // A way through a member is no part of another: nothing goes over more than one.
       else if (link.way === 'member') strike(link, 'something for another over a way through a member')
-      else if (message.t === 'peers') through.hearPeers(link.peer, link.id, message.peers)
+      else if (message.t === 'peers') through.hearPeers(link.peer, link.id, message)
       else through.hearVia(link.peer, message)
     }
     answer(link, asked.values())

@@ -35,6 +35,8 @@ const OWN_PARTS = 600
 const ENDS = 100
 /** Sockets that were said to be over, so that it is said once. */
 const ENDED_MAX = 256
+/** So long a list holds on after the connection it came over ended, for one that says it again. */
+const RENEW_MS = 10_000
 /** Sockets others open here: of one member, and in all. */
 const OPEN_OF_ONE = 4
 const OPEN_MAX = 16
@@ -50,7 +52,7 @@ export type ThroughMembers = {
   /** Tells those connected what changed of who is connected here. */
   tell(): void
   /** `link`: the connection it came over. */
-  hearPeers(from: string, link: number, peers: readonly Neighbour[]): void
+  hearPeers(from: string, link: number, list: { n: number; peers: readonly Neighbour[] }): void
   hearVia(from: string, message: Via): void
   /** Null when nobody connected here is connected to them. */
   dial(to: string): SocketSurface | null
@@ -76,8 +78,9 @@ export function createThroughMembers(deps: {
   onDial?(from: string, socket: SocketSurface): void
 }): ThroughMembers {
   const { space, me } = deps
-  const tables = new Map<string, { link: number; ways: ReadonlyMap<string, boolean> }>()
-  /** What they were told last, and over which connection: over another it is said again. */
+  const tables = new Map<string, { link: number; n: number; ways: ReadonlyMap<string, boolean>; until: number | null }>()
+  let lastN = 0
+  /** What they were told last, and over which connection: over another it is said again, also when they were gone meanwhile. */
   const told = new Map<string, { link: number; text: string }>()
   const sockets = new Map<string, Socket>()
   const spent = new Map<string, { since: number; bytes: number; parts: number }>()
@@ -165,6 +168,12 @@ export function createThroughMembers(deps: {
     } as unknown as SocketSurface
   }
 
+  const dropOld = (): void => {
+    for (const [from, table] of Array.from(tables)) {
+      if (!deps.isOpen(table.link)) table.until ??= deps.now() + RENEW_MS
+      if (!isLinked(from) || (table.until !== null && deps.now() >= table.until)) tables.delete(from)
+    }
+  }
   /** Ends the sockets whose way is not there any more. */
   const endLost = (): void => {
     for (const { hop, other, end, abort } of Array.from(sockets.values())) {
@@ -191,24 +200,25 @@ export function createThroughMembers(deps: {
   return {
     tell() {
       const all = deps.isOn() ? deps.neighbours().filter(({ member }) => deps.isMember(member)) : []
-      for (const from of Array.from(tables.keys())) if (!isLinked(from)) tables.delete(from)
-      for (const gone of Array.from(told.keys())) if (!all.some(({ member }) => member === gone)) told.delete(gone)
+      dropOld()
+      for (const gone of Array.from(told.keys())) if (!deps.isMember(gone)) told.delete(gone)
       for (const { member, link } of all) {
         const peers = deps.forwards() ? all.filter(other => other.member !== member) : []
         const text = JSON.stringify(peers.map(({ member: other, isDirect }) => [other, isDirect]).sort())
         const before = told.get(member)
         if (before ? before.link === link && before.text === text : peers.length === 0) continue
         told.set(member, { link, text })
-        deps.send(member, { t: 'peers', space, peers: peers.map(({ member: other, isDirect }) => ({ member: other, isDirect })) })
+        lastN = Math.max(lastN + 1, deps.now())
+        deps.send(member, { t: 'peers', space, n: lastN, peers: peers.map(({ member: other, isDirect }) => ({ member: other, isDirect })) })
       }
       endLost()
     },
-    hearPeers(from, link, peers) {
+    hearPeers(from, link, { n, peers }) {
       // It can come before the rules that it is used by.
       const before = tables.get(from)
-      // What was still on its way over an older connection is older.
-      if (!isLinked(from) || (before && link < before.link && deps.isOpen(before.link))) return
-      tables.set(from, { link, ways: new Map(peers.map(({ member, isDirect }) => [member, isDirect])) })
+      // They can come in another order than they were said, over two connections.
+      if (!isLinked(from) || (before && n <= before.n && deps.isOpen(before.link))) return
+      tables.set(from, { link, n, until: null, ways: new Map(peers.map(({ member, isDirect }) => [member, isDirect])) })
       endLost()
     },
     hearVia(from, message) {
@@ -236,12 +246,13 @@ export function createThroughMembers(deps: {
       // The table of the one in the middle may be later than what it passes on.
       const link = deps.neighbours().find(({ member }) => member === from)!.link
       const known = tables.get(from)
-      if (!known?.ways.has(other)) tables.set(from, { link, ways: new Map([...(known?.ways ?? []), [other, false]]) })
+      if (!known?.ways.has(other)) tables.set(from, { link, n: known?.n ?? 0, until: null, ways: new Map([...(known?.ways ?? []), [other, false]]) })
       deps.onDial(other, open(from, other, id, true))
       sockets.get(keyOf(from, other, id))?.take(message)
     },
     dial(to) {
       if (!deps.isOn() || to === me || !deps.isMember(to)) return null
+      dropOld()
       const hops = deps.neighbours().filter(({ member }) => deps.isMember(member) && tables.get(member)?.ways.has(to))
       const rank = ({ member, isDirect }: Neighbour): number => Number(isDirect) + Number(tables.get(member)!.ways.get(to))
       const [best] = hops.sort((a, b) => rank(b) - rank(a))

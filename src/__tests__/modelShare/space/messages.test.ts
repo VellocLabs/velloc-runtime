@@ -13,8 +13,8 @@ const messages: SpaceMessage[] = [
   { t: 'have', space, streams: [{ by: a, peer: null, n: 7 }] },
   { t: 'prune', space },
   { t: 'graft', space },
-  { t: 'peers', space, peers: [{ member: a, isDirect: true }, { member: c, isDirect: false }] },
-  { t: 'peers', space, peers: [] },
+  { t: 'peers', space, n: 5, peers: [{ member: a, isDirect: true }, { member: c, isDirect: false }] },
+  { t: 'peers', space, n: 5, peers: [] },
   via,
   { ...via, isOpening: false, data: new Uint8Array(0), isMore: false, end: 1006 },
 ]
@@ -27,7 +27,7 @@ describe('a message of a space', () => {
   it('is as versions after this read it', () => {
     expect(packMessage(via)).toEqual({ t: 'via', space, from: a, to: c, id: 'BAQEBAQEBAQ', data: 'AQI', open: 1, more: 1 })
     expect(packMessage(messages[6]!)).toEqual({ t: 'via', space, from: a, to: c, id: 'BAQEBAQEBAQ', end: 1006 })
-    expect(packMessage(messages[3]!)).toEqual({ t: 'peers', space, peers: [[a, 1], [c, 0]] })
+    expect(packMessage(messages[3]!)).toEqual({ t: 'peers', space, n: 5, peers: [[a, 1], [c, 0]] })
     expect(packMessage(messages[1]!)).toEqual({ t: 'prune', space })
   })
 
@@ -43,7 +43,7 @@ describe('a message of a space', () => {
   })
 
   it('names no more members than there can be', () => {
-    const named = (count: number): unknown => ({ t: 'peers', space, peers: Array.from({ length: count }, () => [a, 1]) })
+    const named = (count: number): unknown => ({ t: 'peers', space, n: 5, peers: Array.from({ length: count }, () => [a, 1]) })
     expect(readBatch([named(64)])).toHaveLength(1)
     expect(readBatch([named(65)])).toBeNull()
   })
