@@ -28,7 +28,7 @@ import { lineHash, numbers, traceHash } from './lines'
 export const BILLS_ENFORCED = false
 
 const PURPOSE: SigningPurpose = 'share-slip-v1'
-/** How the two came together: both are in one space, which the 16 bytes after the place name. Other numbers are not given out again. */
+/** How the two came together: both are in one space, which the 16 bytes after the place name. 0 to 2 are taken by other ways. */
 export const PAIR_SPACE = 3
 /** Lines one statement can hold; a sharer stops serving long before. */
 export const BILL_LINES_MAX = 400
