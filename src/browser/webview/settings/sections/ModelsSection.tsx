@@ -92,6 +92,7 @@ import type {
 } from "./models/modelsPageTypes";
 import {
   renderProviderModelCount,
+  picksNoModels,
   renderProviderListRow,
   renderProviderRowMenu,
 } from "./models/ProviderListRow";
@@ -402,6 +403,7 @@ export function ModelsSection({
             ? isModProviderConnected(configs[p.id])
             : isBuiltInProviderConnected(configs[p.id], registry[p.id]),
           unreadableKey: unreadableKeyNotice(t, configs[p.id], p.mod ? modProviderName(p, locale) : p.label),
+          isWithoutModels: picksNoModels(p, configs[p.id]),
           kind: p.shared
             ? ("shared" as const)
             : isRouterMod(p.mod)
@@ -417,6 +419,7 @@ export function ModelsSection({
         custom: true,
         connected: false,
         unreadableKey: unreadableKeyNotice(t, configs[record.id], record.displayName),
+        isWithoutModels: false,
         kind: providerConnectionKind(undefined, true),
       })),
     ],
@@ -1204,7 +1207,7 @@ export function ModelsSection({
   const renderModelCount = (row: AddedProviderRow) =>
     renderProviderModelCount(
       {
-        catalog, freshModelIds, t
+        catalog, freshModelIds, t, openProvider
       }, row,
     );
 

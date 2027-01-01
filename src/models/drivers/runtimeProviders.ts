@@ -484,16 +484,37 @@ function saveCache(providerId: string): void {
   })
 }
 
+const hasStoredList = (config: NexusProviderConfig | undefined): boolean =>
+  Array.isArray(config?.modelEntries) || Array.isArray(config?.enabledModels)
+
+/** Latest of each starter model's family that the listing has, in the declared order. */
+function starterEntries(providerId: string, listed: readonly ProviderModelInfo[]): ModelEntry[] {
+  const parse = versionParser(providerId)
+  const families = groupFamilies(listed.filter(m => m.supportsTools).map(m => ({ id: m.id })), parse)
+  return [...new Set(starterModelIds(providerId).map(id => parse(id).family))].flatMap(family => {
+    const entry: ModelEntry = { family, version: LATEST }
+    const resolved = resolveEntry(entry, families, parse)
+    return resolved ? [{ ...entry, id: resolved.id }] : []
+  })
+}
+
+/** A set-up provider whose starter models the next listing will pick: no list was ever stored. */
+function awaitsStarterModels(providerId: string): boolean {
+  if (!isRuntimeOnlyProvider(providerId) || !isProviderSetUp(providerId) || hasStoredList(configs[providerId])) return false
+  const listing = listings.get(providerId)
+  return listing ? starterEntries(providerId, listing.models).length > 0 : starterModelIds(providerId).length > 0
+}
+
 /**
  * Reconcile the user's entries with an AUTHORITATIVE listing: drop pinned versions
  * no longer listed (or not calling tools), and a `latest` only when its whole family
- * is gone; `pickDefaults` seeds a first connection. Undefined = nothing to change.
+ * is gone; a provider with no list stored yet gets its starter models. Undefined =
+ * nothing to change.
  */
 export function reconcileEntries(
   providerId: string,
   config: NexusProviderConfig,
   listed: readonly ProviderModelInfo[],
-  options: { pickDefaults?: boolean } = {},
 ): { next: NexusProviderConfig; removed: string[]; removedIds: string[] } | undefined {
   const parse = versionParser(providerId)
   const families = groupFamilies(
@@ -520,20 +541,9 @@ export function reconcileEntries(
     }
   }
   if (entries.length === 0) {
-    // Only a FIRST connection — no list stored yet; an emptied one is the
-    // user's choice.
-    const stored = Array.isArray(config.modelEntries) || Array.isArray(config.enabledModels)
-    if (!options.pickDefaults || stored) return undefined
-    const seen = new Set<string>()
-    kept = []
-    for (const id of starterModelIds(providerId)) {
-      const family = parse(id).family
-      if (seen.has(family)) continue
-      seen.add(family)
-      const entry: ModelEntry = { family, version: LATEST }
-      const resolved = resolveEntry(entry, families, parse)
-      if (resolved) kept.push({ ...entry, id: resolved.id })
-    }
+    // An emptied list is the user's choice.
+    if (hasStoredList(config)) return undefined
+    kept = starterEntries(providerId, listed)
     if (kept.length === 0) return undefined
   } else if (removed.length === 0) {
     return undefined
@@ -604,7 +614,7 @@ export type RefreshOutcome =
 export async function refreshRuntimeProviderModels(
   transport: BrowserBridgeTransport,
   providerId: string,
-  options: { force?: boolean; now?: number; pickDefaults?: boolean } = {},
+  options: { force?: boolean; now?: number } = {},
 ): Promise<RefreshOutcome> {
   if (isSharedProviderId(providerId)) {
     return { ok: true, models: listings.get(providerId)?.models ?? [], removed: [] }
@@ -612,7 +622,8 @@ export async function refreshRuntimeProviderModels(
   await loadCachedListing(providerId)
   const cached = listings.get(providerId)
   const now = options.now ?? Date.now()
-  if (!options.force && cached && now - cached.fetchedAt < (cached.ttlMs ?? MODEL_LISTING_TTL_MS) && !listingIsStale(providerId)) {
+  if (!options.force && cached && now - cached.fetchedAt < (cached.ttlMs ?? MODEL_LISTING_TTL_MS) && !listingIsStale(providerId)
+    && !awaitsStarterModels(providerId)) {
     return { ok: true, models: cached.models, removed: [] }
   }
   const failed = failures.get(providerId)
@@ -624,9 +635,7 @@ export async function refreshRuntimeProviderModels(
   // One asked with other credentials discards its own result, so this caller
   // neither takes it nor waits for it.
   if (running && running.access === access) {
-    // A forced caller (verify, with `pickDefaults`) must not take an earlier
-    // caller's outcome: that task reconciled without its options, and left a
-    // listing fresh enough that nothing would reconcile again for an hour.
+    // A forced caller wants a listing asked for after its call, not an earlier one's.
     if (!options.force) return running.task
     await running.task
     return refreshRuntimeProviderModels(transport, providerId, options)
@@ -655,9 +664,7 @@ export async function refreshRuntimeProviderModels(
       // Picks are a runtime-only provider's: a built-in's entries resolve
       // against its curated rows, which no listing can remove.
       const reconciled = isProviderSetUp(providerId) && isRuntimeOnlyProvider(providerId)
-        ? reconcileEntries(providerId, configs[providerId] ?? {}, withHandAdded(providerId, models), {
-            pickDefaults: options.pickDefaults,
-          })
+        ? reconcileEntries(providerId, configs[providerId] ?? {}, withHandAdded(providerId, models))
         : undefined
       const removed = reconciled?.removed ?? []
       applyListing(providerId, {
@@ -704,16 +711,16 @@ export async function refreshRuntimeProviderModels(
   return task
 }
 
-/** Whether the provider was never listed: no listing in memory or cached, and no model entries. */
+/** Whether the provider was never listed (no listing in memory or cached, no model entries), or not since its starter models could be picked. */
 export async function isNeverListed(providerId: string): Promise<boolean> {
   await loadCachedListing(providerId)
-  return !listings.has(providerId) && providerEntries(providerId).length === 0
+  return awaitsStarterModels(providerId) || (!listings.has(providerId) && providerEntries(providerId).length === 0)
 }
 
 /**
  * Refresh the listing of every runtime-only provider that holds a key AND has
- * models picked — a provider nobody uses is not polled; its listing is
- * fetched when the settings page asks. Resolves after the listings or after
+ * models picked, or its starter models still to be — a provider nobody uses is
+ * not polled; its listing is fetched when the settings page asks. Resolves after the listings or after
  * `LISTING_WAIT_MS`, whichever is first — never rejects. Only a provider with
  * NO listing yet is waited for: a stale cached one already serves the
  * catalog, and is refreshed in the background for the next read.
@@ -724,7 +731,7 @@ export async function refreshConfiguredRuntimeProviderModels(
 ): Promise<void> {
   const ids = runtimeOnlyProviderIds()
   await Promise.all(ids.map(loadCachedListing))
-  const due = ids.filter(id => isProviderSetUp(id) && providerEntries(id).length > 0 && mayRefreshInBackground(id))
+  const due = ids.filter(id => isProviderSetUp(id) && (providerEntries(id).length > 0 || awaitsStarterModels(id)) && mayRefreshInBackground(id))
   if (due.length === 0) return
   const unlisted = new Set(due.filter(id => !listings.has(id)))
   const awaited: Promise<RefreshOutcome>[] = []
@@ -1035,7 +1042,7 @@ export async function verifyRuntimeProvider(
  */
 export async function listAfterCheck(transport: BrowserBridgeTransport, providerId: string): Promise<void> {
   let isLate = false
-  const listing = refreshRuntimeProviderModels(transport, providerId, { force: true, pickDefaults: true })
+  const listing = refreshRuntimeProviderModels(transport, providerId, { force: true })
     .then(({ ok }) => { if (isLate && ok) return publishListingsChanged([providerId]) })
   await answerWithin(listing, VERIFY_LISTING_WAIT_MS, undefined)
   isLate = true

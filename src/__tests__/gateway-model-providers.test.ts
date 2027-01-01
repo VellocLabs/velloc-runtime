@@ -758,17 +758,17 @@ describe('reconcileEntries', () => {
     expect(reconcileEntries('openrouter', {
       modelEntries: [{ family: 'anthropic/claude-sonnet-*', version: 'latest' }],
     }, toolless)).toBeUndefined()
-    expect(reconcileEntries('openrouter', {}, toolless, { pickDefaults: true })).toBeUndefined()
+    expect(reconcileEntries('openrouter', {}, toolless)).toBeUndefined()
   })
 
   it('nothing to change is undefined; an emptied list stays empty unless it is a first connection', () => {
     expect(reconcileEntries('openrouter', { enabledModels: ['z-ai/glm-5'] }, listed)).toBeUndefined()
     expect(reconcileEntries('openrouter', { modelEntries: [] }, listed)).toBeUndefined()
-    expect(reconcileEntries('openrouter', { modelEntries: [] }, listed, { pickDefaults: true })).toBeUndefined()
-    expect(reconcileEntries('openrouter', { enabledModels: [] }, listed, { pickDefaults: true })).toBeUndefined()
+    expect(reconcileEntries('openrouter', { modelEntries: [] }, listed)).toBeUndefined()
+    expect(reconcileEntries('openrouter', { enabledModels: [] }, listed)).toBeUndefined()
     // First connection: Latest of the catalog's starter-model families the
     // listing has (no Opus listed here), the first one the default.
-    expect(reconcileEntries('openrouter', {}, listed, { pickDefaults: true })).toEqual({
+    expect(reconcileEntries('openrouter', {}, listed)).toEqual({
       next: {
         modelEntries: [
           { family: 'anthropic/claude-haiku-*', version: 'latest', id: 'anthropic/claude-haiku-4.5' },

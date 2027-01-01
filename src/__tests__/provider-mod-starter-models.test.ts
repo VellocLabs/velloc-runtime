@@ -9,6 +9,8 @@ import { resolveProviders } from '../mods/provider/providerManifest'
 import {
   configureRuntimeProviders,
   resetRuntimeProviders,
+  isNeverListed,
+  refreshConfiguredRuntimeProviderModels,
   refreshRuntimeProviderModels,
   setRuntimeProviderConfigs,
   type RuntimeProvidersHost,
@@ -97,7 +99,7 @@ afterEach(() => {
   configureRuntimeProviders(undefined)
 })
 
-const connect = () => refreshRuntimeProviderModels(transport, ID, { force: true, pickDefaults: true })
+const connect = () => refreshRuntimeProviderModels(transport, ID, { force: true })
 
 describe('provider mod starter models', () => {
   it('picks the declared ids on a first connection and skips one the listing lacks', async () => {
@@ -127,6 +129,54 @@ describe('provider mod starter models', () => {
     setRuntimeProviderConfigs({ [ID]: { ...KEYED, modelEntries: [{ family: 'gw/other', version: 'latest', id: 'gw/other' }] } })
     await connect()
     expect(written?.modelEntries?.map(e => e.id) ?? ['gw/other']).toEqual(['gw/other'])
+  })
+})
+
+describe('starter models after a first listing that failed', () => {
+  const later = [{ id: 'gw/fast', supportsTools: true }]
+
+  it('are picked by the next listing that succeeds, whoever asks for it', async () => {
+    setUp()
+    setRuntimeProviderConfigs({ [ID]: KEYED })
+    listed = []
+    expect((await connect()).ok).toBe(false)
+    expect(written).toBeUndefined()
+    listed = later
+    expect((await refreshRuntimeProviderModels(transport, ID, { now: Date.now() + 3_600_000 })).ok).toBe(true)
+    expect(written?.modelEntries?.map(e => e.id)).toEqual(['gw/fast'])
+  })
+
+  it('are picked when the catalog is read, without a visit to Settings', async () => {
+    setUp()
+    setRuntimeProviderConfigs({ [ID]: KEYED })
+    await refreshConfiguredRuntimeProviderModels(transport)
+    expect(written?.modelEntries?.map(e => e.id)).toEqual(['gw/fast', 'gw/best'])
+  })
+
+  it('are picked although a fresh listing is cached', async () => {
+    setUp()
+    const cached = JSON.stringify({ models: [{ id: 'gw/fast', supportsTools: true }], fetchedAt: Date.now() })
+    configureRuntimeProviders({
+      writeProviderConfig: async (_id, config) => { written = config },
+      readCache: async () => cached,
+      writeCache: async () => {},
+    })
+    setRuntimeProviderConfigs({ [ID]: KEYED })
+    expect(await isNeverListed(ID)).toBe(true)
+    await refreshRuntimeProviderModels(transport, ID)
+    expect(written?.modelEntries?.map(e => e.id)).toEqual(['gw/fast', 'gw/best'])
+  })
+
+  it('leave a provider alone that was emptied, or whose plugin names none that is listed', async () => {
+    setUp()
+    setRuntimeProviderConfigs({ [ID]: { ...KEYED, modelEntries: [] } })
+    await refreshConfiguredRuntimeProviderModels(transport)
+    expect(written).toBeUndefined()
+    setUp(['gw/gone'])
+    setRuntimeProviderConfigs({ [ID]: KEYED })
+    await connect()
+    expect(written?.modelEntries).toBeUndefined()
+    expect(await isNeverListed(ID)).toBe(false)
   })
 })
 

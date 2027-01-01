@@ -33,6 +33,8 @@ export type AddedProviderRow = {
   connected: boolean;
   /** Set where the stored key cannot be read; the provider is not connected then. */
   unreadableKey: UnreadableKeyNotice | null;
+  /** Works, but the person has to pick its models and picked none. */
+  isWithoutModels: boolean;
   /** The line under the name: subscription, API key, plugin, router, local, custom or shared. */
   kind: ProviderConnectionKind;
   /** Who shares it, for a provider of somebody else's (F-47). */

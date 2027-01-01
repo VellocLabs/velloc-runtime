@@ -2258,6 +2258,29 @@ describe('ModelsSection home page', () => {
     expect(screen.queryByText('Connected')).toBeNull()
   })
 
+  it('leads from a connected provider with no model picked to adding some', async () => {
+    const row = (id: string, label: string) => ({
+      id, label, iconSvg: '', enabled: false, models: [],
+      mod: { state: 'ready', plugin: label, version: '1.0.0', configId: label, displayName: label, credentialMethods: ['apiKey'], secrets: [] },
+    })
+    const picked = [{ family: 'acme-large', version: 'latest', id: 'acme-large' }]
+    const h = makeHomeHarness([], {
+      'mod.acme.main': { source: 'mod', hasApiKey: true },
+      'mod.zenith.main': { source: 'mod', hasApiKey: true, modelEntries: picked },
+    })
+    renderHome(h, { providers: [row('mod.acme.main', 'Acme'), row('mod.zenith.main', 'Zenith')] } as unknown as BrowserLlmCatalog)
+
+    const add = await screen.findByTestId('models-provider-add-models-mod.acme.main')
+    expect(add.textContent).toBe('Add models')
+    expect(screen.queryByTestId('models-provider-models-mod.acme.main')).toBeNull()
+    expect(screen.getByTestId('models-provider-status-mod.acme.main').dataset.status).toBe('connected')
+    // Picked, but not offered now: the count says so.
+    expect(screen.queryByTestId('models-provider-add-models-mod.zenith.main')).toBeNull()
+    expect(screen.getByTestId('models-provider-models-mod.zenith.main').dataset.count).toBe('0')
+    fireEvent.click(add)
+    expect(await screen.findByTestId('mod-provider-status')).toBeTruthy()
+  })
+
   it('guards the way back from a dirty custom draft, and Discard lands on the list', async () => {
     const h = makeHomeHarness()
     renderHome(h)

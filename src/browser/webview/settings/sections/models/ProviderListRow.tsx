@@ -15,7 +15,10 @@ import { Button } from "@/components/ui/button";
 import { ProviderIcon } from "../../../ProviderIcon";
 import { SharedRowFacts, SharedRowStatus } from "../../../sharedProviders/SharedRow";
 
-import type { BrowserLlmCatalog } from "../../../../bridge/protocol/nexus_llm";
+import type { BrowserLlmCatalog, BrowserLlmProvider } from "../../../../bridge/protocol/nexus_llm";
+import type { NexusProviderConfig } from "../../../../../settings/settingsTypes";
+import { isModProviderConnected } from "../../modProviderForm";
+import { isRouterMod } from "../../modRouterView";
 import {
   modelAvailability,
   pickerModelIds,
@@ -44,12 +47,21 @@ export type ProviderModelCountContext = {
   catalog: BrowserLlmCatalog | null | undefined;
   freshModelIds: Record<string, FreshModelIds>;
   t: TranslateFn;
+  openProvider: (id: string) => void;
 };
 
-/** "N models available"; red only when a fresh listing confirmed zero. */
+/** A connected provider whose models the person picks, with none picked. */
+export function picksNoModels(provider: BrowserLlmProvider, saved: NexusProviderConfig | undefined): boolean {
+  const { id, mod, shared } = provider;
+  if (shared || isRouterMod(mod) || mod?.managedBy !== undefined || !isRuntimeOnlyProvider(id)) return false;
+  const isConnected = mod ? mod.state === "ready" && isModProviderConnected(saved) : saved?.hasApiKey === true;
+  return isConnected && !saved?.modelEntries?.length && !saved?.enabledModels?.length;
+}
+
+/** "N models available", red only when a fresh listing confirmed zero; or the way to add the first. */
 export function renderProviderModelCount(
   {
-    catalog, freshModelIds, t
+    catalog, freshModelIds, t, openProvider
   }: ProviderModelCountContext,
   row: AddedProviderRow,
 ) {
@@ -59,6 +71,22 @@ export function renderProviderModelCount(
     // Picked from the provider's own listing: the ids must match verbatim.
     row.custom || isRuntimeOnlyProvider(row.id),
   );
+  if (row.isWithoutModels && count === 0) {
+    return (
+      <>
+        <span aria-hidden className="text-muted-foreground">·</span>
+        <span className="truncate text-muted-foreground">{t("settings.models.entries.empty")}</span>
+        <button
+          type="button"
+          className="shrink-0 cursor-pointer text-primary underline-offset-4 hover:underline"
+          data-testid={`models-provider-add-models-${row.id}`}
+          onClick={() => openProvider(row.id)}
+        >
+          {t("settings.models.entries.add")}
+        </button>
+      </>
+    );
+  }
   const none = confirmed && count === 0;
   return (
     <>

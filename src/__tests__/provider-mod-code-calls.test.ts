@@ -224,7 +224,7 @@ describe('provider.models — when it is called', () => {
     expect(fake.calls[0]!.e.connected).toBe(false)
   })
 
-  it('the first connection (verify, then pickDefaults) raises it, forced', async () => {
+  it('the first connection (verify, then the listing) raises it, forced', async () => {
     runtimeHost()
     setRuntimeProviderConfigs({ [ZEN]: KEYED })
     const { fake } = await setup()
