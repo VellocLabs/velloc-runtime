@@ -127,7 +127,8 @@ export function offerLine(deps: OfferLineDeps): OfferLine {
     attached?.close()
     unwatch?.()
     isReady = false
-    const mine = (answers = { isMissing: false })
+    const mine = { isMissing: false }
+    answers = mine
     joined = await deps.enter(first)
     if (isClosed) return
     if (!joined) return deps.onOdd()
