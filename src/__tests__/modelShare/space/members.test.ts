@@ -188,6 +188,30 @@ describe('joining by a password', () => {
     }
     expect(a!.node.members().size).toBe(MEMBERS_MAX)
   })
+
+  it('takes nobody\u2019s place for who comes later, also let in by the creator and whatever time they say they joined', async () => {
+    let late = ''
+    const a = await comes(null, 'a', { letIn: member => member === late })
+    await a.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings(await rulesOf(a.id)) }])
+    const others: Member[] = []
+    while (others.length < MEMBERS_MAX - 1) others.push(await comes(a.id, `member ${others.length}`))
+    for (const other of others) net.connect(a, other)
+    await net.settle()
+    expect(inFor(a)).toEqual(idsOf([a, ...others]))
+    const time = clock.ms
+    clock.ms = 0
+    const newcomer = await comes(a.id, 'late')
+    clock.ms = time
+    late = newcomer.id
+    net.connect(a, newcomer)
+    await net.settle()
+    expect(recordOf(newcomer.node.store(), newcomer.id)!.joined).toBe(0)
+    expect(inFor(a)).toEqual(idsOf([a, ...others]))
+    await a.node.close()
+    net.leave(a)
+    const back = await net.join(null, { key: a.key, files: a.files, letIn: () => true })
+    expect(inFor(back)).toEqual(idsOf([a, ...others]))
+  })
 })
 
 describe('somebody who is taken out', () => {
@@ -275,6 +299,23 @@ describe('somebody who is taken out', () => {
     expect(inFor(back)).toEqual(idsOf([a!, b!, c!]))
     const toAll = ({ peer }: { peer: string | null }) => peer === null
     expect(heldBy(c!, toAll)).toBe(heldBy(back, toAll))
+  })
+
+  it('is not in again after a restart of another who had let them in, where members do not see each other', async () => {
+    const a = await comes(null, 'a')
+    await a.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings(await rulesOf(a.id, { rosterSeenBy: 'sharers', ledgerSeenBy: 'pair' })) }])
+    const b = await comes(a.id, 'b', { letIn: () => true })
+    const c = await comes(a.id, 'c')
+    meet([a, b, c])
+    await net.settle()
+    expect(b.node.isIn(c.id)).toBe(true)
+    await a.node.exclude([c.id])
+    await net.settle()
+    expect(b.node.isIn(c.id)).toBe(false)
+    await b.node.close()
+    net.leave(b)
+    const back = await net.join(a.id, { key: b.key, files: b.files, letIn: () => true })
+    expect([back.node.isIn(a.id), back.node.isIn(c.id)]).toEqual([true, false])
   })
 
   it('is no admin any more, so nothing they say brings them back', async () => {

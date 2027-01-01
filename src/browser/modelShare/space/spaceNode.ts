@@ -349,7 +349,11 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
         const mine = Array.from(store).filter(([, name]) => isMember(name.by) && (name.peer === null || isMember(name.peer)) && maySee(audience, me.fingerprint, name))
         if (mine.length < store.size) hold(new Map(mine))
       }
-      if (isChanged) step({ on: 'anew' })
+      if (isChanged) {
+        // Who is in is saved with the items, also when none of them changed.
+        keep()
+        step({ on: 'anew' })
+      }
       if (round === 0) onLearnt()
       if ((await say(rows)) === 0 && !isChanged) return
     }

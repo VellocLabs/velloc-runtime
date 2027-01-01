@@ -148,7 +148,7 @@ export function createBelonging({ space, creator, me, letIn, now }: {
       const isOpened = await openSecret(store, keyring)
       proven = await provenBy(itemsOf(store, KINDS.member), keyring, proven)
       const before = members
-      members = membersIn(store, creator, rules, proven, given && given.epoch === rules?.epoch && given.secretId === rules.secretId ? given.to : [])
+      members = membersIn(store, creator, rules, proven, given && given.epoch === rules?.epoch && given.secretId === rules.secretId ? given.to : [], before, lapsed)
       for (const member of Array.from(members)) if (isOutIn(member, rules?.epoch ?? 0)) members.delete(member)
       // Where the rules name who stays, a new epoch says whom the creator took out.
       const isTakenOut = rules !== null && rules.kept !== null && seen.epoch > 0 && rules.epoch > seen.epoch
@@ -167,7 +167,7 @@ export function createBelonging({ space, creator, me, letIn, now }: {
       seen = named
       return { rows: await recordToSay(store, keyring), isChanged }
     },
-    text: async () => (keyring ? { ring: await keyring.text(), name, joined, out: Array.from(out), given, members: Array.from(members), epoch: seen.epoch } : null),
+    text: async () => (keyring ? { ring: await keyring.text(), name, joined, out: Array.from(out), lapsed: Array.from(lapsed), given, members: Array.from(members), epoch: seen.epoch } : null),
     async load(raw) {
       const kept = (raw ?? {}) as Record<string, unknown>
       keyring = await keyringFrom(kept.ring)
@@ -175,6 +175,7 @@ export function createBelonging({ space, creator, me, letIn, now }: {
       joined = Number.isInteger(kept.joined) ? (kept.joined as number) : 0
       given = readGiven(kept.given)
       if (isNames(kept.members)) members = new Set([creator, ...kept.members])
+      if (isNames(kept.lapsed)) for (const member of kept.lapsed) lapsed.add(member)
       if (Number.isInteger(kept.epoch)) seen = { epoch: kept.epoch as number, secretId: '' }
       for (const [member, since] of Array.isArray(kept.out) ? (kept.out as [unknown, unknown][]) : []) {
         if (typeof member === 'string' && Number.isInteger(since)) out.set(member, since as number)
