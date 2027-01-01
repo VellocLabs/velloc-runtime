@@ -46,7 +46,6 @@ import {
 import type { ModelUser } from './sharer/modelUsers'
 import type { DialBudget } from './dialBudget'
 import type { ProfileName, SharerView } from './sharer/sharerView'
-import { dropOldShareState } from './oldShareState'
 import { hostStaysForSharing, sayServing } from './servingToHost'
 import { sayModelUsers } from './usersToHost'
 
@@ -440,7 +439,9 @@ export function registerModelShareGate(
     ...gate,
     boot() {
       // Nothing waits for it.
-      void dropOldShareState(() => deps.context(), deps.log)
+      void import('./oldShareState')
+        .then(({ dropOldShareState }) => dropOldShareState(() => deps.context(), deps.log))
+        .catch(error => deps.log?.(`[modelShare] removing an earlier version's file did not start: ${String(error)}`))
       return gate.boot()
     },
     dispose() {
