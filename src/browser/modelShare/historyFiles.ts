@@ -8,7 +8,7 @@ import { joinRuntimePath } from '../../utils/runtimePaths'
 import { callHostFs, hostOf, resolveHostHome } from '../runtimeHub/hostFs'
 import type { RuntimeContext } from '../runtimeHub/types'
 import { outdated, type HistoryFiles } from './bill/history'
-import { KEY_FOLDERS } from './stateFiles'
+import { KEY_FOLDERS, keyIdsWithFolder } from './stateFiles'
 
 /** A SHA-256 in base64url. */
 const KEY_ID = /^[A-Za-z0-9_-]{43}$/
@@ -54,11 +54,7 @@ export function historyFilesOver(context: () => RuntimeContext, keyId: string): 
  * one that is not in use, or was given up, writes nothing that would do it.
  */
 export async function dropOldHistory(context: () => RuntimeContext, nowMs: number): Promise<void> {
-  const path = joinRuntimePath(await resolveHostHome(context()), RUNTIME_DIR_NAME, KEY_FOLDERS)
-  if (!(await callHostFs<boolean>(hostOf(context()), 'exists', { path }))) return
-  const folders = await callHostFs<{ name?: unknown }[]>(hostOf(context()), 'readdir', { path })
-  for (const { name: keyId } of folders) {
-    if (typeof keyId !== 'string' || !KEY_ID.test(keyId)) continue
+  for (const keyId of await keyIdsWithFolder(context)) {
     const files = historyFilesOver(context, keyId)
     const names = await files.list()
     for (const name of [...outdated('sharer', names, nowMs), ...outdated('consumer', names, nowMs)]) await files.remove(name)
