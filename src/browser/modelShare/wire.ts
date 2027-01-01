@@ -29,12 +29,19 @@ export const MODEL_SHARE_RENEW_INFO_ACTION = 'renewInfo'
 
 /**
  * Asks for a direct connection between the two computers. `{ offer }` is
- * answered `{ answer }`, both session descriptions, or `{ off: true }` when
+ * answered `{ answer, more }`, both session descriptions, or `{ off: true }` when
  * the sharer uses the relay only or cannot hold one. A description names
  * the addresses of its side, so nobody asks unless the offer has `direct`. The channel's handshake
- * then runs on that connection as on one through the relay.
+ * then runs on that connection as on one through the relay. `more`: the sharer may still find addresses.
  */
 export const MODEL_SHARE_DIRECT_ACTION = 'direct'
+
+/**
+ * Addresses found after the description of a direct connection that is not open yet. `{ addresses }` gives those of
+ * the one who asked, answered null. `{ addresses: null }` is answered with the sharer's as `{ addresses }` once there
+ * are any, or with null in their place when none will come.
+ */
+export const MODEL_SHARE_DIRECT_ADDRESSES_ACTION = 'directAddresses'
 
 /** Close code of a connection refused for a reason the consumer is told. */
 export const CLOSE_SHARE_REFUSED = 4420

@@ -86,6 +86,23 @@ describe('the way between two computers', () => {
     expect(consumer.store.get(id)!.bills.seq).toBe(1)
   })
 
+  it('is direct when each side finds the address that is needed late', async () => {
+    net.late = true
+    id = await addShared(sharer, consumer)
+    await isDirect()
+    expect(net.peers.map(peer => peer.told.length)).toEqual([1, 1])
+  })
+
+  it('gives no address that is found after the person went back to the relay', async () => {
+    net.late = true
+    id = await addShared(sharer, consumer)
+    await until(() => expect(net.peers).toHaveLength(2))
+    await consumer.service.setDirect(id, false)
+    await quiet(400)
+    expect(net.peers.map(peer => peer.told)).toEqual([[], []])
+    expect(consumer.service.wayOf(id)).toBe('relay')
+  })
+
   it('is the relay when the computers cannot reach each other, without a second try soon', async () => {
     net.reachable = false
     id = await addShared(sharer, consumer)
@@ -177,7 +194,7 @@ it('a check whose direct connection is lost at once asks through the relay', asy
 it('a sharer who never answers the question leaves what the relay carries alone', async () => {
   await sharer.dispose()
   consumer.service.dispose()
-  sharer = await sharerRig({}, () => ({ socket: openDirect([], undefined, net.open)!.socket, description: new Promise(() => {}) }))
+  sharer = await sharerRig({}, () => ({ ...openDirect([], undefined, net.open)!, description: new Promise(() => {}) }))
   consumer = await consumerRig(sharer, {
     openDirect: () => reachDirectly(RELAY_BASE, net.open),
     timeouts: { openMs: 1000, pairMs: 1000, replyMs: 1000, directAnswerMs: 30 },
