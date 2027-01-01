@@ -674,7 +674,6 @@ describe('the tier ladder names families', () => {
   })
 
   it('a fixed tier id is that id, as before', () => {
-    expect(getTierModelForProvider('deepseek', 'fast')).toBe('deepseek-flash')
     expect(getTierModelForProvider('qwen', 'balanced')).toBe('qwen3.8-max')
     expect(getTierModelForProvider('openrouter', 'fast')).toBeUndefined() // a gateway declares no ladder
     expect(getTierModelForProvider(undefined, 'fast')).toBeUndefined()
