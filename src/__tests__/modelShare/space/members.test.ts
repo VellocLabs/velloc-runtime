@@ -301,6 +301,37 @@ describe('somebody who is taken out', () => {
     expect(heldBy(c!, toAll)).toBe(heldBy(back, toAll))
   })
 
+  it('leaves their place to nobody who comes before they have proven the new secret, where members do not see each other', async () => {
+    const a = await comes(null, 'a')
+    await a.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings(await rulesOf(a.id, { rosterSeenBy: 'sharers', ledgerSeenBy: 'pair' })) }])
+    const others: Member[] = []
+    while (others.length < MEMBERS_MAX - 1) others.push(await comes(a.id, `member ${others.length}`))
+    const [b, ...away] = others
+    for (const other of others) net.connect(a, other)
+    for (const other of away) net.connect(b!, other)
+    await net.settle()
+    expect(b!.node.members().size).toBe(MEMBERS_MAX)
+    for (const other of away) {
+      net.cut(a, other)
+      net.cut(b!, other)
+    }
+    await a.node.exclude([])
+    await net.settle()
+    const back = await again(a, a)
+    const [, given] = (JSON.parse(new TextDecoder().decode(back.files.stored!)) as { keys: { ring: { secrets: [number, string][] } } }).keys.ring.secrets.find(([epoch]) => epoch === 2)!
+    const newcomer = await net.join(a.id, { letIn: nobody })
+    await newcomer.node.join(2, base64UrlDecode(given)!, 'late')
+    net.connect(b!, newcomer)
+    await net.settle()
+    expect(b!.node.isIn(newcomer.id)).toBe(true)
+    for (const other of away) net.connect(back, other)
+    await net.settle()
+    for (const other of away) net.connect(b!, other)
+    await net.settle()
+    expect(inFor(b!)).toEqual(idsOf([a, ...others]))
+    expect(b!.node.isIn(newcomer.id)).toBe(false)
+  })
+
   it('is not in again after a restart of another who had let them in, where members do not see each other', async () => {
     const a = await comes(null, 'a')
     await a.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings(await rulesOf(a.id, { rosterSeenBy: 'sharers', ledgerSeenBy: 'pair' })) }])
