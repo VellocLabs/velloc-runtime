@@ -47,11 +47,13 @@ const readGiven = (raw: unknown): Given | null => {
   return Number.isInteger(epoch) && typeof secretId === 'string' && isNames(to) ? { epoch: epoch as number, secretId, to } : null
 }
 
-export function createBelonging({ space, creator, me, letIn, now }: {
+export function createBelonging({ space, creator, me, letIn, hasSecret, now }: {
   space: string
   creator: string
   me: string
   letIn?(member: string): boolean
+  /** Whether the rules name a secret; null while they are not known. */
+  hasSecret(): boolean | null
   now(): number
 }): Belonging {
   let keyring: Keyring | null = null
@@ -70,6 +72,14 @@ export function createBelonging({ space, creator, me, letIn, now }: {
    * The creator has none: they know who stays. Who went in any other way comes back like anybody new.
    */
   const returning = new Set<string>()
+  /** Who proves a secret that the rules here do not name yet. */
+  const ahead = new Set<string>()
+  /** With who went last, and no more than there is room for. */
+  const remember = (names: Set<string>, member: string): void => {
+    names.delete(member)
+    names.add(member)
+    for (const oldest of names) if (names.size > KNOWN_MAX) names.delete(oldest)
+  }
   const isOutIn = (member: string, epoch: number): boolean => (out.get(member) ?? 0) > epoch
 
   /** Looks for the secret the rules name among those that were sealed for this member. */
@@ -100,7 +110,7 @@ export function createBelonging({ space, creator, me, letIn, now }: {
 
   return {
     // Where there is a secret, only its proof counts, also for who was let in here.
-    isIn: member => member === me || (!out.has(member) && (members.has(member) || (keyring === null && letIn?.(member) === true))),
+    isIn: member => member === me || (!out.has(member) && (members.has(member) || (!(hasSecret() ?? keyring !== null) && letIn?.(member) === true))),
     isOut: member => out.has(member),
     members: () => members,
     takesProof: () => keyring !== null,
@@ -156,18 +166,22 @@ export function createBelonging({ space, creator, me, letIn, now }: {
       // Where the rules name who stays, a new epoch says whom the creator took out.
       const isTakenOut = rules !== null && rules.kept !== null && seen.epoch > 0 && rules.epoch > seen.epoch
       const isOtherSecret = rules !== null && seen.epoch > 0 && (rules.epoch !== seen.epoch || (seen.secretId !== '' && rules.secretId !== seen.secretId))
-      for (const member of new Set([...before, ...(isTakenOut ? returning : [])])) {
+      for (const member of new Set([...(isTakenOut ? returning : []), ...(isOtherSecret ? ahead : []), ...before])) {
         if (members.has(member)) continue
         if (isTakenOut) {
           out.set(member, rules.epoch)
           returning.delete(member)
           continue
         }
-        if (isOtherSecret && me !== creator && returning.size < KNOWN_MAX) returning.add(member)
+        if (me === creator) continue
+        if (isOtherSecret) remember(returning, member)
+        else if ((recordOf(store, member)?.epoch ?? 0) > (rules?.epoch ?? 0)) remember(ahead, member)
       }
+      if (isOtherSecret) ahead.clear()
       for (const member of members) {
         out.delete(member)
         returning.delete(member)
+        ahead.delete(member)
       }
       const isSame = before.size === members.size && Array.from(before).every(member => members.has(member))
       const named = { epoch: rules?.epoch ?? 0, secretId: rules?.secretId ?? '' }

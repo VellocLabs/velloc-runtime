@@ -394,6 +394,45 @@ describe('somebody who is taken out', () => {
     expect(a.node.isIn(letIn.fingerprint)).toBe(false)
     await a.node.exclude([])
     expect(a.node.isIn(letIn.fingerprint)).toBe(false)
+    // By what the rules say, and not by what this computer happens to have.
+    const file = JSON.parse(new TextDecoder().decode(a.files.stored!)) as { keys: unknown }
+    const files = memoryFile()
+    files.stored = new TextEncoder().encode(JSON.stringify({ ...file, keys: null }))
+    const bare = await net.join(null, { key: a.key, files, letIn: () => true })
+    expect(bare.node.isIn(letIn.fingerprint)).toBe(false)
+    await bare.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings({ ...rulesAt(a, a), version: 9, join: 'linkSecret', secretId: '' }) }])
+    expect(bare.node.isIn(letIn.fingerprint)).toBe(true)
+  })
+
+  it('has room kept for them when their proof came before the new rules', async () => {
+    const a = await comes(null, 'a')
+    await a.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings(await rulesOf(a.id, { rosterSeenBy: 'sharers', ledgerSeenBy: 'pair' })) }])
+    const others: Member[] = []
+    while (others.length < MEMBERS_MAX - 1) others.push(await comes(a.id, `member ${others.length}`))
+    const [b, c] = others
+    for (const other of others) net.connect(a, other)
+    net.connect(b!, c!)
+    await net.settle()
+    for (const other of others) net.cut(a, other)
+    await a.node.exclude([])
+    const back = await again(a, a)
+    const given = secretOf(back, 2)
+    await c!.node.join(2, given, 'ahead')
+    await net.settle()
+    expect([rulesAt(a, b!).epoch, b!.node.isIn(c!.id)]).toEqual([1, false])
+    net.cut(b!, c!)
+    net.connect(back, b!)
+    await net.settle()
+    expect(rulesAt(a, b!).epoch).toBe(2)
+    while (b!.node.members().size < MEMBERS_MAX) {
+      const newcomer = await net.join(a.id, { letIn: nobody })
+      await newcomer.node.join(2, given, 'late')
+      net.connect(b!, newcomer)
+      await net.settle()
+    }
+    net.connect(b!, c!)
+    await net.settle()
+    expect(b!.node.isIn(c!.id)).toBe(true)
   })
 
   it('leaves nothing that saves later when the space could not be opened', async () => {

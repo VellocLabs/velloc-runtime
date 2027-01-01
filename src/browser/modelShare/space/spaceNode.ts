@@ -121,6 +121,12 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   const log = deps.log ?? (() => {})
   let store: ItemStore = EMPTY_STORE
   let audience = audienceIn(store, creator)
+  let hasSecret: boolean | null = null
+  const readRules = (): void => {
+    audience = audienceIn(store, creator)
+    const rules = rulesIn(store, creator)
+    hasSecret = rules === null || rules === 'newer' ? null : Boolean(rules.secretId)
+  }
   let sync: SyncState = NO_SYNC
   const links = new Map<number, Link>()
   const out = new Map<number, SpaceMessage[]>()
@@ -132,7 +138,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   let looking: ReturnType<typeof setTimeout> | undefined
   let queue: Promise<unknown> = Promise.resolve()
 
-  const belonging = createBelonging({ space, creator, me: me.fingerprint, now, ...(deps.letIn ? { letIn: deps.letIn } : {}) })
+  const belonging = createBelonging({ space, creator, me: me.fingerprint, now, hasSecret: () => hasSecret, ...(deps.letIn ? { letIn: deps.letIn } : {}) })
 
   const isMember = belonging.isIn
   /** Before the rules are here, two who have the secret get to know each other, or neither could bring the other the rules. */
@@ -159,7 +165,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     if (next === store) return
     store = next
     const before = audience
-    audience = audienceIn(store, creator)
+    readRules()
     nameMore(before)
     keep()
   }
@@ -202,7 +208,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       return item && openItem(item)
     }))
     for (const [name, group] of byStream(opened.filter((item): item is Item => item !== null && item !== 'newer' && item.space === space))) store = putItems(store, name, group, true, me.fingerprint).store
-    audience = audienceIn(store, creator)
+    readRules()
   }
 
   // ---- sending -----------------------------------------------------------------
