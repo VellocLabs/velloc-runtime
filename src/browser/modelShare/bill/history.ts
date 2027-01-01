@@ -15,8 +15,7 @@
  * they belong to. The other side decides how many rows come and how long they
  * are, so what all files take together is limited.
  */
-import { base64UrlEncode } from '../base64url'
-import type { BillLine, BillParties, Slip } from './bill'
+import { PAIR_SPACE, type BillLine, type BillParties, type Slip } from './bill'
 
 /** Where the files are. `list`: the names there. */
 export type HistoryFiles = {
@@ -48,10 +47,9 @@ export const HISTORY_LIMITS: HistoryLimits = { fileBytes: 512 * 1024, files: 200
 /** Rows that wait for a disk that takes none. */
 const WAITING_MAX = 1_000
 
-const NO_TICKET = base64UrlEncode(new Uint8Array(16))
 const DAY_MS = 24 * 60 * 60 * 1000
 const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
-const bookKey = ({ consumer, sharer, place }: BillParties, created: number): string => `${consumer} ${sharer} ${place} ${created}`
+const bookKey = ({ consumer, sharer, place, space }: BillParties, created: number): string => `${consumer} ${sharer} ${place} ${space} ${created}`
 
 /** One record of a file, as text. */
 export function recordText(k: number, line: BillLine, slip: Slip, note: SlipNote = null): string {
@@ -60,8 +58,8 @@ export function recordText(k: number, line: BillLine, slip: Slip, note: SlipNote
 }
 
 /** The line that announces a bill in a file. */
-export const bookText = (k: number, { consumer, sharer, place }: BillParties, created: number): string =>
-  JSON.stringify({ book: { k, pair: 0, consumer, sharer, place, ticket: NO_TICKET, created } })
+export const bookText = (k: number, { consumer, sharer, place, space }: BillParties, created: number): string =>
+  JSON.stringify({ book: { k, pair: PAIR_SPACE, consumer, sharer, place, space, created } })
 
 /** The files of one side among `names`, the oldest first. */
 function filesOf(side: HistorySide, names: readonly string[]): { name: string; day: string; part: number }[] {
@@ -126,7 +124,7 @@ export function createShareHistory(
     let written = 0
     for (const { created, line, slip, note } of waiting) {
       if (text.length >= limits.fileBytes) break
-      const parties: BillParties = { consumer: slip.consumer, sharer: slip.sharer, place: slip.place }
+      const parties: BillParties = { consumer: slip.consumer, sharer: slip.sharer, place: slip.place, space: slip.space }
       const key = bookKey(parties, created)
       let k = books.get(key)
       if (k === undefined) {

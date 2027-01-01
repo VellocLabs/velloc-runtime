@@ -462,6 +462,39 @@ describe('what a consumer can reach', () => {
   }, 30_000)
 })
 
+describe('a door that a password opens', () => {
+  /** Dials with a code; whether it got in. */
+  const tries = async (row: ShareInvite, redeemCode = mint(16)): Promise<boolean> => {
+    const dialled = dial(redeemIdentity({ ...row, redeemCode }, await newDeviceKey()))
+    void dialled.handshake.then(() => dialled.socket.send('{}'), () => undefined)
+    await until(() => expect(dialled.seen.closes).toHaveLength(1))
+    return dialled.seen.closes[0]!.code === 1000
+  }
+  const doorOf = async (join: 'password' | 'linkSecret'): Promise<ShareInvite> => {
+    const row = await invite({ places: 5 })
+    await store.change(state => ({
+      state: { ...state, invites: state.invites.map(one => (one.rules ? { ...one, rules: { ...one.rules, space: { ...one.rules.space, join } } } : one)) }, value: null,
+    }))
+    return row
+  }
+
+  it('stays shut for a while after five wrong ones in a row, for the right one too', async () => {
+    const row = await doorOf('password')
+    for (let times = 0; times < 4; times += 1) expect(await tries(row)).toBe(false)
+    expect(await tries(row, row.redeemCode)).toBe(true)
+    for (let times = 0; times < 5; times += 1) expect(await tries(row)).toBe(false)
+    expect(await tries(row, row.redeemCode)).toBe(false)
+    clock += 60_000
+    expect(await tries(row, row.redeemCode)).toBe(true)
+  })
+
+  it('is not shut where a link opens it, as its code cannot be guessed', async () => {
+    const row = await doorOf('linkSecret')
+    for (let times = 0; times < 6; times += 1) expect(await tries(row)).toBe(false)
+    expect(await tries(row, row.redeemCode)).toBe(true)
+  })
+})
+
 describe('the offer', () => {
   it('reads the models once for all who connect at about the same time', async () => {
     const people = [await join(), await join(), await join()]

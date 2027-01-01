@@ -4,6 +4,7 @@ import type { DeviceKey } from '../../../browser/deviceKey/deviceKey'
 import { ShareStore } from '../../../browser/modelShare/sharer/shareStore'
 import { readShareState, type ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { redeemPlace, revoke } from '../../../browser/modelShare/sharer/people'
+import { inviteTerms } from '../../../browser/modelShare/space/settings'
 import { memoryDeviceKeys, newDeviceKey, type MemoryDeviceKeys } from '../../deviceKey/memoryKeys'
 import { NOW, at, deviceKeyText, freshState, memoryFiles, mint, must, shared, storedJson } from './fixtures'
 
@@ -71,6 +72,9 @@ describe('reading the stored state', () => {
     ['a floor above zero', { balance: { period: 'day', floor: 1, adders: 'creator' } }],
     ['a floor that is not a whole amount', { balance: { period: 'day', floor: -0.5, adders: 'creator' } }],
     ['somebody unknown adding to balances', { balance: { period: 'day', floor: 0, adders: 'members' } }],
+    ['nothing about who shares in it', { space: undefined }],
+    ['somebody unknown sharing in it', { space: { ...inviteTerms(), whoShares: 'anyone' } }],
+    ['a space without a number for its rules', { space: { ...inviteTerms(), version: 0 } }],
   ])('drops a share with its people when its rules have %s', (_what, patch) => {
     const [invite] = full.invites
     const read = readShareState({ ...full, invites: [{ ...invite, rules: patch && { ...invite!.rules, ...patch } }] })!

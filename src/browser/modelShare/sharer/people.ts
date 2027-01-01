@@ -20,7 +20,7 @@ import { addedOn, countedDay, dayEndOf, spentToday } from './spending'
 import { budgetOf, withAdded, withNewBudget, withOneBudget, withPastKey } from './budgets'
 import { CLOSED_BILLS_MAX, personKeyOf, PLACES_MAX, type SharedModel, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
 import { startOf } from '../space/ofShare'
-import { termsFor, type BalanceTerms } from '../space/settings'
+import { inviteTerms, termsFor, type BalanceTerms } from '../space/settings'
 
 /** How long someone who was revoked is still told so. */
 export const ENDED_ANSWER_SECONDS = 24 * 3600
@@ -175,7 +175,7 @@ export function createShare(
     used: 0,
     cancelled: false,
     forCredential: null,
-    rules: { models, asks, effortCapped, windowLimit, totalLimit, spotCount, balance: termsFor(draft.period ?? 'day'), paused: false, spent: 0, since: 0 },
+    rules: { models, asks, effortCapped, windowLimit, totalLimit, spotCount, balance: termsFor(draft.period ?? 'day'), space: inviteTerms(), paused: false, spent: 0, since: 0 },
   }
   return { ok: true, state: { ...state, invites: [...state.invites, share] }, value: share }
 }

@@ -29,7 +29,7 @@ let key: DeviceKey
 let parties: BillParties
 beforeAll(async () => {
   key = await newDeviceKey()
-  parties = { consumer: key.publicText, sharer: base64UrlEncode(new Uint8Array(32).fill(3)), place: mint(16) }
+  parties = { consumer: key.publicText, sharer: base64UrlEncode(new Uint8Array(32).fill(3)), place: mint(16), space: mint(16) }
 })
 /** The slip for line `seq` of `ledger` as it was first. */
 const slipFor = (ledger: ShareLedger, seq: number, half: SlipHalf = HALF): Promise<Slip> =>
@@ -49,17 +49,18 @@ describe('a slip', () => {
       { ...slip, seq: 1 }, { ...slip, at: NOW + 1 }, { ...slip, created: CREATED + 1 }, { ...slip, state: REFUSED, reason: 3 }, { ...slip, firstMs: 301 },
       { ...slip, tookMs: 1 }, { ...slip, line: await lineHash(ledger.lines[0]!) }, { ...slip, trace: { v: 2, n: slip.trace.n } },
       { ...slip, trace: { v: 1, n: [1, 77, 0, 5] } }, { ...slip, trace: { v: 1, n: [1, 77, 0] } }, { ...slip, trace: NO_TRACE },
-      { ...slip, sharer: mint(32) }, { ...slip, place: mint(16) },
+      { ...slip, sharer: mint(32) }, { ...slip, place: mint(16) }, { ...slip, space: mint(16) },
     ]
     for (const other of others) expect(await isSignedBy(parties, other)).toBe(false)
     expect(await isSignedBy({ ...parties, sharer: mint(32) }, slip)).toBe(false)
     // The same two at another place.
     expect(await isSignedBy({ ...parties, place: mint(16) }, slip)).toBe(false)
+    expect(await isSignedBy({ ...parties, space: mint(16) }, slip)).toBe(false)
     const stranger = await newDeviceKey()
     expect(await isSignedBy({ ...parties, consumer: stranger.publicText }, slip)).toBe(false)
   })
 
-  it('is over how the two met, both keys, the place, room for a ticket, the line\u2019s number, what is said of it and two hashes, 236 bytes in all', async () => {
+  it('is over how the two met, both keys, the place, the space, the line\u2019s number, what is said of it and two hashes, 236 bytes in all', async () => {
     let message = new Uint8Array(0)
     let purpose = ''
     const sign: DeviceKey['sign'] = async (as, over) => {
@@ -69,10 +70,10 @@ describe('a slip', () => {
     const [, line] = ledgerOf(10, 20).lines as [BillLine, BillLine]
     const half: SlipHalf = { ...HALF, state: REFUSED, reason: 6 }
     await signSlip({ sign }, parties, CREATED, line, half, NOW)
-    expect([purpose, message.byteLength, message[0]]).toEqual(['share-slip-v1', 236, 0])
+    expect([purpose, message.byteLength, message[0]]).toEqual(['share-slip-v1', 236, 3])
     const part = (from: number, to: number): string => base64UrlEncode(message.slice(from, to))
     expect([part(1, 66), part(66, 98), part(98, 114)]).toEqual([parties.consumer, parties.sharer, parties.place])
-    expect(message.slice(114, 130)).toEqual(new Uint8Array(16))
+    expect(part(114, 130)).toBe(parties.space)
     const view = new DataView(message.buffer)
     expect([130, 138, 148, 156, 228].map(at => Number(view.getBigUint64(at)))).toEqual([CREATED, 2, 300, 2_000, NOW])
     expect([message[146], message[147]]).toEqual([REFUSED, 6])
@@ -85,7 +86,7 @@ describe('a slip', () => {
     expect(readSlip({ ...sent, note: 'x' })).toEqual(slip)
     expect(readSlip({ ...sent, state: REFUSED, reason: 2 })).not.toBeNull()
     const broken = [
-      { seq: 0 }, { seq: 2 ** 40 + 1 }, { signature: 'AA' }, { created: 'x' }, { consumer: 'AA' }, { sharer: undefined }, { place: 'AA' }, { line: 'AA' },
+      { seq: 0 }, { seq: 2 ** 40 + 1 }, { signature: 'AA' }, { created: 'x' }, { consumer: 'AA' }, { sharer: undefined }, { place: 'AA' }, { space: 'AA' }, { space: undefined }, { line: 'AA' },
       { state: 0 }, { state: 3 }, { reason: 1 }, { state: REFUSED }, { reason: 256, state: REFUSED }, { firstMs: -1 }, { tookMs: 1.5 }, { at: 'x' },
       { trace: undefined }, { trace: { v: -1, n: [] } }, { trace: { v: 65_536, n: [] } }, { trace: { v: 1, n: [1.5] } }, { trace: { v: 1, n: Array<number>(257).fill(0) } },
     ]
@@ -347,11 +348,11 @@ describe('the lines kept with their slips', () => {
     expect([...stored.keys()]).toEqual([`sharer-${day}-1.jsonl`])
     const rows = rowsOf(stored.get(`sharer-${day}-1.jsonl`)!)
     expect(rows).toEqual([
-      { book: { k: 1, pair: 0, ...parties, ticket: base64UrlEncode(new Uint8Array(16)), created: CREATED } },
+      { book: { k: 1, pair: 3, ...parties, created: CREATED } },
       { k: 1, a: ledger.lines[0], b: { state: ACCEPTED, reason: 0, firstMs: 300, tookMs: 2_000, at: NOW, trace: HALF.trace }, sig: first.signature },
       { k: 1, a: ledger.lines[1], b: { state: REFUSED, reason: 6, firstMs: 300, tookMs: 2_000, at: NOW, trace: HALF.trace }, sig: second.signature, differs: [4, 18] },
     ])
-    expect(rowsOf(bookText(3, parties, CREATED))[0]).toEqual({ book: { k: 3, pair: 0, ...parties, ticket: base64UrlEncode(new Uint8Array(16)), created: CREATED } })
+    expect(rowsOf(bookText(3, parties, CREATED))[0]).toEqual({ book: { k: 3, pair: 3, ...parties, created: CREATED } })
     expect(rowsOf(recordText(2, ledger.lines[0]!, first, { unchecked: true }))[0]).toMatchObject({ k: 2, unchecked: true })
   })
 

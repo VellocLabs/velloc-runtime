@@ -101,9 +101,9 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
     const next = step(book)
     if (next !== book) ports.save(id, next)
   }
-  /** Null while no place is taken. */
-  const partiesOf = ({ deviceKey, sharerFingerprint, credentialId }: SharedProviderRecord): BillParties | null =>
-    deviceKey === null || credentialId === null ? null : { consumer: deviceKey, sharer: sharerFingerprint, place: credentialId }
+  /** Null while no place is taken, or the sharer did not say which space it is in. */
+  const partiesOf = ({ deviceKey, sharerFingerprint, credentialId, space }: SharedProviderRecord): BillParties | null =>
+    deviceKey === null || credentialId === null || space === null ? null : { consumer: deviceKey, sharer: sharerFingerprint, place: credentialId, space }
 
   const priceOf = ({ prices }: SharedProviderRecord) => (row: string): AgreedPrice => prices[row]
 

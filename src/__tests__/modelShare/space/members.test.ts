@@ -1,0 +1,270 @@
+/** A space whose members join by a password and share with each other: who is in, what one may use of all, and who is out. */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import { MICROS_PER_UNIT } from '../../../browser/modelShare/bill/price'
+import { roomLeft } from '../../../browser/modelShare/space/balance'
+import { writeSettings, type ToldSettings } from '../../../browser/modelShare/space/bodies'
+import { KINDS, signItem } from '../../../browser/modelShare/space/item'
+import { itemAt, itemsOf } from '../../../browser/modelShare/space/itemStore'
+import { newSecret, secretIdOf, secretOfPassword } from '../../../browser/modelShare/space/join'
+import { accountIn, roomWith, saidByOthers, totalsToTell } from '../../../browser/modelShare/space/ledger'
+import { MEMBERS_MAX, readMember, recordOf, writeMember } from '../../../browser/modelShare/space/membership'
+import { packMessage } from '../../../browser/modelShare/space/messages'
+import { rulesIn } from '../../../browser/modelShare/space/rules'
+import { newDeviceKey } from '../../deviceKey/memoryKeys'
+import { SpaceNet, heldBy, seeded, type Member } from './net'
+
+const SPACE = 'AAAAAAAAAAAAAAAAAAAAAA'
+const START = 1_800_000_000_000
+const HAD = 10_000
+
+let clock: { ms: number }
+let net: SpaceNet
+let secret: Uint8Array
+beforeEach(() => {
+  clock = { ms: START }
+  net = new SpaceNet(SPACE, clock)
+  secret = newSecret()
+})
+afterEach(async () => {
+  for (const { node } of net.members.values()) await node.close()
+})
+
+const rulesOf = async (creator: string, patch: Partial<ToldSettings> = {}): Promise<ToldSettings> => ({
+  version: 1, epoch: 1, ledgerPeriod: 1, name: '', whoShares: 'members', rosterSeenBy: 'members', ledgerSeenBy: 'members', forwarding: 'members',
+  join: 'password', approval: false, admins: [creator], kept: null, secretId: await secretIdOf(secret, 1),
+  balance: { period: 'none', floor: 0, adders: 'none', start: HAD }, ...patch,
+})
+const nobody = () => false
+const comes = async (creator: string | null, name: string, over: Parameters<SpaceNet['join']>[1] = {}, mine = secret): Promise<Member> => {
+  const member = await net.join(creator, { letIn: nobody, ...over })
+  await member.node.join(1, mine, name)
+  clock.ms += 1_000
+  return member
+}
+const room = async (size: number, patch: Partial<ToldSettings> = {}): Promise<Member[]> => {
+  const creator = await comes(null, 'member 0')
+  await creator.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings(await rulesOf(creator.id, patch)) }])
+  const members = [creator]
+  while (members.length < size) members.push(await comes(creator.id, `member ${members.length}`))
+  return members
+}
+const meet = (members: readonly Member[]): void => members.forEach((one, at) => members.slice(at + 1).forEach(other => net.connect(one, other)))
+const inFor = ({ node }: Member): string[] => Array.from(node.members()).sort()
+const idsOf = (members: readonly Member[]): string[] => members.map(({ id }) => id).sort()
+
+describe('joining by a password', () => {
+  it('needs the same password in the same space, however it was typed', async () => {
+    const one = await secretOfPassword('caf\u00e9 au lait', SPACE)
+    expect(one.byteLength).toBe(32)
+    expect(await secretOfPassword('cafe\u0301 au lait', SPACE)).toEqual(one)
+    expect(await secretOfPassword('cafe au lait', SPACE)).not.toEqual(one)
+    expect(await secretOfPassword('caf\u00e9 au lait', 'AAAAAAAAAAAAAAAAAAAAAQ')).not.toEqual(one)
+  })
+
+  it('makes somebody a member for all, also over others, and everyone holds the same', async () => {
+    const [a, b, c, d] = await room(4)
+    net.connect(a!, b!)
+    net.connect(b!, c!)
+    net.connect(c!, d!)
+    await net.settle()
+    for (const member of [a!, b!, c!, d!]) {
+      expect(inFor(member)).toEqual(idsOf([a!, b!, c!, d!]))
+      expect(heldBy(member)).toBe(heldBy(a!))
+    }
+    expect(recordOf(a!.node.store(), d!.id)?.name).toBe('member 3')
+  })
+
+  it('does not with another password, and what such a one says is held by nobody', async () => {
+    const [a, b] = await room(2)
+    const stranger = await comes(a!.id, 'guest', {}, newSecret())
+    meet([a!, b!, stranger])
+    await stranger.node.write([{ kind: KINDS.card, key: '', peer: null, body: new Uint8Array([1]) }])
+    await net.settle()
+    expect(inFor(a!)).toEqual(idsOf([a!, b!]))
+    expect(heldBy(a!)).not.toContain(Array.from(itemsOf(stranger.node.store(), KINDS.card))[0]!.hash)
+  })
+
+  it('is no use to who copies the proof of another', async () => {
+    const [a, b] = await room(2)
+    const thief = await newDeviceKey()
+    const body = writeMember({ ...recordOf(b!.node.store(), b!.id)!, name: 'me too' })
+    const { bytes } = await signItem(thief, { space: SPACE, kind: KINDS.member, peer: null, n: 9, prev: 0, key: '', keep: 0, at: START, body })
+    const line = a!.node.attach({ peer: b!.id, way: 'relay', send: () => undefined }, false)
+    await line.take([packMessage({ t: 'items', space: SPACE, items: [bytes], of: [] })])
+    expect(a!.node.isIn(thief.fingerprint)).toBe(false)
+  })
+
+  it('goes on after a restart, with nothing asked again', async () => {
+    const [a, b] = await room(2)
+    net.connect(a!, b!)
+    await net.settle()
+    await b!.node.close()
+    net.leave(b!)
+    const back = await net.join(a!.id, { key: b!.key, files: b!.files, letIn: nobody })
+    expect(inFor(back)).toEqual(idsOf([a!, b!]))
+    const before = net.sent.length
+    net.connect(a!, back)
+    await net.settle()
+    expect(net.sent.length - before).toBe(2)
+  })
+
+  it('stops at so many members', async () => {
+    const [a, ...rest] = await room(MEMBERS_MAX + 2)
+    for (const member of rest) {
+      net.connect(a!, member)
+      await net.settle()
+    }
+    expect(a!.node.members().size).toBe(MEMBERS_MAX)
+  })
+})
+
+describe('somebody who is taken out', () => {
+  it('is out for all who stay, who get the new secret also when they come back later', async () => {
+    const [a, b, c, d] = await room(4)
+    meet([a!, b!, c!, d!])
+    await net.settle()
+    net.cut(a!, d!); net.cut(b!, d!); net.cut(c!, d!)
+    clock.ms += 1_000
+    await a!.node.exclude([c!.id])
+    await net.settle()
+    for (const member of [a!, b!]) expect(inFor(member)).toEqual(idsOf([a!, b!, d!]))
+    // What the one who is out says now, and had said, is held by nobody who stays.
+    await c!.node.write([{ kind: KINDS.card, key: '', peer: null, body: new Uint8Array([7]) }])
+    await net.settle()
+    expect(Array.from(a!.node.store().values()).some(({ by, peer }) => by === c!.id || peer === c!.id)).toBe(false)
+    net.connect(a!, d!)
+    net.connect(b!, d!)
+    await net.settle()
+    for (const member of [a!, b!, d!]) {
+      expect(inFor(member)).toEqual(idsOf([a!, b!, d!]))
+      expect(readMember(itemAt(member.node.store(), { by: d!.id, peer: null }, KINDS.member, '')!.body)!.epoch).toBe(2)
+    }
+    // With the old password nobody comes in any more.
+    const late = await comes(a!.id, 'late')
+    net.connect(a!, late)
+    await net.settle()
+    expect(a!.node.isIn(late.id)).toBe(false)
+  })
+
+  it('cannot be taken out by who may not, and neither can the creator', async () => {
+    const [a, b] = await room(2)
+    net.connect(a!, b!)
+    await net.settle()
+    await expect(b!.node.exclude([])).rejects.toThrow('may not')
+    await expect(a!.node.exclude([a!.id])).rejects.toThrow('may not')
+  })
+
+  it('is out all the same when two admins do something at once, and all end with one secret', async () => {
+    const [a, b, c, d] = await room(4)
+    await a!.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings(await rulesOf(a!.id, { version: 2, admins: [a!.id, b!.id] })) }])
+    meet([a!, b!, c!, d!])
+    await net.settle()
+    net.cut(a!, b!)
+    await Promise.all([a!.node.exclude([]), b!.node.exclude([])])
+    net.connect(a!, b!)
+    await net.settle()
+    const rules = [a!, b!, c!, d!].map(({ node }) => rulesIn(node.store(), a!.id) as ToldSettings)
+    expect(new Set(rules.map(({ secretId }) => secretId)).size).toBe(1)
+    for (const member of [a!, b!, c!, d!]) {
+      expect(inFor(member)).toEqual(idsOf([a!, b!, c!, d!]))
+      for (const other of [a!, b!, c!, d!]) expect(recordOf(member.node.store(), other.id)!.epoch).toBe(2)
+    }
+  })
+})
+
+describe('what one may use of several who share', () => {
+  /** What each used of each, as those two know it themselves. */
+  const passed = new Map<string, Map<string, { earned: number; spent: number }>>()
+  beforeEach(() => passed.clear())
+  const between = (me: Member, other: Member) => {
+    const mine = passed.get(me.id) ?? new Map<string, { earned: number; spent: number }>()
+    passed.set(me.id, mine)
+    const row = mine.get(other.id) ?? { earned: 0, spent: 0 }
+    mine.set(other.id, row)
+    return row
+  }
+  const tell = (creator: Member, me: Member): Promise<void> =>
+    me.node.write(totalsToTell(me.node.store(), creator.id, me.id, passed.get(me.id) ?? new Map(), clock.ms))
+  const roomAt = (creator: Member, sharer: Member, user: Member): number => {
+    const store = sharer.node.store()
+    const { account, period } = accountIn(store, creator.id, user.id, clock.ms)!
+    const own = { ...account, earned: 0, spent: between(sharer, user).earned }
+    return roomWith((rulesIn(store, creator.id) as ToldSettings).balance, own, saidByOthers(store, creator.id, sharer.id, user.id, period.id))
+  }
+  const serve = async (creator: Member, sharer: Member, user: Member, micros: number): Promise<boolean> => {
+    if (roomAt(creator, sharer, user) < micros) return false
+    between(sharer, user).earned += micros
+    between(user, sharer).spent += micros
+    await tell(creator, sharer)
+    await tell(creator, user)
+    return true
+  }
+  const spentOf = (user: Member): number => Array.from(passed.get(user.id)?.values() ?? []).reduce((sum, { spent }) => sum + spent, 0)
+  const earnedOf = (user: Member): number => Array.from(passed.get(user.id)?.values() ?? []).reduce((sum, { earned }) => sum + earned, 0)
+
+  it.each([0, -5_000])('stays over the floor %i together, with members who leave, are away and come back', async floor => {
+    const random = seeded(floor === 0 ? 3 : 4)
+    const members = await room(8, { balance: { period: 'none', floor, adders: 'none', start: HAD } })
+    const [creator] = members
+    meet(members)
+    await net.settle()
+    const cost = 200 * MICROS_PER_UNIT
+    const sharers = members.slice(0, 4)
+    const users = members.slice(4)
+    let served = 0
+    for (let round = 0; round < 400; round += 1) {
+      clock.ms += 1_000
+      const sharer = sharers[Math.floor(random() * sharers.length)]!
+      const user = users[Math.floor(random() * users.length)]!
+      if (await serve(creator!, sharer, user, cost)) served += 1
+      // One of those who only use is away for a while: nobody serves it then, and nothing is lost.
+      if (round % 40 === 10) for (const other of members) if (other !== users[3]) net.cut(users[3]!, other)
+      if (round % 40 === 30) for (const other of members) if (other !== users[3]) net.connect(users[3]!, other)
+      await net.settle()
+    }
+    // What a sharer has not said yet is less than a hundredth of what somebody had.
+    const most = (HAD - floor) * MICROS_PER_UNIT + sharers.length * (HAD / 100) * MICROS_PER_UNIT
+    for (const user of users) {
+      expect(spentOf(user)).toBeLessThanOrEqual(most)
+      expect(spentOf(user)).toBeGreaterThanOrEqual((HAD - floor) * MICROS_PER_UNIT - 2 * cost)
+    }
+    expect(served).toBeGreaterThan(100)
+    meet(members)
+    await net.settle()
+    for (const member of members) expect(heldBy(member)).toBe(heldBy(creator!))
+  })
+
+  it('grows by what they earn, as far as both sides say so, and only where the sharer allows more', async () => {
+    const [a, b, c] = await room(3)
+    meet([a!, b!, c!])
+    await net.settle()
+    const unit = 1_000 * MICROS_PER_UNIT
+    for (let times = 0; times < 5; times += 1) expect(await serve(a!, b!, c!, unit)).toBe(true)
+    await net.settle()
+    const accounts = [b!, c!].map(({ id }) => accountIn(a!.node.store(), a!.id, id, clock.ms)!.account)
+    expect(accounts).toMatchObject([{ earned: 5 * unit, spent: 0 }, { earned: 0, spent: 5 * unit }])
+    expect(roomLeft({ floor: 0 }, accounts[0]!)).toBe(15 * unit)
+    // At another sharer there is still no more than that one's own account gives.
+    expect(roomAt(a!, a!, b!)).toBe(10 * unit)
+    // Their own word alone is worth nothing.
+    between(b!, a!).earned = 50 * unit
+    await tell(a!, b!)
+    await net.settle()
+    expect(accountIn(a!.node.store(), a!.id, b!.id, clock.ms)!.account.earned).toBe(5 * unit)
+    expect(earnedOf(b!)).toBe(55 * unit)
+  })
+
+  it('is only as much at each as is left, for a sharer cut off from the others', async () => {
+    const [a, b, c] = await room(3)
+    meet([a!, b!, c!])
+    await net.settle()
+    net.cut(a!, b!)
+    const unit = 1_000 * MICROS_PER_UNIT
+    while (await serve(a!, a!, c!, unit)) { /* until nothing is left there */ }
+    expect(spentOf(c!)).toBe(10 * unit)
+    await net.settle()
+    // It hears of it from the one who used it all.
+    expect(roomAt(a!, b!, c!)).toBe(0)
+  })
+})

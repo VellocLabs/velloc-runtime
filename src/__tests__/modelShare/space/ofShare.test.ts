@@ -6,7 +6,7 @@ import { changePerson, replaceDevice } from '../../../browser/modelShare/sharer/
 import { personKeyOf, type ShareCredential, type ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { MICROS_PER_UNIT, addCost, addedOn, dayOf, spentToday } from '../../../browser/modelShare/sharer/spending'
 import { UNLIMITED_ROOM, roomLeft, usedPercent } from '../../../browser/modelShare/space/balance'
-import { accountOf, hadOn, roomOf, spaceOf } from '../../../browser/modelShare/space/ofShare'
+import { accountOf, hadOn, membersOf, roomOf, spaceOf } from '../../../browser/modelShare/space/ofShare'
 import { INVITE_SPACE, type BalanceTerms } from '../../../browser/modelShare/space/settings'
 import { NOW, at, credential, freshState, must, shared } from '../sharer/fixtures'
 
@@ -53,6 +53,26 @@ describe('a share as a space', () => {
     expect(changePerson(closed, at(NOW), ada.id, { extraToday: 0, allowance: 40_000 })).toMatchObject({ ok: true })
     const more = must(changePerson(used, at(NOW), ada.id, { extraToday: 100 })).state
     expect(roomOf(more, more.credentials[0]!, NOW_MS)).toBe(100 * MICROS_PER_UNIT)
+  })
+})
+
+describe('the people of a share', () => {
+  it('are members of its space as long as they have their place, with nothing to prove', async () => {
+    const { state, value: share } = shared(await freshState())
+    const ada = credential(share.id, { name: 'Ada' })
+    const gone = credential(share.id, { status: 'left', endedAt: NOW })
+    const all = { ...state, credentials: [ada, gone] }
+    expect([...membersOf(all, share.id)]).toEqual([[ada.deviceKey, { epoch: 1, proof: '', sealTo: '', joined: ada.joinedAt, name: 'Ada' }]])
+    expect(membersOf(all, 'none').size).toBe(0)
+  })
+
+  it('have no more here than what others say they used of it leaves, and never more by it', async () => {
+    const { state, value: share } = shared(await freshState())
+    const ada = credential(share.id)
+    const all = { ...state, credentials: [ada] }
+    const room = roomOf(all, ada, NOW_MS)
+    expect(roomOf(all, ada, NOW_MS, { earned: 0, spent: 10 * MICROS_PER_UNIT })).toBe(room - 10 * MICROS_PER_UNIT)
+    expect(roomOf(all, ada, NOW_MS, { earned: 10 * MICROS_PER_UNIT, spent: 0 })).toBe(room)
   })
 })
 

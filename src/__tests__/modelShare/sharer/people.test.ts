@@ -416,7 +416,7 @@ describe('another computer for the same person', () => {
 
   it('begins a new bill and keeps what the old computer signed', () => {
     const { state, person } = withPerson(empty)
-    const signed: Slip = { created: NOW, seq: 2, state: ACCEPTED, reason: 0, firstMs: 0, tookMs: 0, trace: NO_TRACE, line: 'L', at: NOW, consumer: deviceKeyText(1), sharer: 'S', place: person.id, signature: 'x' }
+    const signed: Slip = { created: NOW, seq: 2, state: ACCEPTED, reason: 0, firstMs: 0, tookMs: 0, trace: NO_TRACE, line: 'L', at: NOW, consumer: deviceKeyText(1), sharer: 'S', place: person.id, space: person.share, signature: 'x' }
     const used = { ...state, credentials: state.credentials.map(row => ({ ...row, ledger: { created: NOW, signed, lines: [] } })) }
     const replaced = must(replaceDevice(used, at(NOW), person.id)).state
     expect(personIn(replaced, person.id)).toMatchObject({ ledger: null, billLost: false, closedBills: [signed] })

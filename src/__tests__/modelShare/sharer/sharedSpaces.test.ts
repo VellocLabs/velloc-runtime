@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DeviceKey } from '../../../browser/deviceKey/deviceKey'
 import { KINDS, openItem } from '../../../browser/modelShare/space/item'
 import { readBatch } from '../../../browser/modelShare/space/messages'
+import { NOTHING_SAID } from '../../../browser/modelShare/space/ledger'
 import type { KeptSpaces } from '../../../browser/modelShare/space/spaceFiles'
 import { createSharedSpaces, type SharedSpaces } from '../../../browser/modelShare/sharer/sharedSpaces'
 import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
@@ -123,6 +124,12 @@ describe('what somebody connected is told', () => {
     await expect(connect(row.id)).rejects.toThrow('locked')
     isLocked = false
     expect((await connect(row.id)).first).toHaveLength(1)
+  })
+
+  it('says nothing of them that others said, as nobody else shares in it', async () => {
+    const { row } = await joins()
+    await connect(row.id)
+    expect([spaces.saidOf(row.id), spaces.saidOf(mint(16))]).toEqual([NOTHING_SAID, NOTHING_SAID])
   })
 
   it('leaves what was said to those who left out of what is kept', async () => {

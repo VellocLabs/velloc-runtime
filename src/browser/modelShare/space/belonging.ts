@@ -1,0 +1,117 @@
+/**
+ * Contract: which members one member of a space knows, and what it does to be
+ * one itself (F-47), over what `membership.ts` reads from the items. `learn` is
+ * called after the items changed: it opens a secret that came for this member,
+ * gives the record this member has to say, and tells whether who is in changed.
+ * Where a link lets people in, nobody here has a secret, and only the creator
+ * and whom this side let in are known.
+ *
+ * Security: a secret is taken only from who may change the rules, and only the
+ * one that the rules name.
+ */
+import { itemsOf, type ItemStore } from './itemStore'
+import { KINDS, type Item } from './item'
+import { newSecret } from './join'
+import { keyringFrom, newKeyring, type Keyring } from './keyring'
+import { MEMBERS_MAX, membersIn, newEpochRows, provenBy, readSealed, recordOf, writeMember, type Proven } from './membership'
+import { rulesIn } from './rules'
+import type { Row } from './spaceNode'
+
+export type Belonging = {
+  isIn(member: string): boolean
+  /** Everyone who is in by the items, with the creator. */
+  members(): ReadonlySet<string>
+  /** Whether members prove themselves here, so that somebody unknown can be one. */
+  takesProof(): boolean
+  /** Whether this record, which just came, makes its author a member. */
+  admits(store: ItemStore, record: Item): Promise<boolean>
+  join(epoch: number, secret: Uint8Array, name: string): Promise<void>
+  /** What takes `gone` out. Throws when this member may not. */
+  exclude(store: ItemStore, gone: readonly string[]): Promise<Row[]>
+  learn(store: ItemStore): Promise<{ rows: Row[]; isChanged: boolean }>
+  /** What is kept of it; null: nothing. */
+  text(): Promise<unknown>
+  load(raw: unknown): Promise<void>
+}
+
+export function createBelonging({ space, creator, me, letIn, now }: {
+  space: string
+  creator: string
+  me: string
+  letIn?(member: string): boolean
+  now(): number
+}): Belonging {
+  let keyring: Keyring | null = null
+  let name = ''
+  let proven: Proven = new Map()
+  let members: ReadonlySet<string> = new Set([creator])
+
+  const rulesOf = (store: ItemStore) => {
+    const rules = rulesIn(store, creator)
+    return rules === 'newer' ? null : rules
+  }
+  /** Looks for the secret the rules name among those that were sealed for this member. */
+  const openSecret = async (store: ItemStore, ring: Keyring): Promise<void> => {
+    const rules = rulesOf(store)
+    if (!rules?.secretId || (await ring.has(rules.epoch, rules.secretId))) return
+    for (const { by, peer, body } of itemsOf(store, KINDS.epochKey)) {
+      const sent = peer === me && (by === creator || rules.admins.includes(by)) ? readSealed(body) : null
+      if (sent?.epoch !== rules.epoch || !(await ring.open(sent.sealed, { space, epoch: sent.epoch, member: me }, rules.secretId))) continue
+      // Proofs of another secret of the same epoch are none.
+      proven = new Map()
+      return
+    }
+  }
+  const recordToSay = async (store: ItemStore, ring: Keyring): Promise<Row[]> => {
+    const rules = rulesOf(store)
+    const epoch = rules?.epoch ?? ring.newest()
+    const before = recordOf(store, me)
+    const proof = !rules || (await ring.has(epoch, rules.secretId)) ? await ring.proofOf(epoch, me) : null
+    if (proof === null) return []
+    const record = { epoch, proof, sealTo: ring.sealTo, joined: before?.joined ?? Math.floor(now() / 1000), name: before?.name ?? name }
+    return [{ kind: KINDS.member, key: '', peer: null, body: writeMember(record) }]
+  }
+
+  return {
+    isIn: member => member === me || members.has(member) || letIn?.(member) === true,
+    members: () => members,
+    takesProof: () => keyring !== null,
+    async admits(store, record) {
+      const found = await provenBy([record], keyring, new Map())
+      const epoch = found.get(record.hash)
+      const rules = rulesOf(store)
+      if (epoch === undefined || (rules && epoch !== rules.epoch) || members.size >= MEMBERS_MAX) return false
+      proven = new Map([...proven, ...found])
+      members = new Set([...members, record.by])
+      return true
+    },
+    async join(epoch, secret, own) {
+      keyring ??= await newKeyring()
+      keyring.add(epoch, secret)
+      name = own
+    },
+    async exclude(store, gone) {
+      const rules = rulesOf(store)
+      if (!rules || !keyring || gone.includes(creator) || (me !== creator && !rules.admins.includes(me))) throw new Error('this member may not change who is in')
+      const secret = newSecret()
+      const staying = Array.from(members).filter(member => !gone.includes(member))
+      keyring.add(rules.epoch + 1, secret)
+      return newEpochRows({ store, space, creator, me }, rules, keyring, secret, staying)
+    },
+    async learn(store) {
+      if (!keyring) return { rows: [], isChanged: false }
+      await openSecret(store, keyring)
+      proven = await provenBy(itemsOf(store, KINDS.member), keyring, proven)
+      const before = members
+      members = membersIn(store, creator, rulesOf(store), proven)
+      const isSame = before.size === members.size && Array.from(before).every(member => members.has(member))
+      return { rows: await recordToSay(store, keyring), isChanged: !isSame }
+    },
+    text: async () => (keyring ? { ring: await keyring.text(), name } : null),
+    async load(raw) {
+      const kept = (raw ?? {}) as { ring?: unknown; name?: unknown }
+      keyring = await keyringFrom(kept.ring)
+      name = typeof kept.name === 'string' ? kept.name : ''
+    },
+  }
+}

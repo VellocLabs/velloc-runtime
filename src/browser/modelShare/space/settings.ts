@@ -68,6 +68,25 @@ export function readBalanceTerms(raw: unknown): BalanceTerms | null {
   return { period, floor, adders: adders as BalanceTerms['adders'] }
 }
 
+/** What a share keeps of how it is a space, beside `BalanceTerms`. */
+export type SpaceTerms = Pick<SpaceSettings, 'version' | 'epoch' | 'ledgerPeriod' | 'name' | 'whoShares' | 'rosterSeenBy' | 'ledgerSeenBy' | 'forwarding' | 'join' | 'approval'>
+
+const CHOICES = {
+  whoShares: ['creator', 'members'], rosterSeenBy: ['sharers', 'members'], ledgerSeenBy: ['pair', 'members'], forwarding: ['none', 'members'],
+  join: ['linkSecret', 'password'], approval: [false, true],
+} as const satisfies { [K in keyof SpaceTerms]?: readonly SpaceTerms[K][] }
+const NAME_MAX = 40
+const isNumber = (value: unknown): boolean => isAmount(value, 1, 0xffff_ffff)
+
+export function readSpaceTerms(raw: unknown): SpaceTerms | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const terms = raw as Record<keyof SpaceTerms, unknown>
+  const { version, epoch, ledgerPeriod, name, whoShares, rosterSeenBy, ledgerSeenBy, forwarding, join, approval } = terms
+  if (!isNumber(version) || !isNumber(epoch) || !isNumber(ledgerPeriod) || typeof name !== 'string' || name.length > NAME_MAX) return null
+  for (const [key, values] of Object.entries(CHOICES)) if (!(values as readonly unknown[]).includes(terms[key as keyof SpaceTerms])) return null
+  return { version, epoch, ledgerPeriod, name, whoShares, rosterSeenBy, ledgerSeenBy, forwarding, join, approval } as SpaceTerms
+}
+
 /** What holds in every space of one sharer and the people they invited. */
 export const INVITE_SPACE = {
   whoShares: 'creator',
@@ -78,6 +97,12 @@ export const INVITE_SPACE = {
   approval: false,
   balance: { period: 'day', floor: 0, adders: 'creator' },
 } as const satisfies Omit<SpaceSettings, 'id' | 'version' | 'epoch' | 'ledgerPeriod' | 'name' | 'admins' | 'balance'> & { balance: BalanceTerms }
+
+/** How a new share is a space. */
+export const inviteTerms = (): SpaceTerms => {
+  const { balance: _balance, ...rules } = INVITE_SPACE
+  return { version: 1, epoch: 1, ledgerPeriod: 1, name: '', ...rules }
+}
 
 /** How the balance of each person of a share is counted: anew each day, or as a budget that lasts until it is used up. */
 export const termsFor = (period: BalanceTerms['period']): BalanceTerms => ({ ...INVITE_SPACE.balance, period })

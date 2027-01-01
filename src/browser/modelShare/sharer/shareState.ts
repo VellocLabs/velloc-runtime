@@ -16,7 +16,7 @@ import { readModelPrice, type ModelPrice } from '../bill/price'
 import { readLedger, type ShareLedger } from './ledger'
 import { readBudgets, type Budgets } from './budgets'
 import { NO_SPENDING, type Spending } from './spending'
-import { isStart, readBalanceTerms, type BalanceTerms } from '../space/settings'
+import { isStart, readBalanceTerms, readSpaceTerms, type BalanceTerms, type SpaceTerms } from '../space/settings'
 
 /** Models of one share. */
 export const SHARED_MODELS_MAX = 200
@@ -127,6 +127,8 @@ export type ShareRules = {
   spotCount: number
   /** How the balance of each of its people is counted; what a period of it begins with is the share's `start`. */
   balance: BalanceTerms
+  /** Who shares in it, who sees what of whom, and what lets somebody in. */
+  space: SpaceTerms
   paused: boolean
   /** Millionths of a US dollar since `since`, which is 0 while nothing was counted. */
   spent: number
@@ -321,10 +323,11 @@ function readRules(raw: unknown): ShareRules | null {
   if (typeof windowLimit !== 'number' || !WINDOW_LIMITS.includes(windowLimit)) return null
   if (!isInt(spent, 0, COST_MAX) || !isTime(since)) return null
   const balance = readBalanceTerms(raw.balance)
-  if (!balance) return null
+  const space = readSpaceTerms(raw.space)
+  if (!balance || !space) return null
   const asks = readAsks(raw.asks) ?? []
   const models = readRows(raw.models, model => model.row, readSharedModel)
-  return { models, asks, effortCapped, windowLimit, totalLimit, spotCount, balance, paused, spent, since }
+  return { models, asks, effortCapped, windowLimit, totalLimit, spotCount, balance, space, paused, spent, since }
 }
 
 function readSpending(raw: unknown): Spending | null {

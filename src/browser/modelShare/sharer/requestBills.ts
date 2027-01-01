@@ -64,7 +64,8 @@ export function createRequestBills(
       const isOpen = slip.seq === from + 1 || slip.seq > from + before.lines.length
       if (slip.created !== before.created || slip.seq <= from || !isOpen) return true
     }
-    if (!consumer || !(await isSignedBy({ consumer, sharer: ports.fingerprint, place: credentialId }, slip))) return false
+    const space = ports.credential(credentialId)?.share
+    if (!consumer || !space || !(await isSignedBy({ consumer, sharer: ports.fingerprint, place: credentialId, space }, slip))) return false
     const line = firstOpen(ports.credential(credentialId)?.ledger ?? null)
     const hash = line && line.seq === slip.seq ? await lineHash(line) : null
     // Another computer may have taken the place while that was checked.

@@ -9,14 +9,14 @@ import { readShareState, type ShareRules, type ShareState } from '../../../brows
 import { tokensWithin } from '../../../browser/modelShare/bill/price'
 import { DEFAULT_PRICE, MICROS_PER_UNIT, addCost, costMicros, dayOf, isSpendingMissing, limitReached, reserve, spentToday, withRebuilt } from '../../../browser/modelShare/sharer/spending'
 import { roomLeft, usedPercent, type Account } from '../../../browser/modelShare/space/balance'
-import { INVITE_SPACE } from '../../../browser/modelShare/space/settings'
+import { INVITE_SPACE, inviteTerms } from '../../../browser/modelShare/space/settings'
 import { readInvite } from '../../../browser/modelShare/invite/inviteCode'
 import { NOW, at, credential, facts, freshState, shared, sharedModel, sourceOf } from './fixtures'
 
 const PRICE = { input: 3, output: 15, cacheRead: 0.3 }
 const NOW_MS = NOW * 1000
 const rules = (patch: Partial<ShareRules> = {}): ShareRules => ({
-  models: [sharedModel()], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, balance: INVITE_SPACE.balance, paused: false, spent: 0, since: 0, ...patch,
+  models: [sharedModel()], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, balance: INVITE_SPACE.balance, space: inviteTerms(), paused: false, spent: 0, since: 0, ...patch,
 })
 
 describe('choosing the models of a share', () => {

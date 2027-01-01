@@ -8,21 +8,21 @@ import { personKeyOf, type ShareCredential, type ShareState } from '../sharer/sh
 import { addedOn, countedDay, countedDayEnd, spentToday } from '../sharer/spending'
 import { budgetOf } from '../sharer/budgets'
 import { ledgerAudience } from './audience'
-import { hadOf, roomLeft, type Account } from './balance'
+import { hadOf, type Account } from './balance'
 import { readSettings, sameBody, writeGrant, writeSettings, writeTotal, type Period, type ToldSettings } from './bodies'
 import { KINDS } from './item'
 import { itemAt, type ItemStore } from './itemStore'
-import { totalToTell } from './ledger'
-import { INVITE_SPACE, type SpaceSettings } from './settings'
+import { NOTHING_SAID, roomWith, totalToTell, type SaidByOthers } from './ledger'
+import type { MemberRecord } from './membership'
+import type { SpaceSettings } from './settings'
 import type { Row } from './spaceNode'
 
 /** The space the share with this id is; null when there is no such share. Its id is the share's. */
 export function spaceOf(state: Pick<ShareState, 'invites' | 'keyFingerprint'>, shareId: string): SpaceSettings | null {
   const share = state.invites.find(invite => invite.id === shareId)
   if (!share?.rules) return null
-  const { balance: _terms, ...rules } = INVITE_SPACE
   return {
-    ...rules, id: share.id, version: 1, epoch: 1, ledgerPeriod: 1, name: '',
+    ...share.rules.space, id: share.id,
     admins: [state.keyFingerprint],
     balance: { ...share.rules.balance, start: share.start },
   }
@@ -61,10 +61,19 @@ export function accountOf(state: Spent, person: Person, nowMs: number): Account 
 /** What the person had to spend by their account, in hundredths of a US cent. */
 export const hadOn = (state: Spent, person: Person, nowMs: number): number => hadOf(accountOf(state, person, nowMs)) / MICROS_PER_UNIT
 
-/** What the person may still use in their share now; 0 when the share is gone. */
-export function roomOf(state: Pick<ShareState, 'invites' | 'keyFingerprint'> & Spent, credential: Person & Pick<ShareCredential, 'share'>, nowMs: number): number {
+/** What the person may still use in their share now; 0 when the share is gone. `others`: what other members who share say of them. */
+export function roomOf(
+  state: Pick<ShareState, 'invites' | 'keyFingerprint'> & Spent, credential: Person & Pick<ShareCredential, 'share'>, nowMs: number, others: SaidByOthers = NOTHING_SAID,
+): number {
   const space = spaceOf(state, credential.share)
-  return space ? roomLeft(space.balance, accountOf(state, credential, nowMs)) : 0
+  return space ? roomWith(space.balance, accountOf(state, credential, nowMs), others) : 0
+}
+
+/** The people of a share as members of its space, by their public keys: who let them in knows them, so their records prove nothing. */
+export function membersOf(state: Pick<ShareState, 'invites' | 'credentials' | 'keyFingerprint'>, shareId: string): ReadonlyMap<string, MemberRecord> {
+  const space = spaceOf(state, shareId)
+  return new Map(state.credentials.flatMap(({ share, status, deviceKey, joinedAt: joined, name }): [string, MemberRecord][] =>
+    space && share === shareId && status === 'active' && deviceKey !== null ? [[deviceKey, { epoch: space.epoch, proof: '', sealTo: '', joined, name }]] : []))
 }
 
 /** The stretch of time a person's balance is counted for now. */
@@ -79,7 +88,7 @@ export function periodOf(state: Pick<ShareState, 'spending'>, { balance }: Pick<
  */
 function settingsRow(store: ItemStore, me: string, settings: SpaceSettings): Row {
   const { id: _id, balance, ...rules } = settings
-  const told: ToldSettings = { ...rules, kept: null, balance: { ...balance, start: settings.ledgerSeenBy === 'members' ? balance.start : null } }
+  const told: ToldSettings = { ...rules, kept: null, secretId: '', balance: { ...balance, start: settings.ledgerSeenBy === 'members' ? balance.start : null } }
   const there = itemAt(store, { by: me, peer: null }, KINDS.settings, '')
   const before = there ? readSettings(there.body) : null
   const version = before === null || before === 'newer' ? told.version : Math.max(before.version, told.version)

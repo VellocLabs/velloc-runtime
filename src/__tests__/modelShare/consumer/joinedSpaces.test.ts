@@ -44,7 +44,7 @@ const rows = (start: number, spent = 0): Row[] => [
     kind: KINDS.settings, key: '', peer: null,
     body: writeSettings({
       version: 1, epoch: 1, ledgerPeriod: 1, name: '', whoShares: 'creator', rosterSeenBy: 'sharers', ledgerSeenBy: 'pair', forwarding: 'none',
-      join: 'linkSecret', approval: false, admins: [sharer.fingerprint], kept: null, balance: { period: 'none', floor: 0, adders: 'creator', start: null },
+      join: 'linkSecret', approval: false, admins: [sharer.fingerprint], kept: null, secretId: '', balance: { period: 'none', floor: 0, adders: 'creator', start: null },
     }),
   },
   { kind: KINDS.grant, key: me.fingerprint, peer: me.fingerprint, body: writeGrant({ ledgerPeriod: 1, period: 0, ends: 0, start, added: 0 }) },

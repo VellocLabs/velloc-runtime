@@ -18,6 +18,7 @@ const ADMINS_MAX = 8
 const KEPT_MAX = 16
 /** Stands for no list. */
 const NO_LIST = 255
+const NO_SECRET = 'AAAAAAAAAAA'
 const TIME_MAX = 2 ** 40
 
 const WHO_SHARES = ['creator', 'members'] as const
@@ -30,11 +31,13 @@ const PERIODS = ['day', 'none', 'utcDay'] as const
 
 /**
  * The rules as all members are told them. `start` is null where each member is told their own amount alone. `kept`:
- * who stays a member in this epoch without having proven its secret yet; null: that is not told.
+ * who stays a member in this epoch without having proven its secret yet; null: that is not told. `secretId` names the
+ * secret of the epoch, which two admins can have made at once (`join.ts`), 8 bytes; empty where there is none.
  */
 export type ToldSettings = Omit<SpaceSettings, 'id' | 'balance'> & {
   balance: Omit<SpaceSettings['balance'], 'start'> & { start: number | null }
   kept: readonly string[] | null
+  secretId: string
 }
 
 const maybe = (out: LayoutWriter, value: number | null): LayoutWriter => out.uint(value === null ? 0 : 1, 1).amount(value ?? 0)
@@ -56,7 +59,7 @@ export function writeSettings(told: ToldSettings): Uint8Array {
   for (const admin of told.admins) out.id(admin)
   out.uint(told.kept?.length ?? NO_LIST, 1)
   for (const member of told.kept ?? []) out.id(member)
-  return out.done()
+  return out.id(told.secretId || NO_SECRET).done()
 }
 
 const list = (from: LayoutReader, length: number): string[] => {
@@ -89,6 +92,8 @@ export function readSettings(body: Uint8Array): ToldSettings | 'newer' | null {
   const keptLength = from.uint(1)
   if (keptLength !== NO_LIST && keptLength > KEPT_MAX) return null
   const kept = keptLength === NO_LIST ? null : list(from, keptLength)
+  const named = from.id(8)
+  const secretId = named === NO_SECRET ? '' : named
   if (from.bad || version === 0 || numbers.version === 0 || admins.length === 0) return null
   if ((floor !== null && floor > 0) || (start !== null && start < 0)) return null
   // Additions: what it is, whether it must be understood, and its bytes.
@@ -98,7 +103,7 @@ export function readSettings(body: Uint8Array): ToldSettings | 'newer' | null {
     from.sized(2, body.byteLength)
     if (from.bad) return null
   }
-  return isNewer ? 'newer' : { ...numbers, ...rules, name, admins, kept, balance: { period, floor, start, adders } }
+  return isNewer ? 'newer' : { ...numbers, ...rules, name, admins, kept, secretId, balance: { period, floor, start, adders } }
 }
 
 /**

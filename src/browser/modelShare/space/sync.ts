@@ -60,6 +60,8 @@ export type SyncEvent =
   | { on: 'told'; link: LinkId; streams: readonly StreamAt[] }
   /** The store or the rules changed, or time passed. */
   | { on: 'look' }
+  /** Others are members than before: what was not taken of somebody may be now, so everything may be asked for again. */
+  | { on: 'anew' }
 
 export type SyncStep = { state: SyncState; send: readonly { link: LinkId; message: SpaceMessage }[] }
 
@@ -135,6 +137,9 @@ export function syncStep(before: SyncState, event: SyncEvent, view: SyncView): S
       break
     }
     case 'look':
+      break
+    case 'anew':
+      for (const link of links.keys()) change(link, { asked: new Set() })
       break
   }
 

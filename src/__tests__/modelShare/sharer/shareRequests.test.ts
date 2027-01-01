@@ -1027,7 +1027,7 @@ describe('a slip that comes by itself', () => {
     }
     const { created, lines } = world.state.credentials[0]!.ledger!
     const half = { state: ACCEPTED, reason: 0, firstMs: 0, tookMs: 0, trace: NO_TRACE }
-    const forged = await signSlip(await newDeviceKey(), { consumer: mint(65), sharer: mint(32), place: world.ada.credentialId }, created, lines[0]!, half, NOW)
+    const forged = await signSlip(await newDeviceKey(), { consumer: mint(65), sharer: mint(32), place: world.ada.credentialId, space: world.state.invites[0]!.id }, created, lines[0]!, half, NOW)
     expect(await world.requests.sign(world.ada, { signed: [forged] })).toBeNull()
     expect(world.state.credentials[0]!.ledger).toMatchObject({ signed: null, lines: [{ seq: 1 }] })
   })
@@ -1037,7 +1037,7 @@ describe('a slip that comes by itself', () => {
     const kept: { created: number; line: BillLine; slip: Slip; note: SlipNote }[] = []
     const history: ShareHistory = { add: (created, line, slip, note = null) => void kept.push({ created, line, slip, note }), settled: async () => undefined, close: async () => undefined }
     world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) }, history })
-    const parties = { consumer: key.publicText, sharer: world.fingerprint, place: world.ada.credentialId }
+    const parties = { consumer: key.publicText, sharer: world.fingerprint, place: world.ada.credentialId, space: world.state.invites[0]!.id }
     const ledger = () => world.state.credentials[0]!.ledger!
     /** One reply, and the trace a consumer that got all of it would write. */
     const replied = async (): Promise<{ line: BillLine; trace: Trace }> => {
@@ -1081,7 +1081,7 @@ describe('a slip that comes by itself', () => {
     world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
     await wholeOf(id)
     const { created } = world.state.credentials[0]!.ledger!
-    const earlier = { consumer: mint(65), sharer: world.fingerprint, place: world.ada.credentialId, created, seq: 1, micros: 11, at: NOW, signature: mint(64) }
+    const earlier = { consumer: mint(65), sharer: world.fingerprint, place: world.ada.credentialId, space: world.state.invites[0]!.id, created, seq: 1, micros: 11, at: NOW, signature: mint(64) }
     await expect(world.requests.sign(world.ada, { signed: earlier })).rejects.toMatchObject({ code: 'bad_payload' })
     expect(await world.requests.start(world.ada, { id: mint(16), request: ask(), signed: earlier })).toMatchObject({ ok: true })
     expect(world.state.credentials[0]).toMatchObject({ billLost: false, ledger: { signed: null, lines: [{ seq: 1 }] } })
@@ -1097,7 +1097,7 @@ describe('a slip that comes by itself', () => {
       await until(() => expect(world.state.credentials[0]!.ledger?.lines).toHaveLength(index + 1))
     }
     const { created, lines } = world.state.credentials[0]!.ledger!
-    const parties = { consumer: key.publicText, sharer: world.fingerprint, place: world.ada.credentialId }
+    const parties = { consumer: key.publicText, sharer: world.fingerprint, place: world.ada.credentialId, space: world.state.invites[0]!.id }
     const half = { state: ACCEPTED, reason: 0, firstMs: 0, tookMs: 0, trace: NO_TRACE }
     const [first, second, third] = await Promise.all(lines.map(line => signSlip(key, parties, created, line, half, NOW))) as [Slip, Slip, Slip]
     const verify = vi.spyOn(crypto.subtle, 'verify')
@@ -1124,7 +1124,7 @@ describe('a slip that comes by itself', () => {
     await wholeOf(id)
     await until(() => expect(world.state.credentials[0]!.ledger?.lines).toHaveLength(1))
     const { created, lines } = world.state.credentials[0]!.ledger!
-    const parties = { consumer: key.publicText, sharer: world.fingerprint, place: world.ada.credentialId }
+    const parties = { consumer: key.publicText, sharer: world.fingerprint, place: world.ada.credentialId, space: world.state.invites[0]!.id }
     const ahead = await signSlip(key, parties, created, { ...lines[0]!, seq: 5 }, { state: ACCEPTED, reason: 0, firstMs: 0, tookMs: 0, trace: NO_TRACE }, NOW)
     await world.requests.sign(world.ada, { signed: [ahead] })
     expect(world.state.credentials[0]).toMatchObject({ ledger: null, billLost: false })

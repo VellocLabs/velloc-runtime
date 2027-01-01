@@ -8,7 +8,7 @@
  *
  * Security: the signature is over a fixed layout of bytes with a label of its
  * own, so nothing signed for the channel can pass for a slip, nor the other
- * way round. The slip names both sides, the place it is for, when the bill was
+ * way round. The slip names both sides, the space and the place it is for, when the bill was
  * created and the line's number: a computer has the same key at every place,
  * so without these a slip for one line would hold for another. It names the
  * line and the trace by their hashes (`lines.ts`), so neither can be changed
@@ -28,10 +28,8 @@ import { lineHash, numbers, traceHash } from './lines'
 export const BILLS_ENFORCED = false
 
 const PURPOSE: SigningPurpose = 'share-slip-v1'
-/** How the two came together: the place was taken with an invite. */
-const PAIR_INVITE = Uint8Array.of(0)
-/** Names the ticket of a connection that somebody else vouched for; an invite has none. */
-const NO_TICKET = new Uint8Array(16)
+/** How the two came together: both are in one space, which the 16 bytes after the place name. Other numbers are not given out again. */
+export const PAIR_SPACE = 3
 /** Lines one statement can hold; a sharer stops serving long before. */
 export const BILL_LINES_MAX = 400
 const PARTS_MAX = 64
@@ -82,8 +80,8 @@ export const REFUSED = 2
  */
 export type SlipHalf = { state: number; reason: number; firstMs: number; tookMs: number; trace: Trace }
 
-/** The consumer's raw public key, the fingerprint of the sharer's and the id of the consumer's place there, base64url. */
-export type BillParties = { consumer: string; sharer: string; place: string }
+/** The consumer's raw public key, the fingerprint of the sharer's, the id of the consumer's place there and that of the space it is in, base64url. */
+export type BillParties = { consumer: string; sharer: string; place: string; space: string }
 
 /**
  * One line as the consumer signed for it. `created`: when the sharer made the
@@ -99,25 +97,25 @@ export const partsMicros = (parts: readonly BillPart[]): number =>
   parts.reduce((sum, { price, tokens }) => sum + costMicros(price, tokens), 0)
 
 /** Security: every field has a fixed length, 236 bytes together. */
-const signedBytes = async ({ consumer, sharer, place, created, seq, state, reason, firstMs, tookMs, trace, line, at }: Omit<Slip, 'signature'>): Promise<Uint8Array> =>
+const signedBytes = async ({ consumer, sharer, place, space, created, seq, state, reason, firstMs, tookMs, trace, line, at }: Omit<Slip, 'signature'>): Promise<Uint8Array> =>
   concatBytes(
-    PAIR_INVITE, base64UrlDecode(consumer)!, base64UrlDecode(sharer)!, base64UrlDecode(place)!, NO_TICKET,
+    Uint8Array.of(PAIR_SPACE), base64UrlDecode(consumer)!, base64UrlDecode(sharer)!, base64UrlDecode(place)!, base64UrlDecode(space)!,
     numbers(created, seq), Uint8Array.of(state, reason), numbers(firstMs, tookMs),
     base64UrlDecode(line)!, base64UrlDecode(await traceHash(trace))!, numbers(at),
   )
 
 /** The slip for `line` of the bill created `created`. */
 export async function signSlip(
-  key: Pick<DeviceKey, 'sign'>, { consumer, sharer, place }: BillParties, created: number, line: BillLine, half: SlipHalf, at: number,
+  key: Pick<DeviceKey, 'sign'>, { consumer, sharer, place, space }: BillParties, created: number, line: BillLine, half: SlipHalf, at: number,
 ): Promise<Slip> {
   const { state, reason, firstMs, tookMs, trace } = half
-  const slip = { consumer, sharer, place, created, seq: line.seq, state, reason, firstMs, tookMs, trace, line: await lineHash(line), at }
+  const slip = { consumer, sharer, place, space, created, seq: line.seq, state, reason, firstMs, tookMs, trace, line: await lineHash(line), at }
   return { ...slip, signature: base64UrlEncode(await key.sign(PURPOSE, await signedBytes(slip))) }
 }
 
-/** Whether `slip` is between these two for this place and the consumer signed exactly this. */
+/** Whether `slip` is between these two for this place in this space and the consumer signed exactly this. */
 export async function isSignedBy(parties: BillParties, slip: Slip): Promise<boolean> {
-  if (slip.consumer !== parties.consumer || slip.sharer !== parties.sharer || slip.place !== parties.place) return false
+  if (slip.consumer !== parties.consumer || slip.sharer !== parties.sharer || slip.place !== parties.place || slip.space !== parties.space) return false
   return isSignedWith(base64UrlDecode(parties.consumer)!, PURPOSE, base64UrlDecode(slip.signature)!, await signedBytes(slip))
 }
 
@@ -169,13 +167,13 @@ export function readTrace(raw: unknown): Trace | null {
 
 export function readSlip(raw: unknown): Slip | null {
   if (!isDict(raw)) return null
-  const { consumer, sharer, place, created, seq, state, reason, firstMs, tookMs, line, at, signature } = raw
+  const { consumer, sharer, place, space, created, seq, state, reason, firstMs, tookMs, line, at, signature } = raw
   const trace = readTrace(raw.trace)
-  if (!isBytes(consumer, 65) || !isBytes(sharer, 32) || !isBytes(place, 16) || !isBytes(signature, 64) || !isBytes(line, 32)) return null
+  if (!isBytes(consumer, 65) || !isBytes(sharer, 32) || !isBytes(place, 16) || !isBytes(space, 16) || !isBytes(signature, 64) || !isBytes(line, 32)) return null
   if (!isCreated(created) || !isSeq(seq) || !trace || !isCount(at) || at > TIME_MAX) return null
   if ((state !== ACCEPTED && state !== REFUSED) || !isCount(reason) || reason > REASON_MAX || (state === ACCEPTED) !== (reason === 0)) return null
   if (!isMoment(firstMs) || !isMoment(tookMs)) return null
-  return { consumer, sharer, place, created, seq, state, reason, firstMs, tookMs, trace, line, at, signature }
+  return { consumer, sharer, place, space, created, seq, state, reason, firstMs, tookMs, trace, line, at, signature }
 }
 
 /** Lines that do not follow one another, or the slip that was taken last, make it none. */

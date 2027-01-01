@@ -372,7 +372,12 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         enterSpace: async first => {
           const record = store.get(id)
           const key = record && (await keyOfPlace(record))
-          return record && key && connections.get(id) === made ? spaces.enter(id, record.sharerFingerprint, key, first) : null
+          if (!record || !key || connections.get(id) !== made) return null
+          const joined = await spaces.enter(id, record.sharerFingerprint, key, first)
+          const space = joined?.node.space
+          // What is signed for from now on names it.
+          if (space !== undefined && store.get(id)?.space !== space) await store.update(id, { space }).catch(error => log(`[sharedProviders] saving failed: ${String(error)}`))
+          return joined
         },
       })
       connections.set(id, made)
@@ -666,6 +671,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         clientId: base64UrlEncode(crypto.getRandomValues(new Uint8Array(16))),
         deviceKey: null,
         credentialId: null,
+        space: null,
         waiting,
         sharerName,
         offer: null,
