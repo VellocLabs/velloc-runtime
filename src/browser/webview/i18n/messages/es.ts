@@ -788,7 +788,6 @@ export const es: Messages = {
   'sharedInvite.tickNeeded': 'Para aceptar, marque primero «Lo entiendo y lo uso bajo mi propia responsabilidad».',
   'sharedInvite.moreOptions': 'Más opciones',
   'sharedInvite.shownName': 'Nombre en su lista de modelos',
-  'sharedInvite.directHint': 'Es más rápido. Usted y {name} podrán ver sus respectivas direcciones IP.',
   'sharedInvite.notNow': 'Ahora no',
   'sharedInvite.accept': 'Aceptar y empezar',
   'sharedInvite.usable': 'Ya puede usar los modelos que comparte {name}. Puede elegir otro modelo en cualquier momento en la barra superior.',
@@ -4280,8 +4279,6 @@ export const es: Messages = {
   'settings.models.shared.trustAlter': '{name}, o un programa malicioso en ese equipo, puede leerlo y puede modificar las respuestas. Una respuesta modificada puede incluir llamadas a herramientas, como comandos o ediciones de archivos, que después se ejecutan en este equipo. Es la única forma en que el equipo de {name} puede actuar sobre este.',
   'settings.models.shared.trustAdvice': '{product} no guarda ni muestra su contenido en el equipo de {name}, pero no puede comprobar lo que hace ese equipo. Use solo modelos de personas en las que confíe y mantenga activadas las aprobaciones de comandos y ediciones.',
   'settings.models.shared.trustRelay': 'Las solicitudes que no se envían directamente pasan por un servidor de retransmisión. No puede leerlas, pero ve ambas direcciones IP, que usted usa los modelos de {name} y la hora y el tamaño de cada solicitud que pasa por él.',
-  'settings.models.shared.directHint':
-    'Es más rápido y sus solicitudes no pasan por el servidor de retransmisión. Al intentarlo, aunque no funcione, usted y {name} pueden ver sus respectivas direcciones IP. Los equipos pueden seguir conectados mientras ambos estén en línea. Si está desactivado o no es posible la conexión directa, se usa el servidor de retransmisión.',
   'settings.models.shared.wayDirect': 'Conectado directamente ahora.',
   'settings.models.shared.wayRelay': 'Conectado ahora a través del servidor de retransmisión.',
   'settings.models.shared.trustRunning': 'Estos modelos solo funcionan mientras el {product} de {name} está en ejecución.',
@@ -4413,10 +4410,7 @@ export const es: Messages = {
   'modelSharing.howRunning': 'Solo funciona mientras {product} está en ejecución en este equipo.',
   'modelSharing.howContent': 'Sus solicitudes pasan por este equipo. {product} no las guarda ni se las muestra.',
   'modelSharing.howDirect':
-    'Si es posible, {product} conecta directamente los equipos de las personas invitadas con el suyo. Al intentarlo, aunque no funcione, pueden ver sus respectivas direcciones IP. Los equipos pueden seguir conectados mientras ambos estén en línea. Puede desactivarlo en la página de uso compartido.',
-  'modelSharing.directLabel': 'Conectar directamente si es posible',
-  'modelSharing.directHint': 'Es más rápido. En ese caso, usted y las personas que invite pueden ver la dirección IP de los demás.',
-  'modelSharing.settingsTitle': 'Configuración',
+    'Si es posible, {product} conecta directamente los equipos de las personas invitadas con el suyo. Al intentarlo, aunque no funcione, pueden ver sus respectivas direcciones IP. Los equipos pueden seguir conectados mientras ambos estén en línea.',
   'modelSharing.howRelay': 'Las solicitudes que no se envían directamente viajan a través de un servidor de retransmisión, cifradas entre su {product} y el de la otra persona. El servidor de retransmisión no puede leerlas y nunca recibe sus credenciales. Sí ve ambas direcciones IP, quién comparte con quién, y la hora y el tamaño de cada solicitud que pasa por él.',
   'modelSharing.confirmEnableTitle': '¿Activar el uso compartido de modelos?',
   'modelSharing.confirmEnableNote': 'Comparta solo con personas que conozca y en las que confíe.',

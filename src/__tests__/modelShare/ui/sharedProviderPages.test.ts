@@ -89,16 +89,15 @@ describe('adding what somebody shares', () => {
     expect(field('shared-invite').value).not.toContain('secret')
   })
 
-  it('says what a direct connection shows, and adds without one when it is turned off', async () => {
+  it('offers no choice about direct connections, and adds with them allowed', async () => {
     const { conn } = await open({ preview: readable(), add: { ok: true, id: SHARED_ID, status: 'online' } })
     await enter('shared-invite', LINK)
     await press('shared-more-open')
-    expect(screen.getByTestId('shared-direct').textContent).toContain("You and Sam can then see each other's IP address.")
-    await press('shared-direct-switch')
+    expect(screen.queryByTestId('shared-direct-switch')).toBeNull()
     await enter('shared-your-name', 'Ada')
     await accept()
     await press('shared-add-confirm')
-    expect(conn.asked.at(-1)).toEqual(['add', expect.objectContaining({ text: LINK, direct: false })])
+    expect(conn.asked.at(-1)).toEqual(['add', expect.not.objectContaining({ direct: expect.anything() })])
   })
 
   it('contacts the sharer once it is pressed, and says how it went', async () => {
@@ -532,17 +531,12 @@ describe('the row and the mark in the picker', () => {
   })
 })
 
-it('the page says how the two are connected, and turns direct connections off', async () => {
+it('the page offers no choice about direct connections', async () => {
   const conn = fakeConnection(null)
   await show(within(conn, createElement(SharedProviderPage, {
     id: SHARED_ID, name: 'Sam', isNameTaken: () => false, labelOf: () => undefined, onRename: () => {}, onRemove: () => {},
   })))
-  conn.publishShared(sharedProvider({ way: null }))
-  expect(screen.queryByTestId('shared-way')).toBeNull()
   conn.publishShared(sharedProvider({ way: 'direct' }))
-  expect(screen.getByTestId('shared-way').textContent).toBe('Connected directly now.')
-  conn.publishShared(sharedProvider({ way: 'relay' }))
-  expect(screen.getByTestId('shared-way').textContent).toBe('Connected through the relay now.')
-  await press('shared-direct-switch')
-  expect(conn.asked.at(-1)).toEqual(['setDirect', { id: SHARED_ID, on: false }])
+  expect(screen.getByTestId('shared-trust-open')).toBeTruthy()
+  expect(screen.queryByTestId('shared-direct-switch')).toBeNull()
 })

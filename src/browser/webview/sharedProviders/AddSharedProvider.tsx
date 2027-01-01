@@ -27,7 +27,6 @@ import { askAccount, useAccount } from '../account/useAccount'
 import { shownComposer } from '../connectModel'
 import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
-import { DirectSwitch } from '../modelSharing/DirectSwitch'
 import { Fold, useNow } from '../modelSharing/parts'
 import { usePreferredName } from '../modelSharing/proposedName'
 import { day, listed, money } from '../modelSharing/sharingFormat'
@@ -88,7 +87,6 @@ export function AddSharedProvider({
     if (arrived && !sameInvite(arrived.text, typed.current)) setText(arrived.text)
   }, [arrived, setText])
   const [contacting, setContacting] = useState(false)
-  const [direct, setDirect] = useState(true)
   const [lastRefused, setRefused] = useState<Refused | null>(null)
   const refused = lastRefused?.text === text && lastRefused.userId === userId ? lastRefused : null
   /** The invite the privacy text was ticked for, and the user id it named. */
@@ -137,7 +135,6 @@ export function AddSharedProvider({
       name: own,
       riskAccepted: true,
       infoAgreed,
-      ...(direct ? {} : { direct }),
     }).catch(() => null)
     if (!mounted.current) return
     setContacting(false)
@@ -269,12 +266,6 @@ export function AddSharedProvider({
                     disabled={contacting}
                     onChange={names.setProvider}
                     testId="shared-provider-name"
-                  />
-                  <DirectSwitch
-                    on={direct}
-                    hint={t('sharedInvite.directHint', { name: readable.sharerName })}
-                    disabled={contacting}
-                    onChange={setDirect}
                   />
                 </div>
               </Fold>

@@ -814,7 +814,6 @@ export const en = {
   'sharedInvite.tickNeeded': 'To accept, tick “I understand, and I use this at my own risk” first.',
   'sharedInvite.moreOptions': 'More options',
   'sharedInvite.shownName': 'Name in your model list',
-  'sharedInvite.directHint': 'Faster. You and {name} can then see each other\'s IP address.',
   'sharedInvite.notNow': 'Not now',
   'sharedInvite.accept': 'Accept and start',
   'sharedInvite.usable': 'You can now use the models {name} shares. Pick another model any time from the top bar.',
@@ -4334,8 +4333,6 @@ export const en = {
   'settings.models.shared.trustAlter': '{name}, or malware on that computer, can read it and can change the replies. A changed reply can include tool calls, such as commands or file edits, that then run on this computer. That is the only way {name}\'s computer can act on this one.',
   'settings.models.shared.trustAdvice': '{product} does not save or show your content on {name}\'s computer, but it cannot check what that computer does. Use models only from people you trust, and keep approvals on for commands and edits.',
   'settings.models.shared.trustRelay': 'Requests that do not go directly travel through a relay. It cannot read them, but it sees both IP addresses, that you use {name}\'s models, and the time and size of each request sent through it.',
-  'settings.models.shared.directHint':
-    'Faster, and your requests do not pass through the relay. Trying this shows you and {name} each other\'s IP address, even if it does not work. The computers can stay connected while both are online. When this is off, or a direct connection is not possible, the relay is used.',
   'settings.models.shared.wayDirect': 'Connected directly now.',
   'settings.models.shared.wayRelay': 'Connected through the relay now.',
   'settings.models.shared.trustRunning': 'These models work only while {name}\'s {product} is running.',
@@ -4472,10 +4469,7 @@ export const en = {
   'modelSharing.howRunning': 'It works only while {product} is running on this computer.',
   'modelSharing.howContent': 'Their requests pass through this computer. {product} does not save them or show them to you.',
   'modelSharing.howDirect':
-    'When possible, {product} connects the computers of the people you invite to yours directly. Trying this shows you and them each other\'s IP address, even if it does not work. The computers can stay connected while both are online. You can turn this off on the sharing page.',
-  'modelSharing.directLabel': 'Connect directly when possible',
-  'modelSharing.directHint': 'Faster. You and the people you invite can then see each other\'s IP address.',
-  'modelSharing.settingsTitle': 'Settings',
+    'When possible, {product} connects the computers of the people you invite to yours directly. Trying this shows you and them each other\'s IP address, even if it does not work. The computers can stay connected while both are online.',
   'modelSharing.howRelay':
     'Requests that do not go directly travel through a relay, encrypted between your {product} and theirs. The relay cannot read them and never gets your credentials. It does see both IP addresses, who shares with whom, and the time and size of each request sent through it.',
   'modelSharing.confirmEnableTitle': 'Turn on model sharing?',

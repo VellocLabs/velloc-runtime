@@ -786,7 +786,6 @@ export const de: Messages = {
   'sharedInvite.tickNeeded': 'Um anzunehmen, hake zuerst „Ich habe verstanden und nutze das auf eigenes Risiko“ an.',
   'sharedInvite.moreOptions': 'Weitere Optionen',
   'sharedInvite.shownName': 'Name in deiner Modellliste',
-  'sharedInvite.directHint': 'Schneller. Du und {name} könnt dann gegenseitig eure IP-Adressen sehen.',
   'sharedInvite.notNow': 'Jetzt nicht',
   'sharedInvite.accept': 'Annehmen und loslegen',
   'sharedInvite.usable': 'Du kannst jetzt die Modelle nutzen, die {name} teilt. In der oberen Leiste kannst du jederzeit ein anderes Modell wählen.',
@@ -4281,8 +4280,6 @@ export const de: Messages = {
   'settings.models.shared.trustAlter': '{name} oder Schadsoftware auf jenem Computer kann alles lesen und die Antworten verändern. Eine veränderte Antwort kann Tool-Aufrufe enthalten, etwa Befehle oder Dateiänderungen, die dann auf diesem Computer ausgeführt werden. Nur so kann der Computer von {name} auf diesen hier einwirken.',
   'settings.models.shared.trustAdvice': '{product} speichert deine Inhalte nicht auf dem Computer von {name} und zeigt sie dort nicht an, kann aber nicht prüfen, was dieser Computer tut. Verwende nur Modelle von Personen, denen du vertraust, und lass Genehmigungen für Befehle und Änderungen eingeschaltet.',
   'settings.models.shared.trustRelay': 'Anfragen, die nicht direkt gesendet werden, laufen über ein Relay. Es kann sie nicht lesen, sieht aber beide IP-Adressen, dass du die Modelle von {name} verwendest, sowie Zeitpunkt und Größe jeder darüber gesendeten Anfrage.',
-  'settings.models.shared.directHint':
-    'Schneller, und deine Anfragen laufen nicht über das Relay. Schon beim Versuch könnt du und {name} gegenseitig eure IP-Adressen sehen, auch wenn er nicht gelingt. Die Computer können verbunden bleiben, solange beide online sind. Wenn dies aus ist oder keine direkte Verbindung möglich ist, wird das Relay verwendet.',
   'settings.models.shared.wayDirect': 'Derzeit direkt verbunden.',
   'settings.models.shared.wayRelay': 'Derzeit über das Relay verbunden.',
   'settings.models.shared.trustRunning': 'Diese Modelle funktionieren nur, solange {product} bei {name} läuft.',
@@ -4414,10 +4411,7 @@ export const de: Messages = {
   'modelSharing.howRunning': 'Das Teilen funktioniert nur, solange {product} auf diesem Computer läuft.',
   'modelSharing.howContent': 'Ihre Anfragen laufen über diesen Computer. {product} speichert sie nicht und zeigt sie dir nicht an.',
   'modelSharing.howDirect':
-    'Wenn möglich, verbindet {product} die Computer der eingeladenen Personen direkt mit deinem. Schon beim Versuch könnt ihr gegenseitig eure IP-Adressen sehen, auch wenn er nicht gelingt. Die Computer können verbunden bleiben, solange beide online sind. Du kannst das auf der Sharing-Seite ausschalten.',
-  'modelSharing.directLabel': 'Wenn möglich direkt verbinden',
-  'modelSharing.directHint': 'Schneller. Du und die Personen, die du einlädst, könnt dann gegenseitig eure IP-Adressen sehen.',
-  'modelSharing.settingsTitle': 'Einstellungen',
+    'Wenn möglich, verbindet {product} die Computer der eingeladenen Personen direkt mit deinem. Schon beim Versuch könnt ihr gegenseitig eure IP-Adressen sehen, auch wenn er nicht gelingt. Die Computer können verbunden bleiben, solange beide online sind.',
   'modelSharing.howRelay': 'Anfragen, die nicht direkt gesendet werden, laufen über ein Relay und sind zwischen deinem {product} und dem der anderen Person verschlüsselt. Das Relay kann sie nicht lesen und erhält nie deine Zugangsdaten. Es sieht aber beide IP-Adressen, wer mit wem teilt sowie Zeitpunkt und Größe jeder Anfrage, die darüber gesendet wird.',
   'modelSharing.confirmEnableTitle': 'Modell-Sharing aktivieren?',
   'modelSharing.confirmEnableNote': 'Teile nur mit Personen, die du kennst und denen du vertraust.',
