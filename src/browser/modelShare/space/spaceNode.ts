@@ -48,8 +48,8 @@ export type SpaceLink = {
 export type Attached = {
   /** What came over the connection. Resolves when it was dealt with and what it gave was sent. */
   take(batch: unknown): Promise<void>
-  /** Something that was sent got no answer, and will not. What was asked for is not waited for any longer. */
-  unanswered(): Promise<void>
+  /** This batch, as it was sent, will get no answer: what it asked for is not waited for any longer. */
+  unanswered(batch: readonly unknown[]): Promise<void>
   /** Resolves when this side has what the other said first that it has, or does not wait for it any longer; false: that will not be. */
   ready: Promise<boolean>
   /** Resolves when what opening the connection gives was sent. */
@@ -364,7 +364,10 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
         ready,
         opened,
         take: batch => run(() => hear(link, batch)),
-        unanswered: () => run(async () => step({ on: 'unanswered', link: link.id })),
+        unanswered: batch => run(async () => {
+          const of = (readBatch(batch) ?? []).flatMap(message => (message.t === 'want' ? message.streams : []))
+          step({ on: 'unanswered', link: link.id, of })
+        }),
         close() {
           settleReady(false)
           void run(async () => {

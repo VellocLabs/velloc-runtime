@@ -104,8 +104,8 @@ export function offerLine(deps: OfferLineDeps): OfferLine {
   let attached: Attached | null = null
   let isReady = false
   let isClosed = false
-  /** A question of this connection got no answer. */
-  let isMissing = false
+  /** Whether a question over `attached` got no answer. */
+  let answers = { isMissing: false }
   let told = ''
   let unwatch: (() => void) | undefined
   /** What came while the space was being opened waits for it. */
@@ -116,7 +116,7 @@ export function offerLine(deps: OfferLineDeps): OfferLine {
     const { node } = joined
     const balance = readBalance(balanceTold(node.store(), node.creator, node.me, deps.now()))
     // Not known for want of an answer is not the same as said in a way that is not understood.
-    if (!balance) return isMissing ? undefined : deps.onOdd()
+    if (!balance) return answers.isMissing ? undefined : deps.onOdd()
     const offer = { ...said, balance }
     const text = JSON.stringify(offer)
     if (!again && text === told) return
@@ -127,7 +127,7 @@ export function offerLine(deps: OfferLineDeps): OfferLine {
     attached?.close()
     unwatch?.()
     isReady = false
-    isMissing = false
+    const mine = (answers = { isMissing: false })
     joined = await deps.enter(first)
     if (isClosed) return
     if (!joined) return deps.onOdd()
@@ -136,8 +136,8 @@ export function offerLine(deps: OfferLineDeps): OfferLine {
       way: deps.way,
       // What is not answered is asked for on the next connection; until then what was known before holds.
       send: batch => void deps.say(batch).then(answer => line.take(answer), () => {
-        isMissing = true
-        return line.unanswered()
+        mine.isMissing = true
+        return line.unanswered(batch)
       }),
     }, false)
     attached = line

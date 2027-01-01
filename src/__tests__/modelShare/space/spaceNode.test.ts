@@ -269,9 +269,13 @@ describe('an answer that comes late', () => {
   })
 
   it('is not waited for any longer once there will be none, and not asked for again there', () => {
-    const over = after(0, opened(1), says(1), { on: 'unanswered', link: 1 })
-    expect(isBehind(over.state, 1, view(0))).toBe(false)
-    expect(over.sent).toEqual(['1 want'])
+    const other = { by: 'somebody else', peer: null }
+    const over = after(0, opened(1), says(1), { on: 'digest', link: 1, streams: [{ ...other, n: 3, sum: 'AAAAAAAAAAA' }], isReply: true }, { on: 'unanswered', link: 1, of: [stream] })
+    expect([stream, other].map(one => isOpenAt(over.state, 1, one))).toEqual([false, true])
+    expect(isBehind(over.state, 1, view(0))).toBe(true)
+    const done = syncStep(over.state, { on: 'unanswered', link: 1, of: [other] }, view(0))
+    expect(isBehind(done.state, 1, view(0))).toBe(false)
+    expect([over.sent, done.send]).toEqual([['1 want', '1 want'], []])
   })
 
   it('has another asked meanwhile, and neither counts as done before one of them is', () => {

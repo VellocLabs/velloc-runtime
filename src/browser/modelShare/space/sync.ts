@@ -54,8 +54,8 @@ export type SyncEvent =
   | { on: 'digest'; link: LinkId; streams: readonly DigestLine[]; isReply: boolean }
   /** What came in answer to `of` is in the store by now, as far as it held. */
   | { on: 'answered'; link: LinkId; of: readonly StreamName[] }
-  /** What it was asked is not answered any more. */
-  | { on: 'unanswered'; link: LinkId }
+  /** What it was asked of these is not answered any more. */
+  | { on: 'unanswered'; link: LinkId; of: readonly StreamName[] }
   /** Unasked, items of these streams came up to the number each says, and are in the store as far as nothing before them is missing. */
   | { on: 'told'; link: LinkId; streams: readonly StreamAt[] }
   /** The store or the rules changed, or time passed. */
@@ -114,7 +114,8 @@ export function syncStep(before: SyncState, event: SyncEvent, view: SyncView): S
       if (more.length > 0) send.push({ link: event.link, message: { t: 'digest', space, streams: more, isReply: true } })
       break
     }
-    case 'answered': {
+    case 'answered':
+    case 'unanswered': {
       const open = new Set(links.get(event.link)?.open)
       for (const stream of event.of) {
         open.delete(streamKey(stream))
@@ -123,10 +124,6 @@ export function syncStep(before: SyncState, event: SyncEvent, view: SyncView): S
       change(event.link, { open })
       break
     }
-    case 'unanswered':
-      change(event.link, { open: new Set() })
-      stopAsking(event.link)
-      break
     case 'told': {
       const held = links.get(event.link)
       if (!held) break
