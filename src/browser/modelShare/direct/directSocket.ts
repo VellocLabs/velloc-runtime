@@ -201,7 +201,13 @@ export function giveUpWhenAwaited(socket: SocketSurface, isAwaited: () => boolea
 /** Exchanges the addresses that follow, while `made` is not open. One that gets lost is a chance less, no failure. */
 function passAddresses(made: DirectConnection, passOn: (own: PeerAddress[] | null) => Promise<unknown>, areMoreToCome: boolean): void {
   const give = async (): Promise<void> => {
-    for (let own = await made.moreAddresses(); own; own = await made.moreAddresses()) await passOn(own)
+    for (let own = await made.moreAddresses(); own; own = await made.moreAddresses()) {
+      try {
+        await passOn(own)
+      } catch {
+        // Those found later are still given.
+      }
+    }
   }
   const take = async (): Promise<void> => {
     for (let asked = 0; asked < CANDIDATES_MAX && made.socket.readyState === CONNECTING; asked += 1) {
