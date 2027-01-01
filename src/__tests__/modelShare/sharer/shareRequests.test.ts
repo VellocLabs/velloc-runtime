@@ -13,12 +13,12 @@ import type { ShareHistory, SlipNote } from '../../../browser/modelShare/bill/hi
 import { createReplyCount, requestNumbers, traceOf } from '../../../browser/modelShare/bill/trace'
 import { requestHash } from '../../../browser/modelShare/delta/requestDelta'
 import { changeLedger } from '../../../browser/modelShare/sharer/ledger'
-import { changePerson, changeShare, identify, pauseShare, replaceDevice } from '../../../browser/modelShare/sharer/people'
+import { changePerson, changeShare, identify, pauseShare } from '../../../browser/modelShare/sharer/people'
 import type { ShareCredential, ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { withNewBudget } from '../../../browser/modelShare/sharer/budgets'
 import { addCost, spentToday } from '../../../browser/modelShare/sharer/spending'
 import {
-  sourceOf as models, at, credential, facts, fakeProvider, freshState, mint, must, shared, sharedModel, midnightAfter, setPaused, textDelta, usageDelta, NOW, type FakeProvider,
+  sourceOf as models, at, credential, deviceKeyText, facts, fakeProvider, freshState, mint, must, shared, sharedModel, midnightAfter, setPaused, textDelta, usageDelta, NOW, type FakeProvider,
 } from './fixtures'
 import type { ModelSource, SharableModel } from '../../../browser/modelShare/sharer/sharedModels'
 import { sharingUsedAt } from '../../../browser/modelShare/sharingUse'
@@ -663,7 +663,7 @@ describe('a request that uses a budget', () => {
 
   it('is not sent for a computer that is replaced while it is written', async () => {
     const { asked, end } = await writing()
-    world.state = must(replaceDevice(world.state, at(NOW), world.ada.credentialId)).state
+    world.state = { ...world.state, credentials: world.state.credentials.map(row => (row.id === world.ada.credentialId ? { ...row, deviceKey: deviceKeyText(9) } : row)) }
     end()
     expect(refusal(await asked)).toBe('revoked')
     expect(world.provider.calls).toEqual([])
