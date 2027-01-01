@@ -59,10 +59,10 @@ describe('a share as a space', () => {
 describe('the people of a share', () => {
   it('are members of its space as long as they have their place, with nothing to prove', async () => {
     const { state, value: share } = shared(await freshState())
-    const ada = credential(share.id, { name: 'Ada' })
-    const gone = credential(share.id, { status: 'left', endedAt: NOW })
+    const ada = credential(share.id, { name: 'Ada', deviceKey: 'key' })
+    const gone = credential(share.id, { status: 'left', endedAt: NOW, deviceKey: 'other key' })
     const all = { ...state, credentials: [ada, gone] }
-    expect([...membersOf(all, share.id)]).toEqual([[ada.deviceKey, { epoch: 1, proof: '', sealTo: '', joined: ada.joinedAt, name: 'Ada' }]])
+    expect([...membersOf(all, share.id)]).toEqual([['key', { epoch: 1, proof: '', sealTo: '', joined: ada.joinedAt, name: 'Ada' }]])
     expect(membersOf(all, 'none').size).toBe(0)
   })
 
