@@ -3,11 +3,8 @@
  * models of a shared provider what the sharer says in their place.
  */
 import { traceLine } from '../../utils/debugLog'
-import { modelSpeedKey, SPEED_WINDOW_MS, type ModelSpeed, type ModelSpeedState } from './modelSpeed'
+import { modelSpeedKey, SPEED_READ_EVERY_MS, SPEED_WINDOW_MS, type ModelSpeed, type ModelSpeedState } from './modelSpeed'
 import { readRequestLog } from './requestLogWriter'
-
-/** The log is read again at most this often. */
-const READ_EVERY_MS = 5 * 60_000
 
 type Port = Parameters<typeof readRequestLog>[0]
 
@@ -31,7 +28,8 @@ export function modelSpeedState(): ModelSpeedState {
 }
 
 export function modelSpeedOf(provider: string, model: string): ModelSpeed | undefined {
-  return modelSpeedState()[modelSpeedKey(provider, model)]
+  const shared = given.get(provider)
+  return shared ? shared[model] : own[modelSpeedKey(provider, model)]
 }
 
 export function onModelSpeeds(listener: (state: ModelSpeedState) => void): () => void {
@@ -57,7 +55,7 @@ export function putSharedModelSpeeds(provider: string, models: Record<string, Mo
 /** Reads the log again when the last read is old enough. A failed read keeps what was there. */
 export function refreshModelSpeeds(port: Port, now: number = Date.now()): Promise<void> {
   if (reading) return reading
-  if (now - readAt < READ_EVERY_MS) return Promise.resolve()
+  if (now - readAt < SPEED_READ_EVERY_MS) return Promise.resolve()
   readAt = now
   reading = readRequestLog(port, log => log.speeds(now - SPEED_WINDOW_MS, now))
     .then(state => {

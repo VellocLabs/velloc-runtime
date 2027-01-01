@@ -7,6 +7,7 @@ import {
   MODEL_SPEED_TOPIC,
   modelSpeedKey,
   readModelSpeed,
+  SPEED_READ_EVERY_MS,
   type ModelSpeed,
   type ModelSpeedState,
 } from '../../models/usage/modelSpeed'
@@ -43,7 +44,7 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-/** One model's figures. Asks the runtime to re-read when the model or `refreshKey` changes. */
+/** One model's figures. Asks the runtime to re-read when the model or `refreshKey` changes, and then as it falls due. */
 export function useModelSpeed(
   providerId: string | undefined,
   modelId: string | undefined,
@@ -54,7 +55,11 @@ export function useModelSpeed(
     if (!providerId) return
     const route = `${MODEL_SPEED_CAPABILITY}.refresh` as RouteKey
     // Refused or failed: the topic's last state stands.
-    void connection?.().then(live => live.request(route, {})).catch(() => {})
+    const ask = (): void => void connection?.().then(live => live.request(route, {})).catch(() => {})
+    ask()
+    // A second over, so a timer that fires early does not miss the runtime's turn.
+    const timer = setInterval(ask, SPEED_READ_EVERY_MS + 1_000)
+    return () => clearInterval(timer)
   }, [providerId, modelId, refreshKey])
   return providerId && modelId ? table[modelSpeedKey(providerId, modelId)] : undefined
 }

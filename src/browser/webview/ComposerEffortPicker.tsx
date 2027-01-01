@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-import { useT, type TranslateFn } from "./i18n";
+import { useLocale, useT, type TranslateFn } from "./i18n";
 import { activeModelKey, activeModelLabel, findActiveModel } from "./activeModel";
 import { useModelSpeed } from "./modelSpeedStore";
 import type { ModelSpeed } from "../../models/usage/modelSpeed";
@@ -122,8 +122,11 @@ export function effortTierName(t: TranslateFn, tier: string): string {
   }
 }
 
-function speedLine(t: TranslateFn, speed: ModelSpeed): string {
-  const seconds = (speed.firstTokenMs / 1000).toFixed(1);
+function speedLine(t: TranslateFn, locale: string, speed: ModelSpeed): string {
+  const seconds = (speed.firstTokenMs / 1000).toLocaleString(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
   return speed.tokensPerSecond === undefined
     ? t("composerEffort.firstToken", { seconds })
     : t("composerEffort.speed", { seconds, rate: String(speed.tokensPerSecond) });
@@ -157,6 +160,7 @@ export function ComposerEffortPicker({
   // A route's figures are those of the route as a whole, which is also what
   // somebody it is shared with is told.
   const timed = ctx ? activeModelKey(ctx.catalog, ctx.selection) : null;
+  const locale = useLocale();
   const speed = useModelSpeed(timed?.providerId, timed?.modelId, ctx?.routeMember);
   const stops = shown
     ? resolveEffortStops(shown.model, ctx?.selection?.thinkingTier)
@@ -171,7 +175,7 @@ export function ComposerEffortPicker({
           member
             ? t("composerEffort.viaRoute", { route: activeModelLabel(active) })
             : undefined,
-          speed ? speedLine(t, speed) : undefined,
+          speed ? speedLine(t, locale, speed) : undefined,
         ]
           .filter(Boolean)
           .join("\n") || undefined

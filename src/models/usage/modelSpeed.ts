@@ -10,6 +10,8 @@ export const MODEL_SPEED_CAPABILITY = 'modelSpeed'
 
 /** The history the figures are read from. */
 export const SPEED_WINDOW_MS = 7 * 24 * 3_600_000
+/** The log is read again at most this often. */
+export const SPEED_READ_EVERY_MS = 5 * 60_000
 /** Fewer sends than this give no figure. */
 export const SPEED_SAMPLES_MIN = 20
 /** A rate is taken only from a reply of more tokens than this, generated over at least `SPEED_SPAN_MIN_MS`. */
