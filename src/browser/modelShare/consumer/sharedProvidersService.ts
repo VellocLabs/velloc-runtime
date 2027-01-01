@@ -459,6 +459,8 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         // The bill was with the last place, and so were its prices.
         bills: NEW_BOOK,
         prices: {},
+        // Nothing is signed for until the sharer names the space of this one.
+        space: null,
         status: 'online',
         checkedAt: nowMs(),
         onlineAt: nowMs(),

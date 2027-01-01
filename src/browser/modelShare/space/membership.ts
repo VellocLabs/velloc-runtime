@@ -21,7 +21,8 @@ import { LayoutReader, LayoutWriter } from './layout'
 import type { Row } from './spaceNode'
 
 const VERSION = 1
-const NAME_BYTES_MAX = 160
+/** Longest name a member gives themselves, in bytes of UTF-8. */
+export const NAME_BYTES_MAX = 160
 const TIME_MAX = 2 ** 40
 /** With the creator. Who proves themselves when so many are in is not taken, whenever they say they joined. */
 export const MEMBERS_MAX = 16
@@ -81,14 +82,19 @@ export async function provenBy(items: Iterable<Item>, keyring: Keyring | null, k
   return proven
 }
 
-/** Those who are in by the items alone. `epoch`: the one that counts; null while the rules are not known, when any does. */
-export function membersIn(store: ItemStore, creator: string, rules: Pick<ToldSettings, 'epoch' | 'kept'> | null, proven: Proven): Set<string> {
+/**
+ * Those who are in. `epoch`: the one that counts; null while the rules are not known, when any does. `staying`: whom this
+ * side gave the secret of the epoch, where the rules do not name them.
+ */
+export function membersIn(
+  store: ItemStore, creator: string, rules: Pick<ToldSettings, 'epoch' | 'kept'> | null, proven: Proven, staying: readonly string[] = [],
+): Set<string> {
   const records = Array.from(itemsOf(store, KINDS.member)).flatMap(item => {
     const epoch = item.peer === null && item.key === '' ? proven.get(item.hash) : undefined
     return epoch !== undefined && (!rules || epoch === rules.epoch) ? [{ by: item.by, joined: readMember(item.body)!.joined }] : []
   })
   records.sort((a, b) => a.joined - b.joined || (a.by < b.by ? -1 : 1))
-  const members = new Set([creator, ...(rules?.kept ?? [])])
+  const members = new Set([creator, ...(rules?.kept ?? []), ...staying])
   for (const { by } of records) if (members.size < MEMBERS_MAX) members.add(by)
   return members
 }

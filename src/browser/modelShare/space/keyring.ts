@@ -12,8 +12,6 @@ import { memberProof, newSealPair, provesMember, publicOf, seal, secretIdOf, uns
 const ECDH = { name: 'ECDH', namedCurve: 'P-256' } as const
 
 export type Keyring = {
-  /** The newest epoch it has the secret of; 0: none. */
-  newest(): number
   /** The public key of the pair, base64url. */
   sealTo: string
   add(epoch: number, secret: Uint8Array): void
@@ -21,7 +19,7 @@ export type Keyring = {
   has(epoch: number, secretId: string): Promise<boolean>
   proofOf(epoch: number, member: string): Promise<string | null>
   isProof(epoch: number, member: string, proof: string): Promise<boolean>
-  /** The secret of `about.epoch`, sealed for that member's `to`. */
+  /** The secret of `about.epoch`, sealed for that member's `to`; null without one, or when `to` is no key. */
   sealed(to: string, about: SealedFor): Promise<Uint8Array | null>
   /** Whether it was for this member and is the secret that goes by this name, and is known now. */
   open(sealed: Uint8Array, about: SealedFor, secretId: string): Promise<boolean>
@@ -39,7 +37,6 @@ async function keyringOf(pair: CryptoKeyPair, secrets: Map<number, Uint8Array>):
     for (const known of Array.from(secrets.keys())) if (known < newest() - 1) secrets.delete(known)
   }
   return {
-    newest,
     add,
     has: async (epoch, secretId) => {
       const secret = secrets.get(epoch)
@@ -56,7 +53,7 @@ async function keyringOf(pair: CryptoKeyPair, secrets: Map<number, Uint8Array>):
     },
     sealed: async (to, about) => {
       const secret = secrets.get(about.epoch)
-      return secret ? seal(secret, to, about) : null
+      return secret ? seal(secret, to, about).catch(() => null) : null
     },
     open: async (sealed, about, secretId) => {
       const secret = await unseal(sealed, pair, about)

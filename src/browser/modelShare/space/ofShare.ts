@@ -92,7 +92,9 @@ function settingsRow(store: ItemStore, me: string, settings: SpaceSettings): Row
   const held = rulesIn(store, me)
   if (held && held !== 'newer' && held.epoch > settings.epoch) return null
   const { id: _id, balance, ...rules } = settings
-  const told: ToldSettings = { ...rules, kept: null, secretId: '', balance: { ...balance, start: settings.ledgerSeenBy === 'members' ? balance.start : null } }
+  // What the space has beyond the share stays as it is.
+  const { kept, secretId } = held && held !== 'newer' && held.epoch === settings.epoch ? held : { kept: null, secretId: '' }
+  const told: ToldSettings = { ...rules, kept, secretId, balance: { ...balance, start: settings.ledgerSeenBy === 'members' ? balance.start : null } }
   const there = itemAt(store, { by: me, peer: null }, KINDS.settings, '')
   const before = there ? readSettings(there.body) : null
   const version = before === null || before === 'newer' ? told.version : Math.max(before.version, told.version)

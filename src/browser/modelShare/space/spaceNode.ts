@@ -237,7 +237,8 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       const wasKnown = link.isKnown
       link.isKnown = isMember(link.peer)
       if (wasKnown || !link.isKnown) continue
-      const streams = digestFor(view(), link.id).filter(stream => !isOwn(stream))
+      // Also this member's own: who was out meanwhile was not told it.
+      const streams = digestFor(view(), link.id)
       if (streams.length > 0) post(link.id, { t: 'digest', space, streams, isReply: true })
     }
   }
@@ -340,14 +341,22 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   const learn = async (): Promise<void> => {
     if (!belonging.takesProof()) return
     for (let round = 0; round < LEARN_ROUNDS_MAX; round += 1) {
-      const { rows, isChanged } = await belonging.learn(store)
+      const { rows, isChanged, again } = await belonging.learn(store)
       if (rulesIn(store, creator) !== null) {
         const mine = Array.from(store).filter(([, name]) => isMember(name.by) && (name.peer === null || isMember(name.peer)) && maySee(audience, me.fingerprint, name))
         if (mine.length < store.size) hold(new Map(mine))
       }
       if (isChanged) step({ on: 'anew' })
-      if ((await say(rows)) === 0 && !isChanged) return
+      const said = await say(again.length > 0 ? await newSecretFor(again) : rows)
+      if (said === 0 && !isChanged) return
     }
+  }
+  /** What takes `gone` out. What this member has to remember of it is saved before anybody hears of it. */
+  const newSecretFor = async (gone: readonly string[]): Promise<Row[]> => {
+    const rows = await belonging.exclude(store, gone)
+    keep()
+    await save()
+    return rows
   }
 
   const receive = async (link: Link, packed: readonly Uint8Array[], of: readonly StreamAt[]): Promise<void> => {
@@ -379,8 +388,9 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     if (of.length > 0) step({ on: 'answered', link: link.id, of })
     else step({ on: 'told', link: link.id, streams: byStream(items).map(([name, group]) => ({ ...name, n: Math.max(...group.map(({ n }) => n)) })) })
     if (fresh.length === 0) return
-    spread(fresh, link.peer)
+    // First who is in by it, as it is passed on to them alone.
     await learn()
+    spread(fresh.filter(({ by }) => isMember(by)), link.peer)
     deps.onChange?.()
   }
 
@@ -478,12 +488,13 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     join: (epoch, secret, name) => run(async () => {
       await belonging.join(epoch, secret, name)
       keep()
+      await save()
       await learn()
     }),
     members: belonging.members,
     isIn: belonging.isIn,
     exclude: gone => run(async () => {
-      await say(await belonging.exclude(store, gone))
+      await say(await newSecretFor(gone))
       await learn()
     }),
     forget: isGone => run(async () => {
