@@ -5,8 +5,8 @@
  *
  * Each says by a digest what it has; who lacks something asks for it, and
  * nobody is sent what they did not ask for here. A stream is asked for over
- * one link at a time, and over another when no answer came in time. Equal
- * digests end it. Where the numbers are equal and the items are not, both ask
+ * one link at a time, and over another when no answer came in time; one that
+ * comes late is taken all the same. Equal digests end it. Where the numbers are equal and the items are not, both ask
  * for the whole stream.
  *
  * Security: a link is asked at most once for each thing it said it has, so a
@@ -29,6 +29,8 @@ type SyncLink = {
   heard: ReadonlyMap<string, Heard>
   /** What it was asked for since, by stream and the line it was asked for. */
   asked: ReadonlySet<string>
+  /** The streams it was asked for and did not answer yet. */
+  open: ReadonlySet<string>
 }
 type Fetch = { link: LinkId; due: number }
 export type SyncState = { links: ReadonlyMap<LinkId, SyncLink>; fetching: ReadonlyMap<string, Fetch> }
@@ -87,7 +89,7 @@ export function syncStep(before: SyncState, event: SyncEvent, view: SyncView): S
 
   switch (event.on) {
     case 'opened':
-      links.set(event.link, { heard: new Map(), asked: new Set() })
+      links.set(event.link, { heard: new Map(), asked: new Set(), open: new Set() })
       if (event.speaks) send.push({ link: event.link, message: { t: 'digest', space, streams: digestFor(view, event.link), isReply: false } })
       break
     case 'closed':
@@ -110,9 +112,15 @@ export function syncStep(before: SyncState, event: SyncEvent, view: SyncView): S
       if (more.length > 0) send.push({ link: event.link, message: { t: 'digest', space, streams: more, isReply: true } })
       break
     }
-    case 'answered':
-      for (const stream of event.of) if (fetching.get(streamKey(stream))?.link === event.link) fetching.delete(streamKey(stream))
+    case 'answered': {
+      const open = new Set(links.get(event.link)?.open)
+      for (const stream of event.of) {
+        open.delete(streamKey(stream))
+        if (fetching.get(streamKey(stream))?.link === event.link) fetching.delete(streamKey(stream))
+      }
+      change(event.link, { open })
       break
+    }
     case 'told': {
       const held = links.get(event.link)
       if (!held) break
@@ -130,8 +138,9 @@ export function syncStep(before: SyncState, event: SyncEvent, view: SyncView): S
   for (const [stream, { due }] of fetching) if (due <= now) fetching.delete(stream)
   // What somebody has that is not here is asked for, each stream of one of them.
   const wants = new Map<LinkId, StreamAt[]>()
-  for (const [link, { heard, asked }] of links) {
+  for (const [link, { heard, asked, open }] of links) {
     const askedNow = new Set(asked)
+    const openNow = new Set(open)
     for (const [key, line] of heard) {
       const mine = lineOf(store, line)
       if (fetching.has(key) || isSame(mine, line) || line.n < mine.n || !view.takes(line)) continue
@@ -140,13 +149,26 @@ export function syncStep(before: SyncState, event: SyncEvent, view: SyncView): S
       const question = `${key}|${n}|${line.n}`
       if (askedNow.has(question)) continue
       askedNow.add(question)
+      openNow.add(key)
       fetching.set(key, { link, due: now + ANSWER_MS })
       wants.set(link, [...(wants.get(link) ?? []), { by: line.by, peer: line.peer, n }])
     }
-    change(link, { asked: askedNow })
+    change(link, { asked: askedNow, open: openNow })
   }
   for (const [link, streams] of wants) send.push({ link, message: { t: 'want', space, streams } })
   return { state: { links, fetching }, send }
+}
+
+/** Whether this link was asked for the stream and did not answer yet. */
+export const isOpenAt = (state: SyncState, link: LinkId, stream: StreamName): boolean => state.links.get(link)?.open.has(streamKey(stream)) === true
+
+/** Whether something that this link said it has is still to come, over it or another. */
+export const isBehind = ({ links, fetching }: SyncState, link: LinkId, { store, takes }: Pick<SyncView, 'store' | 'takes'>): boolean => {
+  const held = links.get(link)
+  return held !== undefined && Array.from(held.heard).some(([key, line]) => {
+    const mine = lineOf(store, line)
+    return (held.open.has(key) || fetching.has(key)) && !isSame(mine, line) && line.n >= mine.n && takes(line)
+  })
 }
 
 /** When the machine is to look again, or null. */

@@ -105,8 +105,9 @@ function readHead(bytes: Uint8Array): (ItemHead & { author: Uint8Array }) | null
   return { space, kind, author, peer, n, prev, key, keep, at, body }
 }
 
-/** The item in `bytes` when its author signed it; null for anything else. */
-export async function openItem(bytes: Uint8Array): Promise<Item | null> {
+/** The item in `bytes` when its author signed it; 'newer': of a format that is not known here; null for anything else. */
+export async function openItem(bytes: Uint8Array): Promise<Item | 'newer' | null> {
+  if (bytes.byteLength > 0 && bytes.byteLength <= ITEM_MAX && bytes[0]! > FORMAT) return 'newer'
   const read = readHead(bytes)
   if (!read) return null
   const { author, ...head } = read

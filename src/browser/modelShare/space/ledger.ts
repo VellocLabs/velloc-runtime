@@ -9,7 +9,7 @@ import { MICROS_PER_UNIT } from '../bill/price'
 import type { OfferBalance } from '../wire'
 import { roomLeft, usedPercent, type Account } from './balance'
 import { mayShare } from './audience'
-import { readGrant, readTotal, type Grant, type Period, type Total } from './bodies'
+import { readGrant, readTotal, type Period, type Total } from './bodies'
 import { KINDS } from './item'
 import { itemAt, itemsOf, type ItemStore } from './itemStore'
 import { rulesIn } from './rules'
@@ -82,5 +82,3 @@ export function totalToTell(store: ItemStore, me: string, peer: string | null, n
   const isMuch = account.start + account.added + account.earned <= 0 && Math.abs(next.earned - told.earned) >= STEP_MICROS
   return isShown || isMuch || next.spent !== told.spent ? next : (before ?? told)
 }
-
-export type { Grant, Total }

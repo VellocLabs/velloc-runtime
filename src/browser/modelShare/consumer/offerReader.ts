@@ -71,7 +71,7 @@ function readRow(value: unknown): ModelShareOfferRow | null {
 }
 
 /** A balance with a figure out of its bounds is none, and so is the offer it came in. */
-function readBalance(value: unknown): OfferBalance | null {
+export function readBalance(value: unknown): OfferBalance | null {
   if (!isDict(value)) return null
   const { period, start, added, floor, usedPercent, usedUp, resetsAt } = value
   if (period !== 'day' && period !== 'none') return null

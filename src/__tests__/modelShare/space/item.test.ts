@@ -44,11 +44,13 @@ describe('an item', () => {
 
   it('is no item once any of its bytes is another, or some are missing or too many', async () => {
     const { bytes } = await signItem(key, head({ peer: other.fingerprint }))
-    for (let at = 0; at < bytes.length; at += 1) {
+    for (let at = 1; at < bytes.length; at += 1) {
       const changed = bytes.slice()
       changed[at]! ^= 1
       expect(await openItem(changed), `byte ${at}`).toBeNull()
     }
+    expect(await openItem(new Uint8Array([2, ...bytes.slice(1)]))).toBe('newer')
+    expect(await openItem(new Uint8Array([0, ...bytes.slice(1)]))).toBeNull()
     for (const length of [0, 1, 40, bytes.length - 65, bytes.length - 1]) expect(await openItem(bytes.slice(0, length))).toBeNull()
     expect(await openItem(new Uint8Array([...bytes, 0]))).toBeNull()
   })
@@ -85,7 +87,7 @@ describe('an item', () => {
       const changed = bytes.slice(0, Math.floor(random() * bytes.length))
       if (changed.length > 0) changed[Math.floor(random() * changed.length)] = Math.floor(random() * 256)
       for (const some of [noise, changed]) {
-        if (round < 300) expect(await openItem(some)).toBeNull()
+        if (round < 300) expect([null, 'newer']).toContain(await openItem(some))
         for (const read of [readSettings, readGrant, readTotal]) expect(() => read(some)).not.toThrow()
       }
     }

@@ -16,8 +16,8 @@ const KEY_ID = /^[A-Za-z0-9_-]{43}$/
 const SPACES_FOLDER = 'spaces'
 
 export type KeptSpace = SpaceFiles & { remove(): Promise<void> }
-/** The file of the space with this id that the key with this fingerprint created. */
-export type KeptSpaces = (space: string, creator: string) => KeptSpace
+/** The file of what goes by this name here, a space or the provider it belongs to, that the key with this fingerprint created. */
+export type KeptSpaces = (name: string, creator: string) => KeptSpace
 
 /**
  * Security: another person chooses the id of their space, so the name is made of both. In hexadecimal, since names

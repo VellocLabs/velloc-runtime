@@ -6,7 +6,9 @@
  * It does one thing after the other, and sends what one of them gave at once.
  *
  * What is written for one member goes to that member alone; what is for all
- * goes on over every connection whose member may see it.
+ * goes on over every connection whose member may see it. Of two connections to
+ * one member a single one carries it, and when that one ends, what went over
+ * it is named again over the other.
  *
  * Security: who is at the other end of a connection is what the channel
  * proved. Nothing is taken or given that `audience.ts` does not allow for that
@@ -23,7 +25,7 @@ import { nextNumber, openItem, signItem, type Item, type ItemHead } from './item
 import { EMPTY_STORE, itemAt, itemsAfter, putItems, streamKey, streamOf, type ItemStore, type StreamName } from './itemStore'
 import { BATCH_CHARS_MAX, packMessage, readBatch, type SpaceMessage, type StreamAt } from './messages'
 import { audienceIn, rulesIn } from './rules'
-import { NO_SYNC, digestFor, nextLook, syncStep, type SyncEvent, type SyncState, type SyncView } from './sync'
+import { NO_SYNC, digestFor, isBehind, isOpenAt, nextLook, syncStep, type SyncEvent, type SyncState, type SyncView } from './sync'
 
 /** What one connection may bring in a minute. */
 const MESSAGES_PER_MINUTE = 120
@@ -94,6 +96,8 @@ type Link = SpaceLink & {
   strikes: number
   deaf: boolean
   heard: boolean
+  /** The streams something was passed on of over it, unasked. */
+  passed: Set<string>
   settle(isReady: boolean): void
 }
 
@@ -109,6 +113,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   let linkIds = 0
   let isClosed = false
   let isUnsaved = false
+  let writing: Promise<void> = Promise.resolve()
   let saving: ReturnType<typeof setTimeout> | undefined
   let looking: ReturnType<typeof setTimeout> | undefined
   let queue: Promise<unknown> = Promise.resolve()
@@ -128,16 +133,20 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     isUnsaved = true
     if (deps.files && !isClosed) saving ??= setTimeout(() => void save(), SAVE_MS)
   }
-  async function save(): Promise<void> {
+  /** Resolves when nothing is being written any more. */
+  function save(): Promise<void> {
     clearTimeout(saving)
     saving = undefined
-    if (!isUnsaved || !deps.files) return
+    const { files } = deps
+    if (!isUnsaved || !files) return writing
     isUnsaved = false
     const items = Array.from(store.values()).flatMap(stream => Array.from(stream.items.values(), ({ bytes }) => base64UrlEncode(bytes)))
-    await deps.files.write(new TextEncoder().encode(JSON.stringify({ version: FILE_VERSION, space, creator, items }))).catch(error => {
+    const bytes = new TextEncoder().encode(JSON.stringify({ version: FILE_VERSION, space, creator, items }))
+    writing = writing.then(() => files.write(bytes)).catch(error => {
       isUnsaved = true
       log(`[space] saving what members said failed: ${String(error)}`)
     })
+    return writing
   }
   /** What cannot be read is asked for again. */
   const load = async (): Promise<void> => {
@@ -155,7 +164,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       const item = typeof text === 'string' ? base64UrlDecode(text) : null
       return item && openItem(item)
     }))
-    for (const [name, group] of byStream(opened.filter((item): item is Item => item?.space === space))) store = putItems(store, name, group, true).store
+    for (const [name, group] of byStream(opened.filter((item): item is Item => item !== null && item !== 'newer' && item.space === space))) store = putItems(store, name, group, true, me.fingerprint).store
     audience = audienceIn(store, creator)
   }
 
@@ -175,7 +184,9 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     for (const link of reached()) {
       if (link.peer === from) continue
       const theirs = items.filter(item => item.keep === 0 && item.by !== link.peer && maySee(audience, link.peer, item))
-      if (theirs.length > 0) post(link.id, { t: 'items', space, items: theirs.map(({ bytes }) => bytes), of: [] })
+      if (theirs.length === 0) continue
+      for (const item of theirs) link.passed.add(streamKey(item))
+      post(link.id, { t: 'items', space, items: theirs.map(({ bytes }) => bytes), of: [] })
     }
   }
   /** Rules that came, or others than before, can let somebody see more than they were told is here. */
@@ -184,6 +195,12 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       const streams = digestFor(view(), link.id).filter(stream => !maySee(before, link.peer, stream))
       if (streams.length > 0) post(link.id, { t: 'digest', space, streams, isReply: true })
     }
+  }
+  /** What was sent as `ended` broke off may not have arrived. */
+  const nameAgain = (ended: Link): void => {
+    const other = reached().find(({ peer }) => peer === ended.peer)
+    const streams = other ? digestFor(view(), other.id).filter(stream => ended.passed.has(streamKey(stream))) : []
+    if (other && streams.length > 0) post(other.id, { t: 'digest', space, streams, isReply: true })
   }
   const flush = (): void => {
     for (const [id, messages] of out) {
@@ -216,8 +233,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   /** The end of everything that is done. */
   const settle = (): void => {
     flush()
-    const waitsOn = new Set(Array.from(sync.fetching.values(), ({ link }) => link))
-    for (const link of links.values()) if (link.heard && !waitsOn.has(link.id)) link.settle(true)
+    for (const link of links.values()) if (link.heard && !isBehind(sync, link.id, view())) link.settle(true)
     clearTimeout(looking)
     const at = nextLook(sync)
     if (at !== null && !isClosed) looking = setTimeout(() => void run(async () => step({ on: 'look' })), Math.max(0, at - now()) + 1)
@@ -246,11 +262,14 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     link.settle(false)
   }
 
-  const answer = (link: Link, streams: readonly StreamAt[]): void => {
-    const of = streams.filter(stream => maySee(audience, link.peer, stream))
-    const items = of.flatMap(stream => itemsAfter(streamOf(store, stream), stream.n))
+  /** Security: `given`, the streams answered in this batch already, are not given twice. */
+  const answer = (link: Link, streams: readonly StreamAt[], given: Set<string>): void => {
+    const of = streams.filter(stream => {
+      const key = streamKey(stream)
+      return maySee(audience, link.peer, stream) && !given.has(key) && given.add(key)
+    })
     // One message for each stream, so that a batch can be cut between two.
-    const parts = of.map(stream => ({ stream, items: items.filter(item => streamKey(item) === streamKey(stream)) }))
+    const parts = of.map(stream => ({ stream, items: itemsAfter(streamOf(store, stream), stream.n) }))
     let message: { items: Uint8Array[]; of: StreamAt[]; size: number } = { items: [], of: [], size: 0 }
     const post1 = (): void => {
       if (message.of.length > 0) post(link.id, { t: 'items', space, items: message.items, of: message.of })
@@ -272,11 +291,12 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     for (const bytes of packed) {
       if (held.has(await fingerprintOf(bytes))) continue
       const item = await openItem(bytes)
+      if (item === 'newer') continue
       if (item?.space === space) items.push(item)
       else strike(link, 'an item that is not signed or of another space')
     }
     const isAsked = (stream: StreamName): boolean =>
-      of.some(one => streamKey(one) === streamKey(stream)) && sync.fetching.get(streamKey(stream))?.link === link.id
+      of.some(one => streamKey(one) === streamKey(stream)) && isOpenAt(sync, link.id, stream)
     const fresh: Item[] = []
     for (const [name, group] of byStream(items)) {
       if (!takes(name)) {
@@ -284,7 +304,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
         if (rulesIn(store, creator) !== null) strike(link, 'an item that is not for this member')
         continue
       }
-      const put = putItems(store, name, group, isAsked(name))
+      const put = putItems(store, name, group, isAsked(name), me.fingerprint)
       hold(put.store)
       fresh.push(...put.taken)
       if (put.lacks === 'full') strike(link, 'more than a member may say')
@@ -308,13 +328,14 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     const batch = readBatch(raw)
     if (!batch) return strike(link, 'what cannot be read')
     if (!mayBring(link, batch)) return strike(link, 'too much in a minute')
+    const given = new Set<string>()
     for (const message of batch) {
       if (link.deaf) return
       if (message.space !== space) strike(link, 'something of another space')
       else if (message.t === 'digest') {
         step({ on: 'digest', link: link.id, streams: message.streams, isReply: message.isReply })
         link.heard = true
-      } else if (message.t === 'want') answer(link, message.streams)
+      } else if (message.t === 'want') answer(link, message.streams, given)
       else await receive(link, message.items, message.of)
     }
   }
@@ -331,7 +352,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       linkIds += 1
       let settleReady!: (isReady: boolean) => void
       const ready = new Promise<boolean>(resolve => (settleReady = resolve))
-      const link: Link = { ...over, id: linkIds, since: now(), messages: 0, items: 0, strikes: 0, deaf: false, heard: false, settle: settleReady }
+      const link: Link = { ...over, id: linkIds, since: now(), messages: 0, items: 0, strikes: 0, deaf: false, heard: false, passed: new Set(), settle: settleReady }
       const opened = run(async () => {
         if (isClosed) return
         links.set(link.id, link)
@@ -344,8 +365,9 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
         close() {
           settleReady(false)
           void run(async () => {
-            links.delete(link.id)
+            if (!links.delete(link.id)) return
             step({ on: 'closed', link: link.id })
+            nameAgain(link)
           })
         },
       }
@@ -353,18 +375,22 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     write: rows => run(async () => {
       if (isClosed) return
       const written: Item[] = []
-      for (const row of rows) {
-        const name = { by: me.fingerprint, peer: row.peer }
-        const there = itemAt(store, name, row.kind, row.key)
-        if (there && sameBody(there.body, row.body)) continue
-        const { head } = streamOf(store, name)
-        const item = await signItem(me, { ...row, space, n: nextNumber(head, now()), prev: head, keep: 0, at: now() })
-        const put = putItems(store, name, [item], false)
-        if (put.lacks) log(`[space] there is no room for what this member says (${row.kind})`)
-        hold(put.store)
-        written.push(...put.taken)
+      try {
+        for (const row of rows) {
+          const name = { by: me.fingerprint, peer: row.peer }
+          const there = itemAt(store, name, row.kind, row.key)
+          if (there && sameBody(there.body, row.body)) continue
+          const { head } = streamOf(store, name)
+          const item = await signItem(me, { ...row, space, n: nextNumber(head, now()), prev: head, keep: 0, at: now() })
+          const put = putItems(store, name, [item], false, me.fingerprint)
+          if (put.lacks) log(`[space] there is no room for what this member says (${row.kind})`)
+          hold(put.store)
+          written.push(...put.taken)
+        }
+      } finally {
+        // What is held counts as said, also when a later one could not be signed.
+        if (written.length > 0) spread(written, null)
       }
-      if (written.length > 0) spread(written, null)
     }),
     forget: isGone => run(async () => {
       const left = Array.from(store).filter(([, { by, peer }]) => ![by, peer].some(who => who !== null && who !== me.fingerprint && who !== creator && isGone(who)))
@@ -378,6 +404,8 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       for (const link of links.values()) link.settle(false)
       links.clear()
       clearTimeout(looking)
+      // One that is being written and fails is tried once more.
+      await writing
       await save()
     },
   }

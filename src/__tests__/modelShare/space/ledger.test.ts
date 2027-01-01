@@ -35,7 +35,7 @@ const said = async (...rows: Said[]): Promise<ItemStore> => {
   for (const [key, kind, about, body] of rows) {
     n += 1
     const item = await signItem(key, { space: SPACE, kind, peer: null, n, prev: n - 1, key: about, keep: 0, at: NOW, body })
-    store = putItems(store, { by: key.fingerprint, peer: null }, [item], true).store
+    store = putItems(store, { by: key.fingerprint, peer: null }, [item], true, '').store
   }
   return store
 }

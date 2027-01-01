@@ -632,7 +632,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   const forget = async (record: SharedProviderRecord): Promise<void> => {
     drop(record.id)
     await store.remove(record.id)
-    await spaces.drop(record.id)
+    await spaces.drop(record.id, record.sharerFingerprint)
   }
 
   const newId = (): string =>

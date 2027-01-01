@@ -1,6 +1,6 @@
 /**
  * What the two sides send through the relay, which counts every message: in an hour in which nothing
- * happens, for a reply, and when what somebody may use changes. A change that raises a number is a decision.
+ * happens, for a reply, and when what somebody may use changes.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 

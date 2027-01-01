@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { writeSettings, writeTotal, type ToldSettings } from '../../../browser/modelShare/space/bodies'
 import { KINDS, signItem, type ItemHead } from '../../../browser/modelShare/space/item'
-import { STREAM_ITEMS_MAX } from '../../../browser/modelShare/space/itemStore'
+import { EMPTY_STORE, STORE_BYTES_MAX, STREAM_BYTES_MAX, STREAM_ITEMS_MAX, putItems } from '../../../browser/modelShare/space/itemStore'
 import { packMessage, readBatch, type SpaceMessage } from '../../../browser/modelShare/space/messages'
-import type { Row } from '../../../browser/modelShare/space/spaceNode'
+import { openSpaceNode, type Row } from '../../../browser/modelShare/space/spaceNode'
+import { ANSWER_MS, NO_SYNC, isBehind, isOpenAt, syncStep, type SyncEvent } from '../../../browser/modelShare/space/sync'
 import { newDeviceKey } from '../../deviceKey/memoryKeys'
-import { SpaceNet, heldBy, seeded, type Member } from './net'
+import { SpaceNet, heldBy, memoryFile, seeded, type Member } from './net'
 
 const SPACE = 'AAAAAAAAAAAAAAAAAAAAAA'
 const START = 1_800_000_000_000
@@ -217,6 +218,137 @@ describe('somebody who is gone', () => {
   })
 })
 
+describe('the room in a store', () => {
+  const big = async (by: Awaited<ReturnType<typeof newDeviceKey>>, n: number) =>
+    signItem(by, { space: SPACE, kind: 200, peer: null, n, prev: n - 1, key: Buffer.from([n]).toString('base64url'), keep: 0, at: START, body: new Uint8Array(4_000) })
+  it('of one author is bounded, and so is that of all others together, but never for what its member says', async () => {
+    const me = await newDeviceKey()
+    let store = EMPTY_STORE
+    const put = async (by: typeof me, count: number) => {
+      const items = await Promise.all(Array.from({ length: count }, (_, at) => big(by, at + 1)))
+      const result = putItems(store, { by: by.fingerprint, peer: null }, items, true, me.fingerprint)
+      store = result.store
+      return result.lacks
+    }
+    const each = Math.floor(STREAM_BYTES_MAX / 4_250)
+    expect(await put(await newDeviceKey(), each + 1)).toBe('full')
+    expect(store.size).toBe(0)
+    let authors = 0
+    while ((await put(await newDeviceKey(), each)) === null) authors += 1
+    const held = () => Array.from(store.values()).reduce((sum, { bytes }) => sum + bytes, 0)
+    expect(held()).toBeLessThanOrEqual(STORE_BYTES_MAX)
+    expect(authors).toBeGreaterThan(48)
+    expect(await put(me, each)).toBeNull()
+  })
+})
+
+describe('an answer that comes late', () => {
+  const stream = { by: 'them', peer: null }
+  const view = (now: number) => ({ space: SPACE, store: EMPTY_STORE, now, takes: () => true, tells: () => true })
+  const after = (now: number, ...events: SyncEvent[]) => {
+    let state = NO_SYNC
+    const sent: string[] = []
+    for (const event of events) {
+      const step = syncStep(state, event, view(event.on === 'look' ? now : 0))
+      state = step.state
+      sent.push(...step.send.map(({ link, message }) => `${link} ${message.t}`))
+    }
+    return { state, sent }
+  }
+  const opened = (link: number): SyncEvent => ({ on: 'opened', link, speaks: false })
+  const says = (link: number): SyncEvent => ({ on: 'digest', link, streams: [{ ...stream, n: 5, sum: 'AAAAAAAAAAA' }], isReply: true })
+
+  it('is still waited for, and is taken as the whole answer', () => {
+    const late = after(ANSWER_MS + 1, opened(1), says(1), { on: 'look' })
+    expect(late.sent).toEqual(['1 want'])
+    expect(isOpenAt(late.state, 1, stream)).toBe(true)
+    expect(isBehind(late.state, 1, view(0))).toBe(true)
+    const answered = syncStep(late.state, { on: 'answered', link: 1, of: [stream] }, view(0))
+    expect(isOpenAt(answered.state, 1, stream)).toBe(false)
+    expect(isBehind(answered.state, 1, view(0))).toBe(false)
+  })
+
+  it('has another asked meanwhile, and neither counts as done before one of them is', () => {
+    const both = after(ANSWER_MS + 1, opened(1), opened(2), says(1), says(2))
+    expect(both.sent).toEqual(['1 want'])
+    expect(isBehind(both.state, 2, view(0))).toBe(true)
+    const later = after(ANSWER_MS + 1, opened(1), opened(2), says(1), says(2), { on: 'look' })
+    expect(later.sent).toEqual(['1 want', '2 want'])
+  })
+})
+
+describe('two connections to one member', () => {
+  it('carry a thing once, and the one that is left names it again when the other ends', async () => {
+    const [a, b] = await room(2)
+    const sent: Record<'relay' | 'direct', SpaceMessage[]> = { relay: [], direct: [] }
+    const over = (way: 'relay' | 'direct') => a!.node.attach({ peer: b!.id, way, send: batch => void sent[way].push(...messagesIn(batch)) }, false)
+    over('relay')
+    const direct = over('direct')
+    await a!.node.write([totalRow(b!.id, 5)])
+    expect([sent.relay.length, sent.direct.map(({ t }) => t)]).toEqual([0, ['items']])
+    direct.close()
+    await a!.node.write([])
+    expect(sent.relay).toMatchObject([{ t: 'digest', isReply: true, streams: [{ by: a!.id, peer: null }] }])
+  })
+
+  it('say nothing when one ends that carried nothing', async () => {
+    const [a, b] = await room(2)
+    const sent: unknown[] = []
+    a!.node.attach({ peer: b!.id, way: 'relay', send: batch => void sent.push(batch) }, false)
+    a!.node.attach({ peer: b!.id, way: 'direct', send: batch => void sent.push(batch) }, false).close()
+    await a!.node.write([])
+    expect(sent).toEqual([])
+  })
+})
+
+describe('a key or a disk that fails', () => {
+  it('leaves nothing unsaid of what was signed before it failed', async () => {
+    const key = await newDeviceKey()
+    let left = Infinity
+    const me = { ...key, sign: (...args: Parameters<typeof key.sign>) => ((left -= 1) < 0 ? Promise.reject(new Error('locked')) : key.sign(...args)) }
+    const node = await openSpaceNode({ space: SPACE, creator: key.fingerprint, me, now: () => START, letIn: () => true })
+    const sent: SpaceMessage[] = []
+    node.attach({ peer: (await newDeviceKey()).fingerprint, way: 'relay', send: batch => void sent.push(...messagesIn(batch)) }, false)
+    await node.write([settingsRow(key.fingerprint)])
+    sent.length = 0
+    left = 1
+    await expect(node.write([totalRow(key.fingerprint, 1), totalRow(Buffer.alloc(32, 1).toString('base64url'), 2)])).rejects.toThrow('locked')
+    expect(sent.map(({ t }) => t)).toEqual(['items'])
+    await node.close()
+  })
+
+  it('has the file written to the end before the space counts as closed, and tried once more when that failed', async () => {
+    const files = memoryFile()
+    const key = await newDeviceKey()
+    const order: string[] = []
+    let release!: () => void
+    let fails = true
+    const node = await openSpaceNode({
+      space: SPACE, creator: key.fingerprint, me: key, now: () => START,
+      files: {
+        read: files.read,
+        write: async bytes => {
+          order.push('begins')
+          if (fails) await new Promise<void>(resolve => (release = resolve))
+          if (fails) {
+            fails = false
+            throw new Error('full')
+          }
+          await files.write(bytes)
+          order.push('ends')
+        },
+      },
+    })
+    await node.write([settingsRow(key.fingerprint)])
+    await expect.poll(() => order, { timeout: 4_000 }).toEqual(['begins'])
+    const closed = node.close().then(() => order.push('closed'))
+    release()
+    await closed
+    expect(order).toEqual(['begins', 'begins', 'ends', 'closed'])
+    expect(files.stored).not.toBeNull()
+  })
+})
+
 describe('what somebody may not see', () => {
   it('is named nowhere where people do not hear of each other', async () => {
     const [sharer, one, two, three] = await room(4, INVITED)
@@ -304,10 +436,10 @@ describe('a member who says what does not count', () => {
     const want = packMessage({ t: 'want', space: SPACE, streams: [{ by: a.id, peer: null, n: 0 }] })
     await say(Array.from({ length: 64 }, () => want))
     await say(Array.from({ length: 64 }, () => want))
-    expect(answers).toHaveLength(64)
+    expect(answers).toHaveLength(1)
     clock.ms += 60_000
     await say([want])
-    expect(answers).toHaveLength(65)
+    expect(answers).toHaveLength(2)
   })
 
   it('cannot make anyone ask for the same again and again', async () => {
@@ -320,6 +452,38 @@ describe('a member who says what does not count', () => {
     await say([packMessage({ t: 'items', space: SPACE, items: [], of: [{ by: stranger, peer: null, n: 0 }] })])
     for (let times = 0; times < 5; times += 1) await say([])
     expect(answers).toHaveLength(asked)
+  })
+
+  it('is given each thing once, however often one batch asks for it', async () => {
+    const { a, say, answers } = await beside()
+    const streams = Array.from({ length: 256 }, () => ({ by: a.id, peer: null, n: 0 }))
+    await say([packMessage({ t: 'want', space: SPACE, streams }), packMessage({ t: 'want', space: SPACE, streams })])
+    const given = messagesIn(answers).flatMap(message => (message.t === 'items' ? [message] : []))
+    expect(given.map(({ items, of }) => [items.length, of.length])).toEqual([[1, 1]])
+  })
+
+  it('may bring no more than so many items in a minute', async () => {
+    const { a, say } = await beside()
+    const writer = await newDeviceKey()
+    const { bytes } = await signItem(writer, head(0, { prev: 0 }))
+    const full = packMessage({ t: 'items', space: SPACE, items: Array.from({ length: 64 }, () => bytes), of: [] })
+    for (let times = 0; times < 16; times += 1) await say([full])
+    const later = await signItem(writer, head(1, { prev: START / 1000 }))
+    await say([packMessage({ t: 'items', space: SPACE, items: [later.bytes], of: [] })])
+    const numberHeld = () => Array.from(a.node.store().values()).find(({ by }) => by === writer.fingerprint)?.head
+    expect(numberHeld()).toBe(START / 1000)
+    clock.ms += 60_000
+    await say([packMessage({ t: 'items', space: SPACE, items: [later.bytes], of: [] })])
+    expect(numberHeld()).toBe(START / 1000 + 1)
+  })
+
+  it('is heard on when what they say is of a later format', async () => {
+    const { a, say, answers } = await beside()
+    const { bytes } = await signItem(await newDeviceKey(), head(0, { prev: 0 }))
+    const later = new Uint8Array([2, ...bytes.slice(1)])
+    for (let times = 0; times < 30; times += 1) await say([packMessage({ t: 'items', space: SPACE, items: [later], of: [] })])
+    await say([packMessage({ t: 'want', space: SPACE, streams: [{ by: a.id, peer: null, n: 0 }] })])
+    expect(answers).toHaveLength(1)
   })
 
   it('cannot fill anyone up', async () => {

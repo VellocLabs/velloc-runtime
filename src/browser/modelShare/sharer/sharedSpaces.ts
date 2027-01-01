@@ -37,7 +37,10 @@ export type SharedSpacesDeps = {
   log(message: string): void
 }
 
-type Space = { id: string; node: Promise<SpaceNode>; telling: Promise<void> | null; isStale: boolean }
+/** People are told again after this long when it failed. */
+const AGAIN_MS = 60_000
+
+type Space = { id: string; node: Promise<SpaceNode>; isTelling: boolean; isStale: boolean; again?: ReturnType<typeof setTimeout> }
 type Line = { credentialId: string; member: string; space: Space; attached: Attached; push(batch: Batch): void; /** Gathers what goes out while something is answered. */ answering: Batch[] | null }
 
 export function createSharedSpaces(deps: SharedSpacesDeps): SharedSpaces {
@@ -45,6 +48,9 @@ export function createSharedSpaces(deps: SharedSpacesDeps): SharedSpaces {
   const spaces = new Map<string, Space>()
   const lines = new Map<string, Line>()
   let isDisposed = false
+  /** The shares there are; the file of one that is gone goes with it. */
+  const sharesNow = (): Set<string> => new Set(deps.state().invites.flatMap(({ id, rules, cancelled }) => (rules && !cancelled ? [id] : [])))
+  let shares = sharesNow()
 
   const credentialOf = (id: string): ShareCredential | undefined => deps.state().credentials.find(credential => credential.id === id)
 
@@ -67,7 +73,7 @@ export function createSharedSpaces(deps: SharedSpacesDeps): SharedSpaces {
         // What this computer said before and had lost came back: what holds now is said after it.
         onChange: () => tellIn(space!),
       })
-      space = { id, node, telling: null, isStale: false }
+      space = { id, node, isTelling: false, isStale: false }
       spaces.set(id, space)
     }
     return space
@@ -83,7 +89,7 @@ export function createSharedSpaces(deps: SharedSpacesDeps): SharedSpaces {
       if (person) people.set(member, { member, person })
     }
     // Those who came and went would take up all the room in time.
-    const here = new Set(await Promise.all(deps.state().credentials.flatMap(({ share, deviceKey }) => (share === space.id && deviceKey ? [memberOf(deviceKey)] : []))))
+    const here = new Set(await Promise.all(deps.state().credentials.flatMap(({ share, deviceKey, status }) => (share === space.id && deviceKey && status === 'active' ? [memberOf(deviceKey)] : []))))
     await node.forget(member => !here.has(member) && !people.has(member))
     await node.write(rowsToTell(deps.state(), settings, node.store(), node.me, [...people.values()], deps.now()))
   }
@@ -91,19 +97,36 @@ export function createSharedSpaces(deps: SharedSpacesDeps): SharedSpaces {
   /** Changes while it runs are told once, after it. */
   function tellIn(space: Space): void {
     space.isStale = true
-    space.telling ??= (async () => {
-      while (space.isStale && !isDisposed) {
+    if (!space.isTelling) void tellAll(space)
+  }
+  async function tellAll(space: Space): Promise<void> {
+    space.isTelling = true
+    clearTimeout(space.again)
+    try {
+      while (space.isStale && !isDisposed && spaces.get(space.id) === space) {
         space.isStale = false
         await write(space)
       }
-    })().catch(error => deps.log(`[modelShare] telling what people have left failed: ${String(error)}`)).finally(() => (space.telling = null))
+    } catch (error) {
+      deps.log(`[modelShare] telling what people have left failed: ${String(error)}`)
+      space.again = setTimeout(() => {
+        if (Array.from(lines.values()).some(line => line.space === space)) tellIn(space)
+      }, AGAIN_MS)
+    } finally {
+      // Within the step that found nothing more to tell, so that what changes next begins anew.
+      space.isTelling = false
+    }
   }
 
-  const close = async (space: Space, isGone: boolean): Promise<void> => {
+  const close = async (space: Space): Promise<void> => {
     spaces.delete(space.id)
-    const node = await space.node
-    await node.close()
-    if (isGone) await deps.kept?.(space.id, key.fingerprint).remove()
+    clearTimeout(space.again)
+    await (await space.node).close()
+  }
+  const remove = async (id: string): Promise<void> => {
+    const space = spaces.get(id)
+    if (space) await close(space)
+    await deps.kept?.(id, key.fingerprint).remove()
   }
 
   const end = (connectionId: string): void => {
@@ -144,17 +167,17 @@ export function createSharedSpaces(deps: SharedSpacesDeps): SharedSpaces {
     },
     ended: end,
     tell() {
-      const open = new Set(Array.from(lines.values(), line => line.space))
-      for (const space of Array.from(spaces.values())) {
-        if (!spaceOf(deps.state(), space.id) || deps.state().invites.find(({ id }) => id === space.id)?.cancelled) {
-          void close(space, true).catch(error => deps.log(`[modelShare] closing a space failed: ${String(error)}`))
-        } else if (open.has(space)) tellIn(space)
+      const now = sharesNow()
+      for (const id of new Set([...shares, ...spaces.keys()])) {
+        if (!now.has(id)) void remove(id).catch(error => deps.log(`[modelShare] removing a space failed: ${String(error)}`))
       }
+      shares = now
+      for (const space of new Set(Array.from(lines.values(), line => line.space))) if (now.has(space.id)) tellIn(space)
     },
     async dispose() {
       isDisposed = true
       for (const connectionId of Array.from(lines.keys())) end(connectionId)
-      await Promise.all(Array.from(spaces.values(), space => close(space, false).catch(error => deps.log(`[modelShare] saving a space failed: ${String(error)}`))))
+      await Promise.all(Array.from(spaces.values(), space => close(space).catch(error => deps.log(`[modelShare] saving a space failed: ${String(error)}`))))
     },
   }
 }

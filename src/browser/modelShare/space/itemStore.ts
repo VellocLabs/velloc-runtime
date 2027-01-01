@@ -9,7 +9,8 @@
  * signed, the one with the lower hash.
  *
  * Security: a stream holds no more than one message can carry, and a store no
- * more than `STORE_BYTES_MAX`; what is beyond is not taken.
+ * more than `STORE_BYTES_MAX` of what others said; what is beyond is not
+ * taken. What they said never takes the room of what this member says.
  */
 import { base64UrlDecode, base64UrlEncode } from '../base64url'
 import type { Item } from './item'
@@ -34,7 +35,7 @@ export const EMPTY_STORE: ItemStore = new Map()
 
 export const STREAM_BYTES_MAX = 20 * 1024
 export const STREAM_ITEMS_MAX = 64
-export const STORE_BYTES_MAX = 256 * 1024
+export const STORE_BYTES_MAX = 1024 * 1024
 
 export const streamKey = ({ by, peer }: StreamName): string => `${by}>${peer ?? ''}`
 export const slotOf = ({ kind, key }: Pick<Item, 'kind' | 'key'>): string => `${kind}:${key}`
@@ -57,7 +58,9 @@ export const streamOf = (store: ItemStore, name: StreamName): Stream => store.ge
 const counts = (one: Item, over: Item | undefined): boolean =>
   !over || one.n > over.n || (one.n === over.n && one.hash < over.hash)
 
-export const sizeOf = (store: ItemStore): number => Array.from(store.values()).reduce((sum, { bytes }) => sum + bytes, 0)
+/** Of everything but what `me` said. */
+const sizeWithout = (store: ItemStore, me: string): number =>
+  Array.from(store.values()).reduce((sum, { by, bytes }) => (by === me ? sum : sum + bytes), 0)
 
 export type Put = {
   store: ItemStore
@@ -70,8 +73,9 @@ export type Put = {
 /**
  * Every item of `stream` in `items` that counts is taken. `whole`: they are all that the one who sent them has beyond
  * the number they were asked from. Else an item is taken only when nothing between it and what is here can be missing.
+ * `me`: whose store it is.
  */
-export function putItems(store: ItemStore, name: StreamName, items: readonly Item[], whole: boolean): Put {
+export function putItems(store: ItemStore, name: StreamName, items: readonly Item[], whole: boolean, me: string): Put {
   const before = streamOf(store, name)
   const held = new Map(before.items)
   const taken: Item[] = []
@@ -91,7 +95,8 @@ export function putItems(store: ItemStore, name: StreamName, items: readonly Ite
   if (taken.length === 0) return { store, taken, lacks }
   const left = taken.filter(item => held.get(slotOf(item)) === item)
   const bytes = Array.from(held.values()).reduce((sum, item) => sum + item.bytes.byteLength, 0)
-  if (held.size > STREAM_ITEMS_MAX || bytes > STREAM_BYTES_MAX || sizeOf(store) - before.bytes + bytes > STORE_BYTES_MAX) {
+  const isOver = name.by !== me && sizeWithout(store, me) - before.bytes + bytes > STORE_BYTES_MAX
+  if (held.size > STREAM_ITEMS_MAX || bytes > STREAM_BYTES_MAX || isOver) {
     return { store, taken: [], lacks: 'full' }
   }
   const top = Math.max(0, ...Array.from(held.values(), ({ n, keep }) => (keep === 0 ? n : 0)))

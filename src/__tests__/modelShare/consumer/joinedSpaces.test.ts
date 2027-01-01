@@ -109,6 +109,22 @@ describe('an offer with a balance', () => {
     expect(told).toEqual([])
   })
 
+  it('is odd with a figure beyond the bounds of any offer', async () => {
+    const { first } = await begin(mint(16), 100_000_001)
+    line.offer(OFFER)
+    line.space(first, true)
+    await until(() => expect(odd).toBe(1))
+    expect(told).toEqual([])
+  })
+
+  it('waits where the sharer has nothing to say yet', async () => {
+    await begin()
+    line.offer(OFFER)
+    line.space([], true)
+    await quiet()
+    expect([told.length, odd]).toEqual([0, 0])
+  })
+
   it('is not told after the connection ended', async () => {
     const { first } = await begin()
     line.space(first, true)
@@ -142,7 +158,19 @@ describe('the space of a provider', () => {
     line.offer(OFFER)
     line.space(two.first, true)
     await until(() => expect(told.at(-1)).toMatchObject({ balance: { start: 300 } }))
-    await spaces.drop('p')
+    await spaces.drop('p', sharer.fingerprint)
+    expect(disk.size).toBe(0)
+  })
+
+  it('is gone with the provider also when the sharer was not reached since the start', async () => {
+    const { first } = await begin()
+    line.offer(OFFER)
+    line.space(first, true)
+    await until(() => expect(told).toHaveLength(1))
+    await spaces.close()
+    expect(disk.size).toBe(1)
+    spaces = createJoinedSpaces({ kept, now: () => NOW, log: () => undefined })
+    await spaces.drop('p', sharer.fingerprint)
     expect(disk.size).toBe(0)
   })
 })

@@ -6,7 +6,9 @@
  *
  * Security: who created the space is known from the invite. A sharer names
  * the space of a place themselves, so another name takes the place of the
- * last, with nothing kept of it.
+ * last, with nothing kept of it. So its file goes by the provider, which also
+ * finds it when the sharer was not reached since the start. Their figures are
+ * held to the bounds of any offer.
  */
 import type { DeviceKey } from '../../deviceKey/deviceKey'
 import { balanceTold } from '../space/ledger'
@@ -14,7 +16,7 @@ import { readBatch } from '../space/messages'
 import type { KeptSpaces } from '../space/spaceFiles'
 import { openSpaceNode, type Attached, type SpaceLink, type SpaceNode } from '../space/spaceNode'
 import type { ModelShareOffer, ModelShareOfferSaid } from '../wire'
-import { readOfferSaid } from './offerReader'
+import { readBalance, readOfferSaid } from './offerReader'
 
 export type JoinedSpace = { node: SpaceNode; /** Runs when what others said changed something. */ watch(listener: () => void): () => void }
 
@@ -23,8 +25,8 @@ export type EnterSpace = (first: unknown) => Promise<JoinedSpace | null>
 
 export type JoinedSpaces = {
   enter(id: string, creator: string, me: DeviceKey, first: unknown): Promise<JoinedSpace | null>
-  /** Nothing of the provider's space is kept. */
-  drop(id: string): Promise<void>
+  /** Nothing of the space of this provider is kept. `creator`: who shares it, by the fingerprint of their key. */
+  drop(id: string, creator: string): Promise<void>
   close(): Promise<void>
 }
 
@@ -38,12 +40,11 @@ export function createJoinedSpaces({ kept, now, log }: { kept?: KeptSpaces; now(
     turn = done.catch(() => undefined)
     return done
   }
-  const giveUp = async (id: string): Promise<void> => {
+  const giveUp = async (id: string, creator: string): Promise<void> => {
     const last = held.get(id)
-    if (!last) return
     held.delete(id)
-    await last.node.close()
-    await kept?.(last.node.space, last.creator).remove().catch(error => log(`[sharedProviders] removing a space failed: ${String(error)}`))
+    await last?.node.close()
+    await kept?.(id, last?.creator ?? creator).remove().catch(error => log(`[sharedProviders] removing a space failed: ${String(error)}`))
   }
   return {
     enter: (id, creator, me, first) => inTurn(async () => {
@@ -51,9 +52,9 @@ export function createJoinedSpaces({ kept, now, log }: { kept?: KeptSpaces; now(
       if (space === undefined) return null
       const last = held.get(id)
       if (last && last.node.space === space && last.creator === creator && last.node.me === me.fingerprint) return last
-      await giveUp(id)
+      if (last) await giveUp(id, creator)
       const listeners = new Set<() => void>()
-      const files = kept?.(space, creator)
+      const files = kept?.(id, creator)
       const node = await openSpaceNode({
         space, creator, me, now, log, ...(files ? { files } : {}),
         onChange: () => Array.from(listeners).forEach(listener => listener()),
@@ -68,7 +69,7 @@ export function createJoinedSpaces({ kept, now, log }: { kept?: KeptSpaces; now(
       held.set(id, made)
       return made
     }),
-    drop: id => inTurn(() => giveUp(id)),
+    drop: (id, creator) => inTurn(() => giveUp(id, creator)),
     close: () => inTurn(async () => {
       const all = Array.from(held.values())
       held.clear()
@@ -91,7 +92,7 @@ export type OfferLineDeps = {
 }
 
 export type OfferLine = {
-  /** A batch about the space. `isFirst`: what the sharer says when the connection begins. */
+  /** A batch about the space. `isFirst`: what the sharer says when the connection begins; an empty one says nothing yet. */
   space(batch: unknown, isFirst: boolean): void
   offer(raw: unknown): void
   close(): void
@@ -111,7 +112,7 @@ export function offerLine(deps: OfferLineDeps): OfferLine {
   const tell = (again = false): void => {
     if (!said || !joined || !isReady || isClosed) return
     const { node } = joined
-    const balance = balanceTold(node.store(), node.creator, node.me, deps.now())
+    const balance = readBalance(balanceTold(node.store(), node.creator, node.me, deps.now()))
     if (!balance) return deps.onOdd()
     const offer = { ...said, balance }
     const text = JSON.stringify(offer)
@@ -129,7 +130,7 @@ export function offerLine(deps: OfferLineDeps): OfferLine {
     const line = joined.node.attach({
       peer: deps.sharer,
       way: deps.way,
-      // One that is not answered is asked for again by who needs the answer.
+      // What is not answered is asked for on the next connection.
       send: batch => void deps.say(batch).then(answer => line.take(answer), () => undefined),
     }, false)
     attached = line
@@ -145,6 +146,7 @@ export function offerLine(deps: OfferLineDeps): OfferLine {
 
   return {
     space(batch, isFirst) {
+      if (isFirst && Array.isArray(batch) && batch.length === 0) return
       entering = entering.then(() => (isFirst ? begin(batch) : attached?.take(batch))).catch(() => void (isClosed || deps.onOdd()))
     },
     offer(raw) {

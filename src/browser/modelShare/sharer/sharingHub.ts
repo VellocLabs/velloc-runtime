@@ -302,8 +302,10 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         setTimeout(() => leg.socket.close(CLOSE_NORMAL), 0)
         return null
       })
-      if (first && hub.list().some(({ connectionId }) => connectionId === conn.connectionId)) yield { type: 'space', payload: { space: first } }
-      else spaces.ended(conn.connectionId)
+      const isHere = hub.list().some(({ connectionId }) => connectionId === conn.connectionId)
+      if (!first || !isHere) spaces.ended(conn.connectionId)
+      // Empty is not the same as none, which a version that knows no spaces says.
+      if (isHere) yield { type: 'space', payload: { space: first ?? [] } }
     },
   })
 

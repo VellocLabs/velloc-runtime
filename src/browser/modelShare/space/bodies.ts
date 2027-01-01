@@ -9,7 +9,6 @@
  * that says it must be understood, are `newer`: nobody is served by rules that
  * are only half understood. Everything else out of its bounds is null.
  */
-import { base64UrlDecode } from '../base64url'
 import { AMOUNT_MAX, LayoutReader, LayoutWriter } from './layout'
 import type { SpaceSettings } from './settings'
 
@@ -137,4 +136,3 @@ export function readTotal(body: Uint8Array): Total | null {
 
 export const sameBody = (a: Uint8Array, b: Uint8Array): boolean => a.byteLength === b.byteLength && a.every((byte, at) => byte === b[at])
 /** The key of an item about one member. */
-export const isMemberKey = (key: string): boolean => base64UrlDecode(key)?.byteLength === 32
