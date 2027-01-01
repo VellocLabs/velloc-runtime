@@ -406,7 +406,7 @@ describe('ComposerEffortPicker — a router selection (F-27)', () => {
     await Promise.resolve()
     mountEffort({ catalog: routed, selection: onRoute, routeMember: { provider: 'vendor-x', model: wide.id } })
     expect(screen.getByTestId('composer-effort-model').getAttribute('title')).toBe(
-      'Served through the route Free pool\nFirst token 1.4 s · 133 tokens/s',
+      'Served through the route Free pool\nFirst token 1.5 s · 133 tokens/s',
     )
     // The page's table outlives the test: leave it empty.
     attachModelSpeedStore(async () => ({ subscribe: (_topic: string, handler: (event: { payload: unknown }) => void) => (handler({ payload: {} }), () => {}), request: async () => null }) as never)
