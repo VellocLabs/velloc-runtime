@@ -17,6 +17,7 @@ import {
   isAmountExhausted,
   isUsageExhausted,
   isWindowExhausted,
+  shareWindowAt,
 } from '../../models/usage/planUsage'
 import {
   amountLabelKey,
@@ -89,13 +90,14 @@ export function ComposerProviderUsage({
     )
   }
 
-  // Read from the model's whole usage, not the summary: a summary may leave a
-  // figure out, and a used-up limit still fails the request.
-  const limitReached = isUsageExhausted(modelUsage)
-  const shareWindow = windows.find((w) => w.share)
   const fiveHour = windows.find((w) => w.kind === 'five_hour' && !w.subject)
   // Reset countdowns are minute-grained; a render-time clock is fresh enough.
   const now = Date.now()
+  const shareFound = windows.find((w) => w.share)
+  const shareWindow = shareFound && shareWindowAt(shareFound, now)
+  // Read from the model's whole usage, not the summary: a summary may leave a
+  // figure out, and a used-up limit still fails the request.
+  const limitReached = shareWindow ? isWindowExhausted(shareWindow) : isUsageExhausted(modelUsage)
 
   // Hover: the 5-hour window alone when there is one; otherwise the
   // most-used window (soonest reset breaking a tie) and the provider's

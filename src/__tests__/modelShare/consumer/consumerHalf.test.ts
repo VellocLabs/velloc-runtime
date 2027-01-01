@@ -204,7 +204,7 @@ describe('a shared provider in the runtime', () => {
   it('shows the allowance among the usage figures', async () => {
     const id = await add()
     expect(cachedUsage(id)?.windows).toEqual([
-      { kind: 'daily', subject: 'shared_allowance', usedPercent: 0, resetsAt: expect.any(Number) as unknown as number, share: { name: 'Sam', used: 0, total: 15_000 } },
+      { kind: 'daily', subject: 'shared_allowance', usedPercent: 0, resetsAt: expect.any(Number) as unknown as number, share: { name: 'Sam', used: 0, total: 15_000, start: 15_000 } },
     ])
     setRuntimeProviderConfigs({ [id]: { source: 'shared', displayName: 'My friend' } })
     expect(cachedUsage(id)?.windows[0]!.share!.name).toBe('My friend')
@@ -221,7 +221,7 @@ describe('a shared provider in the runtime', () => {
         invites: state.invites.map(invite => ({ ...invite, rules: { ...invite.rules!, balance: { ...invite.rules!.balance, period: 'none' as const } } })),
       },
     }))
-    await until(() => expect(cachedUsage(id)?.windows).toEqual([{ kind: 'daily', subject: 'shared_budget', usedPercent: 0, share: { name: 'Sam', used: 0, total: 15_000 } }]))
+    await until(() => expect(cachedUsage(id)?.windows).toEqual([{ kind: 'daily', subject: 'shared_budget', usedPercent: 0, share: { name: 'Sam', used: 0, total: 15_000, start: 15_000 } }]))
     expect(half.state().providers[0]!.allowance).toMatchObject({ isBudget: true, resetsAt: 0 })
   })
 
@@ -235,7 +235,7 @@ describe('a shared provider in the runtime', () => {
     const daily = await join('Work', { dailyAllowance: 100_000 })
     const budget = await join('Home', { dailyAllowance: 40_000, period: 'none' })
     const shareOf = (id: string) => cachedUsage(id)?.windows.map(({ subject, usedPercent, share }) => ({ subject, usedPercent, share }))
-    const isUnused = { subject: 'shared_budget', usedPercent: 0, share: { name: 'Home', used: 0, total: 20_000 } }
+    const isUnused = { subject: 'shared_budget', usedPercent: 0, share: { name: 'Home', used: 0, total: 20_000, start: 20_000 } }
     expect(shareOf(budget)).toEqual([isUnused])
 
     const use = async (id: string, tokens: number): Promise<void> => {
@@ -248,10 +248,10 @@ describe('a shared provider in the runtime', () => {
       sharer.provider.calls[before]!.push([textDelta('Hi'), usageDelta(tokens, tokens)], true)
     }
     await use(daily, 151_000)
-    await until(() => expect(shareOf(daily)).toEqual([{ subject: 'shared_allowance', usedPercent: 9, share: { name: 'Work', used: 4_530, total: 50_000 } }]))
+    await until(() => expect(shareOf(daily)).toEqual([{ subject: 'shared_allowance', usedPercent: 9, share: { name: 'Work', used: 4_530, total: 50_000, start: 50_000 } }]))
     expect(shareOf(budget)).toEqual([isUnused])
     await use(budget, 100_000)
-    await until(() => expect(shareOf(budget)).toEqual([{ subject: 'shared_budget', usedPercent: 15, share: { name: 'Home', used: 3_000, total: 20_000 } }]))
+    await until(() => expect(shareOf(budget)).toEqual([{ subject: 'shared_budget', usedPercent: 15, share: { name: 'Home', used: 3_000, total: 20_000, start: 20_000 } }]))
     expect(shareOf(daily)).toMatchObject([{ share: { used: 4_530, total: 50_000 } }])
   })
 

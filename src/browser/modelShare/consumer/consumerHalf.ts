@@ -95,7 +95,7 @@ function sharedEntries(): Map<string, string> {
 function usageOf(offer: SharedProviderRecord['offer'], name: string): PlanUsageSnapshot | undefined {
   if (!offer) return undefined
   const { period, start, added, usedPercent, resetsAt } = offer.balance
-  const share = { name, used: usedOf(offer.balance), total: start + added }
+  const share = { name, used: usedOf(offer.balance), total: start + added, start }
   return {
     windows: [
       period === 'none'
