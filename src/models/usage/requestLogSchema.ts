@@ -1,7 +1,8 @@
 /**
  * Security: the usage log's tables (F-27), one `sends` row per model request,
- * one `file_ops` row per file a file tool touched, and one lookup table for
- * every string. These column lists are everything the file holds: no prompt
+ * one `file_ops` row per file a file tool touched, one lookup table for
+ * every string, and the names providers and models were last shown by
+ * (`display_names`). These column lists are everything the file holds: no prompt
  * or reply text, file content, tool argument, header, credential or base URL
  * has a column or may become a lookup string. A lookup string may be a file
  * path or a project root, which can carry an account name.
@@ -121,6 +122,11 @@ export const FILE_OP_COLUMNS = [
   'failure',
 ] as const
 
+/** One row per provider (`model` empty) or model of one, holding its text itself: an id and a name are no lookup strings. */
+export const DISPLAY_NAME_COLUMNS = ['provider', 'model', 'name'] as const
+/** Names kept; past it the ones written longest ago go, and come back when used again. */
+export const DISPLAY_NAMES_MAX = 2_000
+
 export const HOUR_MS = 3_600_000
 export const DAY_MS = 86_400_000
 
@@ -188,6 +194,8 @@ export const CREATE_STATEMENTS: readonly string[] = [
   'CREATE INDEX IF NOT EXISTS file_ops_at ON file_ops (at_ms)',
   'CREATE INDEX IF NOT EXISTS file_ops_file ON file_ops (repo, path)',
   'CREATE INDEX IF NOT EXISTS file_ops_project ON file_ops (project, at_ms)',
+  // A build that does not know this table leaves it alone, so it raises no version.
+  'CREATE TABLE IF NOT EXISTS display_names (provider TEXT NOT NULL, model TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (provider, model))',
   `INSERT OR IGNORE INTO log_meta (key, value) VALUES ('schema_version', ${REQUEST_LOG_SCHEMA_VERSION})`,
 ]
 
@@ -214,6 +222,14 @@ export const INSERT_SEND_SQL = `INSERT INTO sends (${SEND_COLUMNS.slice(1).join(
 export const INSERT_FILE_OP_SQL = `INSERT INTO file_ops (${FILE_OP_COLUMNS.slice(1).join(', ')}) VALUES (
   ?, ${NAME_ID}, ${NAME_ID}, ?, ${NAME_ID}, ${NAME_ID}, ${NAME_ID}, ${NAME_ID}, ${NAME_ID}, ${NAME_ID},
   ?, ?, ?, ?, ?, ?, ?, ?, ${NAME_ID})`
+
+export const READ_DISPLAY_NAMES_SQL = 'SELECT provider, model, name FROM display_names'
+/** Parameters: provider, model, name, and the three again. Writes nothing when the name is the one kept. */
+export const KEEP_DISPLAY_NAME_SQL = `INSERT OR REPLACE INTO display_names (provider, model, name)
+  SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM display_names WHERE provider = ? AND model = ? AND name = ?)`
+/** A replaced row takes a new, highest rowid, so the highest are those written last. */
+export const TRIM_DISPLAY_NAMES_SQL = `DELETE FROM display_names WHERE rowid NOT IN
+  (SELECT rowid FROM display_names ORDER BY rowid DESC LIMIT ${DISPLAY_NAMES_MAX})`
 
 /** Rows of both tables. Only the oldest rows are ever deleted, so the span of
  *  a table's ids is its count. */

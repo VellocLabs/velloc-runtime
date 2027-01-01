@@ -5,6 +5,7 @@ import { recordEntryResolution, resetEntryResolutions } from '../config/nexusMod
 import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import {
   DAY_MS,
+  DISPLAY_NAME_COLUMNS,
   FILE_OP_COLUMNS,
   HOUR_MS,
   REQUEST_LOG_SCHEMA_VERSION,
@@ -266,7 +267,9 @@ describe('request log schema', () => {
       'tool', 'op', 'bytes', 'lines', 'added', 'removed', 'partial', 'created', 'outcome', 'failure',
     ])
     expect(columns('names')).toEqual(['id', 'text'])
-    // Every text column of the file is a lookup string or the version key.
+    expect(columns('display_names')).toEqual([...DISPLAY_NAME_COLUMNS])
+    expect([...DISPLAY_NAME_COLUMNS]).toEqual(['provider', 'model', 'name'])
+    // Every text column of the rest of the file is a lookup string or the version key.
     const textColumns = ['sends', 'file_ops', 'names', 'log_meta'].flatMap(table =>
       all(`PRAGMA table_info(${table})`).filter(r => r[2] === 'TEXT').map(r => `${table}.${r[1]}`))
     expect(textColumns).toEqual(['names.text', 'log_meta.key'])
