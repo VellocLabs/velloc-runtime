@@ -10,7 +10,7 @@
  * A version fixes how many numbers there are and what each means. Another
  * meaning is another version.
  *
- * Version 1, by place:
+ * Version 2, by place:
  *   0  the kind of caller (`kindOf`)
  *   1  always 0: a conversation has no number here
  *   2  always 0: nor has a loop under it
@@ -47,19 +47,25 @@
  *  31  1 when the reply came to its end, else 0
  *  32  bytes of the edits' scripts
  *  33  bytes of the edits' data
+ *  34  how the request got to the sharer, and the reply back: `WAY_DIRECT` from
+ *      one computer to the other, `WAY_RELAY` through the relay; 0: it was not told
  */
 import { utf8 } from '../bytes'
 import type { ModelShareChunk } from '../wire'
 import type { Trace } from './bill'
 
-export const TRACE_VERSION = 1
+export const TRACE_VERSION = 2
+/** A number once given to a way is never given to another. */
+export const WAY_DIRECT = 1
+export const WAY_RELAY = 2
 /** Where the kind of caller is, what a request has in common with an earlier one, and where the numbers of a reply begin. */
 const KIND_AT = 0
 const SAME_AT = 17
 const REPLY_AT = 18
 /** The place that says whether the reply came to its end. */
 const WHOLE_AT = 31
-const LENGTH = 34
+const WAY_AT = 34
+const LENGTH = 35
 
 /** A number once given to a caller is never given to another. */
 const KINDS: Readonly<Record<string, number>> = {
@@ -210,24 +216,25 @@ export function createReplyCount(): ReplyCount {
   }
 }
 
-/** The trace of one call. `kind`: place 0; `same`: place 17. */
-export const traceOf = (kind: number, request: readonly number[], same: number, reply: readonly number[]): Trace =>
-  ({ v: TRACE_VERSION, n: [kind, 0, 0, ...request, same, ...reply] })
+/** The trace of one call. `kind`: place 0; `same`: place 17; `way`: place 34. */
+export const traceOf = (kind: number, request: readonly number[], same: number, reply: readonly number[], way: number): Trace =>
+  ({ v: TRACE_VERSION, n: [kind, 0, 0, ...request, same, ...reply, way] })
 
 /**
  * The places where a trace of this version says something else than what was
  * worked out here from the same request and reply. What it came from and what
  * it has in common with an earlier request cannot be worked out here, and of a
- * reply that did not come to its end only the request is looked at. Null: the
- * trace is of a version, or a length, that this side cannot read.
+ * reply that did not come to its end only the request and the way it took are
+ * looked at. Null: the trace is of a version, or a length, that this side
+ * cannot read.
  */
-export function placesThatDiffer(trace: Trace, request: readonly number[], reply: readonly number[]): number[] | null {
+export function placesThatDiffer(trace: Trace, request: readonly number[], reply: readonly number[], way: number): number[] | null {
   if (trace.v !== TRACE_VERSION || trace.n.length !== LENGTH) return null
-  const own = [trace.n[KIND_AT]!, 0, 0, ...request, trace.n[SAME_AT]!, ...reply]
+  const own = [trace.n[KIND_AT]!, 0, 0, ...request, trace.n[SAME_AT]!, ...reply, way]
   const isWhole = trace.n[WHOLE_AT] === 1
   const differs: number[] = []
   for (let at = 0; at < LENGTH; at += 1) {
-    if (at === KIND_AT || at === SAME_AT || at === WHOLE_AT || (at >= REPLY_AT && !isWhole)) continue
+    if (at === KIND_AT || at === SAME_AT || at === WHOLE_AT || (at >= REPLY_AT && at < WAY_AT && !isWhole)) continue
     if (own[at] !== trace.n[at]) differs.push(at)
   }
   return differs

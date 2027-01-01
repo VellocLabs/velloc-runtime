@@ -39,11 +39,11 @@ export function historyFilesOver(context: () => RuntimeContext, keyId: string): 
       if (!(await callHostFs<boolean>(host, 'exists', { path }))) return null
       return new TextDecoder().decode(await callHostFs<Uint8Array>(host, 'readFile', { path }))
     },
-    async write(name, text) {
+    async append(name, text) {
       const dir = await dirOf()
       const host = hostOf(context())
       if (!(await callHostFs<boolean>(host, 'exists', { path: dir }))) await callHostFs(host, 'mkdir', { path: dir })
-      await callHostFs(host, 'writeFile', { path: await pathOf(name), content: new TextEncoder().encode(text), atomic: true })
+      await callHostFs(host, 'appendFile', { path: await pathOf(name), data: new TextEncoder().encode(text) })
     },
     remove: async name => void (await callHostFs(hostOf(context()), 'rm', { path: await pathOf(name), force: true })),
   }

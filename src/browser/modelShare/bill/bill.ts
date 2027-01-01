@@ -33,6 +33,9 @@ export const PAIR_SPACE = 3
 /** Lines one statement can hold; a sharer stops serving long before. */
 export const BILL_LINES_MAX = 400
 const PARTS_MAX = 64
+/** A router's reply: the most parts its line states, and the most any of them is priced at, in US dollars per million tokens of any kind. */
+export const ROUTED_PARTS_MAX = 8
+export const ROUTED_RATE_MAX = 1_000
 const TIME_MAX = 2 ** 40
 const SEQ_MAX = 2 ** 40
 /** Milliseconds. */
@@ -95,6 +98,32 @@ export type BillStatement = { created: number; signed: Slip | null; lines: reado
 
 export const partsMicros = (parts: readonly BillPart[]): number =>
   parts.reduce((sum, { price, tokens }) => sum + costMicros(price, tokens), 0)
+
+const RATES = ['input', 'output', 'cacheRead', 'cacheWrite'] as const
+
+/** Whether the line of a router's reply may state these parts. */
+export const isRoutedWithin = (parts: readonly BillPart[]): boolean =>
+  parts.length <= ROUTED_PARTS_MAX && parts.every(({ price }) => RATES.every(rate => (price[rate] ?? 0) <= ROUTED_RATE_MAX))
+
+/**
+ * The parts of a router's reply as its line states them, so that it is one
+ * the other side takes: no rate above the most, and of too many parts the
+ * dearest. What this side spent on the reply is counted apart, in full.
+ */
+export function routedParts(parts: readonly BillPart[]): BillPart[] {
+  const stated = parts.map(part => {
+    if (isRoutedWithin([part])) return part
+    const price = { ...part.price }
+    for (const rate of RATES) {
+      const own = price[rate]
+      if (own !== undefined) price[rate] = Math.min(own, ROUTED_RATE_MAX)
+    }
+    return { price, tokens: part.tokens }
+  })
+  if (stated.length <= ROUTED_PARTS_MAX) return stated
+  const dearest = new Set([...stated].sort((a, b) => costMicros(b.price, b.tokens) - costMicros(a.price, a.tokens)).slice(0, ROUTED_PARTS_MAX))
+  return stated.filter(part => dearest.has(part))
+}
 
 /** Security: every field has a fixed length, 236 bytes together. */
 const signedBytes = async ({ consumer, sharer, place, space, created, seq, state, reason, firstMs, tookMs, trace, line, at }: Omit<Slip, 'signature'>): Promise<Uint8Array> =>

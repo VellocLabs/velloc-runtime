@@ -5,10 +5,14 @@
  * after that names its bill by that number: `a` is the line as the sharer
  * stated it, `b` what the consumer said of it, `sig` the consumer's signature.
  * A sharer may add what it worked out differently (`differs`), or that it had
- * nothing to compare with (`unchecked`); neither is signed for.
+ * nothing to compare with (`unchecked`); neither is signed for. A line whose
+ * bill made way for another before it had a slip is kept by the sharer as `a`
+ * alone, marked `unsigned`.
  *
  * A day has a file of its own, and a full one is followed by the next. Files
  * older than a month are removed, and the oldest when there are too many.
+ * Rows are only ever added at the end, so a write that is broken off leaves
+ * every row before it as it was, and at worst a last one that cannot be read.
  *
  * Security: what is kept is what a slip holds, and nothing of a request or a
  * reply beyond that. The files are the user's own, under the folder of the key
@@ -22,16 +26,28 @@ export type HistoryFiles = {
   list(): Promise<string[]>
   /** Null when there is no such file. */
   read(name: string): Promise<string | null>
-  write(name: string, text: string): Promise<void>
+  /** Puts `text` at the end of the file, which is made when there is none. */
+  append(name: string, text: string): Promise<void>
   remove(name: string): Promise<void>
 }
 
 /** What a sharer adds to a slip it took. */
 export type SlipNote = { differs: readonly number[] } | { unchecked: true } | null
 
+/** A line with its slip, as `put` takes it. */
+export type SignedRow = { line: BillLine; slip: Slip; note: SlipNote }
+
 export type ShareHistory = {
   /** Keeps `line` with the slip the consumer signed for it. Never rejects: what cannot be written is logged. */
   add(created: number, line: BillLine, slip: Slip, note?: SlipNote): void
+  /**
+   * The same for several, at once and together: resolves to how many of them,
+   * from the first on, are on disk. The others are not tried again, since
+   * whoever asked will with the slips.
+   */
+  put(created: number, rows: readonly SignedRow[]): Promise<number>
+  /** Keeps a line of the bill created `created` between `parties` that was given up without a slip. */
+  addUnsigned(created: number, parties: BillParties, line: BillLine): void
   /** Resolves when everything added so far is on disk, or could not be put there. */
   settled(): Promise<void>
   /** The same, and nothing is written after it: the folder may be deleted then. */
@@ -51,8 +67,9 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
 const bookKey = ({ consumer, sharer, place, space }: BillParties, created: number): string => `${consumer} ${sharer} ${place} ${space} ${created}`
 
-/** One record of a file, as text. */
-export function recordText(k: number, line: BillLine, slip: Slip, note: SlipNote = null): string {
+/** One record of a file, as text. `slip` null: the line has none. */
+export function recordText(k: number, line: BillLine, slip: Slip | null, note: SlipNote = null): string {
+  if (!slip) return JSON.stringify({ k, a: line, unsigned: true })
   const { state, reason, firstMs, tookMs, at, trace, signature } = slip
   return JSON.stringify({ k, a: line, b: { state, reason, firstMs, tookMs, at, trace }, sig: signature, ...(note ?? {}) })
 }
@@ -79,14 +96,14 @@ export function outdated(side: HistorySide, names: readonly string[], nowMs: num
   return own.filter(({ day }, at) => day < oldest || at < own.length - files).map(({ name }) => name)
 }
 
-/** The bills that `text` announces, with their numbers. */
-function booksIn(text: string): Map<string, number> {
-  const books = new Map<string, number>()
+/** The bills that a row at the end of `text` can name, by their numbers: of two with the same number, the later one. */
+function booksIn(text: string): Map<number, string> {
+  const books = new Map<number, string>()
   for (const line of text.split('\n')) {
     if (!line.startsWith('{"book":')) continue
     try {
       const { book } = JSON.parse(line) as { book: BillParties & { k: number; created: number } }
-      if (Number.isSafeInteger(book.k)) books.set(bookKey(book, book.created), book.k)
+      if (Number.isSafeInteger(book.k)) books.set(book.k, bookKey(book, book.created))
     } catch {
       // A line that cannot be read announces nothing.
     }
@@ -94,16 +111,23 @@ function booksIn(text: string): Map<string, number> {
   return books
 }
 
+/** How many characters `a` and `b` begin with alike. */
+function sameLength(a: string, b: string): number {
+  let at = 0
+  while (at < a.length && at < b.length && a[at] === b[at]) at += 1
+  return at
+}
+
 /**
- * `now`: unix milliseconds. The file is read again for every write, so what
- * another runtime of the same key added before stays; of two writes in the
- * same moment the last one counts. Rows that could not be written are tried
- * again with the next one.
+ * `now`: unix milliseconds. The file is read again for every write, since
+ * another runtime of the same key may have added to it. Rows that could not be
+ * written are tried again with the next one.
  */
 export function createShareHistory(
   files: HistoryFiles, side: HistorySide, now: () => number, log: (message: string) => void, limits: HistoryLimits = HISTORY_LIMITS,
 ): ShareHistory {
-  const waiting: { created: number; line: BillLine; slip: Slip; note: SlipNote }[] = []
+  type Row = { created: number; parties: BillParties; line: BillLine; slip: Slip | null; note: SlipNote }
+  const waiting: Row[] = []
   let work: Promise<void> = Promise.resolve()
   let timer: ReturnType<typeof setTimeout> | undefined
   let closed = false
@@ -116,27 +140,40 @@ export function createShareHistory(
     const found = last ? ((await files.read(last.name)) ?? '') : ''
     const isFull = found.length >= limits.fileBytes
     const name = `${side}-${today}-${(last?.part ?? 1) + (isFull ? 1 : 0)}.jsonl`
-    let text = isFull ? '' : found
+    const text = isFull ? '' : found
+    // A row that was broken off stays a line of its own.
+    let added = text === '' || text.endsWith('\n') ? '' : '\n'
     if (text === '') {
       for (const old of outdated(side, [...names.filter(one => one !== name), name], now(), limits)) await files.remove(old).catch(() => undefined)
-    } else if (!text.endsWith('\n')) text += '\n'
-    const books = booksIn(text)
-    let written = 0
-    for (const { created, line, slip, note } of waiting) {
-      if (text.length >= limits.fileBytes) break
-      const parties: BillParties = { consumer: slip.consumer, sharer: slip.sharer, place: slip.place, space: slip.space }
+    }
+    const named = booksIn(text)
+    const books = new Map(Array.from(named, ([k, key]) => [key, k] as const))
+    /** How long `added` is at the end of each row. */
+    const ends: number[] = []
+    for (const { created, parties, line, slip, note } of waiting) {
+      if (text.length + added.length >= limits.fileBytes) break
       const key = bookKey(parties, created)
       let k = books.get(key)
       if (k === undefined) {
-        k = Math.max(0, ...books.values()) + 1
+        k = Math.max(0, ...named.keys()) + 1
+        named.set(k, key)
         books.set(key, k)
-        text += `${bookText(k, parties, created)}\n`
+        added += `${bookText(k, parties, created)}\n`
       }
-      text += `${recordText(k, line, slip, note)}\n`
-      written += 1
+      added += `${recordText(k, line, slip, note)}\n`
+      ends.push(added.length)
     }
-    await files.write(name, text)
-    waiting.splice(0, written)
+    try {
+      await files.append(name, added)
+    } catch (error) {
+      // Some of them can be there all the same, and are not written twice.
+      const now = (await files.read(name).catch(() => null)) ?? ''
+      const landed = now.startsWith(text) ? sameLength(now.slice(text.length), added) : 0
+      // A row is whole without the end of its line.
+      waiting.splice(0, ends.filter(end => end - 1 <= landed).length)
+      throw error
+    }
+    waiting.splice(0, ends.length)
   }
 
   const write = async (): Promise<void> => {
@@ -154,14 +191,31 @@ export function createShareHistory(
     return work
   }
 
+  const partiesOf = ({ consumer, sharer, place, space }: Slip): BillParties => ({ consumer, sharer, place, space })
+
+  const add = (row: Row): void => {
+    if (closed) return
+    // Only the last ones to come are given up, since the first may be on their way to the disk.
+    if (waiting.length < WAITING_MAX) waiting.push(row)
+    else log('[modelShare] history: a row was given up, too many wait')
+    // Also then: the disk may take them by now.
+    timer ??= setTimeout(() => void flush(), limits.writeAfterMs)
+  }
+
   return {
-    add(created, line, slip, note = null) {
-      if (closed) return
-      // Only the last ones to come are given up, since the first may be on their way to the disk.
-      if (waiting.length < WAITING_MAX) waiting.push({ created, line, slip, note })
-      else log('[modelShare] history: a row was given up, too many wait')
-      // Also then: the disk may take them by now.
-      timer ??= setTimeout(() => void flush(), limits.writeAfterMs)
+    add: (created, line, slip, note = null) => add({ created, parties: partiesOf(slip), line, slip, note }),
+    addUnsigned: (created, parties, line) => add({ created, parties, line, slip: null, note: null }),
+    async put(created, rows) {
+      // The disk may take those that wait by now.
+      if (!closed && waiting.length + rows.length > WAITING_MAX) await flush()
+      if (closed || waiting.length + rows.length > WAITING_MAX) return 0
+      const own = new Set(rows.map(({ line, slip, note }): Row => ({ created, parties: partiesOf(slip), line, slip, note })))
+      waiting.push(...own)
+      await flush()
+      // They are written in order, so those that still wait are the last ones.
+      const left = waiting.filter(row => own.has(row)).length
+      if (left > 0) waiting.splice(0, waiting.length, ...waiting.filter(row => !own.has(row)))
+      return rows.length - left
     },
     settled: flush,
     close() {

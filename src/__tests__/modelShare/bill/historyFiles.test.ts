@@ -12,11 +12,11 @@ const hostFiles = (names: readonly string[] = []) => {
   const disk = new Map<string, Uint8Array>(names.map(name => [name, new TextEncoder().encode('{}\n')] as const))
   const folders = new Set<string>()
   const isUnder = (dir: string) => [...disk.keys(), ...folders].some(path => path.startsWith(`${dir}/`))
-  const answers: Record<string, (payload: { path: string; content?: Uint8Array }) => unknown> = {
+  const answers: Record<string, (payload: { path: string; data?: Uint8Array }) => unknown> = {
     exists: ({ path }) => disk.has(path) || folders.has(path) || isUnder(path),
     readdir: ({ path }) => [...new Set([...disk.keys()].filter(one => one.startsWith(`${path}/`)).map(one => one.slice(path.length + 1).split('/')[0]))].map(name => ({ name })),
     readFile: ({ path }) => disk.get(path),
-    writeFile: ({ path, content }) => void disk.set(path, content!),
+    appendFile: ({ path, data }) => void disk.set(path, Uint8Array.of(...(disk.get(path) ?? []), ...data!)),
     mkdir: ({ path }) => void folders.add(path),
     rm: ({ path }) => void disk.delete(path),
   }
@@ -30,13 +30,14 @@ it('keeps the files in a folder under that of the key, and takes no other name f
   const files = historyFilesOver(context, key)
   expect(await files.list()).toEqual([])
   expect(await files.read('sharer-2027-01-02-1.jsonl')).toBeNull()
-  await files.write('sharer-2027-01-02-1.jsonl', '{"k":1}\n')
+  await files.append('sharer-2027-01-02-1.jsonl', '{"k":1}\n')
+  await files.append('sharer-2027-01-02-1.jsonl', '{"k":2}\n')
   expect([...folders]).toEqual([`${KEYS}/${key}/share-history`])
   expect([...disk.keys()]).toEqual([`${KEYS}/${key}/share-history/sharer-2027-01-02-1.jsonl`])
   expect(await files.list()).toEqual(['sharer-2027-01-02-1.jsonl'])
-  expect(await files.read('sharer-2027-01-02-1.jsonl')).toBe('{"k":1}\n')
+  expect(await files.read('sharer-2027-01-02-1.jsonl')).toBe('{"k":1}\n{"k":2}\n')
   for (const name of ['../spaces.json', 'sharer-2027-01-02-1.jsonl/..', 'spaces.json']) {
-    await expect(files.write(name, '')).rejects.toThrow('not the name of a history file')
+    await expect(files.append(name, '')).rejects.toThrow('not the name of a history file')
     await expect(files.remove(name)).rejects.toThrow('not the name of a history file')
   }
   expect(() => historyFilesOver(context, '..')).toThrow('not the id of a key')

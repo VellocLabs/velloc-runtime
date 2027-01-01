@@ -354,6 +354,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
           checkedAt: nowMs(),
           onlineAt: nowMs(),
         })
+        bills.offered(id, offer)
         void tellToForget(id)
         void renewal.reached(id)
       }, {
