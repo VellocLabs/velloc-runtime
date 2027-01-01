@@ -78,6 +78,8 @@ function runtimeHost() {
 }
 
 const KEYED: NexusProviderConfig = { source: 'mod', modVersion: '1.0.0', apiKey: 'sealed' }
+/** One whose cached listing is of the plugin as registered here, which states no version. */
+const CURRENT: NexusProviderConfig = { source: 'mod', apiKey: 'sealed' }
 
 function setUp(starterModels: string[] | null = ['gw/fast', 'gw/best', 'gw/gone']) {
   resetModProviderDefinitions()
@@ -161,7 +163,7 @@ describe('starter models after a first listing that failed', () => {
       readCache: async () => cached,
       writeCache: async () => {},
     })
-    setRuntimeProviderConfigs({ [ID]: KEYED })
+    setRuntimeProviderConfigs({ [ID]: CURRENT })
     expect(await isNeverListed(ID)).toBe(true)
     listed = []
     expect((await refreshRuntimeProviderModels(transport, ID)).ok).toBe(true)
@@ -175,7 +177,7 @@ describe('starter models after a first listing that failed', () => {
       readCache: async () => JSON.stringify({ models: [{ id: 'gw/fast', supportsTools: true }], fetchedAt: Date.now() }),
       writeCache: async () => {},
     })
-    setRuntimeProviderConfigs({ [ID]: KEYED })
+    setRuntimeProviderConfigs({ [ID]: CURRENT })
     expect((await refreshRuntimeProviderModels(transport, ID)).ok).toBe(true)
   })
 
