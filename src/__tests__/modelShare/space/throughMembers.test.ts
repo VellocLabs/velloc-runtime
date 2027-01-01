@@ -99,7 +99,7 @@ describe('a member connected to two others', () => {
     const flood = Array.from({ length: 60 }, () => ({ t: 'via', space: SPACE, from: a.id, to: c.id, id, data: 'AQ' }))
     for (let times = 0; times < 60; times += 1) await line.take(flood)
     const heard = dialled[0]!.seen.messages.length
-    expect(heard).toBeLessThanOrEqual(2_401)
+    expect(heard).toBeLessThanOrEqual(3_001)
     await line.take(flood)
     expect(dialled[0]!.seen.messages.length).toBe(heard)
   })
@@ -239,12 +239,12 @@ describe('the channel of model sharing over a member', () => {
 describe('what a member passes on', () => {
   const to = (member: string, over: Partial<Connected> = {}): Connected => ({ member, isDirect: false, link: 1, ...over })
   type Sent = { to: string; message: SpaceMessage }
-  const made = (over: { me?: string; members?: string[]; links?: Connected[]; forwards?: boolean; onDial?: (from: string, socket: SocketSurface) => void } = {}): { it: ThroughMembers; sent: Sent[] } => {
+  const made = (over: { me?: string; members?: string[]; links?: Connected[]; forwards?(): boolean; isOpen?(link: number): boolean; onDial?: (from: string, socket: SocketSurface) => void } = {}): { it: ThroughMembers; sent: Sent[] } => {
     const sent: Sent[] = []
     return {
       sent,
       it: createThroughMembers({
-        space: SPACE, me: over.me ?? 'b', now: () => clock.ms, isOn: () => true, forwards: () => over.forwards ?? true, isOpen: () => true,
+        space: SPACE, me: over.me ?? 'b', now: () => clock.ms, isOn: () => true, forwards: over.forwards ?? (() => true), isOpen: over.isOpen ?? (() => true),
         isMember: one => (over.members ?? ['a', 'b', 'c', 'd', 'e', 'f', 'g']).includes(one),
         neighbours: () => over.links ?? ['a', 'c', 'd', 'e', 'f', 'g'].map((member, link) => ({ member, isDirect: false, link })),
         send: (to, message) => void sent.push({ to, message }),
@@ -293,14 +293,15 @@ describe('what a member passes on', () => {
   })
 
   it('is nothing where it does not want to pass on, also when asked to', () => {
-    const { it: middle, sent } = made({ forwards: false })
+    const { it: middle, sent } = made({ forwards: () => false })
     middle.hearVia('a', via('a', 'c'))
     expect([sent.length, ends(sent).sort()]).toEqual([2, ['a', 'c']])
   })
 
   it('is offered again over another connection, and not twice over the same', () => {
     const links = [to('a'), to('c', { link: 2 })]
-    const { it: middle, sent } = made({ links })
+    let forwards = true
+    const { it: middle, sent } = made({ links, forwards: () => forwards })
     const told = (): string[] => sent.splice(0).map(one => one.to)
     middle.tell()
     expect(told()).toEqual(['a', 'c'])
@@ -309,6 +310,11 @@ describe('what a member passes on', () => {
     links[0] = to('a', { link: 3 })
     middle.tell()
     expect(told()).toEqual(['a'])
+    // Also that there is nobody any more.
+    forwards = false
+    links[0] = to('a', { link: 4 })
+    middle.tell()
+    expect(told()).toEqual(['a', 'c'])
   })
 
   it('goes over who is connected directly, where there is a choice', () => {
@@ -318,14 +324,51 @@ describe('what a member passes on', () => {
     expect(sent.map(({ to: hop }) => hop)).toEqual(['d'])
   })
 
+  it('is refused once for each connection and so often in a minute, so that nobody is made to send as much as they get', () => {
+    const { it: middle, sent } = made()
+    for (let part = 0; part < 2_000; part += 1) middle.hearVia('a', via('a', 'c', 0))
+    expect([sent.length, ends(sent).sort()]).toEqual([302, ['a', 'c']])
+    for (let part = 0; part < 2_000; part += 1) middle.hearVia('a', via('a', 'c', 0, `x${part}`))
+    expect(ends(sent).filter(hop => hop === 'c').length).toBe(100)
+  })
+
+  it('goes on when the connection it was offered over ends and another is there, and what comes late over the old one changes nothing', () => {
+    const links = [to('b')]
+    const gone = new Set<number>()
+    const { it: one } = made({ me: 'a', links, isOpen: link => !gone.has(link) })
+    one.hearPeers('b', 1, [{ member: 'c', isDirect: false }])
+    const seen = watch(one.dial('c')!)
+    links[0] = to('b', { link: 2, isDirect: true })
+    gone.add(1)
+    one.tell()
+    expect(seen.closes).toEqual([])
+    one.hearPeers('b', 2, [{ member: 'c', isDirect: true }])
+    one.hearPeers('b', 1, [])
+    one.tell()
+    expect(seen.closes).toEqual([])
+    expect(one.dial('c')).not.toBeNull()
+  })
+
+  it('goes to several over the same one as long as each has room', () => {
+    const { it: one, sent } = made({ me: 'a', links: [to('b')] })
+    one.hearPeers('b', 1, ['c', 'd'].map(member => ({ member, isDirect: false })))
+    const sockets = ['c', 'd'].map(member => one.dial(member)!)
+    for (let at = 0; at < 200; at += 1) for (const socket of sockets) socket.send(bytes(1))
+    expect([sent.length, ends(sent)]).toEqual([400, []])
+    for (let at = 0; at < 101; at += 1) sockets[0]!.send(bytes(1))
+    expect([ends(sent), sockets.map(({ readyState }) => readyState)]).toEqual([['b'], [3, 1]])
+  })
+
   it('ends when who is between is no member any more', () => {
     const members = ['a', 'b', 'c']
-    const { it: one } = made({ me: 'a', links: [to('b')], members })
+    const { it: one, sent } = made({ me: 'a', links: [to('b')], members })
     one.hearPeers('b', 1, [{ member: 'c', isDirect: false }])
     const seen = watch(one.dial('c')!)
     members.splice(1, 1)
     one.tell()
     expect(seen.closes).toEqual([1006])
+    // The other end hears of it while there is a way.
+    expect(ends(sent)).toEqual(['b'])
   })
 
   it('is ended for who still holds a connection that is none here, and for all when this member goes', () => {

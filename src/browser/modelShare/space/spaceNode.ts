@@ -35,7 +35,7 @@ import { NO_SYNC, digestFor, isBehind, isOpenAt, nextLook, syncStep, type SyncEv
 const MESSAGES_PER_MINUTE = 120
 const ITEMS_PER_MINUTE = 1_000
 /** Parts of what goes through a member, which have bounds of their own on their bytes. */
-const PARTS_PER_MINUTE = 2_400
+const PARTS_PER_MINUTE = 3_000
 /** After this many things nobody may send, a connection is not listened to. */
 const STRIKES_MAX = 20
 const SAVE_MS = 1_000

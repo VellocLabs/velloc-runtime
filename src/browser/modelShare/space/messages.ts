@@ -130,8 +130,8 @@ function readVia({ from, to, id, data, open, more, end }: Record<string, unknown
 }
 
 /** The messages in `raw`; null when it is no batch, or something in it is not what it says it is. */
-/** Whether a packed batch has to come before those that are sent after it: the parts of what goes over a member have no number. */
-export const keepsOrder = (batch: readonly unknown[]): boolean => batch.some(one => (one as { t?: unknown }).t === 'via')
+/** Whether a packed batch has to come before those that are sent after it: neither `via` nor `peers` has a number. */
+export const keepsOrder = (batch: readonly unknown[]): boolean => batch.some(one => ['via', 'peers'].includes(String((one as { t?: unknown }).t)))
 
 export function readBatch(raw: unknown): SpaceMessage[] | null {
   if (!Array.isArray(raw) || raw.length > BATCH_MESSAGES_MAX) return null
