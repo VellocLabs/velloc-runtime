@@ -7,6 +7,13 @@
  */
 export type StoredKeyProblem = 'unreadable' | 'unavailable'
 
+/**
+ * Why the keystore does not open a stored key. `keyring`: it was sealed by the
+ * system's keyring (Linux), which is locked, so it may open at a later start.
+ * `unreadable`: only entering it again helps.
+ */
+export type UnreadableKey = 'keyring' | 'unreadable'
+
 const MARKERS: Record<StoredKeyProblem, string> = {
   unreadable: 'stored_secret_unreadable',
   unavailable: 'stored_secret_unusable',

@@ -235,12 +235,37 @@ export function renderProviderListRow(
           >
             {t(CONNECTION_KIND_KEY[row.kind])}
           </span>
-          {row.kind === "shared" ? <SharedRowFacts id={row.id} /> : renderModelCount(row)}
+          {row.kind === "shared" ? (
+            <SharedRowFacts id={row.id} />
+          ) : row.unreadableKey ? (
+            <>
+              <span aria-hidden className="text-muted-foreground">·</span>
+              <span
+                className="truncate text-muted-foreground"
+                title={row.unreadableKey.detail}
+                data-testid={`models-provider-todo-${row.id}`}
+              >
+                {row.unreadableKey.todo}
+              </span>
+            </>
+          ) : (
+            renderModelCount(row)
+          )}
         </div>
       </div>
       {/* Connected is the normal state, so it is said quietly (a dot and
           muted text); only a provider that is NOT connected is flagged. */}
-      {row.kind === "shared" ? <SharedRowStatus id={row.id} /> : row.custom ? null : row.connected ? (
+      {row.kind === "shared" ? <SharedRowStatus id={row.id} /> : row.unreadableKey ? (
+        <span
+          className="flex shrink-0 items-center gap-1 text-warning text-xs"
+          title={row.unreadableKey.detail}
+          data-testid={`models-provider-status-${row.id}`}
+          data-status="key-unreadable"
+        >
+          <TriangleAlertIcon aria-hidden className="size-3.5" />
+          {row.unreadableKey.state}
+        </span>
+      ) : row.custom ? null : row.connected ? (
         <span
           className="flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs"
           data-testid={`models-provider-status-${row.id}`}
@@ -300,7 +325,7 @@ export function renderProviderRowMenu(
   row: AddedProviderRow,
 ) {
   const isDefault = row.id === activeProviderId;
-  const canBeDefault = row.custom || row.connected;
+  const canBeDefault = (row.custom || row.connected) && !row.unreadableKey;
   const itemClass =
     "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-sm outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-highlight";
   return (

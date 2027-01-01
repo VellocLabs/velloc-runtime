@@ -2225,6 +2225,39 @@ describe('ModelsSection home page', () => {
     expect(h.calls.setActive).toEqual(['anthropic'])
   })
 
+  it('says of a provider whose key cannot be read what to do, and does not call it connected', async () => {
+    const verified = { providerId: 'acme', verifiedAtMs: 1 }
+    const named = (id: string, label: string) => ({ id, label, iconSvg: '', enabled: true, models: [] })
+    const h = makeHomeHarness([], {
+      acme: { hasApiKey: true, lastVerification: verified, unreadableKey: 'keyring' },
+      zenith: { hasApiKey: true, lastVerification: { ...verified, providerId: 'zenith' }, unreadableKey: 'unreadable' },
+      [CUSTOM_ID]: {
+        isCustomProvider: true, displayName: 'ABC Provider', baseUrl: 'https://api.abc.example/v1',
+        defaultModel: 'abc-coder-v2', hasApiKey: true, unreadableKey: 'unreadable',
+      },
+    })
+    renderHome(h, { providers: [named('acme', 'Acme'), named('zenith', 'Zenith')] })
+
+    const status = await screen.findByTestId('models-provider-status-acme')
+    expect(status.dataset.status).toBe('key-unreadable')
+    expect(status.textContent).toBe('Key can\'t be read')
+    const todo = screen.getByTestId('models-provider-todo-acme')
+    expect(todo.textContent).toMatch(/^Unlock your system's keyring and restart /)
+    expect(todo.className).toContain('truncate')
+    expect(todo.title).toContain('It is not lost')
+    for (const id of ['zenith', CUSTOM_ID]) {
+      expect(screen.getByTestId(`models-provider-status-${id}`).dataset.status).toBe('key-unreadable')
+      expect(screen.getByTestId(`models-provider-todo-${id}`).textContent).toBe('Enter the key again')
+    }
+
+    await openRowMenu('acme')
+    expect(screen.getByTestId('models-provider-set-default-acme').hasAttribute('data-disabled')).toBe(true)
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    fireEvent.click(screen.getByTestId('models-provider-settings-acme'))
+    expect(await screen.findByText(/keyring is locked, so the saved key can't be opened now/)).toBeTruthy()
+    expect(screen.queryByText('Connected')).toBeNull()
+  })
+
   it('guards the way back from a dirty custom draft, and Discard lands on the list', async () => {
     const h = makeHomeHarness()
     renderHome(h)

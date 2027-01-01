@@ -21,6 +21,7 @@ import {
   providersHandlers,
   type ProvidersAdapterContext,
 } from '../../bridge/adapter/providersBridgeAdapter'
+import { checkStoredKey } from '../../bridge/adapter/storedKeyCheck'
 import { handleSessionImportBridgeRequest } from '../../bridge/adapter/sessionImportBridgeAdapter'
 import { getKeyFingerprinter } from '../../../mods/provider/keyRequest/keyFingerprint'
 import { installStockSkills } from '../../../skillLibrary/builtin/catalog'
@@ -29,6 +30,7 @@ import { getMcpHost, hostServesWorkerMcp } from '../../../mcp/mcpHost'
 import { createWorkerMcpOperations } from '../../../mcp/workerServers'
 import { probeWithHeldSignIn } from '../../../mcp/oauth/mcpOAuthHolder'
 import { pluginServerUrls, startInstallSignIns } from '../../../mcp/oauth/signInAfterInstall'
+import { hostFacts } from '../../bridge/hostFacts'
 import { createNativePrimitives } from '../../bridge/nativePrimitives'
 import { getRoutineRegistry } from '../../../routines/RoutineRegistry'
 import { reconcileNightlyTidyCron } from '../../../routines/nightlyTidyCron'
@@ -61,6 +63,7 @@ import { NEXUS_DIR_NAME } from '../../../settings/settingSources'
 import { clearProviderState, type ProviderHealthStore } from '../../../models/drivers/providerHealthLedger'
 
 export const PROVIDER_HEALTH_FILE_NAME = 'provider-health.json'
+import { providerWireBaseUrl } from '../../../models/drivers/driverRegistry'
 import { providerModelFamilies } from '../../../models/drivers/modelFamilies'
 import { hostProviderConfigs } from '../../../models/drivers/hostProviderConfigs'
 import { getActiveSessionManager } from '../SharedWorkerSessionManager'
@@ -704,6 +707,12 @@ function providersAdapterContext(
       ? id => verifyRuntimeProvider(ctx.directBridge!, id)
       : undefined,
     checkCandidate: ctx.directBridge ? asked => checkCandidate(candidateHost(ctx, settingsRoot), asked) : undefined,
+    checkStoredKey: ctx.directBridge
+      ? (id, config) => checkStoredKey(ctx.directBridge!, id, config, {
+          baseUrl: providerWireBaseUrl(id) ?? config.baseUrl,
+          platform: hostFacts().platform,
+        })
+      : undefined,
     hostHoldsKey: ctx.directBridge
       ? async id => {
           const answer = await ctx.directBridge!.request({

@@ -93,3 +93,17 @@ describe('a provider mod editor\'s models section without a key', () => {
     expect(screen.queryByTestId('model-entries')).toBeNull()
   })
 })
+
+describe('a provider mod editor whose stored key cannot be read', () => {
+  it('says so in place of Connected, and what to do', async () => {
+    mount(row(), { hasApiKey: true, unreadableKey: 'keyring' })
+    expect((await screen.findByTestId('mod-provider-status')).textContent).toBe("Key can't be read")
+    expect(screen.getByTestId('mod-provider-unreadable-key').textContent).toContain('unlock the keyring and restart')
+    expect(screen.queryByTestId('mod-provider-model-count')).toBeNull()
+  })
+
+  it('asks for the sign-in again where a sign-in is what is stored', async () => {
+    mount(row(), { source: 'mod', signedIn: true, unreadableKey: 'unreadable' })
+    expect((await screen.findByTestId('mod-provider-unreadable-key')).textContent).toContain('Sign in again')
+  })
+})
