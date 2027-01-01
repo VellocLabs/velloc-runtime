@@ -3,7 +3,7 @@
  * sign-in waits for, and the menu of the signed-in person. Renders nothing off
  * the beta channel and in a window that has no part in the account.
  */
-import { useContext, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -188,31 +188,34 @@ function Menu({ source, state, close }: { source: AccountSource; state: AccountS
   const byKeys = useByKeys()
   const sharing = useContext(ModelSharingContext)
   const sharingOn = useModelSharingPart(sharing?.conn, now => now?.on === true)
-  const item = (id: string, label: string, run: () => void) => (
+  const item = (id: string, content: ReactNode, run: () => void, layout = 'truncate px-2.5 py-2') => (
     <button
       key={id}
       type="button"
-      className={cn('w-full truncate rounded-lg px-2.5 py-2 text-start text-sm outline-none! hover:bg-highlight', byKeys && 'focus:bg-highlight')}
+      className={cn('w-full rounded-lg text-start text-sm outline-none! hover:bg-highlight', layout, byKeys && 'focus:bg-highlight')}
       onClick={() => { close(); run() }}
       data-testid={`account-menu-${id}`}
     >
-      {label}
+      {content}
     </button>
   )
+  const usageItem = usage && openApp ? item('usage', t('account.menu.usage'), () => openApp(usage.type)) : null
+  const sharingItem = sharing && sharingOn ? item('sharing', t('account.menu.sharing'), sharing.open) : null
+  const line = <div className="my-1 h-px bg-border" data-testid="account-menu-line" />
   return (
     <div className="flex flex-col">
-      <div className="flex items-center gap-2.5 px-1.5 pt-1 pb-2">
+      {item('profile', <>
+        <span className="sr-only">{t('account.menu.profile')}</span>
         <AccountAvatar conn={source.conn} name={shownName(state)} account={state.account} big />
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="truncate font-semibold text-sm" title={shownName(state)}>{shownName(state)}</div>
+        <span className="flex min-w-0 flex-col gap-1">
+          <span className="truncate font-semibold" title={shownName(state)}>{shownName(state)}</span>
           {identity ? <IdentityLine identity={identity} /> : null}
-        </div>
-      </div>
-      <div className="my-1 h-px bg-border" />
-      {item('profile', t('account.menu.profile'), source.openProfile)}
-      {usage && openApp ? item('usage', t('account.menu.usage'), () => openApp(usage.type)) : null}
-      {sharing && sharingOn ? item('sharing', t('account.menu.sharing'), sharing.open) : null}
-      <div className="my-1 h-px bg-border" />
+        </span>
+      </>, source.openProfile, 'relative flex items-center gap-2.5 px-1.5 py-1.5')}
+      {line}
+      {usageItem}
+      {sharingItem}
+      {usageItem || sharingItem ? line : null}
       {item('sign-out', t('account.signOut'), () => void askAccount(source.conn, 'signOut').then(answer => {
         // The menu is closed by then.
         if (answer.ok) return
