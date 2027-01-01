@@ -6,7 +6,9 @@
  *
  * `boot` reads the saved switch once and may be called again until that
  * worked. `setOn` resolves once the switch is saved, without waiting for the
- * half to start. Off beta nothing is read and the saved switch is kept.
+ * half to start. Off beta the switch is not read and stays as saved.
+ * Over the runtime's own settings, `boot` also removes the file an earlier
+ * version kept shares in, on every channel.
  *
  * With sharing off no half is loaded, so nothing of what is stored is shown,
  * and every action on it is refused, whichever window asks.
@@ -435,6 +437,13 @@ export function registerModelShareGate(
   })
   return {
     ...gate,
+    boot() {
+      // Nothing waits for it.
+      void import('./oldShareState')
+        .then(({ dropOldShareState }) => dropOldShareState(() => deps.context(), deps.log))
+        .catch(error => deps.log?.(`[modelShare] removing an earlier version's file did not start: ${String(error)}`))
+      return gate.boot()
+    },
     dispose() {
       gate.dispose()
       sayModelUsers(gate.users)

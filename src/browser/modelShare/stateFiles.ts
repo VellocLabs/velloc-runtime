@@ -32,6 +32,14 @@ export class UnusableStateError extends Error {
 /** Holds one folder for each key, named by the key's id. */
 export const KEY_FOLDERS = 'keys'
 
+/** The keys that have a folder, also those that are not in use or were given up. */
+export async function keyIdsWithFolder(context: () => RuntimeContext): Promise<string[]> {
+  const path = joinRuntimePath(await resolveHostHome(context()), RUNTIME_DIR_NAME, KEY_FOLDERS)
+  if (!(await callHostFs<boolean>(hostOf(context()), 'exists', { path }))) return []
+  const folders = await callHostFs<{ name?: unknown }[]>(hostOf(context()), 'readdir', { path })
+  return folders.map(({ name }) => name).filter((name): name is string => typeof name === 'string' && KEY_ID.test(name))
+}
+
 /** `keyId`: whose folder. `unreadableName`: what the copies' names begin with. */
 export function stateFilesOver(context: () => RuntimeContext, keyId: string, name: string, unreadableName: string): StateFiles {
   // Security: the id becomes part of a path.
