@@ -642,6 +642,7 @@ export async function refreshRuntimeProviderModels(
   if (!options.force && cached && now - cached.fetchedAt < (cached.ttlMs ?? MODEL_LISTING_TTL_MS) && !listingIsStale(providerId)) {
     if (awaitsStarterModels(providerId)) {
       await storeReconciled(providerId, reconcileEntries(providerId, configs[providerId] ?? {}, withHandAdded(providerId, cached.models))?.next)
+        .catch(error => traceLine(`[providers] starter models not stored provider=${providerId}: ${error instanceof Error ? error.message : String(error)}`, { level: 'warn' }))
     }
     return { ok: true, models: cached.models, removed: [] }
   }

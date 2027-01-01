@@ -102,6 +102,13 @@ describe('a provider mod editor whose stored key cannot be read', () => {
     expect(screen.queryByTestId('mod-provider-model-count')).toBeNull()
   })
 
+  it('says what to do with the key where a sign-in is stored beside it', async () => {
+    const provider = row()
+    provider.mod = { ...provider.mod!, credentialMethods: ['apiKey', 'login'] }
+    mount(provider, { source: 'mod', hasApiKey: true, account: 'me@example.test', unreadableKey: 'unreadable' })
+    expect((await screen.findByTestId('mod-provider-unreadable-key')).textContent).toContain('Enter it again')
+  })
+
   it('offers the sign-in again where a sign-in is what is stored', async () => {
     const provider = row()
     provider.mod = { ...provider.mod!, credentialMethods: ['login'] }

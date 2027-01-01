@@ -168,6 +168,17 @@ describe('starter models after a first listing that failed', () => {
     expect(written?.modelEntries?.map(e => e.id)).toEqual(['gw/fast'])
   })
 
+  it('do not fail the listing when they cannot be stored', async () => {
+    setUp()
+    configureRuntimeProviders({
+      writeProviderConfig: async () => { throw new Error('held by another program') },
+      readCache: async () => JSON.stringify({ models: [{ id: 'gw/fast', supportsTools: true }], fetchedAt: Date.now() }),
+      writeCache: async () => {},
+    })
+    setRuntimeProviderConfigs({ [ID]: KEYED })
+    expect((await refreshRuntimeProviderModels(transport, ID)).ok).toBe(true)
+  })
+
   it('do not replace a list the person stored while the listing was on its way', async () => {
     setUp()
     const write = vi.fn(async (..._: Parameters<RuntimeProvidersHost['writeProviderConfig']>) => {})

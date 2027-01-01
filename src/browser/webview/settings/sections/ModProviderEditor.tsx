@@ -690,7 +690,7 @@ function ReadyEditor({
           <span className="text-destructive text-xs" data-testid="mod-verify-failed">
             {mapErrorCode(t, verifyFailed)}
           </span>
-        ) : unreadableKey && !signInEnded ? (
+        ) : unreadableKey && !(signInEnded && method === "login") ? (
           <span className="text-muted-foreground text-xs" data-testid="mod-provider-unreadable-key">
             {unreadableKey.detail}
           </span>
