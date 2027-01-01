@@ -121,6 +121,24 @@ describe('the slip for a line', () => {
     expect(seen.count).toBe(2)
   })
 
+  it.each([null, -10_000])('accepts a reply that cost more than the person had, down to a floor of %s', async floor => {
+    vi.restoreAllMocks()
+    await sharer.hub.change(state => ({
+      ok: true,
+      value: null,
+      state: {
+        ...state,
+        invites: state.invites.map(invite => (invite.rules ? { ...invite, start: 0, rules: { ...invite.rules, balance: { ...invite.rules.balance, floor } } } : invite)),
+        credentials: state.credentials.map(credential => ({ ...credential, start: 0 })),
+      },
+    }))
+    // All of nothing is used, and there is still room.
+    await until(() => expect(consumer.store.get(id)).toMatchObject({ status: 'online', offer: { balance: { start: 0, floor, usedPercent: 100, usedUp: false } } }))
+    await exchange()
+    await until(() => expect(ledger()).toMatchObject({ signed: { seq: 1, state: ACCEPTED }, lines: [] }))
+    expect(book()).toMatchObject({ dispute: null, refused: 0 })
+  })
+
   it('goes with the next request when it was lost, and is kept until the sharer shows that it has it', async () => {
     await exchange()
     expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1, micros: 14 }] })
