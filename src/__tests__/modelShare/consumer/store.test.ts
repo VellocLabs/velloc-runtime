@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { NEW_BOOK } from '../../../browser/modelShare/consumer/billBook'
 import { SharedProviderStore, readSharedProvider, type SharedProviderRecord } from '../../../browser/modelShare/consumer/sharedProviders'
+import { viewOf } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import { memoryFiles, mint, storedJson } from '../sharer/fixtures'
 import { base64UrlEncode } from '../../../browser/modelShare/base64url'
 import type { ModelShareOffer } from '../../../browser/modelShare/wire'
@@ -44,6 +45,14 @@ describe('the stored providers', () => {
     // Written before they were kept.
     const { prices: _none, ...older } = record({ offer })
     expect(readSharedProvider(older)!.prices).toEqual({ [row]: model.billed })
+  })
+
+  it('keep the place when the stored offer has no balance, and show it without one', () => {
+    const offer = { sharerName: 'Sam', tier: 'regular', dailyAllowance: 30_000, usedPercent: 12, resetsAt: 1_800_000_000, sharingEnds: 0, paused: false, direct: true, userKnown: true, models: [] }
+    const kept = record()
+    const read = readSharedProvider({ ...kept, offer })
+    expect(read).toEqual(kept)
+    expect(viewOf(read!, false, null)).toMatchObject({ allowance: null, models: [] })
   })
 
   it('do not take an agreement to run tools for granted', () => {
