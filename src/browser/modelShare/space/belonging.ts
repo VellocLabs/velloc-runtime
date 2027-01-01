@@ -19,6 +19,8 @@ import type { Row } from './spaceNode'
 
 export type Belonging = {
   isIn(member: string): boolean
+  /** Whether they were in and are not any more. */
+  isOut(member: string): boolean
   /** Everyone who is in by the items, with the creator. */
   members(): ReadonlySet<string>
   /** Whether members prove themselves here, so that somebody unknown can be one. */
@@ -45,6 +47,7 @@ export function createBelonging({ space, creator, me, letIn, now }: {
   let name = ''
   let proven: Proven = new Map()
   let members: ReadonlySet<string> = new Set([creator])
+  const out = new Set<string>()
 
   const rulesOf = (store: ItemStore) => {
     const rules = rulesIn(store, creator)
@@ -73,7 +76,8 @@ export function createBelonging({ space, creator, me, letIn, now }: {
   }
 
   return {
-    isIn: member => member === me || members.has(member) || letIn?.(member) === true,
+    isIn: member => member === me || (!out.has(member) && (members.has(member) || letIn?.(member) === true)),
+    isOut: member => out.has(member),
     members: () => members,
     takesProof: () => keyring !== null,
     async admits(store, record) {
@@ -83,6 +87,7 @@ export function createBelonging({ space, creator, me, letIn, now }: {
       if (epoch === undefined || (rules && epoch !== rules.epoch) || members.size >= MEMBERS_MAX) return false
       proven = new Map([...proven, ...found])
       members = new Set([...members, record.by])
+      out.delete(record.by)
       return true
     },
     async join(epoch, secret, own) {
@@ -104,6 +109,8 @@ export function createBelonging({ space, creator, me, letIn, now }: {
       proven = await provenBy(itemsOf(store, KINDS.member), keyring, proven)
       const before = members
       members = membersIn(store, creator, rulesOf(store), proven)
+      for (const member of before) if (!members.has(member)) out.add(member)
+      for (const member of members) out.delete(member)
       const isSame = before.size === members.size && Array.from(before).every(member => members.has(member))
       return { rows: await recordToSay(store, keyring), isChanged: !isSame }
     },

@@ -202,9 +202,14 @@ describe('making a share', () => {
     const second = shared(first.state, { effortCapped: false }, [two])
     // Each person's balance begins anew every day, is served down to nothing, and only the sharer adds to it.
     const balance = { period: 'day', floor: 0, adders: 'creator' }
+    // One shares, those invited learn nothing of each other, and the link lets them in.
+    const space = {
+      version: 1, epoch: 1, ledgerPeriod: 1, name: '', whoShares: 'creator', rosterSeenBy: 'sharers', ledgerSeenBy: 'pair', forwarding: 'none',
+      join: 'linkSecret', approval: false,
+    }
     expect(second.state.invites.map(({ rules }) => rules)).toEqual([
-      { models: [one], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 7, spotCount: 2, balance, paused: false, spent: 0, since: 0 },
-      { models: [two], asks: [], effortCapped: false, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, balance, paused: false, spent: 0, since: 0 },
+      { models: [one], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 7, spotCount: 2, balance, space, paused: false, spent: 0, since: 0 },
+      { models: [two], asks: [], effortCapped: false, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, balance, space, paused: false, spent: 0, since: 0 },
     ])
   })
 

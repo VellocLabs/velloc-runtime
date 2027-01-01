@@ -57,7 +57,9 @@ export type SharerChannelInit = ChannelOptions & {
    * that throws counts as null.
    */
   lookup(mode: ChannelMode, id: Uint8Array): Promise<PeerSecret | null> | PeerSecret | null
-  /** Somebody gave a wrong code for this invite, which the lookup knows. */
+  /** Whether no code opens this invite for now. Asked again when a proof came, as others may have been at it meanwhile. */
+  isShut?(id: Uint8Array): boolean
+  /** Somebody gave a wrong code for this invite, which the lookup knows and which was not shut. */
   onWrongCode?(id: Uint8Array): void
 }
 
@@ -90,6 +92,7 @@ export function acceptSharerChannel(socket: SocketSurface, init: SharerChannelIn
       const signed = await transcriptHash(transcript, proof.publicKey)
       const hasCode = await provesCode(known ? secret.code : decoyCode, proof.codeProof, signed)
       const hasKey = await isSignedWith(proof.publicKey, 'share-consumer-v2', proof.signature, signed)
+      if (known && init.isShut?.(hello.id)) return null
       if (known && !hasCode) init.onWrongCode?.(hello.id)
       return known && hasCode && hasKey ? proof.publicKey : null
     }

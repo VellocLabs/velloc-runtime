@@ -108,6 +108,8 @@ type Link = SpaceLink & {
   strikes: number
   deaf: boolean
   heard: boolean
+  /** Whether the other is known to be a member. */
+  isKnown: boolean
   /** The streams something was passed on of over it, unasked. */
   passed: Set<string>
   settle(isReady: boolean): void
@@ -133,9 +135,22 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   const belonging = createBelonging({ space, creator, me: me.fingerprint, now, ...(deps.letIn ? { letIn: deps.letIn } : {}) })
 
   const isMember = belonging.isIn
+  /** Before the rules are here, two who have the secret get to know each other, or neither could bring the other the rules. */
+  const isMeeting = ({ peer }: StreamName): boolean => peer === null && belonging.takesProof() && rulesIn(store, creator) === null
   /** Somebody unknown can have a record that proves them, where members do that. */
-  const mayProve = ({ by, peer }: StreamName): boolean => belonging.takesProof() && peer === null && mayKnowOf(audience, me.fingerprint, by)
-  const takes = (stream: StreamName): boolean => (isMember(stream.by) || mayProve(stream)) && maySee(audience, me.fingerprint, stream)
+  const mayProve = (stream: StreamName): boolean =>
+    belonging.takesProof() && stream.peer === null && (mayKnowOf(audience, me.fingerprint, stream.by) || isMeeting(stream))
+  const takes = (stream: StreamName): boolean =>
+    (isMember(stream.by) || mayProve(stream)) && (maySee(audience, me.fingerprint, stream) || isMeeting(stream))
+  /**
+   * Security: who is not known to be a member is told this member's own word to all, by which they can come to know each
+   * other as members, and nothing more; who is out is told nothing.
+   */
+  const tells = (peer: string, stream: StreamName): boolean =>
+    isMember(peer)
+      ? maySee(audience, peer, stream) || (isOwn(stream) && isMeeting(stream))
+      : isOwn(stream) && belonging.takesProof() && !belonging.isOut(peer) && (maySee(audience, peer, stream) || isMeeting(stream))
+  const isOwn = ({ by, peer }: StreamName): boolean => by === me.fingerprint && peer === null
   const post = (link: number, message: SpaceMessage): void => void out.set(link, [...(out.get(link) ?? []), message])
 
   // ---- keeping -----------------------------------------------------------------
@@ -203,7 +218,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   const spread = (items: readonly Item[], from: string | null): void => {
     for (const link of reached()) {
       if (link.peer === from) continue
-      const theirs = items.filter(item => item.keep === 0 && item.by !== link.peer && maySee(audience, link.peer, item))
+      const theirs = items.filter(item => item.keep === 0 && item.by !== link.peer && tells(link.peer, item))
       if (theirs.length === 0) continue
       for (const item of theirs) link.passed.add(streamKey(item))
       post(link.id, { t: 'items', space, items: theirs.map(({ bytes }) => bytes), of: [] })
@@ -213,6 +228,16 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   function nameMore(before: Audience): void {
     for (const link of reached()) {
       const streams = digestFor(view(), link.id).filter(stream => !maySee(before, link.peer, stream))
+      if (streams.length > 0) post(link.id, { t: 'digest', space, streams, isReply: true })
+    }
+  }
+  /** Who turned out to be a member is told what is here beyond what anybody is. */
+  const nameToNew = (): void => {
+    for (const link of reached()) {
+      const wasKnown = link.isKnown
+      link.isKnown = isMember(link.peer)
+      if (wasKnown || !link.isKnown) continue
+      const streams = digestFor(view(), link.id).filter(stream => !isOwn(stream))
       if (streams.length > 0) post(link.id, { t: 'digest', space, streams, isReply: true })
     }
   }
@@ -244,7 +269,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     out.clear()
   }
 
-  const view = (): SyncView => ({ space, store, now: now(), takes, tells: (link, stream) => maySee(audience, links.get(link)!.peer, stream) })
+  const view = (): SyncView => ({ space, store, now: now(), takes, tells: (link, stream) => tells(links.get(link)!.peer, stream) })
   const step = (event: SyncEvent): void => {
     const result = syncStep(sync, event, view())
     sync = result.state
@@ -252,6 +277,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   }
   /** The end of everything that is done. */
   const settle = (): void => {
+    nameToNew()
     flush()
     for (const link of links.values()) if (link.heard && !isBehind(sync, link.id, view())) link.settle(true)
     clearTimeout(looking)
@@ -284,7 +310,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
 
   /** Security: `asked`, everything one batch asks for, has each stream once, or the answer could be many times as large as what is here. */
   const answer = (link: Link, asked: Iterable<StreamAt>): void => {
-    const of = Array.from(asked).filter(stream => maySee(audience, link.peer, stream))
+    const of = Array.from(asked).filter(stream => tells(link.peer, stream))
     // One message for each stream, so that a batch can be cut between two.
     const parts = of.map(stream => ({ stream, items: itemsAfter(streamOf(store, stream), stream.n) }))
     let message: { items: Uint8Array[]; of: StreamAt[]; size: number } = { items: [], of: [], size: 0 }
@@ -315,10 +341,11 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     if (!belonging.takesProof()) return
     for (let round = 0; round < LEARN_ROUNDS_MAX; round += 1) {
       const { rows, isChanged } = await belonging.learn(store)
-      if (isChanged) {
-        if (rulesIn(store, creator) !== null) hold(new Map(Array.from(store).filter(([, { by, peer }]) => isMember(by) && (peer === null || isMember(peer)))))
-        step({ on: 'anew' })
+      if (rulesIn(store, creator) !== null) {
+        const mine = Array.from(store).filter(([, name]) => isMember(name.by) && (name.peer === null || isMember(name.peer)) && maySee(audience, me.fingerprint, name))
+        if (mine.length < store.size) hold(new Map(mine))
       }
+      if (isChanged) step({ on: 'anew' })
       if ((await say(rows)) === 0 && !isChanged) return
     }
   }
@@ -419,10 +446,11 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       linkIds += 1
       let settleReady!: (isReady: boolean) => void
       const ready = new Promise<boolean>(resolve => (settleReady = resolve))
-      const link: Link = { ...over, id: linkIds, since: now(), messages: 0, items: 0, strikes: 0, deaf: false, heard: false, passed: new Set(), settle: settleReady }
+      const link: Link = { ...over, id: linkIds, since: now(), messages: 0, items: 0, strikes: 0, deaf: false, heard: false, isKnown: false, passed: new Set(), settle: settleReady }
       const opened = run(async () => {
         if (isClosed) return
         links.set(link.id, link)
+        link.isKnown = isMember(link.peer)
         step({ on: 'opened', link: link.id, speaks })
       })
       return {

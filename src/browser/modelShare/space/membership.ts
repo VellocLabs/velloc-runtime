@@ -23,7 +23,7 @@ import type { Row } from './spaceNode'
 const VERSION = 1
 const NAME_BYTES_MAX = 160
 const TIME_MAX = 2 ** 40
-/** With the creator; of those who proved themselves the first who joined are in. */
+/** With the creator. Who proves themselves when so many are in is not taken, whenever they say they joined. */
 export const MEMBERS_MAX = 16
 
 export type MemberRecord = {

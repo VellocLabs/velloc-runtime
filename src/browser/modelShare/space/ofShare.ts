@@ -14,6 +14,7 @@ import { KINDS } from './item'
 import { itemAt, type ItemStore } from './itemStore'
 import { NOTHING_SAID, roomWith, totalToTell, type SaidByOthers } from './ledger'
 import type { MemberRecord } from './membership'
+import { rulesIn } from './rules'
 import type { SpaceSettings } from './settings'
 import type { Row } from './spaceNode'
 
@@ -86,7 +87,10 @@ export function periodOf(state: Pick<ShareState, 'spending'>, { balance }: Pick<
  * The rules as the members are told them. What each begins with is a figure of theirs, so it is among the rules only
  * where everyone sees every figure.
  */
-function settingsRow(store: ItemStore, me: string, settings: SpaceSettings): Row {
+/** Null when a later epoch has begun in the space than the share knows of: the rules are changed there then. */
+function settingsRow(store: ItemStore, me: string, settings: SpaceSettings): Row | null {
+  const held = rulesIn(store, me)
+  if (held && held !== 'newer' && held.epoch > settings.epoch) return null
   const { id: _id, balance, ...rules } = settings
   const told: ToldSettings = { ...rules, kept: null, secretId: '', balance: { ...balance, start: settings.ledgerSeenBy === 'members' ? balance.start : null } }
   const there = itemAt(store, { by: me, peer: null }, KINDS.settings, '')
@@ -112,5 +116,6 @@ export function rowsToTell(
       { kind: KINDS.total, key: member, peer, body: writeTotal(total) },
     ]
   })
-  return [settingsRow(store, me, settings), ...rows]
+  const rules = settingsRow(store, me, settings)
+  return rules ? [rules, ...rows] : rows
 }

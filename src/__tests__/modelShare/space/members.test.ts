@@ -6,7 +6,7 @@ import { roomLeft } from '../../../browser/modelShare/space/balance'
 import { writeSettings, type ToldSettings } from '../../../browser/modelShare/space/bodies'
 import { KINDS, signItem } from '../../../browser/modelShare/space/item'
 import { itemAt, itemsOf } from '../../../browser/modelShare/space/itemStore'
-import { newSecret, secretIdOf, secretOfPassword } from '../../../browser/modelShare/space/join'
+import { NO_TRIALS, afterWrong, isShut, newSecret, secretIdOf, secretOfPassword } from '../../../browser/modelShare/space/join'
 import { accountIn, roomWith, saidByOthers, totalsToTell } from '../../../browser/modelShare/space/ledger'
 import { MEMBERS_MAX, readMember, recordOf, writeMember } from '../../../browser/modelShare/space/membership'
 import { packMessage } from '../../../browser/modelShare/space/messages'
@@ -62,6 +62,18 @@ describe('joining by a password', () => {
     expect(await secretOfPassword('caf\u00e9 au lait', 'AAAAAAAAAAAAAAAAAAAAAQ')).not.toEqual(one)
   })
 
+  it('may be tried five times in a row, then after a minute, and after twice as long each time up to a day', () => {
+    let trials = NO_TRIALS
+    const waits: number[] = []
+    for (let wrong = 1; wrong <= 75; wrong += 1) {
+      trials = afterWrong(trials, START)
+      expect(isShut(trials, START)).toBe(wrong % 5 === 0)
+      if (wrong % 5 === 0) waits.push((trials.shutUntil - START) / 60_000)
+    }
+    expect(waits).toEqual([1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 1440, 1440, 1440, 1440])
+    expect(isShut({ wrong: 5, shutUntil: START }, START)).toBe(false)
+  })
+
   it('makes somebody a member for all, also over others, and everyone holds the same', async () => {
     const [a, b, c, d] = await room(4)
     net.connect(a!, b!)
@@ -83,6 +95,19 @@ describe('joining by a password', () => {
     await net.settle()
     expect(inFor(a!)).toEqual(idsOf([a!, b!]))
     expect(heldBy(a!)).not.toContain(Array.from(itemsOf(stranger.node.store(), KINDS.card))[0]!.hash)
+  })
+
+  it('tells who has not proven it this member\u2019s own word at most, and the rest once they have', async () => {
+    const [a, b] = await room(2)
+    net.connect(a!, b!)
+    await net.settle()
+    const stranger = await comes(a!.id, 'guest', {}, newSecret())
+    net.connect(a!, stranger)
+    await net.settle()
+    expect(JSON.stringify(net.sent.filter(({ to }) => to === stranger.id))).not.toContain(b!.id)
+    await stranger.node.join(1, secret, 'guest')
+    await net.settle()
+    expect(heldBy(stranger)).toBe(heldBy(a!))
   })
 
   it('is no use to who copies the proof of another', async () => {
@@ -129,6 +154,11 @@ describe('somebody who is taken out', () => {
     await a!.node.exclude([c!.id])
     await net.settle()
     for (const member of [a!, b!]) expect(inFor(member)).toEqual(idsOf([a!, b!, d!]))
+    // They are told nothing any more, though they are still connected.
+    const before = net.sent.length
+    await a!.node.write([{ kind: KINDS.card, key: '', peer: null, body: new Uint8Array([8]) }])
+    await net.settle()
+    expect(net.sent.slice(before).filter(({ from, to }) => to === c!.id && from !== c!.id)).toEqual([])
     // What the one who is out says now, and had said, is held by nobody who stays.
     await c!.node.write([{ kind: KINDS.card, key: '', peer: null, body: new Uint8Array([7]) }])
     await net.settle()

@@ -17,6 +17,7 @@ import { changePerson, changeShare, identify, pauseShare } from '../../../browse
 import type { ShareCredential, ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { withNewBudget } from '../../../browser/modelShare/sharer/budgets'
 import { addCost, spentToday } from '../../../browser/modelShare/sharer/spending'
+import { NOTHING_SAID, type SaidByOthers } from '../../../browser/modelShare/space/ledger'
 import {
   sourceOf as models, at, credential, deviceKeyText, facts, fakeProvider, freshState, mint, must, shared, sharedModel, midnightAfter, setPaused, textDelta, usageDelta, NOW, type FakeProvider,
 } from './fixtures'
@@ -55,7 +56,7 @@ type World = {
 }
 let world: World
 
-const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Partial<SharableModel>; ada?: Partial<ShareCredential>; source?: Partial<ModelSource>; relayed?: boolean; spots?: number; history?: ShareHistory } = {}): Promise<World> => {
+const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Partial<SharableModel>; ada?: Partial<ShareCredential>; source?: Partial<ModelSource>; relayed?: boolean; spots?: number; history?: ShareHistory; said?: (credentialId: string) => SaidByOthers } = {}): Promise<World> => {
   const model = sharedModel()
   const share = shared(await freshState(), {}, [model])
   const [ada, bob] = [credential(share.value.id, options.ada), credential(share.value.id, { name: 'Bob' })]
@@ -69,6 +70,7 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
   made.requests = createShareRequests({
     state: () => made.state,
     credential: id => made.state.credentials.find(row => row.id === id),
+    saidOf: id => options.said?.(id) ?? NOTHING_SAID,
     apply: async step => {
       made.state = step(made.state)
       await made.saved
@@ -168,6 +170,12 @@ describe('what is refused', () => {
     expect(refusal(await start(world.ada, { row: other.value.rules!.models[0]!.row }))).toBe('model_not_shared')
     world.state = must(changeShare(world.state, at(NOW), world.share, { models: [sharedModel()] })).state
     expect(refusal(await start())).toBe('model_not_shared')
+  })
+
+  it('is somebody who used up what they have at others who share, and nobody else', async () => {
+    world = await setUp({ said: id => (id === world.ada.credentialId ? { earned: 0, spent: 1e12 } : NOTHING_SAID) })
+    expect(refusal(await start())).toBe('allowance_used')
+    expect(refusal(await start(world.bob))).toBeNull()
   })
 
   it('is a request over the size limit', async () => {

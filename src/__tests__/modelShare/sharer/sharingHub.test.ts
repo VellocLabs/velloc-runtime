@@ -488,6 +488,33 @@ describe('a door that a password opens', () => {
     expect(await tries(row, row.redeemCode)).toBe(true)
   })
 
+  it('is not opened by who was already at it as it shut, with the right code or one more wrong one', async () => {
+    const row = await doorOf('password')
+    const codes = [...Array.from({ length: 9 }, () => mint(16)), row.redeemCode]
+    for (let times = 0; times < 4; times += 1) expect(await tries(row)).toBe(false)
+    const own = await newDeviceKey()
+    // All have their answer to the first message before any gives its proof.
+    let proofs: (() => void)[] = []
+    const dialled = codes.map(redeemCode => {
+      const one = dial(redeemIdentity({ ...row, redeemCode }, { ...own, sign: async (...args) => {
+        await new Promise<void>(resolve => proofs.push(resolve))
+        return own.sign(...args)
+      } }))
+      void one.handshake.then(() => one.socket.send('{}'), () => undefined)
+      return one
+    })
+    await until(() => expect(proofs).toHaveLength(codes.length))
+    for (const [index, prove] of proofs.entries()) {
+      prove()
+      await until(() => expect(dialled[index]!.seen.closes).toHaveLength(1))
+      expect(dialled[index]!.seen.closes[0]!.code).not.toBe(1000)
+    }
+    proofs = []
+    expect(await tries(row, row.redeemCode)).toBe(false)
+    clock += 60_000
+    expect(await tries(row, row.redeemCode)).toBe(true)
+  })
+
   it('is not shut where a link opens it, as its code cannot be guessed', async () => {
     const row = await doorOf('linkSecret')
     for (let times = 0; times < 6; times += 1) expect(await tries(row)).toBe(false)

@@ -656,6 +656,9 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
 
   /** Wrong codes at each invite, in a row. */
   const trials = new Map<string, DoorTrials>()
+  /** Security: a password can be guessed, a code from a link cannot. */
+  const isDoorShut = (inviteId: string): boolean =>
+    shareOf(store.state, inviteId)?.space.join === 'password' && isShut(trials.get(inviteId) ?? NO_TRIALS, nowMs())
   const spaces = createSharedSpaces({ state: () => store.state, key, now: nowMs, log, ...(deps.spaces ? { kept: deps.spaces } : {}) })
 
   /** `only`: the person a direct connection was made for; nobody else is let in on it. */
@@ -680,8 +683,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       if (mode === MODE_REDEEM) {
         const invite = store.state.invites.find(row => row.id === id)
         if (!invite || !isOpen(invite, now)) return null
-        // Security: a password can be guessed, a code from a link cannot.
-        if (shareOf(store.state, id)?.space.join === 'password' && isShut(trials.get(id) ?? NO_TRIALS, nowMs())) return null
+        if (isDoorShut(id)) return null
         checkedCode = invite.redeemCode
         return { kind: 'redeemCode', code: base64UrlDecode(checkedCode)! }
       }
@@ -690,6 +692,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       return { kind: 'deviceKey', publicKey: base64UrlDecode(credential.deviceKey!)! }
     }
     const { socket, handshake } = acceptSharerChannel(under, {
+      isShut: rawId => isDoorShut(base64UrlEncode(rawId)),
       onWrongCode: rawId => {
         const id = base64UrlEncode(rawId)
         if (store.state.invites.some(invite => invite.id === id)) trials.set(id, afterWrong(trials.get(id) ?? NO_TRIALS, nowMs()))
