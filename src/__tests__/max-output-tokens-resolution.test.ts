@@ -87,18 +87,6 @@ describe('per-model output-token resolution', () => {
       expect(getDefaultMaxOutputTokensForModel('k3.2-flash', 'kimi')).toBe(65_536)
     })
 
-    it('leaves the K2.7 Code rows at 32_000 — no published ceiling', () => {
-      // The Kimi Code docs publish output ceilings for neither K2.7 row, so
-      // the 131_072 figure taken from the K3 platform quickstart must NOT
-      // have leaked onto them.
-      expect(
-        getDefaultMaxOutputTokensForModel('kimi-for-coding', 'kimi'),
-      ).toBe(32_000)
-      expect(
-        getDefaultMaxOutputTokensForModel('kimi-for-coding-highspeed', 'kimi'),
-      ).toBe(32_000)
-    })
-
     it('returns the small-window figure for an uncatalogued model', () => {
       expect(
         getDefaultMaxOutputTokensForModel('definitely-not-a-real-model'),
@@ -165,15 +153,6 @@ describe('per-model output-token resolution', () => {
       expect(ceiling).toBeDefined()
       expect(ceiling!).toBeLessThan(window / 2)
     })
-
-    it('leaves the K2.7 Code ceilings at 32_000 — no published ceiling', () => {
-      expect(outputBudgetOf('kimi-for-coding', 'kimi')).toBe(
-        32_000,
-      )
-      expect(
-        outputBudgetOf('kimi-for-coding-highspeed', 'kimi'),
-      ).toBe(32_000)
-    })
   })
 
   describe('default ≤ upperLimit invariant', () => {
@@ -196,8 +175,6 @@ describe('per-model output-token resolution', () => {
       ['kimi', 'k3.1-pro'],
       ['kimi', 'k3.1-pro-highspeed'],
       ['kimi', 'k3.2-flash'],
-      ['kimi', 'kimi-for-coding'],
-      ['kimi', 'kimi-for-coding-highspeed'],
       ['glm', 'glm-4.6'],
       ['ollama', 'gpt-oss'],
     ]

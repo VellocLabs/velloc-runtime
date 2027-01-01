@@ -39,6 +39,10 @@ const KIMI_CASES: ReadonlyArray<readonly [string, string]> = [
   ['k3-256k', 'k3.1-pro'],
   ['k*@latest', 'k*-pro@3.1'],
   ['k*-256k@3', 'k*-pro@3.1'],
+  ['kimi-for-coding', 'k3.2-flash'],
+  ['kimi-for-coding-highspeed', 'k3.2-flash'],
+  ['kimi-for-coding@latest', 'k*-flash@3.2'],
+  ['kimi-for-coding-highspeed@latest', 'k*-flash@3.2'],
 ]
 
 const UNCHANGED = [
@@ -65,7 +69,7 @@ describe('retired model successors', () => {
     expect(successorModelId('kimi', retired)).toBe(successor)
   })
 
-  it.each(['k3.1-pro', 'k3.1-pro-highspeed', 'k3.2-flash', 'kimi-for-coding', 'k*-pro@latest'])('kimi %s is live and stays', id => {
+  it.each(['k3.1-pro', 'k3.1-pro-highspeed', 'k3.2-flash', 'k*-pro@latest', 'k*-flash@latest'])('kimi %s is live and stays', id => {
     expect(successorModelId('kimi', id)).toBe(id)
   })
 

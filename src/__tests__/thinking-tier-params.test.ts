@@ -137,8 +137,7 @@ describe('buildThinkingBodyExtension', () => {
   })
 
   describe('kimi — K3 reasoning_effort alias mapping', () => {
-    // Kimi K3 / K2.8 (Kimi Code endpoint). Every non-highspeed row accepts
-    // low/high/max (K3 used to accept only `max`), and the
+    // The Kimi Code endpoint: every row accepts low/high/max, and the
     // endpoint MAPS a few tier aliases per the model docs
     // (https://www.kimi.com/code/docs/kimi-code/models.html):
     //   ultra/max/xhigh -> max,  high/medium -> high,  low/minimum/light -> low.

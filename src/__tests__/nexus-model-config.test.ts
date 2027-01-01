@@ -1079,26 +1079,23 @@ describe('nexus model config helpers', () => {
       provider => provider.providerId === 'kimi',
     )
 
-    // The K3.1 Pro rows lead, then K3.2 Flash; `kimi-for-coding` is the K2.8 Preview at 1M
-    // context; only the K2.7 highspeed row is still 256K. K3 and K3 256K
-    // left the plan and have no row.
+    // The K3.1 Pro rows lead, then K3.2 Flash. The models that left the plan
+    // have no row.
     expect(kimi?.models.map(model => model.model.toString())).toEqual([
       '/^k3\\.1-pro$/i',
       '/^k3\\.1-pro-highspeed$/i',
       '/^k3\\.2-flash$/i',
-      '/^kimi-for-coding$/i',
-      '/^kimi-for-coding-highspeed$/i',
     ])
     expect(findConfiguredModel('kimi', 'k3')).toBeUndefined()
     expect(findConfiguredModel('kimi', 'k3-256k')).toBeUndefined()
+    expect(findConfiguredModel('kimi', 'kimi-for-coding')).toBeUndefined()
+    expect(findConfiguredModel('kimi', 'kimi-for-coding-highspeed')).toBeUndefined()
     // The windows are the catalog's (the rows leave them unset).
-    expect(['k3.1-pro', 'k3.1-pro-highspeed', 'k3.2-flash', 'kimi-for-coding', 'kimi-for-coding-highspeed']
+    expect(['k3.1-pro', 'k3.1-pro-highspeed', 'k3.2-flash']
       .map(id => findConfiguredModel('kimi', id)?.contextWindow)).toEqual([
       1_048_576,
       1_048_576,
       1_048_576,
-      1_048_576,
-      262_144,
     ])
     expect(kimi).toMatchObject({
       // Fast and balanced name the K Flash family (K3.2 Flash today), best the
@@ -1111,12 +1108,9 @@ describe('nexus model config helpers', () => {
     expect(getTierModelForProvider('kimi', 'fast')).toBe('k3.2-flash')
     expect(getTierModelForProvider('kimi', 'balanced')).toBe('k3.2-flash')
     expect(getTierModelForProvider('kimi', 'best')).toBe('k3.1-pro')
-    // Effort vocabulary per the model page: low/high/max on every row but the
-    // K2.7 highspeed one, default `high` on the K Pro and K Flash rows and
-    // `max` on the K2.8 row. The Pro and Flash rows have NO `none` pill: the
-    // endpoint rejects a request that disables thinking (HTTP 400), where the
-    // K2.8 row routes it to a non-thinking model. K2.7 highspeed is
-    // "Thinking: ON" only, so no pills there.
+    // Effort vocabulary per the model page: low/high/max with default `high`
+    // on every row, and NO `none` pill: the endpoint rejects a request that
+    // disables thinking (HTTP 400).
     expect(kimi?.models[0]).toMatchObject({
       defaultThinkingTier: 'high',
       availableThinkingTiers: ['low', 'high', 'max'],
@@ -1130,11 +1124,6 @@ describe('nexus model config helpers', () => {
       defaultThinkingTier: 'high',
     })
     expect(kimi?.models[2]?.availableThinkingTiers).toEqual(['low', 'high', 'max'])
-    expect(kimi?.models[3]).toMatchObject({
-      defaultThinkingTier: 'max',
-      availableThinkingTiers: ['none', 'low', 'high', 'max'],
-    })
-    expect(kimi?.models[4]?.availableThinkingTiers).toBeUndefined()
     // A version of the Pro line the vendor has not shipped reads the same row.
     expect(findConfiguredModel('kimi', 'k4-pro')).toMatchObject({
       defaultThinkingTier: 'high',
@@ -1738,7 +1727,7 @@ describe('provider defaultBaseUrl', () => {
     }
   })
 
-  // The Kimi catalog is the Kimi Code line (k3, kimi-for-coding), which only
+  // The Kimi catalog is the Kimi Code line (k3.1-pro, k3.2-flash), which only
   // the Coding endpoint serves — api.moonshot.cn does not.
   it('points Kimi at the Kimi Code endpoint', () => {
     const kimi = NEXUS_MODEL_CONFIG.providers.find(p => p.providerId === 'kimi')

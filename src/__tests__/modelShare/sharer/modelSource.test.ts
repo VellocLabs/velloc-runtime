@@ -260,12 +260,12 @@ describe('what is read of a model', () => {
   })
 
   it('finds a model by its built-in name, never by one that was typed, when its id does not tell which it is', async () => {
-    const idOf = (plan: string): string => `${plan}-for-coding-highspeed`
+    const idOf = (plan: string): string => `${plan}-flash`
     const { providerId: plan } = NEXUS_MODEL_CONFIG.providers.find(({ providerId }) =>
-      findConfiguredModel(providerId, idOf(providerId))?.name === 'K2.7 Code Highspeed')!
+      findConfiguredModel(providerId, idOf(providerId))?.name === 'V4.1 Flash')!
     world.instances = [instance({ id: plan, definition: plan, models: [{ ...model(idOf(plan)), name: 'Typed' }] as never })]
     world.prices.set(`${MODEL_MAKER_KEYS[0]}/${plan}-Typed`, { input: 900, output: 900 })
-    world.prices.set(`${MODEL_MAKER_KEYS[1]}/${plan}-K2.7-Code-Highspeed`, { input: 2, output: 10, cacheRead: 0.2 })
+    world.prices.set(`${MODEL_MAKER_KEYS[1]}/${plan}-V4.1-Flash`, { input: 2, output: 10, cacheRead: 0.2 })
     expect((await createModelSource().find(plan, idOf(plan)))!.listPrice).toEqual({ input: 2, output: 10, cacheRead: 0.2 })
   })
 })

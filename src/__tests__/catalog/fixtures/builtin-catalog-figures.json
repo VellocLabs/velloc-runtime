@@ -162,16 +162,6 @@
       "contextWindow": 1048576,
       "maxOutputTokens": 1048576,
       "supportsImageInput": true
-    },
-    "kimi-for-coding": {
-      "contextWindow": 1048576,
-      "maxOutputTokens": 32768,
-      "supportsImageInput": true
-    },
-    "kimi-for-coding-highspeed": {
-      "contextWindow": 262144,
-      "maxOutputTokens": 32768,
-      "supportsImageInput": true
     }
   },
   "minimax": {

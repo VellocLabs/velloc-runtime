@@ -126,6 +126,8 @@ const RETIRED: ReadonlyArray<readonly [string, string, string | null]> = [
   ['google', 'gemini-2.5-pro', null],
   ['kimi', 'k3', null],
   ['kimi', 'k3-256k', null],
+  ['kimi', 'kimi-for-coding', null],
+  ['kimi', 'kimi-for-coding-highspeed', null],
 ]
 const isRetired = (providerId: string, id: string): boolean =>
   RETIRED.some(([p, retired]) => p === providerId && retired === id)
@@ -224,7 +226,6 @@ const UNCOVERED: ReadonlyArray<readonly [string, string, string]> = [
   ['kimi', 'k4', 'no K family row'],
   ['kimi', 'k3-pro', 'below the Pro row (minVersion 3.1)'],
   ['kimi', 'k3-flash', 'below the Flash row (minVersion 3.2)'],
-  ['kimi', 'kimi-for-coding-pro', 'a FIXED row is one id'],
   ['minimax', 'MiniMax-M1', 'below minVersion'],
   ['qwen', 'qwen3.6-max', 'below minVersion 3.7'],
   ['qwen', 'qwen3.5-plus', 'below minVersion 3.7'],
@@ -266,8 +267,6 @@ describe('every provider table as family rows', () => {
       'google/Gemini 4 Hydrogen',
       'google/Gemini 3.1 Pro Preview',
       'google/Gemini 3 Flash Preview',
-      'kimi/K2.8 Preview',
-      'kimi/K2.7 Code Highspeed',
     ])
   })
 
@@ -563,7 +562,7 @@ describe('no table grafts a row for a discovered version', () => {
     glm: ['glm-5.3', 'glm-5.4', 'glm-6-flash'],
     deepseek: ['deepseek-v4-pro', 'deepseek-v5-pro'],
     google: ['gemini-3.8-flash', 'gemini-3.9-flash', 'gemini-3.6-flash', 'gemini-3.1-pro-preview'],
-    kimi: ['k3.1-pro', 'k4-pro', 'k3.2-flash', 'k4-flash', 'kimi-for-coding'],
+    kimi: ['k3.1-pro', 'k4-pro', 'k3.2-flash', 'k4-flash'],
     minimax: ['MiniMax-M4', 'MiniMax-M5', 'MiniMax-M3.2-Flash'],
     qwen: ['qwen4-max', 'qwen4.1-max'],
   }
@@ -668,7 +667,7 @@ describe('the tier ladder names families', () => {
   })
 
   it('kimi: fast and balanced follow the Flash family together, apart from Pro', () => {
-    builtInEntryRow(host('kimi', 'k3.1-pro', 'k3.2-flash', 'k3.3-flash', 'kimi-for-coding'), undefined)
+    builtInEntryRow(host('kimi', 'k3.1-pro', 'k3.2-flash', 'k3.3-flash'), undefined)
     expect(getTierModelForProvider('kimi', 'fast')).toBe('k3.3-flash')
     expect(getTierModelForProvider('kimi', 'balanced')).toBe('k3.3-flash')
     expect(getTierModelForProvider('kimi', 'best')).toBe('k3.1-pro')

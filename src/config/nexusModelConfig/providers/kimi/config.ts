@@ -3,8 +3,7 @@ import { createExactModelPattern } from '../../patterns'
 
 // Context windows come from the model catalog (F-28). The K Pro and K Flash rows
 // state their own `maxOutputTokens` (131,072): the documented 1,048,576 maximum is not
-// adopted (it equals the whole window). The `kimi-for-coding` rows keep a conservative 32K reservation; the
-// `none` pill disables thinking.
+// adopted (it equals the whole window).
 export const KIMI_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
   providerId: 'kimi',
   filterMode: 'curated',
@@ -23,7 +22,7 @@ export const KIMI_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
   catalog: { keys: ['kimi-code-plan-global', 'kimi-code-plan-cn', 'moonshotai'] },
   // Fast and balanced share the K Flash FAMILY, best names the K Pro one; each
   // follows its family's latest. No tier names a `-highspeed` twin: those trade quota for
-  // speed. K3 and K3 256K left the plan: ./retired.ts moves a stored pick.
+  // speed. ./retired.ts moves a stored pick of a model that left the plan.
   fastModel: 'k*-flash',
   balancedModel: 'k*-flash',
   bestModel: 'k*-pro',
@@ -69,23 +68,6 @@ export const KIMI_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
       availableThinkingTiers: ['low', 'high', 'max'],
       defaultMaxOutputTokens: 65_536,
       maxOutputTokens: 131_072,
-    },
-    {
-      // FIXED. K2.8 Preview ("performance approaching K3, higher thinking
-      // efficiency"), 1M context, effort low/high/max with default `max`.
-      model: createExactModelPattern('kimi-for-coding'),
-      name: 'K2.8 Preview',
-      defaultThinkingTier: 'max',
-      availableThinkingTiers: ['none', 'low', 'high', 'max'],
-      defaultMaxOutputTokens: 32_000,
-      maxOutputTokens: 32_000,
-    },
-    {
-      // FIXED.
-      model: createExactModelPattern('kimi-for-coding-highspeed'),
-      name: 'K2.7 Code Highspeed', /* 6x speed, 3x consumption */
-      defaultMaxOutputTokens: 32_000,
-      maxOutputTokens: 32_000,
     },
   ],
 }
