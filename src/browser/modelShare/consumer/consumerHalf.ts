@@ -212,6 +212,7 @@ export async function startConsumerHalf(
   }
 
   const takeOut = (id: string): void => {
+    putSharedModelSpeeds(id, null)
     definitions.delete(id)
     listed.delete(id)
     shownUsage.delete(id)
@@ -264,9 +265,7 @@ export async function startConsumerHalf(
     const nameOf = ({ id, sharerName }: Pick<SharedProviderRecord, 'id' | 'sharerName'>): string => entries.get(id) || sharerName
     const next = records.map(record => definitionOf(record.id, nameOf(record), record.sharerName))
     for (const id of [...definitions.keys()]) {
-      if (records.some(record => record.id === id)) continue
-      takeOut(id)
-      putSharedModelSpeeds(id, null)
+      if (!records.some(record => record.id === id)) takeOut(id)
     }
     for (const definition of next) {
       const id = definition.config.providerId

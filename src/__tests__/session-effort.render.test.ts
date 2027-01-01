@@ -408,8 +408,8 @@ describe('ComposerEffortPicker — a router selection (F-27)', () => {
     expect(screen.getByTestId('composer-effort-model').getAttribute('title')).toBe(
       'Served through the route Free pool\nFirst token 1.4 s · 133 tokens/s',
     )
-    payload['mod.router\nroute-1'] = { firstTokenMs: 0 } as never
-    attachModelSpeedStore(async () => ({ ...connection, subscribe: (_t: string, handler: (event: { payload: unknown }) => void) => (handler({ payload: {} }), () => {}) }) as never)
+    // The page's table outlives the test: leave it empty.
+    attachModelSpeedStore(async () => ({ subscribe: (_topic: string, handler: (event: { payload: unknown }) => void) => (handler({ payload: {} }), () => {}), request: async () => null }) as never)
   })
 
   it('names the route itself before a routed reply', () => {

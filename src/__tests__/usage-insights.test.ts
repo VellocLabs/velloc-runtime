@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
+import { modelSpeedOf, modelSpeedState, putSharedModelSpeeds, resetModelSpeedsForTests } from '../models/usage/modelSpeedService'
 import { describe, expect, it, vi } from 'vitest'
 import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProtocol'
 import { HOUR_MS } from '../models/usage/requestLogSchema'
@@ -637,5 +638,22 @@ describe('the median speeds of the log', () => {
     for (let i = 0; i < 20; i++) await store.record(timed(i, 500, { model: 'burst', durationMs: 550 }))
     await store.record(timed(30, 500, { model: 'few', outcome: 'failed', failureKind: 'timeout' }))
     expect(await store.speeds(T0, T0 + HOUR_MS)).toEqual({ 'p\nburst': { firstTokenMs: 550 } })
+  })
+})
+
+describe('the speeds of a shared provider', () => {
+  it('are the sharer\u2019s, in place of this computer\u2019s own, until the provider is gone', async () => {
+    resetModelSpeedsForTests()
+    const { db, store } = makeStore()
+    const now = T0 + HOUR_MS
+    for (let i = 0; i < 20; i++) await store.record(send(T0 + i, { firstContentMs: 400, provider: 'shared.x', model: 'row' }))
+    putSharedModelSpeeds('shared.x', {})
+    expect(await store.speeds(T0, now)).toHaveProperty(['shared.x\nrow'])
+    expect(modelSpeedOf('shared.x', 'row')).toBeUndefined()
+    putSharedModelSpeeds('shared.x', { row: { firstTokenMs: 900 } })
+    expect(modelSpeedState()).toEqual({ 'shared.x\nrow': { firstTokenMs: 900 } })
+    putSharedModelSpeeds('shared.x', null)
+    expect(modelSpeedState()).toEqual({})
+    db.close()
   })
 })
