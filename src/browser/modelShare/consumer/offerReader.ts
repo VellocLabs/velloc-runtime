@@ -70,16 +70,24 @@ function readRow(value: unknown): ModelShareOfferRow | null {
   }
 }
 
-/** A balance with a figure out of its bounds is none, and so is the offer it came in. */
+/** Whether an amount used is one that the percentage beside it can be of: within one percent, or beyond all there was. */
+const isInLine = (used: number, had: number, percent: number): boolean =>
+  used + 1 >= (had * percent) / 100 && (percent === 100 || used <= (had * (percent + 1)) / 100)
+
+/** What of a balance is used; worked out from the percentage where the amount is not known. */
+export const usedOf = ({ start, added, usedPercent, used }: OfferBalance): number => used ?? Math.round(((start + added) * usedPercent) / 100)
+
+/** A balance with a figure out of its bounds is none, and so is the offer it came in; an amount used that cannot be right is left out alone. */
 export function readBalance(value: unknown): OfferBalance | null {
   if (!isDict(value)) return null
-  const { period, start, added, floor, usedPercent, usedUp, resetsAt } = value
+  const { period, start, added, floor, usedPercent, used, usedUp, resetsAt } = value
   if (period !== 'day' && period !== 'none') return null
   if (!isWithin(start, 0, ALLOWANCE_MAX) || !isWithin(added, 0, ALLOWANCE_MAX) || start + added > ALLOWANCE_MAX) return null
   if (floor !== null && !isWithin(floor, -ALLOWANCE_MAX, 0)) return null
   if (typeof usedPercent !== 'number' || !(usedPercent >= 0 && usedPercent <= 100)) return null
   if (!isFlag(usedUp) || !isWithin(resetsAt, 0, TIME_MAX)) return null
-  return { period, start, added, floor, usedPercent, usedUp, resetsAt: period === 'none' ? 0 : resetsAt }
+  const isUsedKnown = isWithin(used, 0, ALLOWANCE_MAX) && isInLine(used, start + added, usedPercent)
+  return { period, start, added, floor, usedPercent, ...(isUsedKnown ? { used } : {}), usedUp, resetsAt: period === 'none' ? 0 : resetsAt }
 }
 
 /** One that is kept. */

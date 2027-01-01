@@ -204,8 +204,10 @@ describe('a shared provider in the runtime', () => {
   it('shows the allowance among the usage figures', async () => {
     const id = await add()
     expect(cachedUsage(id)?.windows).toEqual([
-      { kind: 'daily', subject: 'shared_allowance', usedPercent: 0, resetsAt: expect.any(Number) as unknown as number },
+      { kind: 'daily', subject: 'shared_allowance', usedPercent: 0, resetsAt: expect.any(Number) as unknown as number, share: { name: 'Sam', sharer: 'Sam', used: 0, total: 15_000, start: 15_000 } },
     ])
+    setRuntimeProviderConfigs({ [id]: { source: 'shared', displayName: 'My friend' } })
+    expect(cachedUsage(id)?.windows[0]!.share!.name).toBe('My friend')
     await sharer.hub.change(state => setPaused(state, sharer.hub.state().credentials[0]!.id, true))
     await until(() => expect(half.state().providers[0]!.status).toBe('paused'))
   })
@@ -219,8 +221,38 @@ describe('a shared provider in the runtime', () => {
         invites: state.invites.map(invite => ({ ...invite, rules: { ...invite.rules!, balance: { ...invite.rules!.balance, period: 'none' as const } } })),
       },
     }))
-    await until(() => expect(cachedUsage(id)?.windows).toEqual([{ kind: 'daily', subject: 'shared_budget', usedPercent: 0 }]))
+    await until(() => expect(cachedUsage(id)?.windows).toEqual([{ kind: 'daily', subject: 'shared_budget', usedPercent: 0, share: { name: 'Sam', sharer: 'Sam', used: 0, total: 15_000, start: 15_000 } }]))
     expect(half.state().providers[0]!.allowance).toMatchObject({ isBudget: true, resetsAt: 0 })
+  })
+
+  it('keeps the balances of two invites apart: what is used of one is not of the other', async () => {
+    const join = async (displayName: string, patch: Parameters<SharerRig['invite']>[0]): Promise<string> => {
+      const added = (await half.act('add', { text: (await sharer.invite(patch)).link, displayName })) as AddOutcome
+      if (!added.ok) throw new Error(added.refusal)
+      return added.id
+    }
+    // Who is not signed in has half of it.
+    const daily = await join('Work', { dailyAllowance: 100_000 })
+    const budget = await join('Home', { dailyAllowance: 40_000, period: 'none' })
+    const shareOf = (id: string) => cachedUsage(id)?.windows.map(({ subject, usedPercent, share }) => ({ subject, usedPercent, share }))
+    const isUnused = { subject: 'shared_budget', usedPercent: 0, share: { name: 'Home', sharer: 'Sam', used: 0, total: 20_000, start: 20_000 } }
+    expect(shareOf(budget)).toEqual([isUnused])
+
+    const use = async (id: string, tokens: number): Promise<void> => {
+      const via = withModelProviders({} as BrowserBridgeTransport)
+      const payload = { providerId: id, model: MODEL_ROW, messages: [{ role: 'user', content: 'Hello' }] }
+      const before = sharer.provider.calls.length
+      await via.request({ route: { capability: 'model', action: 'streamStart' }, payload } as never)
+      await until(() => expect(sharer.provider.calls).toHaveLength(before + 1))
+      // Three dollars for a million of each.
+      sharer.provider.calls[before]!.push([textDelta('Hi'), usageDelta(tokens, tokens)], true)
+    }
+    await use(daily, 151_000)
+    await until(() => expect(shareOf(daily)).toEqual([{ subject: 'shared_allowance', usedPercent: 9, share: { name: 'Work', sharer: 'Sam', used: 4_530, total: 50_000, start: 50_000 } }]))
+    expect(shareOf(budget)).toEqual([isUnused])
+    await use(budget, 100_000)
+    await until(() => expect(shareOf(budget)).toEqual([{ subject: 'shared_budget', usedPercent: 15, share: { name: 'Home', sharer: 'Sam', used: 3_000, total: 20_000, start: 20_000 } }]))
+    expect(shareOf(daily)).toMatchObject([{ share: { used: 4_530, total: 50_000 } }])
   })
 
   it('is untrusted whatever the settings say, and no peer a mod may use', async () => {

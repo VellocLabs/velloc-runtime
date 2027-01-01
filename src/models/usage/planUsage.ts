@@ -38,6 +38,17 @@ export type PlanUsageWindow = {
   usedPercent: number
   /** Epoch ms of the next reset, when known. */
   resetsAt?: number
+  /** Of a shared provider alone: whose share the window is of, by the name it has here (`name`) and the name
+   *  of the person (`sharer`), and its amounts in hundredths of a US cent. `start`: what each period begins with; `total` has what was added as well. */
+  share?: { name: string; sharer: string; used: number; total: number; start: number }
+}
+
+/** A share's window as it is at `now`: once its period is over, a new one that nothing is used of, whose end is not known yet. */
+export function shareWindowAt(window: PlanUsageWindow, now: number): PlanUsageWindow {
+  const { share, resetsAt, ...rest } = window
+  if (!share || resetsAt === undefined || resetsAt > now) return window
+  // Who begins a day with nothing has nothing to use in a new one either.
+  return { ...rest, usedPercent: share.start > 0 ? 0 : 100, share: { ...share, used: 0, total: share.start } }
 }
 
 /** Money figures the UI labels (one catalog string each). */

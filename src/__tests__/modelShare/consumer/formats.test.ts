@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { modelsOfOffer, readOffer } from '../../../browser/modelShare/consumer/offerReader'
+import { modelsOfOffer, readOffer, usedOf } from '../../../browser/modelShare/consumer/offerReader'
 import { readShareChunk, readReplyPart, readStartReply } from '../../../browser/modelShare/consumer/replyReader'
 import { writeShareRequest } from '../../../browser/modelShare/consumer/requestWriter'
 import { createReplyReader } from '../../../browser/modelShare/consumer/sharedReply'
@@ -158,5 +158,26 @@ describe('an offer', () => {
     for (const patch of [{ floor: -500 }, { floor: null }, { added: 5, usedUp: true, usedPercent: 100 }, { resetsAt: 0 }]) {
       expect(readOffer({ ...offer, balance: { ...balance, ...patch } })!.balance, JSON.stringify(patch)).toEqual({ ...balance, ...patch })
     }
+  })
+
+  it('takes an amount used that agrees with the percentage, and works it out from that where there is none', () => {
+    const read = (patch: object) => readOffer({ ...offer, balance: { ...balance, ...patch } })!.balance
+    for (const used of [3_600, 3_725, 3_899]) expect([read({ used }).used, usedOf(read({ used }))]).toEqual([used, used])
+    // A reply may cost more than what was left.
+    expect(usedOf(read({ usedPercent: 100, usedUp: true, used: 30_250 }))).toBe(30_250)
+    expect(read({})).not.toHaveProperty('used')
+    expect(usedOf(read({}))).toBe(3_600)
+    expect(usedOf(read({ added: 10_000 }))).toBe(4_800)
+    expect(usedOf(read({ usedPercent: 100, usedUp: true }))).toBe(30_000)
+  })
+
+  it('leaves out an amount used that cannot be right, and keeps the rest', () => {
+    for (const used of [-1, NaN, Infinity, 3_700.5, '3700', null, 0, 3_500, 4_000, 30_000, 2 ** 60]) {
+      const read = readOffer({ ...offer, balance: { ...balance, used } })!.balance
+      expect(read, String(used)).toEqual(balance)
+      expect(usedOf(read)).toBe(3_600)
+    }
+    const all = { ...balance, usedPercent: 100, usedUp: true }
+    for (const used of [20_000, 100_000_001]) expect(readOffer({ ...offer, balance: { ...all, used } })!.balance).toEqual(all)
   })
 })
