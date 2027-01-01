@@ -334,6 +334,32 @@ describe('two computers', () => {
     expect(net.peers.map(peer => peer.told)).toEqual([['peer-1 203.0.113.11'], ['peer-0 203.0.113.10']])
   })
 
+  it('go on giving late addresses after some could not be passed on', async () => {
+    const { port1, port2 } = new MessageChannel()
+    const finds = (address: PeerAddress): void => port2.postMessage({ t: 'address', address } satisfies FromPeerPage)
+    const late = [7, 8, 9].map((last): PeerAddress => ({ candidate: `candidate:1 1 udp 1 203.0.113.${last} 5000 typ srflx`, of: 'abcd' }))
+    const sdp = 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n'
+    port2.postMessage({ t: 'description', sdp } satisfies FromPeerPage)
+    const passed: (PeerAddress[] | null)[] = []
+    const reaching = reachDirectly(RELAY, () => port1)!(
+      async () => ({ answer: sdp }),
+      own => {
+        passed.push(own)
+        // Both ways to fail: at once, and as an answer that does not come.
+        if (passed.length === 1) throw new Error('not now')
+        return passed.length === 2 ? Promise.reject(new Error('no answer')) : Promise.resolve(null)
+      },
+    )
+    const ended = expect(reaching).rejects.toThrow('no direct connection')
+    for (const [index, address] of late.entries()) {
+      finds(address)
+      await until(() => expect(passed).toHaveLength(index + 1))
+    }
+    expect(passed).toEqual(late.map(address => [address]))
+    port2.postMessage({ t: 'closed' } satisfies FromPeerPage)
+    await ended
+  })
+
   it('give many late addresses in lists the other side takes', async () => {
     const { port1, port2 } = new MessageChannel()
     const made = openDirect([], undefined, () => port1)!
