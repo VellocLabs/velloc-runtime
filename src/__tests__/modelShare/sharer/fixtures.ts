@@ -28,7 +28,8 @@ export const midnightAfter = (now: number): number => dayEndOf(now * 1000) / 100
 /** Shaped like a device key; not a point on the curve. */
 export const deviceKeyText = (seed: number): string => base64UrlEncode(new Uint8Array(65).fill(seed))
 
-export const draft = (patch: Partial<ShareDraft> = {}): ShareDraft => ({
+type Draft = ShareDraft & { period?: BalanceTerms['period'] }
+export const draft = (patch: Partial<Draft> = {}): Draft => ({
   label: 'Ada',
   places: 1,
   tier: 'regular',
@@ -54,7 +55,7 @@ export function must<T>(change: Change<T>): { state: ShareState; value: T } {
 /** `state` with one more share. */
 export const shared = (
   state: ShareState,
-  patch: Partial<ShareDraft> & { period?: BalanceTerms['period'] } = {},
+  patch: Partial<Draft> = {},
   models: readonly SharedModel[] = [sharedModel()],
   now = NOW,
 ): { state: ShareState; value: ShareInvite } => must(createShare(state, at(now), { ...draft(), ...patch }, models))

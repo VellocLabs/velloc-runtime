@@ -42,6 +42,12 @@ it('says half to who is not signed in, and what signing in gives', async () => {
   expect(document.body.textContent).not.toContain('user ID')
 })
 
+it('says the same of a budget, without a day', async () => {
+  await open(signedOut, { ...readable, isBudget: true })
+  expect(text('shared-preview')).toContain('About $1.50 of use in all (half: not signed in)')
+  expect(text('shared-sign-in')).toMatch(/Sign in for all of it: about \$3\.00(?! a day)/)
+})
+
 it('says the whole to who is signed in, and that the sharer gets their id', async () => {
   await open(signedIn)
   expect(text('shared-preview')).toContain('$3.00')

@@ -631,6 +631,66 @@ describe('a request that uses a budget', () => {
     await until(() => expect(budget()).toEqual({ added: 0, spent: 0, held: 0 }))
   })
 
+  /** A request whose reservation is being written, and what ends the write. */
+  const writing = async () => {
+    await withBudget(1_000)
+    let end: () => void = () => undefined
+    let fail: (error: Error) => void = () => undefined
+    world.saved = new Promise<void>((resolve, reject) => { [end, fail] = [resolve, reject] })
+    const asked = start(world.ada, { thinkingTier: 'high' })
+    await until(() => expect(budget().held).toBeGreaterThan(0))
+    return { asked, end: () => { world.saved = Promise.resolve(); end() }, fail: () => { world.saved = Promise.resolve(); fail(new Error('disk full')) } }
+  }
+  const nothingHeld = () => until(() => expect(budget()).toEqual({ added: 0, spent: 0, held: 0 }))
+
+  it('is not sent for a model that is taken out while it is written', async () => {
+    const { asked, end } = await writing()
+    world.state = must(changeShare(world.state, at(NOW), world.share, { models: [sharedModel({ modelId: 'acme-small-2031' })] })).state
+    end()
+    expect(refusal(await asked)).toBe('model_not_shared')
+    expect(world.provider.calls).toEqual([])
+    await nothingHeld()
+  })
+
+  it('is not sent when their amount is lowered below it while it is written', async () => {
+    const { asked, end } = await writing()
+    edit({ allowance: 1 })
+    end()
+    expect(refusal(await asked)).toBe('busy')
+    expect(world.provider.calls).toEqual([])
+    await nothingHeld()
+  })
+
+  it('is not sent when it cannot be written', async () => {
+    const { asked, fail } = await writing()
+    fail()
+    expect(refusal(await asked)).toBe('busy')
+    expect(world.provider.calls).toEqual([])
+    await nothingHeld()
+  })
+
+  it('is given back before sharing has stopped, also while the provider is still being asked', async () => {
+    await withBudget(1_000)
+    const { via } = world.provider
+    let answer: () => void = () => undefined
+    const gate = new Promise<void>(resolve => { answer = resolve })
+    world.provider.via = {
+      ...via,
+      request: async message => {
+        if (JSON.stringify(message.route).includes('streamStart')) await gate
+        return via.request(message)
+      },
+    } as typeof via
+    world.provider.failing = 'no_host'
+    const asked = start()
+    await until(() => expect(budget().held).toBeGreaterThan(0))
+    await quiet(5)
+    const stopped = world.requests.dispose().then(() => budget().held)
+    answer()
+    expect(await stopped).toBe(0)
+    expect(refusal(await asked)).toBe('busy')
+  })
+
   it('holds nothing when it could not be sent', async () => {
     await withBudget(1_000)
     world.provider.failing = 'no_host'

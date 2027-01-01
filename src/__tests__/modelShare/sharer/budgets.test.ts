@@ -159,25 +159,33 @@ describe('one person has one budget', () => {
   })
 
   it('whatever the order in which computers join, sign in, use and go: never more than one start and what was added', () => {
-    const step = fc.record({ kind: fc.constantFrom('join', 'spend', 'identify', 'remove', 'restart'), seed: fc.integer({ min: 1, max: 3 }), amount: fc.integer({ min: 0, max: 9_000 }) })
+    const step = fc.record({ kind: fc.constantFrom('join', 'spend', 'add', 'identify', 'remove', 'restart'), seed: fc.integer({ min: 1, max: 3 }), amount: fc.integer({ min: 0, max: 9_000 }) })
     fc.assert(fc.property(fc.array(step, { maxLength: 14 }), steps => {
       let state = made
-      let spentInAll = 0
+      let [spentInAll, addedInAll] = [0, 0]
       for (const { kind, seed, amount } of steps) {
         const mine = state.credentials.find(one => one.deviceKey === deviceKeyText(seed) && one.status === 'active')
         if (kind === 'join') {
-          const joined = redeemPlace(state, at(NOW), share, deviceKeyText(seed), {}, 'mia')
-          state = joined.state
+          // Each computer is told to be Mia's before it uses anything: till then nobody can know.
+          const joined = redeemPlace(state, at(NOW), share, deviceKeyText(seed), {}, null)
+          state = joined.value.ok ? identify(joined.state, at(NOW), joined.value.credential.id, 'mia') : joined.state
         } else if (kind === 'restart') state = stored(state)
         else if (!mine) continue
         else if (kind === 'spend') {
           const used = Math.min(amount, Math.max(0, left(state, mine.id)))
           state = spend(state, mine.id, used)
           spentInAll += used
+        } else if (kind === 'add') {
+          const now = state.budgets[row(state, mine.id).budget!]!.added
+          const more = add(state, mine.id, now + amount)
+          if (more.ok) {
+            state = more.state
+            addedInAll += amount
+          }
         } else if (kind === 'identify') state = identify(state, at(NOW), mine.id, 'mia')
         else state = must(removePerson(state, at(NOW), mine.person)).state
       }
-      expect(spentInAll).toBeLessThanOrEqual(START)
+      expect(spentInAll).toBeLessThanOrEqual(START + addedInAll)
     }))
   })
 })

@@ -934,6 +934,15 @@ describe('the shares', () => {
     expect(row().dataset.run).toBe(run)
   })
 
+  it('say a budget as one, and keep that kind when they are edited', async () => {
+    await open({ shares: [share({ period: 'none' })] })
+    expect(row().textContent).toContain('$3.00 budget each')
+    await fromMenu('s1', 'edit')
+    expect(screen.getByRole('radiogroup', { name: 'Budget for each person' })).toBeTruthy()
+    expect(screen.getByTestId('model-sharing-edit-dialog').textContent).not.toMatch(/a day|midnight/i)
+    expect(screen.queryByTestId('model-sharing-period')).toBeNull()
+  })
+
   it('each have their own people and use', async () => {
     const other = share({ id: 's2', label: 'Family', used: 0, total: 2 * DOLLAR })
     await open({ shares: [other, share()] })
