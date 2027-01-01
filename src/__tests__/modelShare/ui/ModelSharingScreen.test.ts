@@ -287,7 +287,6 @@ describe('the people on the list', () => {
       shares: [share({ period: 'none' })],
     })
     expect(text('p1')).toContain('Used $1.00 / $5.00')
-    expect(text('p1')).toContain('$2.00 added')
     expect(text('p2')).toContain('Budget used up')
     expect(screen.getByTestId('model-sharing-screen').textContent).not.toMatch(/today|a day/i)
     expect(await menuTexts('p1')).toEqual(['Send a new invite link\u2026', 'Add $1.00', 'Add $3.00', 'Pause', 'Delete\u2026'])

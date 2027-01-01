@@ -112,7 +112,6 @@ export function PersonRow({ person, share, now, conn, note, menu, onEdit }: {
   const extras = [
     ...(isHalved(person) ? [t('modelSharing.people.half')] : []),
     ...(person.ownAllowance !== null ? [t('modelSharing.people.ownAllowance')] : []),
-    ...(budget && budget.added > 0 ? [t('modelSharing.budget.added', { amount: money(budget.added, locale) })] : []),
     ...(person.extraToday > 0 ? [t('modelSharing.people.addedToday', { amount: money(person.extraToday, locale) })] : []),
   ]
   return (
