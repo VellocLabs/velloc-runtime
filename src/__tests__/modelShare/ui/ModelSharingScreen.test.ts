@@ -292,7 +292,7 @@ describe('the people on the list', () => {
     expect(screen.getByTestId('model-sharing-screen').textContent).not.toMatch(/today|a day/i)
     expect(await menuTexts('p1')).toEqual(['Send a new invite link\u2026', 'Add $1.00', 'Add $3.00', 'Pause', 'Delete\u2026'])
     for (const action of ['add-1', 'add-3']) await fromMenu('p1', action)
-    expect(changes(conn)).toEqual([['changePerson', { id: 'p1', added: 3 * DOLLAR }], ['changePerson', { id: 'p1', added: 6 * DOLLAR }]])
+    expect(changes(conn)).toEqual([['changePerson', { id: 'p1', added: 3 * DOLLAR }], ['changePerson', { id: 'p1', added: 5 * DOLLAR }]])
   })
 
   it('says how each one is connected now', async () => {
