@@ -602,6 +602,23 @@ function stampListingVersion(
   return next
 }
 
+/** Writes what a listing changed; a list the person stored meanwhile wins over starter models. */
+async function storeReconciled(providerId: string, next: NexusProviderConfig | undefined): Promise<void> {
+  if (!next || !host) return
+  const isFirstList = hasStoredList(next) && !hasStoredList(configs[providerId])
+  configs = { ...configs, [providerId]: next }
+  // The listing's own fields alone: a key or an address written since stays.
+  const { modelEntries, enabledModels, defaultModel, model, modVersion } = next
+  await host.writeProviderConfig(
+    providerId,
+    {
+      modelEntries, enabledModels, defaultModel, model,
+      ...(next.source === 'mod' ? { modVersion } : {}),
+    },
+    { patch: true, onlyIf: stored => stored !== undefined && !(isFirstList && hasStoredList(stored)) },
+  )
+}
+
 export type RefreshOutcome =
   | { ok: true; models: ProviderModelInfo[]; removed: string[] }
   | { ok: false; error: string }
@@ -622,8 +639,10 @@ export async function refreshRuntimeProviderModels(
   await loadCachedListing(providerId)
   const cached = listings.get(providerId)
   const now = options.now ?? Date.now()
-  if (!options.force && cached && now - cached.fetchedAt < (cached.ttlMs ?? MODEL_LISTING_TTL_MS) && !listingIsStale(providerId)
-    && !awaitsStarterModels(providerId)) {
+  if (!options.force && cached && now - cached.fetchedAt < (cached.ttlMs ?? MODEL_LISTING_TTL_MS) && !listingIsStale(providerId)) {
+    if (awaitsStarterModels(providerId)) {
+      await storeReconciled(providerId, reconcileEntries(providerId, configs[providerId] ?? {}, withHandAdded(providerId, cached.models))?.next)
+    }
     return { ok: true, models: cached.models, removed: [] }
   }
   const failed = failures.get(providerId)
@@ -677,20 +696,7 @@ export async function refreshRuntimeProviderModels(
       })
       saveCache(providerId)
       // A listing that landed under the registered plugin version records it.
-      const stamped = stampListingVersion(providerId, reconciled?.next)
-      if (stamped && host) {
-        configs = { ...configs, [providerId]: stamped }
-        // The listing's own fields alone: a key or an address written since stays.
-        const { modelEntries, enabledModels, defaultModel, model, modVersion } = stamped
-        await host.writeProviderConfig(
-          providerId,
-          {
-            modelEntries, enabledModels, defaultModel, model,
-            ...(stamped.source === 'mod' ? { modVersion } : {}),
-          },
-          { patch: true, onlyIf: stored => stored !== undefined },
-        )
-      }
+      await storeReconciled(providerId, stampListingVersion(providerId, reconciled?.next))
       return { ok: true, models, removed }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

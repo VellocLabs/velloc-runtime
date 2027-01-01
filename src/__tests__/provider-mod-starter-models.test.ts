@@ -163,8 +163,19 @@ describe('starter models after a first listing that failed', () => {
     })
     setRuntimeProviderConfigs({ [ID]: KEYED })
     expect(await isNeverListed(ID)).toBe(true)
-    await refreshRuntimeProviderModels(transport, ID)
-    expect(written?.modelEntries?.map(e => e.id)).toEqual(['gw/fast', 'gw/best'])
+    listed = []
+    expect((await refreshRuntimeProviderModels(transport, ID)).ok).toBe(true)
+    expect(written?.modelEntries?.map(e => e.id)).toEqual(['gw/fast'])
+  })
+
+  it('do not replace a list the person stored while the listing was on its way', async () => {
+    setUp()
+    const write = vi.fn(async (..._: Parameters<RuntimeProvidersHost['writeProviderConfig']>) => {})
+    configureRuntimeProviders({ writeProviderConfig: write, readCache: async () => undefined, writeCache: async () => {} })
+    setRuntimeProviderConfigs({ [ID]: KEYED })
+    await connect()
+    const onlyIf = write.mock.calls[0]![2]!.onlyIf!
+    expect([KEYED, { ...KEYED, modelEntries: [] }, undefined].map(onlyIf)).toEqual([true, false, false])
   })
 
   it('leave a provider alone that was emptied, or whose plugin names none that is listed', async () => {

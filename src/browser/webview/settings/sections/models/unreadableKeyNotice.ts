@@ -9,16 +9,18 @@ export function unreadableKeyNotice(
   saved: NexusProviderConfig | undefined,
   name: string,
 ): UnreadableKeyNotice | null {
-  const state = t("settings.models.unreadableKey.state");
+  // A sign-in has no key to enter.
+  const isSignIn = !saved?.hasApiKey;
+  const state = t(isSignIn ? "settings.models.notConnected" : "settings.models.unreadableKey.state");
   switch (saved?.unreadableKey) {
     case "keyring":
       return {
         state,
         todo: t("settings.models.unreadableKey.unlock"),
-        detail: t("settings.models.unreadableKey.unlockDetail"),
+        detail: t(isSignIn ? "settings.models.unreadableKey.unlock" : "settings.models.unreadableKey.unlockDetail"),
       };
     case "unreadable":
-      return saved.hasApiKey
+      return !isSignIn
         ? {
             state,
             todo: t("settings.models.unreadableKey.enter"),

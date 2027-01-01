@@ -15,10 +15,11 @@ const LINUX = { baseUrl: 'https://api.acme.test/v1', platform: 'linux' }
 const WINDOWS = { ...LINUX, platform: 'win32' }
 
 /** A host that expands the headers in the order of their names, as the client does, and opens none of `closed`. */
-function host(closed: string[], reason = 'unreadable') {
+function host(closed: string[], reason = 'unreadable', sealsAs = BY_CLIENT) {
   const sent: Array<{ providerId: string; url: string; headers: Record<string, string> }> = []
   const transport = {
     request: async ({ id, route, payload }: any) => {
+      if (route.action === 'encryptSecret') return { id, route, ok: true, result: { value: sealsAs } }
       sent.push(payload)
       const refused = (code: string, data?: unknown) => ({ id, route, ok: false, error: { code, message: code, data } })
       for (const name of Object.keys(payload.headers).sort()) {
@@ -39,6 +40,16 @@ describe('checkStoredKey', () => {
     expect(await checkStoredKey(transport, 'acme', { apiKey: BY_KEYRING }, LINUX)).toBe('keyring')
     expect(await checkStoredKey(transport, 'acme', { apiKey: BY_CLIENT }, LINUX)).toBe('unreadable')
     expect(await checkStoredKey(transport, 'acme', { apiKey: BY_KEYRING }, WINDOWS)).toBe('unreadable')
+  })
+
+  it('asks for the key again where the keyring is open and is not the one that sealed it', async () => {
+    expect(await checkStoredKey(host(['api_key'], 'unreadable', BY_KEYRING).transport, 'acme', { apiKey: BY_KEYRING }, LINUX)).toBe('unreadable')
+  })
+
+  it('is content with a sign-in that opens beside an older key that does not', async () => {
+    const both: NexusProviderConfig = { source: 'mod', account: 'me', apiKey: BY_CLIENT, secrets: { access_token: BY_CLIENT } }
+    expect(await checkStoredKey(host(['api_key']).transport, 'acme', both, LINUX)).toBeUndefined()
+    expect(await checkStoredKey(host(['api_key', 'access_token']).transport, 'acme', both, LINUX)).toBe('unreadable')
   })
 
   it('finds nothing wrong with a key that opens, and asks in a way that no host sends on', async () => {

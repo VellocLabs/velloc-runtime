@@ -329,7 +329,7 @@ function ReadyEditor({
   const holdsToken =
     declaredSecrets.length === 0 ||
     (saved?.storedSecrets ?? []).some((secretName) => declaredSecrets.includes(secretName));
-  const signInEnded = holdsModSignIn(saved) && (signedOut !== undefined || !holdsToken);
+  const signInEnded = holdsModSignIn(saved) && (signedOut !== undefined || !holdsToken || saved?.unreadableKey === "unreadable");
   const connected = isModProviderConnected(saved) && !signInEnded && !verifyFailed;
   const modelCount = saved?.modelEntries?.length ?? saved?.enabledModels?.length ?? provider.models.length;
   const unreadableKey = unreadableKeyNotice(t, saved, name);
@@ -690,7 +690,7 @@ function ReadyEditor({
           <span className="text-destructive text-xs" data-testid="mod-verify-failed">
             {mapErrorCode(t, verifyFailed)}
           </span>
-        ) : unreadableKey ? (
+        ) : unreadableKey && !signInEnded ? (
           <span className="text-muted-foreground text-xs" data-testid="mod-provider-unreadable-key">
             {unreadableKey.detail}
           </span>

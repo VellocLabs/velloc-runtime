@@ -102,8 +102,13 @@ describe('a provider mod editor whose stored key cannot be read', () => {
     expect(screen.queryByTestId('mod-provider-model-count')).toBeNull()
   })
 
-  it('asks for the sign-in again where a sign-in is what is stored', async () => {
-    mount(row(), { source: 'mod', signedIn: true, unreadableKey: 'unreadable' })
-    expect((await screen.findByTestId('mod-provider-unreadable-key')).textContent).toContain('Sign in again')
+  it('offers the sign-in again where a sign-in is what is stored', async () => {
+    const provider = row()
+    provider.mod = { ...provider.mod!, credentialMethods: ['login'] }
+    mount(provider, { source: 'mod', account: 'me@example.test', unreadableKey: 'unreadable' })
+    expect(await screen.findByTestId('mod-login-ended')).toBeTruthy()
+    expect(screen.getByTestId('mod-login-signin')).toBeTruthy()
+    expect(screen.queryByTestId('mod-login-signout')).toBeNull()
+    expect(screen.getByTestId('mod-provider-status').textContent).toBe('Not connected')
   })
 })
