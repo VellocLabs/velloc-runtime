@@ -46,7 +46,7 @@ import { onPageThere } from '../direct/directPage'
 import { reachDirectly } from '../direct/directSocket'
 import { thisComputer } from '../thisComputer'
 import { thisComputersKeys, thisComputersKeySlots } from '../thisComputersKeys'
-import { modelsOfOffer } from './offerReader'
+import { modelsOfOffer, usedOf } from './offerReader'
 import { sharedWithKnownKeys } from './otherKeys'
 import {
   SHARED_PROVIDERS_FILE,
@@ -91,17 +91,19 @@ function sharedEntries(): Map<string, string> {
   return entries
 }
 
-/** The daily allowance as the usage figures every provider has. */
-const usageOf = ({ offer }: Pick<SharedProviderRecord, 'offer'>): PlanUsageSnapshot | undefined =>
-  offer
-    ? {
-        windows: [
-          offer.balance.period === 'none'
-            ? { kind: 'daily', subject: 'shared_budget', usedPercent: offer.balance.usedPercent }
-            : { kind: 'daily', subject: 'shared_allowance', usedPercent: offer.balance.usedPercent, resetsAt: offer.balance.resetsAt * 1000 },
-        ],
-      }
-    : undefined
+/** The balance as the usage figures every provider has. `name`: what the shared provider is called here. */
+function usageOf(offer: SharedProviderRecord['offer'], name: string): PlanUsageSnapshot | undefined {
+  if (!offer) return undefined
+  const { period, start, added, usedPercent, resetsAt } = offer.balance
+  const share = { name, used: usedOf(offer.balance), total: start + added }
+  return {
+    windows: [
+      period === 'none'
+        ? { kind: 'daily', subject: 'shared_budget', usedPercent, share }
+        : { kind: 'daily', subject: 'shared_allowance', usedPercent, resetsAt: resetsAt * 1000, share },
+    ],
+  }
+}
 
 /** The key in use, made when there is none, or why the host has none that could be told. */
 const keyInUse = async (keys: DeviceKeys): Promise<{ keyId?: string; problem?: KeyFailure }> => {
@@ -256,7 +258,8 @@ export async function startConsumerHalf(
     if (disposed) return
     const entries = sharedEntries()
     const records = shown()
-    const next = records.map(({ id, sharerName }) => definitionOf(id, entries.get(id) || sharerName, sharerName))
+    const nameOf = ({ id, sharerName }: Pick<SharedProviderRecord, 'id' | 'sharerName'>): string => entries.get(id) || sharerName
+    const next = records.map(record => definitionOf(record.id, nameOf(record), record.sharerName))
     for (const id of [...definitions.keys()]) {
       if (!records.some(record => record.id === id)) takeOut(id)
     }
@@ -278,7 +281,7 @@ export async function startConsumerHalf(
       relisted.push(id)
     }
     for (const record of records) {
-      const usage = usageOf(record)
+      const usage = usageOf(record.offer, nameOf(record))
       const text = JSON.stringify(usage ?? null)
       if ((shownUsage.get(record.id) ?? 'null') === text) continue
       shownUsage.set(record.id, text)

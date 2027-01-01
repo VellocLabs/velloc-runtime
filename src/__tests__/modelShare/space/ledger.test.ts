@@ -100,7 +100,7 @@ describe('an account', () => {
     expect(accountOf(await said(rule))).toBeUndefined()
     const store = await said(rule, grant(creator, { ...day, start: 400, added: 100 }), total(creator, { period: day.period, earned: 250 * MICROS_PER_UNIT }))
     expect(balanceTold(store, creator.fingerprint, ada.fingerprint, NOW))
-      .toEqual({ period: 'day', start: 400, added: 100, floor: 0, usedPercent: 50, usedUp: false, resetsAt: day.ends })
+      .toEqual({ period: 'day', start: 400, added: 100, floor: 0, usedPercent: 50, used: 250, usedUp: false, resetsAt: day.ends })
   })
 
   it('that never begins anew has no end', async () => {
@@ -108,7 +108,12 @@ describe('an account', () => {
       settings(creator, rules({}, { period: 'none' })), grant(creator, { period: 0, ends: 0, start: 100 }),
       total(creator, { period: 0, earned: 100 * MICROS_PER_UNIT }),
     )
-    expect(balanceTold(store, creator.fingerprint, ada.fingerprint, NOW)).toMatchObject({ period: 'none', start: 100, usedPercent: 100, usedUp: true, resetsAt: 0 })
+    expect(balanceTold(store, creator.fingerprint, ada.fingerprint, NOW)).toMatchObject({ period: 'none', start: 100, usedPercent: 100, used: 100, usedUp: true, resetsAt: 0 })
+  })
+
+  it('says what was used to the amount, where the percentage is a whole one', async () => {
+    const store = await said(settings(creator, rules({}, { period: 'none' })), grant(creator, { period: 0, ends: 0, start: 50_000 }), total(creator, { period: 0, earned: 457_899 }))
+    expect(balanceTold(store, creator.fingerprint, ada.fingerprint, NOW)).toMatchObject({ usedPercent: 9, used: 4_578 })
   })
 })
 

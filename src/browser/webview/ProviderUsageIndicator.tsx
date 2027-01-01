@@ -25,6 +25,7 @@ import {
   usePlanResetText,
   windowLabelKey,
 } from './planUsageLabels'
+import { ShareBalance } from './ShareBalance'
 import { useTokenUsageContext } from './TokenUsageIndicator'
 import { ProgressBar, UsageRing, usedPercentLevel } from './UsageMeters'
 
@@ -91,6 +92,7 @@ export function ComposerProviderUsage({
   // Read from the model's whole usage, not the summary: a summary may leave a
   // figure out, and a used-up limit still fails the request.
   const limitReached = isUsageExhausted(modelUsage)
+  const shareWindow = windows.find((w) => w.share)
   const fiveHour = windows.find((w) => w.kind === 'five_hour' && !w.subject)
   // Reset countdowns are minute-grained; a render-time clock is fresh enough.
   const now = Date.now()
@@ -214,6 +216,15 @@ export function ComposerProviderUsage({
         className="w-auto min-w-[min(20rem,calc(100vw_-_2rem))] max-w-[calc(100vw-2rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-0 text-[13px] font-normal leading-5"
         data-testid="composer-provider-usage-popover"
       >
+        {shareWindow?.share ? (
+          <ShareBalance
+            share={shareWindow.share}
+            isBudget={shareWindow.subject === 'shared_budget'}
+            usedPercent={shareWindow.usedPercent}
+            isUsedUp={isWindowExhausted(shareWindow)}
+            reset={resetText(shareWindow.resetsAt, now)}
+          />
+        ) : (
           <div
             className="space-y-3 px-4 py-3.5"
             data-testid="composer-plan-usage"
@@ -315,6 +326,7 @@ export function ComposerProviderUsage({
               )
             })}
           </div>
+        )}
       </PopoverContent>
     </Popover>
   )

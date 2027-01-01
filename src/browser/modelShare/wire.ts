@@ -254,6 +254,8 @@ export type OfferBalance = {
   floor: number | null
   /** Share of `start` and `added` that is used, 0 to 100. */
   usedPercent: number
+  /** What of it is used, in whole units; absent where only the percentage is known. */
+  used?: number
   /** Nothing is left above the floor. */
   usedUp: boolean
   /** Unix seconds; 0 when the period never ends. */

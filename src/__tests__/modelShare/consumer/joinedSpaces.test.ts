@@ -86,7 +86,7 @@ describe('an offer with a balance', () => {
     await until(() => expect(told).toHaveLength(1))
     expect(told[0]).toMatchObject({ sharerName: 'Sam', balance: { period: 'none', start: 1000, usedPercent: 0 } })
     await node.write(rows(1000, 50_000))
-    await until(() => expect(told.at(-1)).toMatchObject({ balance: { usedPercent: 50 } }))
+    await until(() => expect(told.at(-1)).toMatchObject({ balance: { usedPercent: 50, used: 500 } }))
     line.offer({ ...OFFER, paused: true })
     expect(told.at(-1)).toMatchObject({ paused: true, balance: { usedPercent: 50 } })
     expect(odd).toBe(0)

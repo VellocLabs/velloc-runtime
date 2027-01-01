@@ -38,6 +38,8 @@ export type PlanUsageWindow = {
   usedPercent: number
   /** Epoch ms of the next reset, when known. */
   resetsAt?: number
+  /** Of a shared provider alone: whose share the window is of, by the name it has here, and its amounts in hundredths of a US cent. */
+  share?: { name: string; used: number; total: number }
 }
 
 /** Money figures the UI labels (one catalog string each). */

@@ -132,6 +132,7 @@ export function balanceTold(store: ItemStore, creator: string, member: string, n
     added: account.added / MICROS_PER_UNIT,
     floor: rules.balance.floor,
     usedPercent: usedPercent(account),
+    used: Math.floor(account.spent / MICROS_PER_UNIT),
     usedUp: roomLeft(rules.balance, account) <= 0,
     resetsAt: period.ends,
   }
