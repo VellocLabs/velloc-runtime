@@ -103,7 +103,7 @@ describe('opening and leaving the screen', () => {
   const OFF = { on: false, phase: 'off', sharing: null } as const
 
   it('keeps only the title, the switch, one line and the way out while sharing is off', async () => {
-    const parts = ['model-sharing-person-p1', 'model-sharing-share-s1', 'model-sharing-invite', 'model-sharing-settings', 'model-sharing-how']
+    const parts = ['model-sharing-person-p1', 'model-sharing-share-s1', 'model-sharing-invite', 'model-sharing-how']
     const { conn } = await open()
     for (const part of parts) expect(screen.getByTestId(part)).toBeTruthy()
     screen.getByTestId('model-sharing-invite').focus()
@@ -1358,12 +1358,8 @@ describe('usage', () => {
   })
 })
 
-it('lets the sharer keep everybody to the relay, and says what a direct connection shows', async () => {
-  const { conn } = await open({ direct: true })
+it('offers the sharer no choice about direct connections', async () => {
+  await open({ direct: true })
+  expect(screen.queryByTestId('model-sharing-settings')).toBeNull()
   expect(screen.queryByTestId('shared-direct-switch')).toBeNull()
-  await press('model-sharing-settings')
-  expect(screen.getByTestId('shared-direct-switch').getAttribute('aria-checked')).toBe('true')
-  expect(screen.getByTestId('shared-direct').textContent).toContain("each other's IP address")
-  await press('shared-direct-switch')
-  expect(changes(conn)).toEqual([['setDirect', { on: false }]])
 })

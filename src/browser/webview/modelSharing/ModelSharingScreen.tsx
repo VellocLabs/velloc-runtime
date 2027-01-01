@@ -131,9 +131,6 @@ export function ModelSharingScreen({ source, transport, onOpenSettings, currentM
           />
           <div className="flex flex-col gap-1.5">
             <RemovedUsage conn={conn} now={now} about={sharing.roster.map(person => person.id).join()} />
-            <Fold title={t('modelSharing.settingsTitle')} testId="model-sharing-settings">
-              <Direct on={sharing.direct} conn={conn} />
-            </Fold>
             <Fold title={t('modelSharing.howTitle')} testId="model-sharing-how">
               <ul className="flex list-disc flex-col gap-1.5 ps-[18px] text-muted-foreground text-sm">
                 {[...MEANING_KEYS, ...MORE_MEANING_KEYS].map(key => (
@@ -144,29 +141,6 @@ export function ModelSharingScreen({ source, transport, onOpenSettings, currentM
           </div>
         </div>
       ) : null}
-    </div>
-  )
-}
-
-/** The switch that lets their computers connect without the relay. */
-function Direct({ on, conn }: { on: boolean; conn: ModelSharingConnection }) {
-  const t = useT()
-  const { act, busy, failed } = useSharingAct(conn)
-  return (
-    <div className="flex items-start gap-2.5 py-2 text-sm" data-testid="shared-direct">
-      <Switch
-        checked={on}
-        disabled={busy}
-        onCheckedChange={next => void act('setDirect', { on: next })}
-        aria-labelledby="model-sharing-direct"
-        aria-describedby="model-sharing-direct-hint"
-        data-testid="shared-direct-switch"
-      />
-      <div className="min-w-0">
-        <div id="model-sharing-direct" className="font-semibold">{t('modelSharing.directLabel')}</div>
-        <p id="model-sharing-direct-hint" className="text-muted-foreground text-xs">{t('modelSharing.directHint')}</p>
-        {failed !== null ? <p role="alert" className="text-destructive text-xs">{t('modelSharing.actionFailed')}</p> : null}
-      </div>
     </div>
   )
 }

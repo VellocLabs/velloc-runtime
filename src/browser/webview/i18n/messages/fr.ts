@@ -787,7 +787,6 @@ export const fr: Messages = {
   'sharedInvite.tickNeeded': 'Pour accepter, cochez d’abord « Je comprends, et j’utilise ceci à mes propres risques ».',
   'sharedInvite.moreOptions': 'Plus d’options',
   'sharedInvite.shownName': 'Nom dans votre liste de modèles',
-  'sharedInvite.directHint': 'Plus rapide. Vous et {name} pouvez alors voir vos adresses IP respectives.',
   'sharedInvite.notNow': 'Pas maintenant',
   'sharedInvite.accept': 'Accepter et commencer',
   'sharedInvite.usable': 'Vous pouvez maintenant utiliser les modèles que {name} partage. Choisissez un autre modèle à tout moment dans la barre supérieure.',
@@ -4305,8 +4304,6 @@ export const fr: Messages = {
   'settings.models.shared.trustAlter': '{name}, ou un logiciel malveillant sur cet ordinateur-là, peut lire ces contenus et modifier les réponses. Une réponse modifiée peut contenir des appels d’outils, comme des commandes ou des modifications de fichiers, qui s’exécutent ensuite sur votre ordinateur. C’est le seul moyen pour l’ordinateur de {name} d’agir sur le vôtre.',
   'settings.models.shared.trustAdvice': '{product} n’enregistre ni n’affiche vos contenus sur l’ordinateur de {name}, mais ne peut pas vérifier ce que fait cet ordinateur. N’utilisez que les modèles de personnes en qui vous avez confiance et gardez les approbations actives pour les commandes et les modifications.',
   'settings.models.shared.trustRelay': 'Les requêtes qui ne sont pas envoyées directement passent par un relais. Il ne peut pas les lire, mais il voit les deux adresses IP, le fait que vous utilisez les modèles de {name}, ainsi que l’heure et la taille de chaque requête qui y transite.',
-  'settings.models.shared.directHint':
-    'Plus rapide, et vos requêtes ne passent pas par le relais. Dès la tentative, même si elle échoue, vous et {name} pouvez voir vos adresses IP respectives. Les ordinateurs peuvent rester connectés tant que les deux sont en ligne. Si cette option est désactivée ou si la connexion directe est impossible, le relais est utilisé.',
   'settings.models.shared.wayDirect': 'Connexion directe en cours.',
   'settings.models.shared.wayRelay': 'Connexion en cours par le relais.',
   'settings.models.shared.trustRunning': 'Ces modèles ne fonctionnent que lorsque {product} est ouvert chez {name}.',
@@ -4438,10 +4435,7 @@ export const fr: Messages = {
   'modelSharing.howRunning': 'Le partage ne fonctionne que lorsque {product} est lancé sur cet ordinateur.',
   'modelSharing.howContent': 'Leurs requêtes passent par cet ordinateur. {product} ne les enregistre pas et ne vous les montre pas.',
   'modelSharing.howDirect':
-    'Si possible, {product} connecte directement les ordinateurs des personnes invitées au vôtre. Dès la tentative, même si elle échoue, vous pouvez voir vos adresses IP respectives. Les ordinateurs peuvent rester connectés tant que les deux sont en ligne. Vous pouvez désactiver cette option sur la page de partage.',
-  'modelSharing.directLabel': 'Se connecter directement si possible',
-  'modelSharing.directHint': 'Plus rapide. Vous et les personnes que vous invitez pouvez alors voir l’adresse IP les uns des autres.',
-  'modelSharing.settingsTitle': 'Paramètres',
+    'Si possible, {product} connecte directement les ordinateurs des personnes invitées au vôtre. Dès la tentative, même si elle échoue, vous pouvez voir vos adresses IP respectives. Les ordinateurs peuvent rester connectés tant que les deux sont en ligne.',
   'modelSharing.howRelay': 'Les requêtes qui ne sont pas envoyées directement transitent par un relais, chiffrées entre votre {product} et celui de l’autre personne. Le relais ne peut pas les lire et ne reçoit jamais vos identifiants. Il voit en revanche les deux adresses IP, qui partage avec qui, ainsi que l’heure et la taille de chaque requête qui passe par lui.',
   'modelSharing.confirmEnableTitle': 'Activer le partage de modèles ?',
   'modelSharing.confirmEnableNote': 'Ne partagez qu’avec des personnes que vous connaissez et en qui vous avez confiance.',

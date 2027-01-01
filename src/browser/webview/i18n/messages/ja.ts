@@ -781,7 +781,6 @@ export const ja: Messages = {
   'sharedInvite.tickNeeded': '同意するには、先に「理解したうえで、自己責任で使います」にチェックを入れてください。',
   'sharedInvite.moreOptions': 'その他のオプション',
   'sharedInvite.shownName': 'モデル一覧での名前',
-  'sharedInvite.directHint': 'より速くなります。その場合、あなたと {name} さんは互いの IP アドレスが分かります。',
   'sharedInvite.notNow': '今はしない',
   'sharedInvite.accept': '同意して使い始める',
   'sharedInvite.usable': '{name} さんが共有するモデルを使えるようになりました。上部のバーでいつでも別のモデルを選べます。',
@@ -4206,8 +4205,6 @@ export const ja: Messages = {
   'settings.models.shared.trustAlter': '{name} さん、またはそのコンピューター上のマルウェアは、内容を読み取り、返答を書き換えることができます。書き換えられた返答には、コマンドやファイル編集などのツール呼び出しが含まれることがあり、それがこのコンピューターで実行されます。{name} さんのコンピューターがこのコンピューターに影響を与える方法は、これだけです。',
   'settings.models.shared.trustAdvice': '{product} は {name} さんのコンピューターにあなたの内容を保存も表示もしませんが、そのコンピューターが何をするかは確認できません。信頼できる人のモデルだけを使い、コマンドと編集の承認はオンのままにしてください。',
   'settings.models.shared.trustRelay': '直接送られないリクエストは中継サーバーを経由します。中継サーバーは内容を読めませんが、双方の IP アドレス、あなたが {name} さんのモデルを使っていること、経由する各リクエストの時刻とサイズが分かります。',
-  'settings.models.shared.directHint':
-    'より速く、リクエストは中継サーバーを経由しません。直接接続を試みると、成功しなくても、あなたと {name} さんは互いの IP アドレスが分かります。両方がオンラインの間は接続が保たれることがあります。オフのとき、または直接接続できないときは、中継サーバーを使います。',
   'settings.models.shared.wayDirect': '現在、直接接続しています。',
   'settings.models.shared.wayRelay': '現在、中継サーバー経由で接続しています。',
   'settings.models.shared.trustRunning': 'これらのモデルは、{name} さんの {product} が動いている間だけ使えます。',
@@ -4339,10 +4336,7 @@ export const ja: Messages = {
   'modelSharing.howRunning': '共有は、このコンピューターで {product} が起動している間だけ機能します。',
   'modelSharing.howContent': '相手のリクエストはこのコンピューターを通ります。{product} がそれを保存したり、あなたに表示したりすることはありません。',
   'modelSharing.howDirect':
-    '可能なときは、{product} が招待した人のコンピューターをこのコンピューターに直接接続します。直接接続を試みると、成功しなくても、互いの IP アドレスが分かります。両方がオンラインの間は接続が保たれることがあります。この機能は共有ページでオフにできます。',
-  'modelSharing.directLabel': '可能なときは直接接続する',
-  'modelSharing.directHint': 'より速くなります。その場合、あなたと招待した人には互いの IP アドレスが見えます。',
-  'modelSharing.settingsTitle': '設定',
+    '可能なときは、{product} が招待した人のコンピューターをこのコンピューターに直接接続します。直接接続を試みると、成功しなくても、互いの IP アドレスが分かります。両方がオンラインの間は接続が保たれることがあります。',
   'modelSharing.howRelay': '直接送られないリクエストは、あなたの {product} と相手側との間で暗号化され、中継サーバーを経由します。中継サーバーが内容を読むことはできず、あなたの認証情報が渡ることもありません。ただし、双方の IP アドレス、誰が誰と共有しているか、経由する各リクエストの時刻とサイズは中継サーバーに見えます。',
   'modelSharing.confirmEnableTitle': 'モデル共有をオンにしますか？',
   'modelSharing.confirmEnableNote': '知っていて信頼できる人とだけ共有してください。',
