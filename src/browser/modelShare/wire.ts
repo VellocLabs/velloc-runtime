@@ -81,7 +81,7 @@ export const REDEEM_MESSAGE_MAX = 4096
 const DEVICE_KEY_BYTES = 65
 
 /** Longest OS name or processor type a consumer reports, in code points. */
-const SHARE_SYSTEM_TEXT_MAX = 80
+export const SHARE_SYSTEM_TEXT_MAX = 80
 
 /** The system of the computer a place is used on. The sharer only shows it: it is what the other side says, unproved. */
 export type ShareSystem = { os: string; arch?: string; /** Of the app. */ version?: string }

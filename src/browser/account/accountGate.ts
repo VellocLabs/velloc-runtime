@@ -29,7 +29,7 @@ export type AccountGate = {
   dispose(): void
 }
 
-export type AccountGateDeps = Omit<AccountRuntime, 'origin'> & {
+export type AccountGateDeps = Omit<AccountRuntime, 'origin' | 'distribution'> & {
   /** The saved development address, if any. */
   originOverride(): Promise<unknown>
   /** Replaces the start of the service in tests. */
@@ -46,10 +46,11 @@ export function registerAccountGate(registry: CapabilityRegistry, broker: TopicB
     if (service) broker.publish(ACCOUNT_TOPIC, service.state(), { type: ACCOUNT_EVENT })
   }
   const start = deps.start ?? (async changed => {
-    const [{ accountPorts }, { startAccountService }, override] = await Promise.all([
-      import('./accountHost'), import('./accountService'), deps.originOverride(),
+    const [{ accountPorts }, { startAccountService }, { linuxDistribution }, override] = await Promise.all([
+      import('./accountHost'), import('./accountService'), import('../modelShare/linuxDistribution'), deps.originOverride(),
     ])
-    return startAccountService(accountPorts({ ...deps, origin: accountOriginFrom(override) }), changed)
+    const distribution = await linuxDistribution(deps.context)
+    return startAccountService(accountPorts({ ...deps, distribution, origin: accountOriginFrom(override) }), changed)
   })
   const boot = (): Promise<void> => {
     if (service || disposed || currentUiChannel() !== 'beta') return Promise.resolve()

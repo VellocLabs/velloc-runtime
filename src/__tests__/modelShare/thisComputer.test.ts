@@ -12,17 +12,24 @@ afterEach(() => {
 
 it('is what the host says of its system, with the processor type', () => {
   vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36' })
-  expect(thisComputer()).toBeNull()
+  expect(thisComputer(null)).toBeNull()
   rememberHostFacts({ home: '/home/ada', osVersion: 'Ubuntu 26.04 LTS' })
-  const system = thisComputer()
+  const system = thisComputer(null)
   expect(system).toMatchObject({ os: 'Ubuntu 26.04 LTS', arch: expect.any(String) })
   expect(systemText(system!)).toBe(`Ubuntu 26.04 LTS · ${system!.arch === 'x86_64' ? 'x64' : system!.arch}`)
   expect(systemText({ os: 'Ubuntu' })).toBe('Ubuntu')
 })
 
+it('names the distribution in the place of the Linux kernel', () => {
+  expect(thisComputer('Ubuntu 24.04')).toBeNull()
+  rememberHostFacts({ osVersion: 'Linux 7.0.0-56-generic', appVersion: '1.155.4.91' })
+  expect(thisComputer('Ubuntu 24.04')).toMatchObject({ os: 'Ubuntu 24.04', version: '1.155.4.91' })
+  expect(thisComputer(null)).toMatchObject({ os: 'Linux 7.0.0-56-generic' })
+})
+
 it('has the version of the app when the host names it, and never one that is no version', () => {
   rememberHostFacts({ osVersion: 'Ubuntu 26.04 LTS', appVersion: '1.155.3.80' })
-  const system = thisComputer()!
+  const system = thisComputer(null)!
   expect(system.version).toBe('1.155.3.80')
   expect(systemText({ os: 'Ubuntu', version: system.version! })).toBe(`Ubuntu · ${getProductName()} 1.155.3.80`)
   expect(osText(system)).not.toContain('1.155')

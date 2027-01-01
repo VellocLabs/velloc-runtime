@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { forgetHostFactsForTesting, rememberHostFacts } from '../../../browser/bridge/hostFacts'
+import { getProductName } from '../../../branding/productName'
 import { __setUiChannelForTest } from '../../../branding/updateChannels'
 import { SHARED_PROVIDER_STATUSES } from '../../../browser/modelShare/consumer/sharedProviders'
 import type { InvitePreview, SharedProviderView } from '../../../browser/modelShare/consumer/sharedProvidersState'
@@ -27,7 +28,7 @@ afterEach(() => {
 const LINK = 'https://share.velloc.app/#vshare1.secretsecret'
 const readable = (patch: Partial<Extract<InvitePreview, { ok: true }>> = {}): InvitePreview => ({
   ok: true, sharerName: 'Sam', modelNames: ['Acme Large', 'Acme Small'], modelCount: 2, perDay: 3 * DOLLAR, isBudget: false, isFixed: false, useBy: NOW + 5 * DAY,
-  sharingEnds: NOW + 30 * DAY, nameNeeded: false, asks: [], cannotTell: [], sameSharer: [], ...patch,
+  sharingEnds: NOW + 30 * DAY, nameNeeded: false, asks: [], cannotTell: [], system: null, sameSharer: [], ...patch,
 })
 const within = (conn: FakeConnection, child: ReactElement) =>
   createElement(ModelSharingContext.Provider, { value: { conn, shown: false, open: () => {}, close: () => {} } }, child)
@@ -138,11 +139,12 @@ describe('adding what somebody shares', () => {
   })
 
   it('lists what the sharer asks for, and adds only once that is ticked too, for the invite on screen', async () => {
-    rememberHostFacts({ osVersion: 'Windows 11 Pro 10.0.26200' })
-    const { conn } = await open({ preview: readable({ asks: ['system', 'country', 'ip'] }), add: { ok: false, refusal: 'info_needed' } })
+    // What the page knows of the system itself is not what the runtime sends.
+    rememberHostFacts({ osVersion: 'Linux 7.0.0-56-generic' })
+    const { conn } = await open({ preview: readable({ asks: ['system', 'country', 'ip'], system: { os: 'Ubuntu 24.04', arch: 'x86_64', version: '1.155.4.91' } }), add: { ok: false, refusal: 'info_needed' } })
     await enter('shared-invite', LINK)
     await enter('shared-your-name', 'Ada')
-    expect(screen.getByTestId('shared-asks-system').textContent).toContain('Windows 11 Pro 10.0.26200')
+    expect(screen.getByTestId('shared-asks-system').textContent).toContain(`Ubuntu 24.04 · x64 · ${getProductName()} 1.155.4.91`)
     expect(screen.getByTestId('shared-asks-country').textContent).toContain('Country or region')
     expect(screen.getByTestId('shared-asks-ip').textContent).toContain('IP address')
     expect(screen.queryByTestId('shared-asks-device')).toBeNull()
@@ -219,8 +221,8 @@ describe('adding what somebody shares', () => {
     ['the preferred name', { callName: 'Ada', fullName: 'Ada Lovelace' }, 'Ada'],
     ['nothing, not even the full name or the account', { callName: '', fullName: 'Ada Lovelace' }, ''],
   ])('proposes as the own name %s, which can be changed or emptied', async (_from, values, proposed) => {
-    rememberHostFacts({ home: 'C:\\Users\\ada77', osVersion: 'Windows 11 Pro 10.0.26200' })
-    const conn = fakeConnection(null, { preview: readable({ asks: ['system'] }) })
+    rememberHostFacts({ home: 'C:\\Users\\ada77' })
+    const conn = fakeConnection(null, { preview: readable({ asks: ['system'], system: { os: 'Windows 11 Pro 10.0.26200' } }) })
     const bridge = { request: async () => ({ values, source: 'file' }), subscribeEvents: () => () => {} } as unknown as NexusSettingsBridge
     await show(createElement(SettingsBridgeContext.Provider, { value: bridge }, createElement(AddSharedProvider, {
       conn, isNameTaken: () => false, labelOf: () => undefined, onCancel: () => {}, onAdded: () => {},
@@ -430,11 +432,12 @@ describe('the page of a shared provider', () => {
 
   it('takes a new invite that asks for something only once that is ticked', async () => {
     const { conn } = await open(sharedProvider(), {
-      preview: readable({ asks: ['ip'] }), replaceInvite: { ok: true, id: SHARED_ID, status: 'online' },
+      preview: readable({ asks: ['system', 'ip'], system: { os: 'Ubuntu 24.04' } }), replaceInvite: { ok: true, id: SHARED_ID, status: 'online' },
     })
     await press('shared-replace')
     await enter('shared-invite', LINK)
     await enter('shared-your-name', 'Ada')
+    expect(screen.getByTestId('shared-asks-system').textContent).toContain('Ubuntu 24.04')
     expect(field('shared-replace-confirm').disabled).toBe(true)
     await press('shared-asks-agree')
     await press('shared-replace-confirm')

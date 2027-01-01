@@ -3,7 +3,8 @@ import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
 import { needsAgreement } from '../../modelShare/consumer/sharedProvidersState'
 import type { ShareAsk } from '../../modelShare/invite/inviteBody'
-import { systemText, thisComputer } from '../../modelShare/thisComputer'
+import { systemText } from '../../modelShare/thisComputer'
+import type { ShareSystem } from '../../modelShare/wire'
 import { allowanceNameKey } from '../modelSharing/allowance'
 import { askNames } from '../modelSharing/askTexts'
 import { money } from '../modelSharing/sharingFormat'
@@ -31,10 +32,12 @@ export function TrustParagraphs({ name }: { name: string }) {
  * What the sharer asks for beside the person's name, where that takes their
  * agreement: a tick of its own, never set beforehand.
  */
-export function AskedInfo({ name, asks, cannotTell, agreed, disabled, onAgree }: {
+export function AskedInfo({ name, asks, cannotTell, system, agreed, disabled, onAgree }: {
   name: string
   asks: readonly ShareAsk[]
   cannotTell: readonly ShareAsk[]
+  /** As it is going to be sent. */
+  system: ShareSystem | null
   agreed: boolean
   disabled: boolean
   onAgree: (yes: boolean) => void
@@ -48,7 +51,6 @@ export function AskedInfo({ name, asks, cannotTell, agreed, disabled, onAgree }:
     )
   }
   if (!needsAgreement(asks)) return null
-  const system = thisComputer()
   const hints: Record<ShareAsk, string | null> = {
     system: system && systemText(system),
     device: t('settings.models.shared.asksDevice', { name }),
