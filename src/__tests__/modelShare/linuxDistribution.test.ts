@@ -82,7 +82,7 @@ describe('the distribution of this computer', () => {
     expect(await linuxDistribution(contextWith(files))).toBeNull()
   })
 
-  it('is not known when the host does not answer in time, and stays so', async () => {
+  it('is not known when the host does not answer in time, and is once it has answered', async () => {
     vi.useFakeTimers()
     let answer!: (response: unknown) => void
     const request = () => new Promise(resolve => { answer = resolve })
@@ -90,11 +90,13 @@ describe('the distribution of this computer', () => {
     await vi.advanceTimersByTimeAsync(2_000)
     expect(await found).toBeNull()
     answer({ ok: true, result: { data: new TextEncoder().encode(UBUNTU) } })
-    expect(await linuxDistribution(contextWith({ [ETC]: UBUNTU }))).toBeNull()
+    expect(await linuxDistribution(contextWith({}))).toBe('Ubuntu 24.04')
+    expect(asked).toEqual([])
   })
 
-  it('is asked for again when there was no host to ask', async () => {
+  it('is asked for again when there was no host to ask, or the read failed', async () => {
     expect(await linuxDistribution(() => ({}) as RuntimeContext)).toBeNull()
+    expect(await linuxDistribution(contextWith({}))).toBeNull()
     expect(await linuxDistribution(contextWith({ [ETC]: UBUNTU }))).toBe('Ubuntu 24.04')
   })
 
