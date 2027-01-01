@@ -121,6 +121,8 @@ const RULES: Rule[] = [
     exempt: [
       'settings.mcp.connectFailedGeneric',
       'settings.memory.privacyNote',
+      // Says how long until the first words appear, not a count of tokens.
+      'composerEffort.firstToken',
       'providerIssue.credentials.summary',
     ],
   },

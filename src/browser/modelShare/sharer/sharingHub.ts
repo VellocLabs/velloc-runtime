@@ -232,8 +232,9 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   /** `at`: when it was over. */
   let lastRead: { at: number; done: Promise<void> } | null = null
   const readModels = (): Promise<void> => {
-    const speeds = deps.speeds?.refresh() ?? Promise.resolve()
-    const read = { at: Infinity, done: speeds.then(() => view.refresh()).then(isNew => void (untold ||= isNew)) }
+    // Not waited for: figures that arrive later are told of by `onChange`.
+    void deps.speeds?.refresh()
+    const read = { at: Infinity, done: view.refresh().then(isNew => void (untold ||= isNew)) }
     lastRead = read
     const over = (): void => void (read.at = nowMs())
     read.done.then(over, () => {

@@ -286,7 +286,7 @@ export async function startConsumerHalf(
       relisted.push(id)
     }
     for (const { id, offer } of records) {
-      putSharedModelSpeeds(id, Object.fromEntries(offer.models.flatMap(({ row, speed }) => (speed ? [[row, speed]] : []))))
+      putSharedModelSpeeds(id, Object.fromEntries((offer?.models ?? []).flatMap(({ row, speed }) => (speed ? [[row, speed]] : []))))
     }
     for (const record of records) {
       const usage = usageOf(record, nameOf(record))
