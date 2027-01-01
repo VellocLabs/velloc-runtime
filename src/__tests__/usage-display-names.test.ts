@@ -8,6 +8,9 @@ import { DISPLAY_NAME_MAX, withDisplayNames } from '../models/usage/displayNames
 import { CREATE_STATEMENTS, DISPLAY_NAMES_MAX, REQUEST_LOG_SCHEMA_VERSION } from '../models/usage/requestLogSchema'
 import { RequestLogStore, type RequestLogQuery, type RequestLogRow } from '../models/usage/requestLogStore'
 import { attachRequestLogBridge, recordRequest, requestLogIdle, resetRequestLog } from '../models/usage/requestLogWriter'
+import { NEXUS_MODEL_CONFIG } from '../config/nexusModelConfig'
+import { publishHostProviderIcons, resetHostProviderIcons } from '../config/hostProviderIcons'
+import type { BrowserLlmCatalog } from '../browser/bridge/protocol/nexus_llm'
 import { resetProviderModelPool } from '../config/nexusModelConfig/providerModelPool'
 import { runtimeAppUsage, serveUsageCall } from '../mods/app/appUsageCalls'
 
@@ -97,6 +100,7 @@ afterEach(async () => {
   setSharedProviderDefinitions([])
   resetRuntimeProviders()
   resetProviderModelPool()
+  resetHostProviderIcons()
 })
 
 describe('the names beside the ids of a usage answer', () => {
@@ -137,6 +141,23 @@ describe('the names beside the ids of a usage answer', () => {
       ['Acme, second account', undefined],
       ['OpenRouter', undefined],
     ])
+  })
+
+  it('takes the name the client gives a provider of its own, and the curated name of exactly the version used', async () => {
+    // Any curated family that names an older version beside its newest.
+    const curated = NEXUS_MODEL_CONFIG.providers.flatMap(({ providerId, models }) =>
+      models.flatMap(row => Object.entries(row.versions ?? {}).flatMap(([version, { id, name }]) => (row.family && id && name && id.includes(version) ? [{ providerId, version, id, name }] : []))),
+    )[0]!
+    const unknown = curated.id.replace(curated.version, `${curated.version.split('.')[0]}.99`)
+    setRuntimeProviderConfigs({ [curated.providerId]: {} })
+    publishHostProviderIcons({ providers: [{ id: curated.providerId, label: 'Client name', models: [] }] } as unknown as BrowserLlmCatalog)
+    for (const model of [curated.id, unknown]) recordRequest(send({ provider: curated.providerId, model }))
+    await requestLogIdle()
+    const answer = await ask('hour')
+    const names = new Map(answer.by === 'hour' ? answer.buckets.map(row => [row.model, [row.providerName, row.modelName]]) : [])
+    expect(names.get(curated.id)).toEqual(['Client name', curated.name])
+    // A version nobody named takes no neighbour's name.
+    expect(names.get(unknown)).toEqual(['Client name', undefined])
   })
 
   it('leaves an answer without models as it is', () => {

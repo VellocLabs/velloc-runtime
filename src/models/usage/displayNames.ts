@@ -9,6 +9,9 @@
  * Security: an answer is given names for the ids it already holds and for no
  * other, so a name tells a caller of no provider or model it may not read.
  */
+import { hostProviderName } from '../../config/hostProviderIcons'
+import { findConfiguredModel } from '../../config/nexusModelConfig/findConfiguredModel'
+import { deriveCanonicalModelId } from '../../config/nexusModelConfig/patterns'
 import { providerModelName } from '../../config/nexusModelConfig/providerModelPool'
 import { listedModelInfo, runtimeProviderConfigs, runtimeProviderLabel } from '../drivers/runtimeProviders'
 import type { RequestLogQueryResult } from './requestLogStore'
@@ -26,15 +29,24 @@ function usable(name: string | undefined, id: string): string | undefined {
   return text && text !== id && text.length <= DISPLAY_NAME_MAX ? text : undefined
 }
 
+/** The curated table's name of exactly this model: a family row names each version, a fixed row only the id it is written for. */
+function curatedName(provider: string, model: string): string | undefined {
+  const row = findConfiguredModel(provider, model)
+  return row && (row.family || deriveCanonicalModelId(row.model) === model) ? row.name : undefined
+}
+
 /** The name in use now of a provider, or of its model `model`. */
 function currentName(provider: string, model: string): string | undefined {
   const config = runtimeProviderConfigs()[provider]
-  if (model === PROVIDER_ITSELF) return usable(config?.name ?? config?.displayName, provider) ?? usable(runtimeProviderLabel(provider), provider)
+  if (model === PROVIDER_ITSELF) {
+    return usable(config?.name ?? config?.displayName, provider) ?? usable(hostProviderName(provider), provider) ?? usable(runtimeProviderLabel(provider), provider)
+  }
   // By the exact id alone: a pattern of the catalog could name a neighbouring version.
   return (
     usable(listedModelInfo(provider, model)?.name, model) ??
     usable(config?.customModels?.find(custom => custom.modelId === model)?.displayName, model) ??
-    usable(providerModelName(provider, model), model)
+    usable(providerModelName(provider, model), model) ??
+    usable(curatedName(provider, model), model)
   )
 }
 
