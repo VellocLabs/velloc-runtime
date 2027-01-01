@@ -187,7 +187,7 @@ describe('request log schema', () => {
     const { store, all, requests } = makeStore()
     expect(await store.schemaVersion()).toBe(REQUEST_LOG_SCHEMA_VERSION)
     const tables = all("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map(r => r[0])
-    expect(tables).toEqual(['file_ops', 'log_meta', 'names', 'sends'])
+    expect(tables).toEqual(['display_names', 'file_ops', 'log_meta', 'names', 'sends'])
     expect(requests[0]).toMatchObject({ capability: 'fs', action: 'mkdir', payload: { path: '/home/tester/.velloc/usage' } })
     expect(requests[1]).toMatchObject({ action: 'batch', payload: { mode: 'rwc', atomic: true } })
   })
@@ -201,7 +201,7 @@ describe('request log schema', () => {
       [1, 1000, 20, null, 5, 1, 1, 2, null, null, null, null, null, 11, 12, 13, 14, 0, null, null, null, null, null, null, null, null, null, null, null, null],
     ])
     const tables = older.all("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map(r => r[0])
-    expect(tables).toEqual(['file_ops', 'log_meta', 'names', 'sends'])
+    expect(tables).toEqual(['display_names', 'file_ops', 'log_meta', 'names', 'sends'])
     // The raised file takes rows of both kinds.
     await store.record(row({ project: '/work/site' }))
     await store.recordFileOps([fileOp()])
