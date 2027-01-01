@@ -559,7 +559,7 @@ export function redeemPlace(
   }
   const added = { ...counted, credentials: [...counted.credentials, credential] }
   // Who was here before goes on with what was left of their budget.
-  const next = credential.budget === null ? added : withOneBudget(withNewBudget(added, id), id)
+  const next = credential.budget === null ? added : withOneBudget(withNewBudget(added, id), id, userId)
   // Who left and comes back with another computer counts again.
   return withinLimit(state, next, inviteId, ctx.now) ? { state: next, value: { ok: true, credential: credentialOf(next, id)! } } : refuse('no_places_left')
 }

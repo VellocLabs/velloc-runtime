@@ -64,10 +64,12 @@ export function withOneBudget(state: ShareState, credentialId: string, userId: s
   const mine = state.credentials.find(({ id }) => id === credentialId)
   if (!mine || mine.budget === null) return state
   const account = mine.user?.id ?? userId
+  // A computer that was given up may be somebody else's by now.
+  const isOtherAccount = ({ user }: ShareCredential): boolean => account !== null && !!user && user.id !== account
   const same = state.credentials.filter(other =>
     other.share === mine.share && other.budget !== null &&
     (other.person === mine.person || (account !== null && other.user?.id === account) ||
-      (mine.deviceKey !== null && (other.deviceKey === mine.deviceKey || !!other.pastKeys?.includes(mine.deviceKey)))))
+      (mine.deviceKey !== null && (other.deviceKey === mine.deviceKey || (!!other.pastKeys?.includes(mine.deviceKey) && !isOtherAccount(other))))))
   const ids = new Set(same.map(({ budget }) => budget!))
   if (ids.size < 2) return state
   const all = [...ids].flatMap(id => (Object.hasOwn(state.budgets, id) ? [state.budgets[id]!] : []))

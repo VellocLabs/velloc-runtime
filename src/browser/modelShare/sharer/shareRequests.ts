@@ -303,10 +303,11 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   }
 
   /** For a request whose reservation is held already: the rules and the model as they are now, or why it may not be sent any more. */
-  const stillAllowed = (caller: Caller, asked: SharedModel, via: BrowserBridgeTransport): { share: ShareRules; model: SharedModel } | { refusal: ShareRefusal } => {
+  const stillAllowed = (caller: Caller, device: string | null, asked: SharedModel, via: BrowserBridgeTransport): { share: ShareRules; model: SharedModel } | { refusal: ShareRefusal } => {
     const now = checkCaller(caller.credentialId)
     if ('refusal' in now) return now
     const { credential, share } = now
+    if (credential.deviceKey !== device) return { refusal: 'revoked' }
     const model = share.models.find(({ row }) => row === asked.row)
     if (!model) return { refusal: 'model_not_shared' }
     const together = Array.from(held.values()).reduce((sum, one) => (one.share === credential.share ? sum + one.micros : sum), 0)
@@ -622,14 +623,6 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         return refuse(reserved.refusal)
       }
       undo.push(hold(credential.id, credential.share, reserved.micros))
-      const spot = crypto.randomUUID()
-      if (!ports.takeSpot(caller.credentialId, spot, live.facts.displayName)) {
-        release()
-        return refuse('busy')
-      }
-      undo.push(() => ports.endReply(caller.credentialId, spot))
-
-      noteSharingUsed()
       const startedMs = ports.now()
       const provider = { id: live.model.providerId, label: live.facts.providerLabel }
       asked = provider
@@ -652,13 +645,22 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
           return refuse('busy')
         }
         // The sharer may have changed anything while it was written.
-        const still = stillAllowed(caller, live.model, via)
+        const still = stillAllowed(caller, device, live.model, via)
         if ('refusal' in still) {
           release()
           return refuse(still.refusal)
         }
         terms = still
       }
+      // Only now: a place is kept for a while after its reply, and a request that is not sent has none.
+      const spot = crypto.randomUUID()
+      if (!ports.takeSpot(caller.credentialId, spot, live.facts.displayName)) {
+        release()
+        return refuse('busy')
+      }
+      undo.push(() => ports.endReply(caller.credentialId, spot))
+
+      noteSharingUsed()
       const outgoing = buildPayload(caller.credentialId, terms.share, request, { ...live, model: terms.model }, reserved.maxOutputTokens, sends)
       const { streamId } = (await ask(via, 'streamStart', outgoing)) as { streamId: string }
       const stopper = new AbortController()

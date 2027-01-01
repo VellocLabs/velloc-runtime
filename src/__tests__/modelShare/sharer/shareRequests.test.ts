@@ -13,7 +13,7 @@ import type { ShareHistory, SlipNote } from '../../../browser/modelShare/bill/hi
 import { createReplyCount, requestNumbers, traceOf } from '../../../browser/modelShare/bill/trace'
 import { requestHash } from '../../../browser/modelShare/delta/requestDelta'
 import { changeLedger } from '../../../browser/modelShare/sharer/ledger'
-import { changePerson, changeShare, identify, pauseShare } from '../../../browser/modelShare/sharer/people'
+import { changePerson, changeShare, identify, pauseShare, replaceDevice } from '../../../browser/modelShare/sharer/people'
 import type { ShareCredential, ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { withNewBudget } from '../../../browser/modelShare/sharer/budgets'
 import { addCost, spentToday } from '../../../browser/modelShare/sharer/spending'
@@ -661,8 +661,18 @@ describe('a request that uses a budget', () => {
     await nothingHeld()
   })
 
-  it('is not sent when it cannot be written', async () => {
+  it('is not sent for a computer that is replaced while it is written', async () => {
+    const { asked, end } = await writing()
+    world.state = must(replaceDevice(world.state, at(NOW), world.ada.credentialId)).state
+    end()
+    expect(refusal(await asked)).toBe('revoked')
+    expect(world.provider.calls).toEqual([])
+    await nothingHeld()
+  })
+
+  it('is not sent when it cannot be written, and never had one of the places', async () => {
     const { asked, fail } = await writing()
+    expect(world.spots.size).toBe(0)
     fail()
     expect(refusal(await asked)).toBe('busy')
     expect(world.provider.calls).toEqual([])

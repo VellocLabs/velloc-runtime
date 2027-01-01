@@ -163,6 +163,14 @@ describe('one person has one budget', () => {
     }
   })
 
+  it('and not on a computer they gave up to somebody with another account', () => {
+    const first = join(made, 1, 'mia')
+    const again = must(replaceDevice(spend(first.state, first.id, START), at(NOW), first.id))
+    const other = join(again.state, 1, 'bo', NOW + 10)
+    expect(left(other.state, other.id)).toBe(START)
+    expect(row(other.state, other.id).budget).not.toBe(row(other.state, first.id).budget)
+  })
+
   it('and nobody else\u2019s', () => {
     const first = join(made, 1)
     const { state, id } = join(spend(first.state, first.id, START), 2)
