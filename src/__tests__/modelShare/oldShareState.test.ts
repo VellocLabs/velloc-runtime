@@ -39,7 +39,7 @@ const hostWith = (names: readonly string[], refuses: (action: string, path: stri
   return { disk, removals, context: () => ({ homeDir: '/home/u', host: { request } }) as unknown as RuntimeContext }
 }
 
-it('removes the old file, what a cut off write left and its copies from the folder of every key, and nothing else', async () => {
+it('removes the old file, its temporary file by name and its copies from the folder of every key, and nothing else', async () => {
   const { disk, removals, context } = hostWith([...OLD, ...KEPT])
   const log = vi.fn()
   await dropOldShareState(context, log)

@@ -10,7 +10,10 @@ import { callHostFs, hostOf, resolveHostHome } from '../runtimeHub/hostFs'
 import type { RuntimeContext } from '../runtimeHub/types'
 import { KEY_FOLDERS, keyIdsWithFolder } from './stateFiles'
 
-/** The file, what a write that was cut off leaves of it, and the copies of one that could not be read. */
+/**
+ * The file, the temporary one of the host's second way to write it, and the copies of one that could not be read. The
+ * temporary file of its first way has a random name, which does not tell whose it is, and stays.
+ */
 const OLD_FILE = /^model-sharing(?:\.json|\.json\.tmp|\.unreadable-\d+\.json)$/
 
 export async function dropOldShareState(context: () => RuntimeContext, log: (message: string) => void = () => {}): Promise<void> {
