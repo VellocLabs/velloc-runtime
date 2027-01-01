@@ -26,6 +26,8 @@ export const NAME_BYTES_MAX = 160
 const TIME_MAX = 2 ** 40
 /** With the creator. Who proves themselves when so many are in is not taken, whenever they say they joined. */
 export const MEMBERS_MAX = 16
+/** And with those who were in and came back after others had taken the places. */
+export const KNOWN_MAX = 2 * MEMBERS_MAX
 
 export type MemberRecord = {
   epoch: number
@@ -85,21 +87,21 @@ export async function provenBy(items: Iterable<Item>, keyring: Keyring | null, k
 /**
  * Those who are in. `epoch`: the one that counts; null while the rules are not known, when any does. `staying`: whom this
  * side gave the secret of the epoch, where the rules do not name them.
- * Security: the time somebody joined is what they say, so those in `came`, who were in here, go first, in that order: in a
- * full space it takes nobody's place.
+ * Security: a full space takes nobody new, and nobody loses their place to another, whatever time they say they joined:
+ * those in `before`, who were in, stay, and those in `lapsed`, who were until the secret changed, come back beside them.
  */
 export function membersIn(
   store: ItemStore, creator: string, rules: Pick<ToldSettings, 'epoch' | 'kept'> | null, proven: Proven, staying: readonly string[] = [],
-  came: readonly string[] = [],
+  before: ReadonlySet<string> = new Set(), lapsed: ReadonlySet<string> = new Set(),
 ): Set<string> {
-  const rank = (member: string): number => (came.includes(member) ? came.indexOf(member) : came.length)
+  const rank = (member: string): number => (before.has(member) ? 0 : lapsed.has(member) ? 1 : 2)
   const records = Array.from(itemsOf(store, KINDS.member)).flatMap(item => {
     const epoch = item.peer === null && item.key === '' ? proven.get(item.hash) : undefined
     return epoch !== undefined && (!rules || epoch === rules.epoch) ? [{ by: item.by, joined: readMember(item.body)!.joined }] : []
   })
   records.sort((a, b) => rank(a.by) - rank(b.by) || a.joined - b.joined || (a.by < b.by ? -1 : 1))
   const members = new Set([creator, ...(rules?.kept ?? []), ...staying])
-  for (const { by } of records) if (members.size < MEMBERS_MAX) members.add(by)
+  for (const { by } of records) if (members.size < (rank(by) < 2 ? KNOWN_MAX : MEMBERS_MAX)) members.add(by)
   return members
 }
 

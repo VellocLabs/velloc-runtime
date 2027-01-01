@@ -301,7 +301,7 @@ describe('somebody who is taken out', () => {
     expect(heldBy(c!, toAll)).toBe(heldBy(back, toAll))
   })
 
-  it('leaves their place to nobody who comes before they have proven the new secret, where members do not see each other', async () => {
+  it('pushes nobody out, and is pushed out by nobody, when they prove the new secret after others came, where members do not see each other', async () => {
     const a = await comes(null, 'a')
     await a.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings(await rulesOf(a.id, { rosterSeenBy: 'sharers', ledgerSeenBy: 'pair' })) }])
     const others: Member[] = []
@@ -328,8 +328,7 @@ describe('somebody who is taken out', () => {
     await net.settle()
     for (const other of away) net.connect(b!, other)
     await net.settle()
-    expect(inFor(b!)).toEqual(idsOf([a, ...others]))
-    expect(b!.node.isIn(newcomer.id)).toBe(false)
+    expect(inFor(b!)).toEqual(idsOf([a, ...others, newcomer]))
   })
 
   it('is not in again after a restart of another who had let them in, where members do not see each other', async () => {
