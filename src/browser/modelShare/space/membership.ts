@@ -88,13 +88,14 @@ export async function provenBy(items: Iterable<Item>, keyring: Keyring | null, k
  * Those who are in. `epoch`: the one that counts; null while the rules are not known, when any does. `staying`: whom this
  * side gave the secret of the epoch, where the rules do not name them.
  * Security: a full space takes nobody new, and nobody loses their place to another, whatever time they say they joined:
- * those in `before`, who were in, stay, and those in `lapsed`, who were until the secret changed, come back beside them.
+ * those in `before`, who were in, stay, and those in `returning`, who were until the secret changed, come back beside them.
+ * So two computers that met people in another order can have different ones in, until somebody goes.
  */
 export function membersIn(
   store: ItemStore, creator: string, rules: Pick<ToldSettings, 'epoch' | 'kept'> | null, proven: Proven, staying: readonly string[] = [],
-  before: ReadonlySet<string> = new Set(), lapsed: ReadonlySet<string> = new Set(),
+  before: ReadonlySet<string> = new Set(), returning: ReadonlySet<string> = new Set(),
 ): Set<string> {
-  const rank = (member: string): number => (before.has(member) ? 0 : lapsed.has(member) ? 1 : 2)
+  const rank = (member: string): number => (before.has(member) ? 0 : returning.has(member) ? 1 : 2)
   const records = Array.from(itemsOf(store, KINDS.member)).flatMap(item => {
     const epoch = item.peer === null && item.key === '' ? proven.get(item.hash) : undefined
     return epoch !== undefined && (!rules || epoch === rules.epoch) ? [{ by: item.by, joined: readMember(item.body)!.joined }] : []

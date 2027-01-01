@@ -37,6 +37,11 @@ const rulesOf = async (creator: string, patch: Partial<ToldSettings> = {}): Prom
   balance: { period: 'none', floor: 0, adders: 'none', start: HAD }, ...patch,
 })
 const nobody = () => false
+/** As long as a proof, and none. */
+const nobodysProof = base64UrlEncode(new Uint8Array(32))
+/** The secret of that epoch in what a member saved. */
+const secretOf = ({ files }: Member, of: number): Uint8Array =>
+  base64UrlDecode((JSON.parse(new TextDecoder().decode(files.stored!)) as { keys: { ring: { secrets: [number, string][] } } }).keys.ring.secrets.find(([epoch]) => epoch === of)![1])!
 const comes = async (creator: string | null, name: string, over: Parameters<SpaceNet['join']>[1] = {}, mine = secret): Promise<Member> => {
   const member = await net.join(creator, { letIn: nobody, ...over })
   await member.node.join(1, mine, name)
@@ -318,9 +323,8 @@ describe('somebody who is taken out', () => {
     await a.node.exclude([])
     await net.settle()
     const back = await again(a, a)
-    const [, given] = (JSON.parse(new TextDecoder().decode(back.files.stored!)) as { keys: { ring: { secrets: [number, string][] } } }).keys.ring.secrets.find(([epoch]) => epoch === 2)!
     const newcomer = await net.join(a.id, { letIn: nobody })
-    await newcomer.node.join(2, base64UrlDecode(given)!, 'late')
+    await newcomer.node.join(2, secretOf(back, 2), 'late')
     net.connect(b!, newcomer)
     await net.settle()
     expect(b!.node.isIn(newcomer.id)).toBe(true)
@@ -329,6 +333,79 @@ describe('somebody who is taken out', () => {
     for (const other of away) net.connect(b!, other)
     await net.settle()
     expect(inFor(b!)).toEqual(idsOf([a, ...others, newcomer]))
+  })
+
+  it('has no place kept for them in a full space by the creator, who can still change the secret', async () => {
+    const a = await comes(null, 'a')
+    await a.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings(await rulesOf(a.id, { rosterSeenBy: 'sharers', ledgerSeenBy: 'pair' })) }])
+    const others: Member[] = []
+    while (others.length < MEMBERS_MAX - 1) others.push(await comes(a.id, `member ${others.length}`))
+    for (const other of others) net.connect(a, other)
+    await net.settle()
+    const [gone] = others
+    await a.node.exclude([gone!.id])
+    await net.settle()
+    const back = await again(a, a)
+    const given = secretOf(back, 2)
+    const newcomer = await net.join(a.id, { letIn: nobody })
+    await newcomer.node.join(2, given, 'late')
+    net.connect(back, newcomer)
+    await net.settle()
+    await gone!.node.join(2, given, 'again')
+    net.connect(back, gone!)
+    await net.settle()
+    expect([back.node.members().size, back.node.isIn(newcomer.id), back.node.isIn(gone!.id)]).toEqual([MEMBERS_MAX, true, false])
+    await back.node.exclude([])
+    expect(rulesAt(back, back).epoch).toBe(3)
+  })
+
+  it('is not in above the number there can be by taking their proof back and giving it again', async () => {
+    const members = await room(MEMBERS_MAX)
+    const [a, ...others] = members
+    const odd = others.pop()!
+    for (const member of others) net.connect(a!, member)
+    await net.settle()
+    const b = others[0]!
+    const line = b.node.attach({ peer: odd.id, way: 'relay', send: () => undefined }, false)
+    const proven = recordOf(odd.node.store(), odd.id)!
+    let prev = 0
+    const says = async (proof: string): Promise<void> => {
+      const n = prev + 1
+      const { bytes } = await signItem(odd.key, { space: SPACE, kind: KINDS.member, peer: null, n, prev, key: '', keep: 0, at: START, body: writeMember({ ...proven, proof }) })
+      prev = n
+      await line.take([packMessage({ t: 'items', space: SPACE, items: [bytes], of: [] })])
+      await net.settle()
+    }
+    await says(proven.proof)
+    expect([b.node.members().size, b.node.isIn(odd.id)]).toEqual([MEMBERS_MAX, true])
+    await says(nobodysProof)
+    expect(b.node.isIn(odd.id)).toBe(false)
+    const newcomer = await comes(a!.id, 'late')
+    net.connect(b, newcomer)
+    await net.settle()
+    await says(proven.proof)
+    expect([b.node.members().size, b.node.isIn(newcomer.id), b.node.isIn(odd.id)]).toEqual([MEMBERS_MAX, true, false])
+  })
+
+  it('is out also for who had not heard their new proof yet, once the rules name who stays', async () => {
+    const a = await comes(null, 'a')
+    await a.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings(await rulesOf(a.id, { rosterSeenBy: 'sharers', ledgerSeenBy: 'pair' })) }])
+    const b = await comes(a.id, 'b')
+    const c = await comes(a.id, 'c')
+    meet([a, b, c])
+    await net.settle()
+    net.cut(a, c)
+    net.cut(b, c)
+    await a.node.exclude([])
+    await net.settle()
+    expect(b.node.isIn(c.id)).toBe(false)
+    await a.node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings({ ...rulesAt(a, a), version: 9, rosterSeenBy: 'members' }) }])
+    await a.node.exclude([c.id])
+    await net.settle()
+    const before = net.sent.length
+    net.connect(b, c)
+    await net.settle()
+    expect(JSON.stringify(net.sent.slice(before).filter(({ from }) => from === b.id))).not.toContain('"items"')
   })
 
   it('is not in again after a restart of another who had let them in, where members do not see each other', async () => {
