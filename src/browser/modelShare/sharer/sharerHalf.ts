@@ -20,6 +20,7 @@ import { SHARED_PROVIDERS_FILE, SHARED_PROVIDERS_UNREADABLE_FILE } from '../cons
 import { removeEntriesOfKey } from '../keyData'
 import { createShareHistory } from '../bill/history'
 import { historyFilesOver } from '../historyFiles'
+import { keptSpacesOver } from '../space/spaceFiles'
 import { stateFilesOver } from '../stateFiles'
 import { thisComputersKeys, thisComputersKeySlots } from '../thisComputersKeys'
 import { createModelSource } from './modelSource'
@@ -252,6 +253,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     send,
     record: (row, via) => recordRequest(row, via),
     history,
+    spaces: keptSpacesOver(context, store.key.fingerprint),
     ...(deps.userIssuer ? { userIssuer: deps.userIssuer } : {}),
     ...(deps.relay ? { answerDirect: offer => openDirect(stunFor(deps.relay!.base), offer) } : {}),
     onKnocks: hashes => relay?.setKnocks(hashes),

@@ -1,0 +1,141 @@
+/** The sharer's spaces over the life of a share: what is told again, what is kept and what goes. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { DeviceKey } from '../../../browser/deviceKey/deviceKey'
+import { KINDS, openItem } from '../../../browser/modelShare/space/item'
+import { readBatch } from '../../../browser/modelShare/space/messages'
+import type { KeptSpaces } from '../../../browser/modelShare/space/spaceFiles'
+import { createSharedSpaces, type SharedSpaces } from '../../../browser/modelShare/sharer/sharedSpaces'
+import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
+import { newDeviceKey } from '../../deviceKey/memoryKeys'
+import { NOW, credential, freshState, mint, shared } from './fixtures'
+
+let key: DeviceKey
+let isLocked: boolean
+let state: ShareState
+let disk: Map<string, Uint8Array>
+let spaces: SharedSpaces
+let share: string
+
+const kept: KeptSpaces = name => ({
+  read: async () => disk.get(name) ?? null, write: async bytes => void disk.set(name, bytes), remove: async () => void disk.delete(name),
+})
+const start = (): void => void (spaces = createSharedSpaces({
+  state: () => state, kept, now: () => NOW * 1000, log: () => undefined,
+  key: { ...key, sign: (...args) => (isLocked ? Promise.reject(new Error('locked')) : key.sign(...args)) },
+}))
+const joins = async (patch: Parameters<typeof credential>[1] = {}) => {
+  const person = await newDeviceKey()
+  const row = credential(share, { deviceKey: person.publicText, ...patch })
+  state = { ...state, credentials: [...state.credentials, row] }
+  return { row, person }
+}
+const changed = (id: string, patch: object): void =>
+  void (state = { ...state, credentials: state.credentials.map(row => (row.id === id ? { ...row, ...patch } : row)) })
+/** What came over a connection, as the kinds of the items in it. */
+const kindsIn = async (batches: readonly unknown[][]): Promise<number[]> => {
+  const items = batches.flatMap(batch => readBatch(batch) ?? []).flatMap(message => (message.t === 'items' ? message.items : []))
+  const opened = await Promise.all(items.map(openItem))
+  return opened.flatMap(item => (item && item !== 'newer' ? [item.kind] : []))
+}
+const connect = async (id: string, connectionId = mint(8)) => {
+  const pushed: unknown[][] = []
+  const first = await spaces.open(connectionId, { credentialId: id, way: 'relay', push: batch => void pushed.push([...batch]) })
+  return { connectionId, pushed, first }
+}
+
+beforeEach(async () => {
+  key = await newDeviceKey()
+  isLocked = false
+  disk = new Map()
+  const made = shared(await freshState(), { places: 5 })
+  state = made.state
+  share = made.value.id
+  start()
+})
+afterEach(async () => {
+  vi.useRealTimers()
+  await spaces.dispose()
+})
+
+describe('a share', () => {
+  it('keeps its space when sharing ends, and loses it with the share, also when nobody connected since the start', async () => {
+    const { row } = await joins()
+    await connect(row.id)
+    await spaces.dispose()
+    expect([...disk.keys()]).toEqual([share])
+    start()
+    spaces.tell()
+    expect(disk.size).toBe(1)
+    state = { ...state, invites: state.invites.map(invite => ({ ...invite, cancelled: true })) }
+    spaces.tell()
+    await expect.poll(() => disk.size).toBe(0)
+  })
+
+  it('loses an open space too, and begins none for it again', async () => {
+    const { row } = await joins()
+    await connect(row.id)
+    state = { ...state, invites: [] }
+    spaces.tell()
+    await spaces.dispose()
+    expect(disk.size).toBe(0)
+    start()
+    expect((await connect(row.id)).first).toBeNull()
+  })
+})
+
+describe('what somebody connected is told', () => {
+  it('follows each change, also one that comes as the last was told', async () => {
+    const { row } = await joins()
+    const { pushed } = await connect(row.id)
+    for (let added = 1; added <= 20; added += 1) {
+      changed(row.id, { ownStart: 10_000 + added })
+      spaces.tell()
+      // A few steps later each time, so that one of them falls on the end of the telling before.
+      for (let step = 0; step < added; step += 1) await Promise.resolve()
+    }
+    const last = async () => {
+      const items = pushed.flatMap(batch => readBatch(batch) ?? []).flatMap(message => (message.t === 'items' ? message.items : []))
+      const opened = await openItem(items.at(-1)!)
+      return opened && opened !== 'newer' ? Buffer.from(opened.body).includes(Buffer.from([0x27, 0x10 + 20])) : false
+    }
+    await expect.poll(async () => pushed.length > 0 && (await last())).toBe(true)
+  })
+
+  it('is told later when the key did not sign', async () => {
+    const { row } = await joins()
+    const { pushed } = await connect(row.id)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    isLocked = true
+    changed(row.id, { ownStart: 50_000 })
+    spaces.tell()
+    for (let step = 0; step < 50; step += 1) await new Promise(resolve => setImmediate(resolve))
+    expect(pushed).toEqual([])
+    isLocked = false
+    await vi.advanceTimersByTimeAsync(60_000)
+    vi.useRealTimers()
+    await expect.poll(() => kindsIn(pushed)).toEqual([KINDS.grant])
+  })
+
+  it('does not begin while the key does not sign', async () => {
+    const { row } = await joins()
+    isLocked = true
+    await expect(connect(row.id)).rejects.toThrow('locked')
+    isLocked = false
+    expect((await connect(row.id)).first).toHaveLength(1)
+  })
+
+  it('leaves what was said to those who left out of what is kept', async () => {
+    const gone = await joins()
+    const { connectionId } = await connect(gone.row.id)
+    spaces.ended(connectionId)
+    changed(gone.row.id, { status: 'left', endedAt: NOW })
+    const stays = await joins()
+    await connect(stays.row.id)
+    await spaces.dispose()
+    const { items } = JSON.parse(new TextDecoder().decode(disk.get(share))) as { items: string[] }
+    const held = Buffer.concat(items.map(item => Buffer.from(item, 'base64url')))
+    expect(held.includes(Buffer.from(stays.person.fingerprint, 'base64url'))).toBe(true)
+    expect(held.includes(Buffer.from(gone.person.fingerprint, 'base64url'))).toBe(false)
+  })
+})

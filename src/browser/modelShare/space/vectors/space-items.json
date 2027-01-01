@@ -1,0 +1,93 @@
+{
+  "items": [
+    {
+      "name": "settings",
+      "bytes": "010102030405060708090a0b0c0d0e0f100104d235c250ddcc4d1480d82596968e55a0756b68c70152f96dcb2adfbf9e7468ae14193c805c5a651ccb409bcbd23ab68513876495c048e43182d710e00bc7b089006b36ec8000000000000001a2ce8bd47b008d010000000300000002000000010101010101010202017fffffffff06018000000003e807526f6f6d20c3a9023fc1271088602bff459dde4ee5ea88d5803911aefb188e69b7d4134420b14a3410ca7dbb500106578e2d590fa34048d24cd72ebd57fcd195d459fad1202f0fd40110ca7dbb500106578e2d590fa34048d24cd72ebd57fcd195d459fad1202f0fd46bf07fd8ee19eca68f1106c01f42c79b025321d6c27306742d929b3b81d46f4d33ca719f77823a15efa124c3c79b44a483004ea431e6cdc601d61d91ce703daa",
+      "item": {
+        "space": "AQIDBAUGBwgJCgsMDQ4PEA",
+        "kind": 1,
+        "peer": null,
+        "n": 1798761600,
+        "prev": 0,
+        "key": "",
+        "keep": 0,
+        "at": 1798761600123,
+        "author": "BNI1wlDdzE0UgNgllpaOVaB1a2jHAVL5bcsq37-edGiuFBk8gFxaZRzLQJvL0jq2hROHZJXASOQxgtcQ4AvHsIk",
+        "by": "P8EnEIhgK_9Fnd5O5eqI1YA5Ea77GI5pt9QTRCCxSjQ",
+        "hash": "77tvQtAjPcR6F1qZbz8XHC_I0vXnh-bfxGlIt28dET4"
+      },
+      "says": {
+        "version": 3,
+        "epoch": 2,
+        "ledgerPeriod": 1,
+        "name": "Room é",
+        "whoShares": "members",
+        "rosterSeenBy": "members",
+        "ledgerSeenBy": "members",
+        "forwarding": "members",
+        "join": "password",
+        "approval": true,
+        "admins": [
+          "P8EnEIhgK_9Fnd5O5eqI1YA5Ea77GI5pt9QTRCCxSjQ",
+          "EMp9u1ABBleOLVkPo0BI0kzXLr1X_NGV1Fn60SAvD9Q"
+        ],
+        "kept": [
+          "EMp9u1ABBleOLVkPo0BI0kzXLr1X_NGV1Fn60SAvD9Q"
+        ],
+        "balance": {
+          "period": "utcDay",
+          "floor": -250,
+          "adders": "admins",
+          "start": 1000
+        }
+      }
+    },
+    {
+      "name": "total",
+      "bytes": "010102030405060708090a0b0c0d0e0f100404d235c250ddcc4d1480d82596968e55a0756b68c70152f96dcb2adfbf9e7468ae14193c805c5a651ccb409bcbd23ab68513876495c048e43182d710e00bc7b0890110ca7dbb500106578e2d590fa34048d24cd72ebd57fcd195d459fad1202f0fd46b36ec826b36ec812010ca7dbb500106578e2d590fa34048d24cd72ebd57fcd195d459fad1202f0fd40001a2ce8bdbd00015010000000101354c1500000012d687000000000059f584bdcf93011d9d2805b4997a0c274f6bf63ed4efc8a00baa6e15454ec39b85c5344318e3382ccfc0ccd99353260833b1767e5283a9cda77b29f2f5e8dfd048",
+      "item": {
+        "space": "AQIDBAUGBwgJCgsMDQ4PEA",
+        "kind": 4,
+        "peer": "EMp9u1ABBleOLVkPo0BI0kzXLr1X_NGV1Fn60SAvD9Q",
+        "n": 1798761602,
+        "prev": 1798761601,
+        "key": "EMp9u1ABBleOLVkPo0BI0kzXLr1X_NGV1Fn60SAvD9Q",
+        "keep": 0,
+        "at": 1798761602000,
+        "author": "BNI1wlDdzE0UgNgllpaOVaB1a2jHAVL5bcsq37-edGiuFBk8gFxaZRzLQJvL0jq2hROHZJXASOQxgtcQ4AvHsIk",
+        "by": "P8EnEIhgK_9Fnd5O5eqI1YA5Ea77GI5pt9QTRCCxSjQ",
+        "hash": "Miu3e3sbzwNuehk3MsTXR1BQfFawat29_d5VzQY0n2Q"
+      },
+      "says": {
+        "ledgerPeriod": 1,
+        "period": 20270101,
+        "earned": 1234567,
+        "spent": 89
+      }
+    },
+    {
+      "name": "grant",
+      "bytes": "010102030405060708090a0b0c0d0e0f100504d235c250ddcc4d1480d82596968e55a0756b68c70152f96dcb2adfbf9e7468ae14193c805c5a651ccb409bcbd23ab68513876495c048e43182d710e00bc7b0890110ca7dbb500106578e2d590fa34048d24cd72ebd57fcd195d459fad1202f0fd46b36ec81000000002010ca7dbb500106578e2d590fa34048d24cd72ebd57fcd195d459fad1202f0fd40001a2ce8bd7e8001c010000000101354c1500006b383e00008000000000007ffffffffffb3b338decb2c3f99c5c1632c4f182f17a0f14cbb5a5339a433279b711ec1d4e574f3938a5d3fa9696b0b6b8307fe7e27fbf7b6f9c4ba632efe1d81ddf28f2d71d",
+      "item": {
+        "space": "AQIDBAUGBwgJCgsMDQ4PEA",
+        "kind": 5,
+        "peer": "EMp9u1ABBleOLVkPo0BI0kzXLr1X_NGV1Fn60SAvD9Q",
+        "n": 1798761601,
+        "prev": 0,
+        "key": "EMp9u1ABBleOLVkPo0BI0kzXLr1X_NGV1Fn60SAvD9Q",
+        "keep": 0,
+        "at": 1798761601000,
+        "author": "BNI1wlDdzE0UgNgllpaOVaB1a2jHAVL5bcsq37-edGiuFBk8gFxaZRzLQJvL0jq2hROHZJXASOQxgtcQ4AvHsIk",
+        "by": "P8EnEIhgK_9Fnd5O5eqI1YA5Ea77GI5pt9QTRCCxSjQ",
+        "hash": "eqCdkKKfDc5_oloJQ972H4u86iLDuD2EIO-e5nr6Dwg"
+      },
+      "says": {
+        "ledgerPeriod": 1,
+        "period": 20270101,
+        "ends": 1798848000,
+        "start": null,
+        "added": -5
+      }
+    }
+  ]
+}

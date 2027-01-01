@@ -1,7 +1,7 @@
 /**
- * Contract: reads the `modelShare/offer` a sharer sends (F-47), and what the
- * runtime's model lists take from it. `readOffer` answers null when the offer
- * is not one; a model row that is not one is left out alone, so one odd model
+ * Contract: reads the `modelShare/offer` a sharer sends (F-47), the offer as it
+ * is kept with the balance beside it, and what the runtime's model lists take
+ * from it. `readOfferSaid` and `readOffer` answer null when the offer is not one; a model row that is not one is left out alone, so one odd model
  * does not hide the others.
  *
  * Security: the sharer is another person's computer. The offer is built again
@@ -12,7 +12,7 @@ import type { ProviderModelInfo } from '../../../config/nexusModelConfig/provide
 import { THINKING_TIER_ORDER } from '../../../config/nexusModelConfig/providers/shared/listing'
 import { readModelPrice } from '../bill/price'
 import { isDisplayText } from '../invite/inviteBody'
-import { SHARE_NAME_MAX, isFixedBytes, type ModelShareOffer, type ModelShareOfferRow, type OfferBalance, type ShareTier } from '../wire'
+import { SHARE_NAME_MAX, isFixedBytes, type ModelShareOffer, type ModelShareOfferRow, type ModelShareOfferSaid, type OfferBalance, type ShareTier } from '../wire'
 
 type Dict = Record<string, unknown>
 
@@ -71,7 +71,7 @@ function readRow(value: unknown): ModelShareOfferRow | null {
 }
 
 /** A balance with a figure out of its bounds is none, and so is the offer it came in. */
-function readBalance(value: unknown): OfferBalance | null {
+export function readBalance(value: unknown): OfferBalance | null {
   if (!isDict(value)) return null
   const { period, start, added, floor, usedPercent, usedUp, resetsAt } = value
   if (period !== 'day' && period !== 'none') return null
@@ -82,12 +82,18 @@ function readBalance(value: unknown): OfferBalance | null {
   return { period, start, added, floor, usedPercent, usedUp, resetsAt: period === 'none' ? 0 : resetsAt }
 }
 
+/** One that is kept. */
 export function readOffer(value: unknown): ModelShareOffer | null {
+  const said = readOfferSaid(value)
+  const balance = said && readBalance((value as Dict).balance)
+  return said && balance ? { ...said, balance } : null
+}
+
+export function readOfferSaid(value: unknown): ModelShareOfferSaid | null {
   if (!isDict(value) || !Array.isArray(value.models) || value.models.length > MODELS_MAX) return null
   const { sharerName, sharingEnds, paused } = value
   const tier = TIERS.find(known => known === value.tier)
-  const balance = readBalance(value.balance)
-  if (!tier || !balance || !isDisplayText(sharerName, SHARE_NAME_MAX)) return null
+  if (!tier || !isDisplayText(sharerName, SHARE_NAME_MAX)) return null
   if (!isWithin(sharingEnds, 0, TIME_MAX)) return null
   if (!isFlag(paused)) return null
   const models = new Map<string, ModelShareOfferRow>()
@@ -98,7 +104,6 @@ export function readOffer(value: unknown): ModelShareOffer | null {
   return {
     sharerName,
     tier,
-    balance,
     sharingEnds,
     paused,
     direct: value.direct === true,

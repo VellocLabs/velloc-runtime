@@ -12,8 +12,8 @@ import { DAILY_ALLOWANCE_MAX } from '../sharer/limits'
 
 /** How a member's balance is counted. */
 export type BalanceRules = {
-  /** `day`: it begins anew with each day of the sharer's calendar. `none`: it never does. */
-  period: 'day' | 'none'
+  /** `day`: it begins anew with each day of the sharer's calendar; `utcDay`: with each day in UTC, for several who share. `none`: it never does. */
+  period: 'day' | 'utcDay' | 'none'
   /** What a member has when a period begins, unless they were given an amount of their own. */
   start: number
   /** Nobody is served below it; 0 at most. Null: there is none, and a balance only says who used how much. */
@@ -25,12 +25,22 @@ export type BalanceRules = {
 export type SpaceSettings = {
   /** 16 bytes, base64url. */
   id: string
+  /** Grows with each change; of two the higher holds. */
+  version: number
+  /** Grows when the secret that lets people in is another one. */
+  epoch: number
+  /** Grows when everyone's account begins from nothing. */
+  ledgerPeriod: number
+  /** What its members call it; empty: they are not told a name. */
+  name: string
   /** Whose models the members use: the creator's alone, or every member's. */
   whoShares: 'creator' | 'members'
   /** Who is told who the members are. */
   rosterSeenBy: 'sharers' | 'members'
   /** Who is told what passed between two members: those two, or every member. */
   ledgerSeenBy: 'pair' | 'members'
+  /** Who passes on what two members who cannot reach each other have to say to one another: nobody, or any member. */
+  forwarding: 'none' | 'members'
   /** What lets somebody in: a secret their link carries, or a password they type. */
   join: 'linkSecret' | 'password'
   /** A member has to let a newcomer in. */
@@ -41,7 +51,7 @@ export type SpaceSettings = {
 }
 
 /** What a share keeps of them: the amount stands beside it, on the share and on each of its people. */
-export type BalanceTerms = Omit<BalanceRules, 'start'>
+export type BalanceTerms = Omit<BalanceRules, 'start' | 'period'> & { period: Exclude<BalanceRules['period'], 'utcDay'> }
 
 const ADDERS: readonly unknown[] = ['none', 'creator', 'admins']
 const isAmount = (value: unknown, min: number, max: number): value is number =>
@@ -63,10 +73,11 @@ export const INVITE_SPACE = {
   whoShares: 'creator',
   rosterSeenBy: 'sharers',
   ledgerSeenBy: 'pair',
+  forwarding: 'none',
   join: 'linkSecret',
   approval: false,
   balance: { period: 'day', floor: 0, adders: 'creator' },
-} as const satisfies Omit<SpaceSettings, 'id' | 'admins' | 'balance'> & { balance: BalanceTerms }
+} as const satisfies Omit<SpaceSettings, 'id' | 'version' | 'epoch' | 'ledgerPeriod' | 'name' | 'admins' | 'balance'> & { balance: BalanceTerms }
 
 /** How the balance of each person of a share is counted: anew each day, or as a budget that lasts until it is used up. */
 export const termsFor = (period: BalanceTerms['period']): BalanceTerms => ({ ...INVITE_SPACE.balance, period })

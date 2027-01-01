@@ -3,8 +3,8 @@
  * beside it, a direct one when the two computers can reach each other. Checks
  * and every stream share them; what comes next takes the direct one when there
  * is one, and nothing waits for it. Nothing is resumed: what was in progress
- * when a connection ended is over. The sharer's offer is read whenever it comes
- * and handed to `onOffer`.
+ * when a connection ended is over. The sharer's offer, with the balance their
+ * space says this person has, is handed to `onOffer` whenever either changes.
  *
  * Opening a connection to the relay costs, an open one does not. So while
  * `keep` says so the relay's is held without being used, and the direct one is
@@ -23,9 +23,9 @@ import { base64UrlDecode } from '../base64url'
 import type { DeviceKey } from '../../deviceKey/deviceKey'
 import { ChannelFailure, openConsumerChannel } from '../channel'
 import {
-  MODEL_SHARE_DIRECT_ACTION, MODEL_SHARE_DIRECT_ADDRESSES_ACTION, MODEL_SHARE_OFFER_TOPIC, modelShareReplyTopic, type ModelShareOffer,
+  MODEL_SHARE_DIRECT_ACTION, MODEL_SHARE_DIRECT_ADDRESSES_ACTION, MODEL_SHARE_OFFER_TOPIC, MODEL_SHARE_SPACE_ACTION, modelShareReplyTopic, type ModelShareOffer,
 } from '../wire'
-import { readOffer } from './offerReader'
+import { offerLine, type EnterSpace, type OfferLine } from './joinedSpaces'
 import { LinkError, failureOfClose, watchedKey, type LinkFailure } from './relayDial'
 import { STOOD_MS, createDialBudget, jittered, type Allowance, type GuestPace } from '../dialBudget'
 import { giveUpWhenAwaited, type ReachDirectly } from '../direct/directSocket'
@@ -45,6 +45,9 @@ export type SharerConnectionOptions = {
   dial(): Promise<SocketSurface>
   identity(): Promise<SharerIdentity>
   onOffer(offer: ModelShareOffer): void
+  /** Absent: this connection is for one word to the sharer, and their offer is not read. */
+  enterSpace?: EnterSpace
+  now?(): number
   /** Makes a direct connection to the sharer. Null: not wanted or not possible here. */
   openDirect?(): ReachDirectly | null
   /** Which way what comes next goes; null: not connected. */
@@ -137,6 +140,8 @@ const RETURN_MS = 2_000
 const RETURNS_APART_MS = MINUTE
 /** Without a network it is looked at again after this long; nothing is dialled. */
 const OFFLINE_LOOK_MS = 30_000
+/** What is said of the space waits behind a request that is being sent. */
+const SPACE_TIMEOUT_MS = 60_000
 /** The sharer gathers their addresses first. */
 const DIRECT_ANSWER_TIMEOUT_MS = 15_000
 
@@ -303,6 +308,32 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       },
     }
     opens.add(open)
+    const line: OfferLine | null = options.enterSpace ? offerLine({
+      way,
+      sharer: identity.sharerFingerprint,
+      enter: options.enterSpace,
+      now: options.now ?? (() => Date.now()),
+      say: async batch => {
+        const answer = await ask(`modelShare.${MODEL_SHARE_SPACE_ACTION}`, { space: batch }, { timeoutMs: SPACE_TIMEOUT_MS }, true)
+        return (answer as { space?: unknown } | null)?.space
+      },
+      onOdd() {
+        clearTimeout(late)
+        const odd = new LinkError('version_mismatch')
+        settle.reject(odd)
+        open.live.offer = Promise.reject(odd)
+        open.live.offer.catch(() => undefined)
+      },
+      onOffer(read) {
+        clearTimeout(late)
+        settle.resolve(read)
+        // The first promise may have been given up already.
+        open.live.offer = Promise.resolve(read)
+        options.onOffer(read)
+        // They may just have allowed it.
+        if (read.direct) tryDirect()
+      },
+    }) : null
     if (way === 'relay') watchRelay(under, () => open.users > 0)
     else giveUpWhenAwaited(under, () => open.users > 0)
     connection.watchLinkState(state => {
@@ -310,6 +341,7 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
       open.ended = true
       opens.delete(open)
       clearTimeout(late)
+      line?.close()
       const failure = ending ?? 'sharer_offline'
       onEnded(open)
       settle.reject(new LinkError(failure))
@@ -317,28 +349,15 @@ export function createSharerConnection(options: SharerConnectionOptions): Sharer
     })
     connection.subscribe(modelShareReplyTopic(connection.welcome!.connectionId), event => {
       heardAt = Date.now()
-      const { id } = (event.payload ?? {}) as { id?: unknown }
+      const { id, space } = (event.payload ?? {}) as { id?: unknown; space?: unknown }
       if (typeof id === 'string') takers.get(id)?.part(event.payload)
+      else if (space !== undefined || event.form === 'snapshot') line?.space(space, event.form === 'snapshot')
     })
     connection.subscribe(MODEL_SHARE_OFFER_TOPIC, event => {
       // A null says that something else changed, or that this device has no view of its own.
       if (event.payload === null) return
-      clearTimeout(late)
       heardAt = Date.now()
-      const read = readOffer(event.payload)
-      if (!read) {
-        const odd = new LinkError('version_mismatch')
-        settle.reject(odd)
-        open.live.offer = Promise.reject(odd)
-        open.live.offer.catch(() => undefined)
-        return
-      }
-      settle.resolve(read)
-      // The first promise may have been given up already.
-      open.live.offer = Promise.resolve(read)
-      options.onOffer(read)
-      // They may just have allowed it.
-      if (read.direct) tryDirect()
+      line?.offer(event.payload)
     })
     return open
   }

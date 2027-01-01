@@ -35,6 +35,7 @@ import { ACCOUNT_FILE, ACCOUNT_UNREADABLE_FILE, readNote } from '../../account/s
 import { onReturn } from '../networkReturn'
 import { createShareHistory, type HistoryFiles } from '../bill/history'
 import { dropOldHistory, historyFilesOver } from '../historyFiles'
+import { keptSpacesOver } from '../space/spaceFiles'
 import { stateFilesOver, type StateFiles } from '../stateFiles'
 import { renewStatement } from '../statementRenewal'
 import { isStatementLive } from '../userStatement'
@@ -185,6 +186,7 @@ export async function startConsumerHalf(
     onReturn,
     onPageThere,
     ...(history ? { history } : {}),
+    ...(keyId === undefined || options.files ? {} : { spaces: keptSpacesOver(context, keyId) }),
     ...(options.budget ? { budget: options.budget } : {}),
     ...(options.onPersonActive ? { onPersonActive: options.onPersonActive } : {}),
     log,
