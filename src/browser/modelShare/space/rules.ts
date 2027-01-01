@@ -14,14 +14,14 @@ import { readSettings, type ToldSettings } from './bodies'
 import { KINDS } from './item'
 import { itemAt, itemsOf, type ItemStore } from './itemStore'
 
-/** `newer`: they are there, and this version does not understand them. Null: there are none yet. */
-export function rulesIn(store: ItemStore, creator: string): ToldSettings | 'newer' | null {
+/** `newer`: they are there, and this version does not understand them. Null: there are none yet. `without`: admins whose rules do not count. */
+export function rulesIn(store: ItemStore, creator: string, without: readonly string[] = []): ToldSettings | 'newer' | null {
   const first = itemAt(store, { by: creator, peer: null }, KINDS.settings, '')
   const own = first ? readSettings(first.body) : null
   if (!first || own === null || own === 'newer') return own
   let best = { told: own, hash: first.hash }
   for (const { by, peer, key, body, hash } of itemsOf(store, KINDS.settings)) {
-    if (by === creator || peer !== null || key !== '' || !own.admins.includes(by)) continue
+    if (by === creator || without.includes(by) || peer !== null || key !== '' || !own.admins.includes(by)) continue
     const told = readSettings(body)
     if (told === 'newer') return told
     if (told && (told.version > best.told.version || (told.version === best.told.version && hash < best.hash))) best = { told, hash }

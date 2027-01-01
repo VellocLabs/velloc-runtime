@@ -20,7 +20,7 @@ import type { Row } from './spaceNode'
 
 export type Belonging = {
   isIn(member: string): boolean
-  /** Whether they were in and are not any more. */
+  /** Whether the creator took them out. */
   isOut(member: string): boolean
   /** Everyone who is in by the items, with the creator. */
   members(): ReadonlySet<string>
@@ -60,10 +60,14 @@ export function createBelonging({ space, creator, me, letIn, now }: {
   let joined = 0
   let given: Given | null = null
   let proven: Proven = new Map()
-  let members: ReadonlySet<string> = new Set([creator])
+  let members = new Set([creator])
   /** The rules that held when it looked last. */
-  let seen = ''
-  const out = new Set<string>()
+  let seen = { epoch: 0, secretId: '' }
+  /** Whom the creator took out, with the epoch that began with it. */
+  const out = new Map<string, number>()
+  /** Who was in and has not proven the secret that counts now: to them, letting them in here is no proof either. */
+  const lapsed = new Set<string>()
+  const isOutIn = (member: string, epoch: number): boolean => (out.get(member) ?? 0) > epoch
 
   /** Looks for the secret the rules name among those that were sealed for this member. */
   const openSecret = async (store: ItemStore, ring: Keyring): Promise<boolean> => {
@@ -92,7 +96,7 @@ export function createBelonging({ space, creator, me, letIn, now }: {
   }
 
   return {
-    isIn: member => member === me || (!out.has(member) && (members.has(member) || letIn?.(member) === true)),
+    isIn: member => member === me || (!out.has(member) && !lapsed.has(member) && (members.has(member) || letIn?.(member) === true)),
     isOut: member => out.has(member),
     members: () => members,
     takesProof: () => keyring !== null,
@@ -100,10 +104,11 @@ export function createBelonging({ space, creator, me, letIn, now }: {
       const found = await provenBy([record], keyring, new Map())
       const epoch = found.get(record.hash)
       const rules = rulesIn(store, creator)
-      if (epoch === undefined || rules === 'newer' || (rules && epoch !== rules.epoch) || members.size >= MEMBERS_MAX) return false
+      if (epoch === undefined || rules === 'newer' || (rules && epoch !== rules.epoch) || isOutIn(record.by, epoch) || members.size >= MEMBERS_MAX) return false
       proven = new Map([...proven, ...found])
       members = new Set([...members, record.by])
       out.delete(record.by)
+      lapsed.delete(record.by)
       return true
     },
     async join(epoch, secret, own) {
@@ -116,21 +121,23 @@ export function createBelonging({ space, creator, me, letIn, now }: {
       name = own
     },
     async exclude(store, gone) {
-      const rules = rulesIn(store, creator)
+      // What those who go have set goes with them.
+      const rules = rulesIn(store, creator, gone)
       if (!rules || rules === 'newer' || !keyring || me !== creator || gone.includes(creator)) throw new Error('this member may not change who is in')
       const secret = newSecret()
       const epoch = rules.epoch + 1
       const staying = Array.from(members).filter(member => !gone.includes(member))
       keyring.add(epoch, secret)
       const rows = await newEpochRows({ store, space, creator, me }, { ...rules, admins: rules.admins.filter(member => !gone.includes(member)) }, keyring, secret, staying)
-      const [givenBefore, outBefore] = [given, new Set(out)]
+      const [givenBefore, outBefore] = [given, new Map(out)]
       given = { epoch, secretId: await secretIdOf(secret, epoch), to: staying }
-      for (const member of gone) out.add(member)
+      for (const member of gone) out.set(member, epoch)
       return {
         rows,
         undo() {
           given = givenBefore
-          for (const member of gone) if (!outBefore.has(member)) out.delete(member)
+          out.clear()
+          for (const [member, since] of outBefore) out.set(member, since)
         },
       }
     },
@@ -142,22 +149,36 @@ export function createBelonging({ space, creator, me, letIn, now }: {
       proven = await provenBy(itemsOf(store, KINDS.member), keyring, proven)
       const before = members
       members = membersIn(store, creator, rules, proven, given && given.epoch === rules?.epoch && given.secretId === rules.secretId ? given.to : [])
-      for (const member of before) if (!members.has(member)) out.add(member)
-      for (const member of members) out.delete(member)
+      for (const member of Array.from(members)) if (isOutIn(member, rules?.epoch ?? 0)) members.delete(member)
+      // Where the rules name who stays, a new epoch says whom the creator took out.
+      const isTakenOut = rules !== null && rules.kept !== null && seen.epoch > 0 && rules.epoch > seen.epoch
+      for (const member of before) {
+        if (members.has(member)) continue
+        if (isTakenOut) out.set(member, rules.epoch)
+        else lapsed.add(member)
+      }
+      for (const member of members) {
+        out.delete(member)
+        lapsed.delete(member)
+      }
       const isSame = before.size === members.size && Array.from(before).every(member => members.has(member))
-      const named = rules ? `${rules.epoch} ${rules.secretId}` : ''
-      const isChanged = !isSame || isOpened || named !== seen
+      const named = { epoch: rules?.epoch ?? 0, secretId: rules?.secretId ?? '' }
+      const isChanged = !isSame || isOpened || named.epoch !== seen.epoch || named.secretId !== seen.secretId
       seen = named
       return { rows: await recordToSay(store, keyring), isChanged }
     },
-    text: async () => (keyring ? { ring: await keyring.text(), name, joined, out: Array.from(out), given } : null),
+    text: async () => (keyring ? { ring: await keyring.text(), name, joined, out: Array.from(out), given, members: Array.from(members), epoch: seen.epoch } : null),
     async load(raw) {
       const kept = (raw ?? {}) as Record<string, unknown>
       keyring = await keyringFrom(kept.ring)
       name = typeof kept.name === 'string' ? kept.name : ''
       joined = Number.isInteger(kept.joined) ? (kept.joined as number) : 0
       given = readGiven(kept.given)
-      if (isNames(kept.out)) for (const member of kept.out) out.add(member)
+      if (isNames(kept.members)) members = new Set([creator, ...kept.members])
+      if (Number.isInteger(kept.epoch)) seen = { epoch: kept.epoch as number, secretId: '' }
+      for (const [member, since] of Array.isArray(kept.out) ? (kept.out as [unknown, unknown][]) : []) {
+        if (typeof member === 'string' && Number.isInteger(since)) out.set(member, since as number)
+      }
     },
   }
 }

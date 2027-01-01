@@ -167,20 +167,22 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     isUnsaved = true
     if (deps.files && !isClosed) saving ??= setTimeout(() => void save(), SAVE_MS)
   }
-  /** Resolves when nothing is being written any more. */
-  function save(): Promise<void> {
+  /** Resolves when nothing is being written any more: whether what there was to save now is saved. */
+  function save(): Promise<boolean> {
     clearTimeout(saving)
     saving = undefined
     const { files } = deps
-    if (!isUnsaved || !files) return writing
+    if (!isUnsaved || !files) return writing.then(() => true)
     isUnsaved = false
     const items = Array.from(store.values()).flatMap(stream => Array.from(stream.items.values(), ({ bytes }) => base64UrlEncode(bytes)))
     const keys = belonging.text()
-    writing = writing.then(async () => files.write(new TextEncoder().encode(JSON.stringify({ version: FILE_VERSION, space, creator, items, keys: await keys })))).catch(error => {
+    const saved = writing.then(async () => files.write(new TextEncoder().encode(JSON.stringify({ version: FILE_VERSION, space, creator, items, keys: await keys })))).then(() => true, error => {
       isUnsaved = true
       log(`[space] saving what members said failed: ${String(error)}`)
+      return false
     })
-    return writing
+    writing = saved.then(() => undefined)
+    return saved
   }
   /** What cannot be read is asked for again. */
   const load = async (): Promise<void> => {
@@ -342,7 +344,8 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     if (!belonging.takesProof()) return onLearnt()
     for (let round = 0; round < LEARN_ROUNDS_MAX; round += 1) {
       const { rows, isChanged } = await belonging.learn(store)
-      if (rulesIn(store, creator) !== null) {
+      const rules = rulesIn(store, creator)
+      if (rules !== null && rules !== 'newer') {
         const mine = Array.from(store).filter(([, name]) => isMember(name.by) && (name.peer === null || isMember(name.peer)) && maySee(audience, me.fingerprint, name))
         if (mine.length < store.size) hold(new Map(mine))
       }
@@ -481,6 +484,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       if ((await say(rows)) > 0) await learn()
     }),
     join: (epoch, secret, name) => run(async () => {
+      if (isClosed) throw new Error('the space is closed')
       await belonging.join(epoch, secret, name)
       keep()
       await save()
@@ -489,12 +493,12 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     members: belonging.members,
     isIn: belonging.isIn,
     exclude: gone => run(async () => {
+      if (isClosed) throw new Error('the space is closed')
       const { rows, undo } = await belonging.exclude(store, gone)
       try {
         // Nobody has the new secret before it is kept here, as nobody else could give it back.
         keep()
-        await save()
-        if (isUnsaved && deps.files) throw new Error('the new secret could not be saved')
+        if (!(await save())) throw new Error('the new secret could not be saved')
         await say(rows)
       } catch (error) {
         undo()
@@ -502,6 +506,8 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
         throw error
       }
       await learn()
+      keep()
+      await save()
     }),
     forget: isGone => run(async () => {
       const left = Array.from(store).filter(([, { by, peer }]) => ![by, peer].some(who => who !== null && who !== me.fingerprint && who !== creator && isGone(who)))

@@ -494,22 +494,21 @@ describe('a door that a password opens', () => {
     for (let times = 0; times < 4; times += 1) expect(await tries(row)).toBe(false)
     const own = await newDeviceKey()
     // All have their answer to the first message before any gives its proof.
-    let proofs: (() => void)[] = []
-    const dialled = codes.map(redeemCode => {
+    const proofs = new Map<number, () => void>()
+    const dialled = codes.map((redeemCode, index) => {
       const one = dial(redeemIdentity({ ...row, redeemCode }, { ...own, sign: async (...args) => {
-        await new Promise<void>(resolve => proofs.push(resolve))
+        await new Promise<void>(resolve => proofs.set(index, resolve))
         return own.sign(...args)
       } }))
       void one.handshake.then(() => one.socket.send('{}'), () => undefined)
       return one
     })
-    await until(() => expect(proofs).toHaveLength(codes.length))
-    for (const [index, prove] of proofs.entries()) {
-      prove()
+    await until(() => expect(proofs.size).toBe(codes.length))
+    for (const index of codes.keys()) {
+      proofs.get(index)!()
       await until(() => expect(dialled[index]!.seen.closes).toHaveLength(1))
       expect(dialled[index]!.seen.closes[0]!.code).not.toBe(1000)
     }
-    proofs = []
     expect(await tries(row, row.redeemCode)).toBe(false)
     clock += 60_000
     expect(await tries(row, row.redeemCode)).toBe(true)

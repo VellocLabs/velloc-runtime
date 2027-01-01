@@ -118,5 +118,5 @@ export async function newEpochRows(
   // The creator is in without being named.
   const kept = rules.rosterSeenBy === 'members' ? staying.filter(member => member !== creator) : null
   const secretId = await secretIdOf(secret, epoch)
-  return [...rows, { kind: KINDS.settings, key: '', peer: null, body: writeSettings({ ...rules, version: rules.version + 1, epoch, kept, secretId }) }]
+  return [...rows, { kind: KINDS.settings, key: '', peer: null, body: writeSettings({ ...rules, version: Math.min(rules.version + 1, 0xffff_ffff), epoch, kept, secretId }) }]
 }

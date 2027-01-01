@@ -124,6 +124,28 @@ describe('joining by a password', () => {
     expect(inFor(b)).toEqual(idsOf([a!, b]))
   })
 
+  it('brings two together again who both had a wrong one', async () => {
+    const [a] = await room(1)
+    const wrong = newSecret()
+    const [b, c] = [await comes(a!.id, 'b', {}, wrong), await comes(a!.id, 'c', {}, wrong)]
+    net.connect(b, c)
+    await net.settle()
+    await b.node.join(1, secret, 'b')
+    await net.settle()
+    await c.node.join(1, secret, 'c')
+    await net.settle()
+    expect([b.node.isIn(c.id), c.node.isIn(b.id)]).toEqual([true, true])
+  })
+
+  it('takes nothing once the space is closed, and writes nothing', async () => {
+    const [a] = await room(1)
+    await a!.node.close()
+    a!.files.stored = null
+    await expect(a!.node.exclude([])).rejects.toThrow('closed')
+    await expect(a!.node.join(1, secret, 'a')).rejects.toThrow('closed')
+    expect(a!.files.stored).toBeNull()
+  })
+
   it('takes no name that others could not read, and goes on without it', async () => {
     const [a] = await room(1)
     const b = await net.join(a!.id, { letIn: nobody })
@@ -315,6 +337,59 @@ describe('somebody who is taken out', () => {
       await net.settle()
       expect([a.node.isIn(b.id), rulesAt(a, b).epoch, recordOf(a.node.store(), b.id)!.epoch]).toEqual([true, 2, 2])
     }
+  })
+
+  it('is taken out also when they, as an admin, wrote rules nobody can go beyond or read, which go with them', async () => {
+    for (const odd of ['highest', 'newer'] as const) {
+      const [a, b] = await room(2)
+      await withAdmins(a!, [b!])
+      net.connect(a!, b!)
+      await net.settle()
+      const body = writeSettings({ ...rulesAt(a!, b!), version: 0xffff_ffff, name: 'theirs', balance: { period: 'none', floor: null, adders: 'none', start: HAD } })
+      // The first byte is the version of the format.
+      if (odd === 'newer') body[0] = 2
+      await b!.node.write([{ kind: KINDS.settings, key: '', peer: null, body }])
+      await net.settle()
+      expect(rulesIn(a!.node.store(), a!.id) === 'newer').toBe(odd === 'newer')
+      expect(a!.node.isIn(b!.id)).toBe(true)
+      await a!.node.exclude([b!.id])
+      expect(a!.node.isIn(b!.id)).toBe(false)
+      expect(rulesAt(a!, a!)).toMatchObject({ version: 3, name: '', balance: { floor: 0 }, admins: [a!.id] })
+      for (const member of [a!, b!]) net.leave(member)
+    }
+  })
+
+  it('stays out when the computer stopped before it kept the new rules', async () => {
+    const [a, b] = await room(2)
+    net.connect(a!, b!)
+    await net.settle()
+    await a!.node.close()
+    const whole = JSON.parse(new TextDecoder().decode(a!.files.stored!)) as { items: string[] }
+    const back = await again(a!, a!)
+    await back.node.exclude([b!.id])
+    const after = JSON.parse(new TextDecoder().decode(back.files.stored!)) as object
+    back.files.stored = new TextEncoder().encode(JSON.stringify({ ...after, items: whole.items }))
+    const files = memoryFile()
+    files.stored = back.files.stored
+    await back.node.close()
+    net.leave(back)
+    const third = await net.join(null, { key: a!.key, files, letIn: nobody })
+    expect(third.node.isIn(b!.id)).toBe(false)
+  })
+
+  it('is nothing that happens to members by rules this version does not understand, also after a restart', async () => {
+    const [a, b, c] = await room(3)
+    await withAdmins(a!, [b!])
+    meet([a!, b!, c!])
+    await net.settle()
+    const body = writeSettings({ ...rulesAt(a!, b!), version: 7 })
+    body[0] = 2
+    await b!.node.write([{ kind: KINDS.settings, key: '', peer: null, body }])
+    await net.settle()
+    const held = heldBy(c!)
+    const back = await again(a!, c!)
+    expect(inFor(back)).toEqual(idsOf([a!, b!, c!]))
+    expect(heldBy(back)).toBe(held)
   })
 
   it('is out for a member who hears of it over another, who stays known to them throughout', async () => {
