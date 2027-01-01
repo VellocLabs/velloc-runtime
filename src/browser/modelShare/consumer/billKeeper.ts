@@ -12,11 +12,12 @@ import { BILLS_ENFORCED, isSignedBy, readStatement, signSlip, type BillLine, typ
 import { mostInput } from '../bill/expected'
 import type { ShareHistory } from '../bill/history'
 import { MICROS_PER_UNIT, signingBase, unsignedMax } from '../bill/price'
-import { createReplyCount, kindOf, requestNumbers, traceOf } from '../bill/trace'
-import type { ModelShareChunk } from '../wire'
-import { acceptDisputed, begunAgain, takeStatement, withAsked, withoutAsked, type AgreedPrice, type BillBook, type Seen, type SeenCall } from './billBook'
+import { WAY_DIRECT, WAY_RELAY, createReplyCount, kindOf, requestNumbers, traceOf } from '../bill/trace'
+import type { ModelShareChunk, ModelShareOffer } from '../wire'
+import { acceptDisputed, begunAgain, takeStatement, withAsked, withMost, withoutAsked, type AgreedPrice, type BillBook, type Seen, type SeenCall } from './billBook'
 import type { DeviceKey } from '../../deviceKey/deviceKey'
 import type { SharedProviderRecord } from './sharedProviders'
+import type { LinkWay } from './sharerConnection'
 
 /** A request goes without its slips rather than wait longer. */
 const SIGN_WAIT_MS = 2_000
@@ -48,8 +49,8 @@ export type BillKeeperPorts = {
 export type BilledRequest = {
   /** What the sharer bills it under. */
   id: string
-  /** It is about to go out. `same`: how many bytes of it begin alike with an earlier one (`sharedStart.ts`). */
-  sent(same: number): void
+  /** It is about to go out. `same`: how many bytes of it begin alike with an earlier one (`sharedStart.ts`); `way`: over which connection. */
+  sent(same: number, way: LinkWay): void
   /** More of its reply came; `isWhole`: that was its end. */
   got(chunks: readonly ModelShareChunk[], isWhole: boolean): void
   /** Nothing more of its reply is taken, however it ended. */
@@ -58,9 +59,15 @@ export type BilledRequest = {
   refused(): void
 }
 
+/** The most one reply can cost under an offer, in millionths of a dollar: all that the period gave this person, down to the floor. */
+const lineMaxOf = ({ balance }: ModelShareOffer): number =>
+  balance.floor === null ? Number.MAX_SAFE_INTEGER : Math.min((balance.start + balance.added - balance.floor) * MICROS_PER_UNIT, Number.MAX_SAFE_INTEGER)
+
 export type BillKeeper = {
   /** `hash`: that of the request's JSON; `querySource`: the caller's tag. Null while the sharer's figures are disputed: nothing is sent then. */
   begin(providerId: string, row: string, request: Record<string, unknown>, hash: string, querySource?: string): BilledRequest | null
+  /** The sharer's offer changed to this one: a request that is under way may still cost what the offers since it was sent allowed. */
+  offered(providerId: string, offer: ModelShareOffer): void
   /** Once every statement that came is checked: the slips the sharer has not taken, to send along; none when that takes too long. */
   toSend(providerId: string): Promise<readonly Slip[] | undefined>
   /** What the sharer states, as it came. */
@@ -75,6 +82,8 @@ type Call = {
   kind: number
   request: readonly number[]
   same: number
+  /** `WAY_DIRECT` or `WAY_RELAY`; 0 until it went out. */
+  way: number
   reply: ReturnType<typeof createReplyCount>
   isWhole: boolean
   isOver: boolean
@@ -120,7 +129,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
         isOpen: !call.isWhole && !call.isOver,
         firstMs: span(call.firstAt),
         tookMs: span(call.endedAt),
-        trace: traceOf(call.kind, call.request, call.same, call.reply.numbers(call.isWhole)),
+        trace: traceOf(call.kind, call.request, call.same, call.reply.numbers(call.isWhole), call.way),
       })
     }
     return seen
@@ -141,7 +150,7 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
       // What the period gave this person, of which a part may go unsigned.
       const had = balance ? balance.start + balance.added : 0
       // No reply costs more than all of that down to the floor.
-      const lineMax = !balance || balance.floor === null ? Infinity : (had - balance.floor) * MICROS_PER_UNIT
+      const lineMax = now.offer ? lineMaxOf(now.offer) : Number.MAX_SAFE_INTEGER
       const known = seenCalls(statement.lines)
       const step = async (from: BillBook, uncheckedMax: number): Promise<{ book: BillBook; refusals: string[]; made: [BillLine, Slip][] }> => {
         const refusals: string[] = []
@@ -214,11 +223,12 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
       const offered = record.offer?.models.find(model => model.row === row)
       const { maxOutputTokens } = request as { maxOutputTokens?: number }
       const output = Math.min(maxOutputTokens ?? offered?.defaultOutputTokens ?? NO_LIMIT, offered?.maxOutputTokens ?? NO_LIMIT)
-      change(providerId, book => withAsked(book, { id, row, input: mostInput(request), output, request: hash, at: ports.now() * 1000 }))
+      change(providerId, book => withAsked(book, { id, row, input: mostInput(request), output, request: hash, at: ports.now() * 1000, most: record.offer ? lineMaxOf(record.offer) : 0 }))
       const call: Call = {
         kind: kindOf(querySource),
         request: requestNumbers(request),
         same: 0,
+        way: 0,
         reply: createReplyCount(),
         isWhole: false,
         isOver: false,
@@ -232,8 +242,9 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
 
       return {
         id,
-        sent(same) {
+        sent(same, way) {
           call.same = same
+          call.way = way === 'direct' ? WAY_DIRECT : WAY_RELAY
           call.sentAt = Date.now()
           call.isOver = false
         },
@@ -252,6 +263,9 @@ export function createBillKeeper(ports: BillKeeperPorts): BillKeeper {
           change(providerId, book => withoutAsked(book, id))
         },
       }
+    },
+    offered(providerId, offer) {
+      if (!disposed) change(providerId, book => withMost(book, lineMaxOf(offer)))
     },
     async toSend(id) {
       const slips = (taking.get(id) ?? Promise.resolve()).then(() => {

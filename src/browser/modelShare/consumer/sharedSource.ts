@@ -179,7 +179,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       if (bills.isDisputed(providerId)) return { ok: false as const, refusal: 'bill_disputed' as const }
       if (signings > SIGNINGS_MAX) return { ok: false as const, refusal: 'busy' as const }
       outgoing.signed = signed
-      if (signings === 0) outgoing.billed.sent(start.same)
+      if (signings === 0) outgoing.billed.sent(start.same, live.way)
       const answer = await sendRequest(live, outgoing, ports.bases, signal)
       if (outgoing.user !== undefined && answer && (!('ok' in answer) || answer.ok)) shown.set(live, outgoing.user)
       if (answer && 'ok' in answer && answer.ok) start.taken()

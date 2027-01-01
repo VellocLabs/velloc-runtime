@@ -31,10 +31,10 @@ import type { RequestLogRow } from '../../../models/usage/requestLogStore'
 import { createBridgeRoute, type BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
 import type { BridgeModelRequestContext, BridgeModelRequestPayload, BridgeModelStreamChunk } from '../../bridge/protocol/nexus_llm'
 import { wireError } from '../../runtimeProtocol'
-import type { BillPart } from '../bill/bill'
+import { partsMicros, routedParts, type BillPart } from '../bill/bill'
 import type { ShareHistory } from '../bill/history'
 import { replyBytes } from '../bill/replySize'
-import { createReplyCount, type ReplyCount } from '../bill/trace'
+import { WAY_DIRECT, WAY_RELAY, createReplyCount, type ReplyCount } from '../bill/trace'
 import { utf8 } from '../bytes'
 import { noteSharingUsed } from '../sharingUse'
 import {
@@ -50,10 +50,10 @@ import {
   type ShareRefusal,
 } from '../wire'
 import { createPace, type Rate } from './pace'
-import { billed, changeLedger, UNSIGNED_LINES } from './ledger'
+import { billed, changeLedger, UNSIGNED_LINES, type ShareLedger } from './ledger'
 import { mergeUsage, NO_USAGE, tokensOf } from './replyUsage'
 import { readFailure, restoreSignatures, shareChunk, type SignatureOrigin, type StreamFailure } from './replyFilter'
-import { createRequestBills, type OwnCount } from './requestBills'
+import { countKey, createRequestBills, type OwnCount } from './requestBills'
 import { createRequestGate, type RequestGateLimits } from './requestGate'
 import { createRequestIntake, type RequestIntakeLimits } from './requestIntake'
 import type { ShareRequest } from './requestReader'
@@ -117,6 +117,8 @@ const BUSY_RETRY_SECONDS = 5
 const COUNTS_MAX = 400
 /** Longest the end of a reply is held back for its bill. */
 const BILL_WAIT_MS = 200
+/** Longest that is waited for slips to be taken, which are on disk then. */
+const SLIPS_WAIT_MS = 2_000
 /** Longest an answer to a cancel waits for its use to be counted. */
 const COUNT_WAIT_MS = 3_000
 
@@ -167,6 +169,8 @@ export type ShareRequests = {
   cancel(caller: Caller, payload: unknown): Promise<ModelShareStreamCancelReply>
   /** Takes slips that come by themselves. One that does not check out is dropped without a word. */
   sign(caller: Caller, payload: unknown): Promise<null>
+  /** A person's bill ended outside of a request: its lines, which get no slip any more, are kept as that. `consumer`: the key of the computer it was with. */
+  gaveUp(credentialId: string, consumer: string | null, ledger: ShareLedger): void
   /** Whether a reply is on its way to this connection. */
   isServing(connectionId: string): boolean
   connectionEnded(connectionId: string): void
@@ -245,13 +249,9 @@ const isCancel = (value: unknown): value is { id: string } =>
 const keyOf = ({ connectionId }: Caller, id: string): string => `${connectionId} ${id}`
 
 export function createShareRequests(ports: ShareRequestPorts, limits: ShareRequestLimits = SHARE_REQUEST_LIMITS): ShareRequests {
-  /** By request id: what was counted of a request that has its line, until its slip comes. The oldest go first. */
+  /** By place and request id: what was counted of a request that has its line, until its slip comes. The oldest go first. */
   const counts = new Map<string, OwnCount>()
-  const bills = createRequestBills(ports, requestId => {
-    const own = counts.get(requestId)
-    counts.delete(requestId)
-    return own
-  })
+  const bills = createRequestBills(ports, counts)
   /** Whose computer it was that a person was named by, as things are now. */
   const personNow = (identity: string): string => {
     const credential = ports.state().credentials.find(one => identityOf(one) === identity)
@@ -515,8 +515,9 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       }
       if ('refusal' in taken) return refuse(taken.refusal)
       const kept = taken.kept ? { kept: true as const } : {}
-      if (asked.signed) {
-        await bills.take(caller.credentialId, asked.signed)
+      const slips = asked.signed ? bills.take(caller.credentialId, asked.signed) : Promise.resolve()
+      if (bills.enforced && asked.signed) {
+        await Promise.race([slips, pause(SLIPS_WAIT_MS)])
         const known = checkCaller(caller.credentialId)
         if ('refusal' in known) return refuse(known.refusal)
       }
@@ -525,7 +526,9 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         const known = checkCaller(caller.credentialId)
         if ('refusal' in known) return refuse(known.refusal)
       }
-      const unsigned = bills.due(caller.credentialId)
+      // While nothing is refused for it, the reply does not wait for the slips: that is as long as the disk needs.
+      if (!bills.enforced) void slips.then(() => bills.due(caller.credentialId))
+      const unsigned = bills.enforced ? bills.due(caller.credentialId) : null
       if (unsigned) return { ok: false, signFirst: true, bill: unsigned, ...kept }
       return { ...(await serve(caller, asked.id, taken.request, taken.hash, taken.counted)), ...kept }
     } finally {
@@ -696,7 +699,9 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         const usage = unanswered ? {} : usageOf(tokens)
         const { sessionId, purpose, querySource } = outgoing.requestContext!
         const routed = live.members ? await routedRows(live, identity, stream.sends, usage) : null
-        const parts: BillPart[] = routed?.map(({ part }) => part) ?? (unanswered ? [] : [{ price: rateOf(live.price, tokens), tokens }])
+        const sent = routed?.map(({ part }) => part)
+        const parts: BillPart[] = sent ? routedParts(sent) : unanswered ? [] : [{ price: rateOf(live.price, tokens), tokens }]
+        if (sent && partsMicros(parts) !== partsMicros(sent)) ports.log(`[modelShare] bill: a router's reply is stated at ${partsMicros(parts)} millionths of a dollar of ${partsMicros(sent)}, the most its line may`)
         const rows: RequestLogRow[] = routed?.map(({ row }) => row) ?? [{
           startedMs,
           durationMs: ports.now() - startedMs,
@@ -714,19 +719,27 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         }]
         const micros = rows.reduce((sum, row) => sum + row.costMicros!, 0)
         if (counts.size >= COUNTS_MAX) counts.delete(counts.keys().next().value!)
-        counts.set(billId, { request: requestCount, reply: stream.count.numbers(ending.outcome === 'ok') })
+        counts.set(countKey(caller.credentialId, billId), { request: requestCount, reply: stream.count.numbers(ending.outcome === 'ok'), way: path.relayed ? WAY_RELAY : WAY_DIRECT })
         // Given back in the same write that counts the cost.
         const back = kept
         kept = 0
         release()
+        /** The bill that made way for a new one in the change below. */
+        const gone: { ledger: ShareLedger | null } = { ledger: null }
         // In the turn that gives the reservation back, so nothing slips in between.
         const counted = ports.apply(state =>
           changeLedger(
             markUsed(addCost(withHeld(state, caller.credentialId, -back), ports.now(), identity, micros), Math.floor(ports.now() / 1000), caller.credentialId),
             caller.credentialId,
-            // Not on the bill of a computer that took this one's place. While nobody has to sign, a bill whose lines get no slips makes way for a new one, so that no statement grows for ever.
-            ledger => ports.credential(caller.credentialId)?.deviceKey !== device ? ledger : billed(!bills.enforced && (ledger?.lines.length ?? 0) >= UNSIGNED_LINES ? null : ledger, Math.max(ports.now(), (ledger?.created ?? 0) + 1), { id: billId, row: request.row, parts, started: startedMs, ended: ports.now(), request: hash, reply: stream.replyBytes }),
+            ledger => {
+              // Not on the bill of a computer that took this one's place.
+              if (ports.credential(caller.credentialId)?.deviceKey !== device) return ledger
+              // While nobody has to sign, a bill whose lines get no slips makes way for a new one, so that no statement grows for ever.
+              gone.ledger = !bills.enforced && ledger && ledger.lines.length >= UNSIGNED_LINES ? ledger : null
+              return billed(gone.ledger ? null : ledger, Math.max(ports.now(), (ledger?.created ?? 0) + 1), { id: billId, row: request.row, parts, started: startedMs, ended: ports.now(), request: hash, reply: stream.replyBytes })
+            },
           ))
+        if (gone.ledger) bills.gaveUp(caller.credentialId, device, gone.ledger)
         stream.ended = true
         wake(stream)
         for (const row of rows) ports.record(row, via)
@@ -767,10 +780,11 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
 
   return {
     start,
+    gaveUp: bills.gaveUp,
     async sign(caller, payload) {
       const signed = readSlips((payload as { signed?: unknown } | null)?.signed)
       if (!signed) throw wireError('bad_payload', 'sign wants { signed }')
-      await bills.take(caller.credentialId, signed)
+      await Promise.race([bills.take(caller.credentialId, signed), pause(SLIPS_WAIT_MS)])
       return null
     },
     async cancel(caller, payload) {
@@ -795,6 +809,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       // Not for ever: a host that does not answer leaves it counted as spent.
       if (starting.size > 0) await Promise.race([Promise.all(starting), pause(STOP_WAIT_MS)])
       while (counting.size > 0) await Promise.all(counting)
+      // The bills go on with what the disk took meanwhile, before they are saved for the last time.
+      await Promise.race([bills.settled(), pause(STOP_WAIT_MS)])
     },
   }
 }

@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DriverStreamEvent } from '../../../models/drivers/driverTypes'
-import { ACCEPTED, NO_TRACE, REFUSED, type BillLine, type BillStatement, type Slip, type SlipHalf } from '../../../browser/modelShare/bill/bill'
+import { ACCEPTED, NO_TRACE, REFUSED, ROUTED_PARTS_MAX, ROUTED_RATE_MAX, partsMicros, type BillLine, type BillStatement, type Slip, type SlipHalf } from '../../../browser/modelShare/bill/bill'
 import type { ShareHistory, SlipNote } from '../../../browser/modelShare/bill/history'
 import { lineHash } from '../../../browser/modelShare/bill/lines'
 import { costMicros } from '../../../browser/modelShare/bill/price'
 import { createBillKeeper } from '../../../browser/modelShare/consumer/billKeeper'
-import { NEW_BOOK, acceptDisputed, readBook, takeStatement, withAsked, type Seen, type SeenCall } from '../../../browser/modelShare/consumer/billBook'
+import { NEW_BOOK, acceptDisputed, readBook, takeStatement, withAsked, withMost, type BillBook, type Seen, type SeenCall } from '../../../browser/modelShare/consumer/billBook'
 import { changeLedger, type ShareLedger } from '../../../browser/modelShare/sharer/ledger'
+import { replaceDevice } from '../../../browser/modelShare/sharer/people'
 import { agreedPrices } from '../../../browser/modelShare/consumer/sharedProviders'
 import { viewOf } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import { sharedFailureOf } from '../../../utils/sharedProviderFailure'
@@ -26,12 +27,20 @@ let id: string
 type Kept = { created: number; line: BillLine; slip: Slip; note: SlipNote }
 /** What each side kept of the lines with their slips. */
 let kept: { sharer: Kept[]; consumer: Kept[] }
-const keeping = (rows: Kept[]): ShareHistory =>
-  ({ add: (created, line, slip, note = null) => void rows.push({ created, line, slip, note }), settled: async () => undefined, close: async () => undefined })
+/** The lines the sharer kept as given up without a slip. */
+let unsigned: BillLine[]
+const keeping = (rows: Kept[], givenUp: BillLine[] = []): ShareHistory => ({
+  add: (created, line, slip, note = null) => void rows.push({ created, line, slip, note }),
+  put: async (created, added) => (rows.push(...added.map(row => ({ created, ...row }))), added.length),
+  addUnsigned: (_created, _parties, line) => void givenUp.push(line),
+  settled: async () => undefined,
+  close: async () => undefined,
+})
 
 const meet = async (enforceBills = true, model: Parameters<typeof sharerRig>[3] = {}): Promise<void> => {
   kept = { sharer: [], consumer: [] }
-  sharer = await sharerRig({}, undefined, enforceBills, model, { history: keeping(kept.sharer) })
+  unsigned = []
+  sharer = await sharerRig({}, undefined, enforceBills, model, { history: keeping(kept.sharer, unsigned) })
   consumer = await consumerRig(sharer, { timeouts: TIMES, enforceBills, history: keeping(kept.consumer) })
   // Not signed in, so three dollars of the six are theirs.
   id = await addShared(sharer, consumer, { dailyAllowance: 60_000 })
@@ -139,6 +148,25 @@ describe('the slip for a line', () => {
     expect(book()).toMatchObject({ dispute: null, refused: 0 })
   })
 
+  it('accepts a reply that the allowance had room for when it was asked for, and has none for by its end', async () => {
+    const run = ask(long(6_000))
+    const upstream = await call(0)
+    // From here on, less than this reply costs.
+    await sharer.hub.change(state => ({
+      ok: true,
+      value: null,
+      state: {
+        ...state,
+        invites: state.invites.map(invite => (invite.rules ? { ...invite, start: 10 } : invite)),
+        credentials: state.credentials.map(credential => ({ ...credential, start: 10 })),
+      },
+    }))
+    await until(() => expect(consumer.store.get(id)!.offer!.balance.start).toBeLessThanOrEqual(10))
+    upstream.push([textDelta('Hi'), usageDelta(6_000, 2)], true)
+    await run.ended
+    await until(() => expect(book()).toMatchObject({ asked: [], seq: 1, micros: 6_004, refused: 0, dispute: null }))
+  })
+
   it('goes with the next request when it was lost, and is kept until the sharer shows that it has it', async () => {
     await exchange()
     expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1, micros: 14 }] })
@@ -210,14 +238,17 @@ it('a small budget leaves as much unsigned as one of a dollar, on both sides', a
   kept = { sharer: [], consumer: [] }
   sharer = await sharerRig({}, undefined, true, {}, { history: keeping(kept.sharer) })
   consumer = await consumerRig(sharer, { timeouts: TIMES, enforceBills: true, history: keeping(kept.consumer) })
-  // Half of it is theirs: ten cents, of which a twentieth is far less than this reply costs.
+  // Half of it is theirs: ten cents, of which a twentieth is less than the second reply costs.
   id = await addShared(sharer, consumer, { dailyAllowance: 2_000, period: 'none' })
   loseSignatures()
-  await exchange(20_000, long(20_000))
+  await exchange()
+  await exchange(6_000, long(6_000))
+  // The slip for the first reply is what shows, later, that the record after it is gone.
+  expect(ledger()).toMatchObject({ signed: { seq: 1 }, lines: [{ seq: 2, micros: 6_004 }] })
   await consumer.store.update(id, { bills: NEW_BOOK })
   const run = await exchange()
   expect(run.events.at(-1)?.type).toBe('finish')
-  expect(book()).toMatchObject({ dispute: null, seq: 2 })
+  expect(book()).toMatchObject({ dispute: null, seq: 3 })
 })
 
 describe('a sharer who states too much', () => {
@@ -386,8 +417,10 @@ describe('while bills stop nothing', () => {
     await run.ended
     await until(() => expect(book().slips).toHaveLength(1))
     const [{ trace, firstMs, tookMs }] = book().slips as [Slip]
-    expect(trace.v).toBe(1)
-    expect(trace.n).toHaveLength(34)
+    expect(trace.v).toBe(2)
+    expect(trace.n).toHaveLength(35)
+    // Every request of this computer goes through the relay here.
+    expect(trace.n[34]).toBe(2)
     // A sub-agent's turn; of which conversation and which agent is not told.
     expect(trace.n.slice(0, 3)).toEqual([2, 0, 0])
     // One message of five bytes, and a reply of two that ended by itself and came whole.
@@ -465,6 +498,8 @@ describe('while bills stop nothing', () => {
     expect(ledger()!.created).toBeGreaterThan(old.created)
     expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1 }] })
     expect(book()).toMatchObject({ created: ledger()!.created, seq: 1, micros: 14 })
+    // The line of the older copy that had no slip is kept as such.
+    expect(unsigned).toEqual(old.lines)
   })
 
   it('a bill with too many lines that nobody signs for makes way for a new one', async () => {
@@ -476,6 +511,26 @@ describe('while bills stop nothing', () => {
     await askOnce(10)
     await until(() => expect(ledger()!.created).toBeGreaterThan(old))
     expect(ledger()!.lines.map(({ seq }) => seq)).toEqual([1])
+    // What nobody signed for is kept, and says so.
+    expect(unsigned.map(({ seq }) => seq)).toEqual(Array.from({ length: 100 }, (_, at) => at + 1))
+  })
+
+  it('a bill that ends because the person gets a link for another computer leaves its unsigned lines on record', async () => {
+    await exchange()
+    await exchange()
+    // The slip for the first came with the second request.
+    const old = ledger()!
+    expect(old).toMatchObject({ signed: { seq: 1 }, lines: [{ seq: 2 }] })
+    const place = sharer.store.state.credentials[0]!.id
+    const changed = sharer.hub.change((state, ctx) => replaceDevice(state, ctx, place))
+    // Before it is saved, which the disk may refuse.
+    expect(unsigned).toEqual(old.lines)
+    expect(await changed).toMatchObject({ ok: true })
+    expect(sharer.store.state.credentials[0]).toMatchObject({ deviceKey: null, ledger: null })
+    expect(unsigned).toEqual(old.lines)
+    // Once, however many changes follow.
+    await sharer.hub.change(state => ({ ok: true, value: null, state }))
+    expect(unsigned).toHaveLength(1)
   })
 
   it('a bill the sharer lost and began again is followed and signed', async () => {
@@ -521,7 +576,7 @@ describe('while bills stop nothing', () => {
     })
     const request = mint(32)
     const call = keeper.begin(id, MODEL_ROW, { row: MODEL_ROW, messages: [] }, request, undefined)!
-    call.sent(0)
+    call.sent(0, 'relay')
     const statement = { created: 1, signed: null, lines: [{ seq: 1, id: call.id, row: MODEL_ROW, parts: [], micros: 0, started: 1, ended: 1, request, reply: 0 }] }
     await keeper.take(id, statement)
     expect(rows).toEqual([])
@@ -566,7 +621,7 @@ const SEEN: Seen = { isEnforced: true, now: NOW_MS, call: () => undefined, slip:
 const seenCall = (patch: Partial<SeenCall>): SeenCall => ({ bytes: 0, isWhole: true, isOpen: false, firstMs: 0, tookMs: 0, trace: NO_TRACE, ...patch })
 const sent = (input: number, output: number) => {
   const [reply, row, request] = [mint(16), mint(16), mint(32)]
-  const asked = withAsked(NEW_BOOK, { id: reply, row, input, output, request, at: NOW_MS - 2_000 })
+  const asked = withAsked(NEW_BOOK, { id: reply, row, input, output, request, at: NOW_MS - 2_000, most: 0 })
   const line = { seq: 1, id: reply, row, started: NOW_MS - 1_500, ended: NOW_MS - 500, request, reply: 10 }
   return { asked, line }
 }
@@ -578,6 +633,73 @@ it('takes no reply of a router that costs more than a whole day may', async () =
   const take = (lineMax: number) => takeStatement(asked, { created: 1, signed: null, lines: [line] }, false, () => null, 0, lineMax, SEEN)
   expect(await take(1_000_000)).toMatchObject({ dispute: null, seq: 1, micros: 1_000_000 })
   expect(await take(999_999)).toMatchObject({ dispute: { reason: 'price' }, seq: 0 })
+})
+
+it('takes a reply for what the sharer allowed when it was asked for, whatever it allows by now', async () => {
+  const { asked, line: stated } = sent(1_000, 1_000)
+  const price = { input: 1_000, output: 1_000, cacheRead: 1_000 }
+  const line = { ...stated, parts: [{ price, tokens: { input: 1_000, output: 0, cacheRead: 0, cacheWrite: 0 } }], micros: 1_000_000 }
+  const take = (book: BillBook, lineMax: number) => takeStatement(book, { created: 1, signed: null, lines: [line] }, false, () => null, 0, lineMax, SEEN)
+  // Sent while a reply could cost a dollar; the day ended, or the sharer lowered the allowance, before its line came.
+  expect(await take(withMost(asked, 1_000_000), 10)).toMatchObject({ dispute: null, seq: 1, micros: 1_000_000 })
+  expect(await take(withMost(asked, 999_999), 10)).toMatchObject({ dispute: { reason: 'price' }, seq: 0 })
+  // An offer that allows less takes nothing back.
+  expect(withMost(withMost(asked, 500), 100).asked[0]!.most).toBe(500)
+  expect(readBook(JSON.parse(JSON.stringify(withMost(asked, 500)))).asked[0]!.most).toBe(500)
+  // A record of a version that did not keep it: what the offer allows now counts, and an offer that comes raises it.
+  const old = readBook({ ...asked, asked: asked.asked.map(({ most: _most, ...rest }) => rest) })
+  expect(old.asked).toEqual(asked.asked.map(one => ({ ...one, most: 0 })))
+  expect(await take(old, 1_000_000)).toMatchObject({ dispute: null, seq: 1 })
+  expect(await take(withMost(old, 1_000_000), 10)).toMatchObject({ dispute: null, seq: 1 })
+})
+
+it('takes a reply of a router in a few parts, none of them above the highest price a part may have', async () => {
+  const { asked, line: stated } = sent(1_000, 1_000)
+  const tokens = { input: 10, output: 0, cacheRead: 0, cacheWrite: 0 }
+  const part = (rate: number) => ({ price: { input: rate, output: rate, cacheRead: rate }, tokens })
+  const take = async (parts: BillLine['parts']) => {
+    const line = { ...stated, parts, micros: partsMicros(parts) }
+    return (await takeStatement(asked, { created: 1, signed: null, lines: [line] }, false, () => null, 0, Infinity, SEEN)).dispute?.reason ?? null
+  }
+  expect(await take(Array.from({ length: ROUTED_PARTS_MAX }, () => part(ROUTED_RATE_MAX)))).toBeNull()
+  expect(await take(Array.from({ length: ROUTED_PARTS_MAX + 1 }, () => part(1)))).toBe('price')
+  expect(await take([part(ROUTED_RATE_MAX + 1)])).toBe('price')
+  expect(await take([{ price: { input: 1, output: 1, cacheRead: 1, cacheWrite: ROUTED_RATE_MAX + 1 }, tokens }])).toBe('price')
+})
+
+describe('a line for a request this side does not know', () => {
+  const price = { input: 1, output: 2, cacheRead: 0.1 }
+  const tokens = { input: 10, output: 2, cacheRead: 0, cacheWrite: 0 }
+  const made = (seq: number): BillLine =>
+    ({ seq, id: mint(16), row: mint(16), parts: [{ price, tokens }], micros: 14, started: NOW_MS - 1_500, ended: NOW_MS - 500, request: mint(32), reply: 10 })
+  const unstopped: Seen = { ...SEEN, isEnforced: false }
+  /** More than all the lines below come to. */
+  const MAY = 1_000_000
+
+  it('is not taken on a bill this side has nothing of yet, whatever may be used unsigned', async () => {
+    const statement: BillStatement = { created: 1, signed: null, lines: [made(1), made(2)] }
+    // A new place has lost no record.
+    expect(await takeStatement(NEW_BOOK, statement, false, () => price, MAY, Infinity, unstopped)).toMatchObject({
+      created: 1, seq: 2, micros: 0, refused: 2, refusedMicros: 28, slips: [{ seq: 1, state: REFUSED, reason: 1 }, { seq: 2, state: REFUSED, reason: 1 }],
+    })
+    expect(await takeStatement(NEW_BOOK, statement, false, () => price, MAY, Infinity, SEEN)).toMatchObject({
+      seq: 0, slips: [], dispute: { reason: 'unknown_request', line: { seq: 1 }, most: null },
+    })
+  })
+
+  it('is taken once, up to what may be used unsigned, when the sharer shows a slip of this side for a line further on than its record', async () => {
+    const own = slipOf(made(3), { state: ACCEPTED, reason: 0, firstMs: 0, tookMs: 0, trace: NO_TRACE })
+    const statement: BillStatement = { created: 1, signed: own, lines: [made(4), made(5), made(6)] }
+    expect(await takeStatement(NEW_BOOK, statement, true, () => price, 28, Infinity, unstopped)).toMatchObject({
+      seq: 6, micros: 28, refused: 1, refusedMicros: 14,
+      slips: [{ seq: 4, state: ACCEPTED }, { seq: 5, state: ACCEPTED }, { seq: 6, state: REFUSED, reason: 1 }],
+    })
+    // A record that goes as far as the slip is not lost: nothing is taken unseen.
+    const whole = { ...NEW_BOOK, created: 1, seq: 3 }
+    expect(await takeStatement(whole, statement, true, () => price, 28, Infinity, unstopped)).toMatchObject({ seq: 6, micros: 0, refused: 3 })
+    // A slip somebody else signed shows nothing.
+    expect(await takeStatement(NEW_BOOK, statement, false, () => price, 28, Infinity, unstopped)).toBe(NEW_BOOK)
+  })
 })
 
 it('takes the higher price only for a prompt that was long enough', async () => {

@@ -16,13 +16,16 @@
  * Security: a line has to name a request that was sent and not billed yet, so
  * none is paid twice, and its price has to be the one the model was first
  * offered at, for the one that was asked and a prompt of that length. A router's price
- * depends on where the request went, and is taken as stated. No reply costs
+ * depends on where the request went: it is taken as stated up to a highest
+ * price, for a few parts at most. No reply costs
  * more than a day's allowance. A line also has to name the request by its
  * hash, to have taken no longer than this side waited, and to state no longer
  * a reply than came. A number is signed for once: a line with one that was
  * signed for already gets nothing new.
  * Only a side whose own record is gone takes lines for requests it does not
- * know: once, and together no more than may be used without a signature.
+ * know: once, and together no more than may be used without a signature. It
+ * is gone when the sharer shows a slip of this side's own for a line further
+ * on than the record goes; a bill this side has nothing of yet shows none.
  */
 import {
   ACCEPTED,
@@ -31,6 +34,7 @@ import {
   REFUSED,
   isBillId,
   isCreated,
+  isRoutedWithin,
   partsMicros,
   readAll,
   readLine,
@@ -55,6 +59,8 @@ export type AskedReply = {
   request: string
   /** When it was sent, unix milliseconds. */
   at: number
+  /** The most its reply may cost, in millionths of a dollar, as the sharer's offer allowed when it was sent or at any time since; 0: no offer said. */
+  most: number
 }
 
 /** `record`: the times or the length the line states are not what this side saw. */
@@ -89,6 +95,11 @@ const ASKED_MAX = 200
 const SLIPS_MAX = 100
 
 export const withAsked = (book: BillBook, asked: AskedReply): BillBook => ({ ...book, asked: [...book.asked, asked].slice(-ASKED_MAX) })
+/** An offer allows a reply to cost `most`: so may every request that is under way, whatever a later offer allows. */
+export function withMost(book: BillBook, most: number): BillBook {
+  if (book.asked.every(asked => asked.most >= most)) return book
+  return { ...book, asked: book.asked.map(asked => (asked.most >= most ? asked : { ...asked, most })) }
+}
 /** The sharer did not take it. */
 export const withoutAsked = (book: BillBook, id: string): BillBook => ({ ...book, asked: book.asked.filter(one => one.id !== id) })
 
@@ -126,7 +137,9 @@ function problemOf(line: BillLine, asked: AskedReply | undefined, price: AgreedP
   if (line.micros !== partsMicros(line.parts)) return 'sum'
   if (price === undefined) return 'price'
   if (price && (line.parts.length !== 1 || !samePrice(rateOf(price, line.parts[0]!.tokens), line.parts[0]!.price))) return 'price'
-  if (line.micros > lineMax) return 'price'
+  if (price === null && !isRoutedWithin(line.parts)) return 'price'
+  // The sharer may allow less by now than when it took the request.
+  if (line.micros > Math.max(lineMax, asked.most)) return 'price'
   // A router's request may have been read by several models; each reads it once.
   if (line.parts.some(({ tokens }) => tokens.input + tokens.cacheRead + tokens.cacheWrite > asked.input)) return 'input'
   if (line.parts.some(({ tokens }) => tokens.output > asked.output)) return 'output'
@@ -138,8 +151,8 @@ function problemOf(line: BillLine, asked: AskedReply | undefined, price: AgreedP
 
 /**
  * `isOwn`: this side signed `statement.signed`.
- * `uncheckedMax`: millionths of a dollar taken for requests lost with the record.
- * `lineMax`: the most one reply can cost.
+ * `uncheckedMax`: millionths of a dollar taken for requests lost with the record, when the statement shows that it is lost.
+ * `lineMax`: the most one reply can cost as the sharer's offer is now; a request that was sent under an offer that allowed more is held to that.
  */
 export async function takeStatement(
   before: BillBook,
@@ -154,7 +167,8 @@ export async function takeStatement(
   if ((signed && !isOwn) || (before.created !== null && before.created !== created)) return before
   // This side's record is lost, or older than what it signed for last.
   const isBehind = signed !== null && signed.seq > before.seq
-  let unchecked = before.created === null || isBehind ? uncheckedMax : 0
+  // A new bill shows no such slip.
+  let unchecked = isBehind ? uncheckedMax : 0
   let book: BillBook = { ...before, created, ...(isBehind ? { seq: signed.seq, dispute: null } : {}) }
   // The sharer has every slip up to the one it shows.
   if (signed && book.slips.some(slip => slip.seq <= signed.seq)) book = { ...book, slips: book.slips.filter(slip => slip.seq > signed.seq) }
@@ -218,9 +232,9 @@ const REASONS = Object.keys(REASON_IDS) as DisputeReason[]
 
 function readAsked(raw: unknown): AskedReply | null {
   if (!isDict(raw)) return null
-  const { id, row, input, output, request, at } = raw
+  const { id, row, input, output, request, at, most } = raw
   if (!isBillId(id) || !isBillId(row) || !isCount(input) || !isCount(output)) return null
-  return typeof request === 'string' && isCount(at) ? { id, row, input, output, request, at } : null
+  return typeof request === 'string' && isCount(at) ? { id, row, input, output, request, at, most: isCount(most) ? most : 0 } : null
 }
 
 function readDispute(raw: unknown): BillDispute | null {
