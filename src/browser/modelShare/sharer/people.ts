@@ -17,7 +17,7 @@ import { isDisplayText, readAsks } from '../invite/inviteBody'
 import { isComplete, NO_SHARE_INFO, readShareInfo, RENEWED_ASKS, SHARE_NAME_MAX, toldOf, type RedeemRequest, type ShareRefusal, type ShareTier } from '../wire'
 import { COMPUTERS_KEPT_MAX, COMPUTERS_MAX, DAILY_ALLOWANCE_MAX, FURTHER_COMPUTERS_MAX, INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, SHARES_MAX, WINDOW_LIMITS } from './limits'
 import { addedOn, countedDay, dayEndOf, spentToday } from './spending'
-import { budgetOf, withAdded, withNewBudget, withOneBudget } from './budgets'
+import { budgetOf, withAdded, withNewBudget, withOneBudget, withPastKey } from './budgets'
 import { CLOSED_BILLS_MAX, personKeyOf, PLACES_MAX, type SharedModel, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
 import { startOf } from '../space/ofShare'
 import { termsFor, type BalanceTerms } from '../space/settings'
@@ -307,7 +307,7 @@ export function replaceDevice(state: ShareState, ctx: ShareContext, credentialId
   }
   const cleared = withPerson(
     withCredential(withoutReplacements(state, credentialId), credentialId, {
-      deviceKey: null, knock: null, computerPaused: false, ...withoutBill(credential), replacedLink: share.knock,
+      deviceKey: null, knock: null, computerPaused: false, ...withoutBill(credential), ...withPastKey(credential), replacedLink: share.knock,
     }),
     credential.person,
     // Of a person with others in use, a new link for one says nothing about their pause.

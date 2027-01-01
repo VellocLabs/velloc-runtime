@@ -50,10 +50,14 @@ export const withHeld = (state: ShareState, credentialId: string, micros: number
 export const withAdded = (state: ShareState, credentialId: string, added: number): ShareState =>
   change(state, credentialId, budget => ({ ...budget, added }))
 
+/** What a row keeps of the computer that is about to be replaced on it. */
+export const withPastKey = ({ budget, deviceKey, pastKeys = [] }: ShareCredential): Pick<ShareCredential, 'pastKeys'> =>
+  budget === null || deviceKey === null ? {} : { pastKeys: [...new Set([...pastKeys, deviceKey])] }
+
 /**
  * The computer and everything known to be the same person in its share have one
- * budget from now on: their account's computers, and those with this key, in
- * use or not. What was added and used adds up, and the lower start of their
+ * budget from now on: their account's computers, and those that have or had
+ * this key, in use or not. What was added and used adds up, and the lower start of their
  * own holds.
  */
 export function withOneBudget(state: ShareState, credentialId: string, userId: string | null = null): ShareState {
@@ -63,7 +67,7 @@ export function withOneBudget(state: ShareState, credentialId: string, userId: s
   const same = state.credentials.filter(other =>
     other.share === mine.share && other.budget !== null &&
     (other.person === mine.person || (account !== null && other.user?.id === account) ||
-      (mine.deviceKey !== null && other.deviceKey === mine.deviceKey)))
+      (mine.deviceKey !== null && (other.deviceKey === mine.deviceKey || !!other.pastKeys?.includes(mine.deviceKey)))))
   const ids = new Set(same.map(({ budget }) => budget!))
   if (ids.size < 2) return state
   const all = [...ids].flatMap(id => (Object.hasOwn(state.budgets, id) ? [state.budgets[id]!] : []))

@@ -69,6 +69,8 @@ export type ShareCredential = {
   added: { day: string; amount: number } | null
   /** Which of the `budgets` is theirs, when their balance never begins anew; else null. */
   budget: string | null
+  /** With a budget only: the keys of the computers whose place this one took, which still have it. */
+  pastKeys?: readonly string[]
   /** Millionths of a US dollar since they joined; null: not known, until it is read from the usage log. */
   total: number | null
   status: CredentialStatus
@@ -223,6 +225,8 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
   if ((deviceKey === null) !== (knock === null)) return null
   if (deviceKey !== null && !isDeviceKeyText(deviceKey)) return null
   if (knock !== null && !isId(knock)) return null
+  const pastKeys = raw.pastKeys ?? null
+  if (pastKeys !== null && !(Array.isArray(pastKeys) && pastKeys.every(isDeviceKeyText))) return null
   // One of an earlier version is a person's only computer.
   const person = raw.person ?? id
   const user = readUser(raw.user)
@@ -245,6 +249,7 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
     lastUsedAt: isTime(raw.lastUsedAt) ? raw.lastUsedAt : 0,
     added: readAdded(raw.added),
     budget: isId(raw.budget) ? raw.budget : null,
+    ...(pastKeys ? { pastKeys } : {}),
     total: isInt(raw.total, 0, COST_MAX) ? raw.total : null,
     hidden: raw.hidden === true && ended,
     deviceKey: deviceKey as string | null,

@@ -152,6 +152,17 @@ describe('one person has one budget', () => {
     expect(left(moved.state, moved.value.credential.id)).toBe(START / 2 - 9_000)
   })
 
+  it('also on the computer that was replaced, when it joins again by the link of the share', () => {
+    const first = join(made, 1, null)
+    const again = must(replaceDevice(spend(first.state, first.id, START / 2), at(NOW), first.id))
+    const moved = redeemPlace(again.state, at(NOW + 5), again.value.id, deviceKeyText(9), {}, null)
+    for (const state of [again.state, moved.state]) {
+      const back = join(stored(state), 1, null, NOW + 10)
+      expect(back.id).not.toBe(first.id)
+      expect(left(back.state, back.id)).toBe(0)
+    }
+  })
+
   it('and nobody else\u2019s', () => {
     const first = join(made, 1)
     const { state, id } = join(spend(first.state, first.id, START), 2)
