@@ -189,7 +189,7 @@ export function createBelonging({ space, creator, me, letIn, hasSecret, now }: {
       seen = named
       return { rows: await recordToSay(store, keyring), isChanged }
     },
-    text: async () => (keyring ? { ring: await keyring.text(), name, joined, out: Array.from(out), returning: Array.from(returning), given, members: Array.from(members), epoch: seen.epoch } : null),
+    text: async () => (keyring ? { ring: await keyring.text(), name, joined, out: Array.from(out), returning: Array.from(returning), ahead: Array.from(ahead), given, members: Array.from(members), epoch: seen.epoch } : null),
     async load(raw) {
       const kept = (raw ?? {}) as Record<string, unknown>
       keyring = await keyringFrom(kept.ring)
@@ -198,6 +198,7 @@ export function createBelonging({ space, creator, me, letIn, hasSecret, now }: {
       given = readGiven(kept.given)
       if (isNames(kept.members)) members = new Set([creator, ...kept.members])
       if (isNames(kept.returning)) for (const member of kept.returning) returning.add(member)
+      if (isNames(kept.ahead)) for (const member of kept.ahead) ahead.add(member)
       if (Number.isInteger(kept.epoch)) seen = { epoch: kept.epoch as number, secretId: '' }
       for (const [member, since] of Array.isArray(kept.out) ? (kept.out as [unknown, unknown][]) : []) {
         if (typeof member === 'string' && Number.isInteger(since)) out.set(member, since as number)
