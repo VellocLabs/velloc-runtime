@@ -432,11 +432,12 @@ describe('the page of a shared provider', () => {
 
   it('takes a new invite that asks for something only once that is ticked', async () => {
     const { conn } = await open(sharedProvider(), {
-      preview: readable({ asks: ['ip'] }), replaceInvite: { ok: true, id: SHARED_ID, status: 'online' },
+      preview: readable({ asks: ['system', 'ip'], system: { os: 'Ubuntu 24.04' } }), replaceInvite: { ok: true, id: SHARED_ID, status: 'online' },
     })
     await press('shared-replace')
     await enter('shared-invite', LINK)
     await enter('shared-your-name', 'Ada')
+    expect(screen.getByTestId('shared-asks-system').textContent).toContain('Ubuntu 24.04')
     expect(field('shared-replace-confirm').disabled).toBe(true)
     await press('shared-asks-agree')
     await press('shared-replace-confirm')

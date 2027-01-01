@@ -1,7 +1,8 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 
 import type { BrowserBridgeTransport } from '../../browser/bridge/browserBridgeProtocol'
-import { hostHttp, hostTokens, pickPictureFile } from '../../browser/account/accountHost'
+import { accountPorts, hostHttp, hostTokens, pickPictureFile, type AccountRuntime } from '../../browser/account/accountHost'
+import { forgetHostFactsForTesting, rememberHostFacts } from '../../browser/bridge/hostFacts'
 import { followAccountLinks, onAccountLink, takeAccountLink } from '../../browser/account/accountLinks'
 import { followShareInvites } from '../../browser/modelShare/waitingInvite'
 
@@ -59,6 +60,14 @@ it('binds a token to the service, and tells a changed, a locked and a lost one a
   await tokens.clear('access')
   await tokens.clear()
   expect(asked.map(([, { name }]) => name)).toEqual(['account:access', 'account:access', 'account:refresh'])
+})
+
+it('tells the service the distribution of a Linux computer, and the kernel where that is not known', () => {
+  onTestFinished(forgetHostFactsForTesting)
+  rememberHostFacts({ osVersion: 'Linux 7.0.0-56-generic', hostName: 'desk' })
+  const device = (distribution: string | null) => accountPorts({ origin: ORIGIN, distribution } as AccountRuntime).device()
+  expect(device('Ubuntu 24.04')).toEqual({ name: 'desk', os: expect.stringMatching(/^Ubuntu 24\.04\b/) })
+  expect(device(null).os).toMatch(/^Linux 7\.0\.0-56-generic\b/)
 })
 
 it('names the token in the request and never holds it', async () => {
