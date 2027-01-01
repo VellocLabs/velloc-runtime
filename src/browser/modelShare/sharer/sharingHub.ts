@@ -62,6 +62,7 @@ import {
   type Change,
   type ShareContext,
 } from './people'
+import { billsGone, type BillGone } from './ledger'
 import type { KnockHashes } from './relayLink'
 import { identityOf, personKeyOf, type ShareCredential, type ShareState } from './shareState'
 import { createSharedModelView, withoutRemovedProviders, type ModelSource } from './sharedModels'
@@ -563,6 +564,11 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     return false
   }
 
+  /** What a change to the people left of bills without their slips. In the turn of the change: it holds in memory even when it cannot be saved. */
+  const keepGone = (gone: readonly BillGone[]): void => {
+    for (const { credentialId, consumer, ledger } of gone) requests.gaveUp(credentialId, consumer, ledger)
+  }
+
   /** `code` and `deviceKey`: the redeem code and the key that were proven. */
   const redeemOn = (socket: SocketSurface, inviteId: string, code: string | null, deviceKey: string): void => {
     const timer = setTimeout(() => socket.close(CLOSE_NORMAL), deps.redeemTimeoutMs ?? REDEEM_TIMEOUT_MS)
@@ -578,6 +584,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       const userId = request.user === undefined ? null : await userIdOf(request.user, deviceKey)
       if (disposed) return { ok: false, refusal: 'invite_invalid' }
       const over: Leg[] = []
+      let gone: BillGone[] = []
       const saved = store.change(state => {
         // The link may have been replaced since.
         const isCurrent = state.invites.some(invite => invite.id === inviteId && invite.redeemCode === code)
@@ -589,9 +596,11 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         for (const leg of outcome.value.ok ? Array.from(legs) : []) {
           if (leg.deviceKey === deviceKey && before.has(leg.id) && legs.delete(leg)) over.push(leg)
         }
+        gone = billsGone(state, outcome.state)
         return outcome
       })
       for (const leg of over) leg.socket.close(CLOSE_NORMAL)
+      keepGone(gone)
       const redeemed = await saved
       if (!redeemed.ok) return redeemed
       const { id, knock } = redeemed.credential
@@ -782,10 +791,15 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     async change(step) {
       // An action may still have been at work when sharing was turned off; the store may be another half's by now.
       if (disposed) throw wireError('conflict', 'model sharing is not running')
-      return store.change(state => {
+      let gone: BillGone[] = []
+      const saved = store.change(state => {
         const outcome = step(state, context())
+        // Another computer in someone's place begins a bill of its own.
+        gone = outcome.ok ? billsGone(state, outcome.state) : []
         return { state: outcome.ok ? outcome.state : state, value: outcome }
       })
+      keepGone(gone)
+      return saved
     },
     takeSpot: takeSpotFor,
     endReply: endReplyOf,

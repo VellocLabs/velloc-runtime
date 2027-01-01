@@ -109,5 +109,19 @@ export function takeSlipOf(state: ShareState, credentialId: string, slip: Slip, 
   return ledger === before.ledger ? state : withPatch(state, before, { ledger })
 }
 
+/** A bill that ended with lines that have no slip, and the computer it was with. */
+export type BillGone = { credentialId: string; consumer: string | null; ledger: ShareLedger }
+
+/** The bills of people in both states that `after` has no more, or has another in the place of, while lines of theirs had no slip. */
+export function billsGone(before: ShareState, after: ShareState): BillGone[] {
+  const gone: BillGone[] = []
+  for (const { id, deviceKey, ledger } of before.credentials) {
+    if (!ledger || ledger.lines.length === 0) continue
+    const now = after.credentials.find(credential => credential.id === id)
+    if (now && now.ledger?.created !== ledger.created) gone.push({ credentialId: id, consumer: deviceKey, ledger })
+  }
+  return gone
+}
+
 const withPatch = (state: ShareState, before: ShareCredential, patch: Partial<ShareCredential>): ShareState =>
   ({ ...state, credentials: state.credentials.map(credential => (credential === before ? { ...credential, ...patch } : credential)) })

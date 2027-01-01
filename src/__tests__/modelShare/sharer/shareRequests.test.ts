@@ -8,9 +8,9 @@ import {
   type ShareRequests,
 } from '../../../browser/modelShare/sharer/shareRequests'
 import { inPieces } from '../../../browser/modelShare/delta/requestPieces'
-import { ACCEPTED, NO_TRACE, signSlip, type BillLine, type Slip, type Trace } from '../../../browser/modelShare/bill/bill'
+import { ACCEPTED, NO_TRACE, signSlip, type BillLine, type BillParties, type Slip, type Trace } from '../../../browser/modelShare/bill/bill'
 import type { ShareHistory, SlipNote } from '../../../browser/modelShare/bill/history'
-import { createReplyCount, requestNumbers, traceOf } from '../../../browser/modelShare/bill/trace'
+import { WAY_DIRECT, WAY_RELAY, createReplyCount, requestNumbers, traceOf } from '../../../browser/modelShare/bill/trace'
 import { requestHash } from '../../../browser/modelShare/delta/requestDelta'
 import { changeLedger } from '../../../browser/modelShare/sharer/ledger'
 import { changePerson, changeShare, identify, pauseShare } from '../../../browser/modelShare/sharer/people'
@@ -31,6 +31,8 @@ import { newDeviceKey } from '../../deviceKey/memoryKeys'
 import { quiet, until } from '../channel/harness'
 
 const FAST: ShareRequestLimits = { ...SHARE_REQUEST_LIMITS, waitMs: 60, gatherMs: 5 }
+/** A history that takes everything and keeps nothing. */
+const NO_HISTORY: ShareHistory = { add: () => undefined, put: async (_created, rows) => rows.length, addUnsigned: () => undefined, settled: async () => undefined, close: async () => undefined }
 
 type World = {
   state: ShareState
@@ -56,7 +58,7 @@ type World = {
 }
 let world: World
 
-const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Partial<SharableModel>; ada?: Partial<ShareCredential>; source?: Partial<ModelSource>; relayed?: boolean; spots?: number; history?: ShareHistory; said?: (credentialId: string) => SaidByOthers } = {}): Promise<World> => {
+const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Partial<SharableModel>; ada?: Partial<ShareCredential>; source?: Partial<ModelSource>; relayed?: boolean; spots?: number; history?: ShareHistory; enforceBills?: boolean; said?: (credentialId: string) => SaidByOthers } = {}): Promise<World> => {
   const model = sharedModel()
   const share = shared(await freshState(), {}, [model])
   const [ada, bob] = [credential(share.value.id, options.ada), credential(share.value.id, { name: 'Bob' })]
@@ -85,6 +87,7 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
     },
     fingerprint: made.fingerprint,
     ...(options.history ? { history: options.history } : {}),
+    ...(options.enforceBills === undefined ? {} : { enforceBills: options.enforceBills }),
     models: { ...models(facts(options.model)), ...options.source },
     send: () => (made.away ? null : provider.via),
     record: row => made.rows.push(row),
@@ -822,6 +825,21 @@ describe('what a stream costs', () => {
     expect(world.state.credentials[0]!.ledger).toMatchObject({ created: NOW * 1000, signed: null, lines: [{ seq: 1, id: stream }] })
   })
 
+  it('keeps the lines of a bill that made way without their slips, as unsigned', async () => {
+    const unsigned: { created: number; parties: BillParties; line: BillLine }[] = []
+    const history: ShareHistory = { ...NO_HISTORY, addUnsigned: (created, parties, line) => void unsigned.push({ created, parties, line }) }
+    world = await setUp({ ada: { deviceKey: deviceKeyText(7), knock: mint(16) }, history })
+    const lines = Array.from({ length: 100 }, (_, at) => ({ seq: at + 1, id: mint(16), row: world.row, parts: [], micros: 0, started: NOW, ended: NOW, request: mint(32), reply: 0 }))
+    world.state = changeLedger(world.state, world.ada.credentialId, () => ({ created: NOW, signed: null, lines }))
+    const stream = await started()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await wholeOf(stream)
+    await until(() => expect(world.rows).toHaveLength(1))
+    expect(world.state.credentials[0]!.ledger).toMatchObject({ signed: null, lines: [{ seq: 1, id: stream }] })
+    const parties = { consumer: deviceKeyText(7), sharer: world.fingerprint, place: world.ada.credentialId, space: world.state.credentials[0]!.share }
+    expect(unsigned).toEqual(lines.map(line => ({ created: NOW, parties, line })))
+  })
+
   it('begins a bill that is told from the one before as the later one, also when the clock went back', async () => {
     const lines = Array.from({ length: 100 }, (_, at) => ({ seq: at + 1, id: mint(16), row: world.row, parts: [], micros: 0, started: NOW, ended: NOW, request: mint(32), reply: 0 }))
     const created = NOW * 1000 + 60_000
@@ -966,6 +984,25 @@ describe('a model of a router', () => {
     })
   })
 
+  it('is stated at no more than a line may: no send above the highest price, and of too many sends the dearest, while this side counts all of it', async () => {
+    const priceAt = async (provider: string) => (provider === 'dear' ? { input: 5_000, output: 5_000, cacheRead: 5_000 } : { input: 1, output: 2, cacheRead: 0.1 })
+    world = await setUp({ model: ROUTE, source: { membersOf: async () => new Set(['free', 'dear']), priceAt } })
+    const id = await started()
+    terms().sent(send({ provider: 'dear', outcome: 'failed', usage: { inputTokens: 3 } }))
+    for (let input = 1; input <= 9; input += 1) terms().sent(send({ outcome: 'failed', usage: { inputTokens: input } }))
+    terms().sent(send({}))
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 5)], true)
+    await wholeOf(id)
+    await until(() => expect(world.rows).toHaveLength(11))
+    // Three tokens at 5,000 a million, the nine sends that failed, and the reply.
+    expect(spent()).toBe(15_000 + 45 + 20)
+    const line = world.state.credentials[0]!.ledger!.lines.at(-1)!
+    expect(line.parts[0]).toEqual({ price: { input: 1_000, output: 1_000, cacheRead: 1_000 }, tokens: { input: 3, output: 0, cacheRead: 0, cacheWrite: 0 } })
+    // Eight parts: the three cheapest sends are not on the line.
+    expect(line.parts.map(({ tokens }) => tokens.input)).toEqual([3, 4, 5, 6, 7, 8, 9, 10])
+    expect(line.micros).toBe(3_000 + 39 + 20)
+  })
+
   it('ends, gives its place back and is counted when a price cannot be read', async () => {
     world = await setUp({ model: ROUTE, source: { membersOf: async () => new Set(['free']), priceAt: async () => { throw new Error('gone') } } })
     const id = await started()
@@ -1043,7 +1080,7 @@ describe('a slip that comes by itself', () => {
   it('is taken for the first line that has none, and kept with the line and a note of what was counted differently here', async () => {
     const key = await newDeviceKey()
     const kept: { created: number; line: BillLine; slip: Slip; note: SlipNote }[] = []
-    const history: ShareHistory = { add: (created, line, slip, note = null) => void kept.push({ created, line, slip, note }), settled: async () => undefined, close: async () => undefined }
+    const history: ShareHistory = { ...NO_HISTORY, put: async (created, rows) => (kept.push(...rows.map(row => ({ created, ...row }))), rows.length) }
     world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) }, history })
     const parties = { consumer: key.publicText, sharer: world.fingerprint, place: world.ada.credentialId, space: world.state.invites[0]!.id }
     const ledger = () => world.state.credentials[0]!.ledger!
@@ -1056,32 +1093,242 @@ describe('a slip that comes by itself', () => {
       await until(() => expect(ledger().lines.some(line => line.id === id)).toBe(true))
       const count = createReplyCount()
       for (const part of world.parts) if (part.id === id) for (const chunk of part.chunks) count.add(chunk)
-      return { line: ledger().lines.find(line => line.id === id)!, trace: traceOf(1, requestNumbers(ask()), 0, count.numbers(true)) }
+      return { line: ledger().lines.find(line => line.id === id)!, trace: traceOf(1, requestNumbers(ask()), 0, count.numbers(true), WAY_DIRECT) }
     }
     const slipFor = (line: BillLine, trace: Trace): Promise<Slip> =>
       signSlip(key, parties, ledger().created, line, { state: ACCEPTED, reason: 0, firstMs: 1, tookMs: 2, trace }, NOW)
-    const [first, second, third] = [await replied(), await replied(), await replied()]
+    const [first, second, third, fourth] = [await replied(), await replied(), await replied(), await replied()]
     const { created } = ledger()
     const slips = [
       await slipFor(first.line, first.trace),
       // One more byte of text than was passed on.
       await slipFor(second.line, { v: second.trace.v, n: second.trace.n.map((count, at) => (at === 18 ? count + 1 : count)) }),
       await slipFor(third.line, NO_TRACE),
+      // Through the relay, it says, and it came from the other computer itself.
+      await slipFor(fourth.line, { v: fourth.trace.v, n: fourth.trace.n.map((count, at) => (at === 34 ? WAY_RELAY : count)) }),
     ]
     // One for a line further on waits for those before it.
     expect(await world.requests.sign(world.ada, { signed: [slips[1]] })).toBeNull()
-    expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1 }, { seq: 2 }, { seq: 3 }] })
+    expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1 }, { seq: 2 }, { seq: 3 }, { seq: 4 }] })
     // In whatever order they come, each is taken for its own line.
-    expect(await world.requests.sign(world.ada, { signed: [slips[2], slips[0], slips[1]] })).toBeNull()
-    expect(ledger()).toMatchObject({ created, signed: { seq: 3 }, lines: [] })
+    expect(await world.requests.sign(world.ada, { signed: [slips[2], slips[3], slips[0], slips[1]] })).toBeNull()
+    expect(ledger()).toMatchObject({ created, signed: { seq: 4 }, lines: [] })
     expect(kept).toEqual([
       { created, line: first.line, slip: slips[0], note: null },
       { created, line: second.line, slip: slips[1], note: { differs: [18] } },
       { created, line: third.line, slip: slips[2], note: { unchecked: true } },
+      { created, line: fourth.line, slip: slips[3], note: { differs: [34] } },
     ])
     // The same again is for nothing.
     await world.requests.sign(world.ada, { signed: slips })
-    expect(kept).toHaveLength(3)
+    expect(kept).toHaveLength(4)
+  })
+
+  const half = { state: ACCEPTED, reason: 0, firstMs: 0, tookMs: 0, trace: NO_TRACE }
+  const partiesOf = (consumer: string, caller = world.ada): BillParties =>
+    ({ consumer, sharer: world.fingerprint, place: caller.credentialId, space: world.state.credentials[0]!.share })
+  /** So many replies to Ada, whose computer has `key`, and her slip for each. */
+  const repliesWithSlips = async (key: Awaited<ReturnType<typeof newDeviceKey>>, count: number): Promise<Slip[]> => {
+    for (let index = 0; index < count; index += 1) {
+      const id = await started()
+      world.provider.calls[index]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+      await wholeOf(id)
+      await until(() => expect(world.state.credentials[0]!.ledger?.lines).toHaveLength(index + 1))
+    }
+    const { created, lines } = world.state.credentials[0]!.ledger!
+    return Promise.all(lines.map(line => signSlip(key, partiesOf(key.publicText), created, line, half, NOW)))
+  }
+
+  it('is on the disk with its line before the bill goes on to the next one, and is not taken while it cannot be written', async () => {
+    const key = await newDeviceKey()
+    const ledger = () => world.state.credentials[0]!.ledger!
+    let writes = false
+    /** The number of the bill's last slip at the moment of each write, and the lines in it. */
+    const at: [number | null, number[]][] = []
+    const history: ShareHistory = {
+      ...NO_HISTORY,
+      put: async (_created, rows) => {
+        at.push([ledger().signed?.seq ?? null, rows.map(({ line }) => line.seq)])
+        await quiet(5)
+        return writes ? rows.length : 0
+      },
+    }
+    world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) }, history })
+    const slips = await repliesWithSlips(key, 2)
+    await world.requests.sign(world.ada, { signed: slips })
+    // Security: the bill keeps only its last slip, so one that is not on the disk must come again.
+    expect(ledger()).toMatchObject({ signed: null, lines: [{ seq: 1 }, { seq: 2 }] })
+    expect(at).toEqual([[null, [1, 2]]])
+    writes = true
+    // Twice at once, as with a request and by themselves: each row is written once.
+    await Promise.all([world.requests.sign(world.ada, { signed: slips }), world.requests.sign(world.ada, { signed: slips })])
+    expect(ledger()).toMatchObject({ signed: { seq: 2 }, lines: [] })
+    expect(at).toEqual([[null, [1, 2]], [null, [1, 2]]])
+  })
+
+  it('keeps its own answer waiting only so long for a disk that does not answer, and a request where bills stop requests', async () => {
+    const key = await newDeviceKey()
+    const history: ShareHistory = { ...NO_HISTORY, put: () => new Promise(() => undefined) }
+    world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) }, history, enforceBills: true })
+    const slips = await repliesWithSlips(key, 1)
+    const late = quiet(3_500).then(() => 'late')
+    const [signed, answered] = await Promise.all([
+      Promise.race([world.requests.sign(world.ada, { signed: slips }), late]),
+      Promise.race([world.requests.start(world.ada, { id: mint(16), request: ask(), signed: slips }), late]),
+    ])
+    expect(signed).toBeNull()
+    expect(answered).toMatchObject({ ok: true })
+  })
+
+  it.each(['failed', 'goes on, and then fails', 'goes on, and then is done'])('is kept with its line, and not as unsigned, when its bill makes way while the write %s', async how => {
+    const key = await newDeviceKey()
+    const [added, unsigned]: number[][] = [[], []]
+    let answer: ((count: number) => void) | undefined
+    const history: ShareHistory = {
+      ...NO_HISTORY,
+      put: () => (how === 'failed' ? Promise.resolve(0) : new Promise(resolve => (answer = resolve))),
+      add: (_created, line) => void added!.push(line.seq),
+      addUnsigned: (_created, _parties, line) => void unsigned!.push(line.seq),
+    }
+    world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) }, history })
+    const lines = Array.from({ length: 100 }, (_, at) => ({ seq: at + 1, id: mint(16), row: world.row, parts: [], micros: 0, started: NOW, ended: NOW, request: mint(32), reply: 0 }))
+    world.state = changeLedger(world.state, world.ada.credentialId, () => ({ created: NOW, signed: null, lines }))
+    const signed = await Promise.all(lines.slice(0, 2).map(line => signSlip(key, partiesOf(key.publicText), NOW, line, half, NOW)))
+    const taken = world.requests.sign(world.ada, { signed })
+    if (how === 'failed') await taken
+    else await until(() => expect(answer).toBeDefined())
+    const id = await started()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await wholeOf(id)
+    await until(() => expect(world.state.credentials[0]!.ledger).toMatchObject({ signed: null, lines: [{ seq: 1, id }] }))
+    expect(unsigned).toEqual(lines.slice(2).map(({ seq }) => seq))
+    answer?.(how === 'goes on, and then is done' ? 2 : 0)
+    await taken
+    expect(added).toEqual(how === 'goes on, and then is done' ? [] : [1, 2])
+  })
+
+  it('is kept with its line when its bill makes way before it is looked at, if it checks out', async () => {
+    const key = await newDeviceKey()
+    const [added, unsigned]: number[][] = [[], []]
+    let answer: ((count: number) => void) | undefined
+    const history: ShareHistory = {
+      ...NO_HISTORY,
+      put: () => new Promise(resolve => (answer = resolve)),
+      add: (_created, line) => void added!.push(line.seq),
+      addUnsigned: (_created, _parties, line) => void unsigned!.push(line.seq),
+    }
+    world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) }, history })
+    const lines = Array.from({ length: 100 }, (_, at) => ({ seq: at + 1, id: mint(16), row: world.row, parts: [], micros: 0, started: NOW, ended: NOW, request: mint(32), reply: 0 }))
+    world.state = changeLedger(world.state, world.ada.credentialId, () => ({ created: NOW, signed: null, lines }))
+    const [first, second, third, fourth] = await Promise.all(lines.slice(0, 4).map(line => signSlip(key, partiesOf(key.publicText), NOW, line, half, NOW)))
+    const taken = world.requests.sign(world.ada, { signed: [first!] })
+    await until(() => expect(answer).toBeDefined())
+    // These wait for the write of the first. One is signed for something else, and one is not for the line that is here.
+    const later = world.requests.sign(world.ada, { signed: [second!, { ...third!, tookMs: third!.tookMs + 1 }, { ...fourth!, line: third!.line }] })
+    const id = await started()
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+    await wholeOf(id)
+    await until(() => expect(unsigned).toHaveLength(98))
+    expect(unsigned!.sort((a, b) => a - b)).toEqual(lines.slice(2).map(({ seq }) => seq))
+    answer?.(1)
+    await Promise.all([taken, later])
+    await quiet()
+    expect(added).toEqual([2])
+    expect(world.state.credentials[0]!.ledger).toMatchObject({ signed: null, lines: [{ seq: 1, id }] })
+  })
+
+  it('is waited for when sharing ends, as long as the disk answers in time', async () => {
+    const key = await newDeviceKey()
+    const history: ShareHistory = { ...NO_HISTORY, put: async (_created, rows) => (await quiet(50), rows.length) }
+    world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) }, history })
+    const signed = await repliesWithSlips(key, 2)
+    void world.requests.sign(world.ada, { signed })
+    await world.requests.dispose()
+    expect(world.state.credentials[0]!.ledger).toMatchObject({ signed: { seq: 2 }, lines: [] })
+  })
+
+  it('is taken as far as the disk took the rows of its message', async () => {
+    const key = await newDeviceKey()
+    const history: ShareHistory = { ...NO_HISTORY, put: async () => 1 }
+    world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) }, history })
+    await world.requests.sign(world.ada, { signed: await repliesWithSlips(key, 3) })
+    expect(world.state.credentials[0]!.ledger).toMatchObject({ signed: { seq: 1 }, lines: [{ seq: 2 }, { seq: 3 }] })
+  })
+
+  it('holds no request and no reply while the disk does not answer, and is taken once it does, with those that came meanwhile', async () => {
+    const key = await newDeviceKey()
+    let answer!: () => void
+    const disk = new Promise<void>(resolve => (answer = resolve))
+    const writes: number[][] = []
+    const history: ShareHistory = {
+      ...NO_HISTORY,
+      put: async (_created, rows) => {
+        writes.push(rows.map(({ line }) => line.seq))
+        await disk
+        return rows.length
+      },
+    }
+    world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) }, history })
+    const slips = await repliesWithSlips(key, 3)
+    const ledger = () => world.state.credentials[0]!.ledger!
+    for (const [index, signed] of [[3, slips.slice(0, 1)], [4, slips.slice(0, 2)], [5, slips]] as const) {
+      const id = mint(16)
+      const answered = await Promise.race([world.requests.start(world.ada, { id, request: ask(), signed }), quiet(1_000)])
+      expect(answered, 'the request is served').toMatchObject({ ok: true })
+      world.provider.calls[index]!.push([textDelta('Hi'), usageDelta(10, 1)], true)
+      await wholeOf(id)
+      await until(() => expect(ledger().lines).toHaveLength(index + 1))
+    }
+    expect(ledger().signed).toBeNull()
+    expect(writes).toEqual([[1]])
+    answer()
+    await until(() => expect(ledger()).toMatchObject({ signed: { seq: 3 }, lines: [{ seq: 4 }, { seq: 5 }, { seq: 6 }] }))
+    expect(writes).toEqual([[1], [2, 3]])
+  })
+
+  it('for a line further on than any here leaves the lines that had no slip on the disk, as unsigned', async () => {
+    const key = await newDeviceKey()
+    const unsigned: { created: number; parties: BillParties; line: BillLine }[] = []
+    const history: ShareHistory = { ...NO_HISTORY, addUnsigned: (created, parties, line) => void unsigned.push({ created, parties, line }) }
+    world = await setUp({ ada: { deviceKey: key.publicText, knock: mint(16) }, history })
+    await repliesWithSlips(key, 2)
+    const { created, lines } = world.state.credentials[0]!.ledger!
+    const parties = partiesOf(key.publicText)
+    await world.requests.sign(world.ada, { signed: [await signSlip(key, parties, created, { ...lines[0]!, seq: 5 }, half, NOW)] })
+    expect(world.state.credentials[0]).toMatchObject({ ledger: null, billLost: false })
+    expect(unsigned).toEqual(lines.map(line => ({ created, parties, line })))
+  })
+
+  it('is held against what was counted of this person\u2019s request, also when another person gave theirs the same id', async () => {
+    const [adaKey, bobKey] = [await newDeviceKey(), await newDeviceKey()]
+    const kept: { place: string; note: SlipNote }[] = []
+    let writes = false
+    const history: ShareHistory = { ...NO_HISTORY, put: async (_created, rows) => (writes ? kept.push(...rows.map(({ slip, note }) => ({ place: slip.place, note }))) && rows.length : 0) }
+    world = await setUp({ ada: { deviceKey: adaKey.publicText, knock: mint(16) }, history })
+    world.state = { ...world.state, credentials: world.state.credentials.map(row => (row.id === world.bob.credentialId ? { ...row, deviceKey: bobKey.publicText, knock: mint(16) } : row)) }
+    const id = mint(16)
+    /** One reply to `caller` for the request named `id`, and the slip of a consumer that got all of it. */
+    const slipOf = async (caller: Caller, key: typeof adaKey, content: string): Promise<Slip> => {
+      const [index, from] = [world.provider.calls.length, world.parts.length]
+      const messages = [{ role: 'user', content }]
+      expect(await start(caller, { messages }, id)).toMatchObject({ ok: true })
+      world.provider.calls[index]!.push([textDelta('Hello'), usageDelta(10, 1)], true)
+      await until(() => expect(world.parts.slice(from).at(-1)?.done).toBe(true))
+      const ledgerOf = () => world.state.credentials.find(row => row.id === caller.credentialId)!.ledger
+      await until(() => expect(ledgerOf()?.lines.some(line => line.id === id)).toBe(true))
+      const count = createReplyCount()
+      for (const part of world.parts.slice(from)) for (const chunk of part.chunks) count.add(chunk)
+      const trace = traceOf(1, requestNumbers(ask({ messages })), 0, count.numbers(true), WAY_DIRECT)
+      return signSlip(key, partiesOf(key.publicText, caller), ledgerOf()!.created, ledgerOf()!.lines.find(line => line.id === id)!, { ...half, trace }, NOW)
+    }
+    const ofAda = await slipOf(world.ada, adaKey, 'Hello')
+    const ofBob = await slipOf(world.bob, bobKey, 'Hello, and a good deal more than that')
+    // One that could not be written is held against the same counts when it comes again.
+    await world.requests.sign(world.ada, { signed: [ofAda] })
+    writes = true
+    await world.requests.sign(world.ada, { signed: [ofAda] })
+    await world.requests.sign(world.bob, { signed: [ofBob] })
+    expect(kept).toEqual([{ place: world.ada.credentialId, note: null }, { place: world.bob.credentialId, note: null }])
   })
 
   it('is a bill of the earlier form from an older app: the request is served all the same, and the bill by itself changes nothing', async () => {
