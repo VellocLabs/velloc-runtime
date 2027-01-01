@@ -78,7 +78,7 @@ export function renderProviderModelCount(
         <span className="truncate text-muted-foreground">{t("settings.models.entries.empty")}</span>
         <button
           type="button"
-          className="shrink-0 cursor-pointer text-primary underline-offset-4 hover:underline"
+          className="shrink-0 cursor-pointer text-primary underline underline-offset-2"
           data-testid={`models-provider-add-models-${row.id}`}
           onClick={() => openProvider(row.id)}
         >
