@@ -67,7 +67,11 @@ export class RuntimeClientParkedInput {
    *  it was typed as when that is more than its text. Held until the prompt
    *  is in the transcript: a prompt Stop ends before the engine takes it
    *  comes back to this page from here. */
-  private turnStartSend: { promptUuid: string; draft?: InjectRestoreDraft } | null = null
+  private turnStartSend: {
+    promptUuid: string
+    draft?: InjectRestoreDraft
+    stage: 'held' | 'posted' | 'answered'
+  } | null = null
 
   /** Attachment sends from this page, by send id: the text the worker knows
    *  them by and what they were typed as. A turn queued behind a returned
@@ -77,7 +81,23 @@ export class RuntimeClientParkedInput {
   private readonly sentDrafts = new Map<string, { sentText: string; draft: InjectRestoreDraft }>()
 
   noteTurnStartSend(promptUuid: string, draft?: InjectRestoreDraft): void {
-    this.turnStartSend = { promptUuid, ...(draft ? { draft } : {}) }
+    this.turnStartSend = { promptUuid, stage: 'held', ...(draft ? { draft } : {}) }
+  }
+
+  noteTurnStartPosted(promptUuid: string | null): void {
+    if (this.turnStartSend?.promptUuid === promptUuid && this.turnStartSend?.stage === 'held') this.turnStartSend.stage = 'posted'
+  }
+
+  /** The runtime has acted on the send: its turn runs, ended or failed. Before the send is
+   *  posted, what arrives belongs to something else. */
+  noteTurnStartAnswered(): void {
+    if (this.turnStartSend?.stage === 'posted') this.turnStartSend.stage = 'answered'
+  }
+
+  /** Whether `promptUuid` is this page's send and the runtime has not acted on it yet. An idle
+   *  snapshot or a transcript that arrives meanwhile was sent before the runtime had it. */
+  isTurnStartUnanswered(promptUuid: string | null): boolean {
+    return this.turnStartSend !== null && this.turnStartSend.promptUuid === promptUuid && this.turnStartSend.stage !== 'answered'
   }
 
   noteAttachmentSend(promptUuid: string, sentText: string, draft: InjectRestoreDraft): void {

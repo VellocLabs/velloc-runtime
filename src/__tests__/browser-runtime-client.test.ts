@@ -2229,6 +2229,145 @@ describe('BrowserRuntimeClient — UI-ready split (worker.uiReady)', () => {
     })
   })
 
+  describe('a submit sent while the session opens', () => {
+    function createOpeningTransport() {
+      const listeners = new Set<(message: AgentWorkerOutboundMessage) => void>()
+      const posted: AgentWorkerInboundMessage[] = []
+      const transport: BrowserWorkerClientTransport = {
+        async postMessage(message: AgentWorkerInboundMessage) {
+          posted.push(message)
+        },
+        addMessageListener(listener) {
+          listeners.add(listener)
+          return () => {
+            listeners.delete(listener)
+          }
+        },
+      }
+      return {
+        transport,
+        emit: (message: AgentWorkerOutboundMessage) => {
+          for (const listener of [...listeners]) listener(message)
+        },
+        submits: () => posted.filter(m => m.type === 'worker.submitMessage'),
+      }
+    }
+    const tick = () => new Promise<void>(resolve => setTimeout(resolve, 5))
+    const copied = [
+      { type: 'user', uuid: 'u0', message: { role: 'user', content: 'hi' } },
+    ] as never[]
+
+    it('goes out once the session is open, and its bubble outlives the transcript that follows', async () => {
+      const opening = createOpeningTransport()
+      const client = createClient(opening.transport)
+      void client.start()
+      const sent = client.submitMessage('first words')
+      await tick()
+      expect(opening.submits()).toEqual([])
+      expect(client.getState().pendingPrompt).toBe('first words')
+
+      opening.emit({
+        type: 'worker.uiReady',
+        payload: { ...createSnapshot(), initialized: false, uiReady: true, messageCount: 1 },
+      })
+      await sent
+      opening.emit({ type: 'worker.messages', payload: { messages: copied } })
+
+      expect(opening.submits()).toHaveLength(1)
+      expect(client.getState().transcriptMessages).toHaveLength(1)
+      expect(client.getState().pendingPrompt).toBe('first words')
+    })
+
+    it('keeps its bubble when a ready sent before the runtime had it comes after it', async () => {
+      const opening = createOpeningTransport()
+      const client = createClient(opening.transport)
+      void client.start()
+      const provisional = { ...createSnapshot(), initialized: false, uiReady: true, messageCount: 1 }
+      opening.emit({ type: 'worker.uiReady', payload: provisional })
+      await client.submitMessage('first words')
+      opening.emit({ type: 'worker.ready', payload: createSnapshot() })
+      opening.emit({ type: 'worker.messages', payload: { messages: copied } })
+      expect(client.getState().pendingPrompt).toBe('first words')
+
+      // Once its turn has run and ended, a transcript without it clears it.
+      opening.emit({ type: 'worker.state', payload: { ...createSnapshot(), isBusy: true } })
+      opening.emit({ type: 'worker.messages', payload: { messages: copied } })
+      expect(client.getState().pendingPrompt).toBe('first words')
+      opening.emit({ type: 'worker.state', payload: createSnapshot() })
+      opening.emit({ type: 'worker.messages', payload: { messages: copied } })
+      expect(client.getState().pendingPrompt).toBeNull()
+    })
+
+    it('waits out the error of another request', async () => {
+      const opening = createOpeningTransport()
+      const client = createClient(opening.transport)
+      void client.start()
+      const sent = client.submitMessage('first words')
+      await tick()
+      opening.emit({
+        type: 'worker.error',
+        payload: { code: 'runtime_request_failed', message: 'refused' },
+      })
+      await tick()
+      expect(opening.submits()).toEqual([])
+      expect(client.getState().pendingPrompt).toBe('first words')
+
+      opening.emit({ type: 'worker.ready', payload: createSnapshot() })
+      opening.emit({ type: 'worker.messages', payload: { messages: copied } })
+      await sent
+      expect(opening.submits()).toHaveLength(1)
+      expect(client.getState().pendingPrompt).toBe('first words')
+    })
+
+    it('comes back to the composer when the open fails, before or after the send', async () => {
+      for (const failsFirst of [true, false]) {
+        const opening = createOpeningTransport()
+        const client = createClient(opening.transport)
+        const fail = () => opening.emit({
+          type: 'worker.error',
+          payload: { code: 'worker_manager_init_failed', message: 'no storage' },
+        })
+        void client.start()
+        if (failsFirst) fail()
+        const sent = client.submitMessage('first words')
+        await tick()
+        if (!failsFirst) fail()
+        await sent
+        expect(opening.submits()).toEqual([])
+        expect(client.getState().status).toBe('error')
+        expect(client.getState().lastError?.message).toBe('no storage')
+        expect(client.getState().pendingPrompt).toBeNull()
+        expect(client.getState().injectRestore?.text).toBe('first words')
+      }
+    })
+
+    it('Stop before it goes out gives it back to the composer', async () => {
+      const opening = createOpeningTransport()
+      const client = createClient(opening.transport)
+      void client.start()
+      const sent = client.submitMessage('first words')
+      await tick()
+      await client.interrupt()
+      await sent
+      opening.emit({ type: 'worker.ready', payload: createSnapshot() })
+      await tick()
+      expect(opening.submits()).toEqual([])
+      expect(client.getState().pendingPrompt).toBeNull()
+      expect(client.getState().injectRestore?.text).toBe('first words')
+    })
+
+    it('rejects when the client is disposed first', async () => {
+      const opening = createOpeningTransport()
+      const client = createClient(opening.transport)
+      void client.start()
+      const outcome = expect(client.submitMessage('first words')).rejects.toThrow('not open')
+      await tick()
+      await client.dispose()
+      await outcome
+      expect(opening.submits()).toEqual([])
+    })
+  })
+
   it('a stale worker.uiReady never replaces an initialized snapshot', async () => {
     const split = createUiReadySplitTransport()
     const client = createClient(split.transport)

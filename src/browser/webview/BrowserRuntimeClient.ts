@@ -108,6 +108,12 @@ export const RESUME_INTERRUPTED_TOOLS_PROMPT =
  */
 export const STREAM_EMIT_INTERVAL_MS = 50
 
+/** Whether a `worker.error` code says that the session did not open. */
+function endsOpen(code: string | undefined): boolean {
+  return code === 'worker_init_failed' || code === 'worker_manager_init_failed' ||
+    code === 'runtime_connection_failed' || code?.startsWith('plugin_template_') === true
+}
+
 export class BrowserRuntimeClient {
   private readonly createWorkerTransport: () => BrowserWorkerClientTransport
   initPayload: AgentRuntimeWorkerInitPayload
@@ -163,6 +169,8 @@ export class BrowserRuntimeClient {
   shutdownWaiters: Array<() => void> = []
   /** Cancels an in-flight `startReadOnly` read (its timer and listener). */
   private cancelReadOnlyLoad: (() => void) | null = null
+  /** Ends the wait of each submit held until the session opens (`waitForOpen`). */
+  private readonly heldSubmitStops = new Set<() => void>()
   private messagesWaiters: Array<(messages: Message[]) => void> = []
   readonly parkedInput: RuntimeClientParkedInput
   private readonly fileRequests: RuntimeClientFileRequests
@@ -596,6 +604,8 @@ export class BrowserRuntimeClient {
       const sentText = options.displayPrompt ?? (typeof prompt === 'string' ? prompt : '')
       this.parkedInput.noteAttachmentSend(options.promptUuid, sentText, options.restoreDraft)
     }
+    // A session that failed to open keeps its error on screen.
+    const openFailed = this.state.status === 'error' && !this.state.snapshot
     const optimisticImages = nextOptimisticImages(
       this.state,
       prompt,
@@ -604,8 +614,7 @@ export class BrowserRuntimeClient {
     )
     this.state = {
       ...this.state,
-      status: 'submitting',
-      lastError: null,
+      ...(openFailed ? {} : { status: 'submitting' as const, lastError: null }),
       ...(optimisticImages ? { optimisticImages } : {}),
       ...(showInjectBubble
         ? {
@@ -651,6 +660,26 @@ export class BrowserRuntimeClient {
       setTimeout(resolve, 0)
     })
 
+    const opened = await this.waitForOpen().catch((error: unknown) => {
+      if (options.pendingPromptId !== null && this.state.pendingPromptId === options.pendingPromptId) {
+        this.parkedInput.forgetTurnStartSend()
+        this.state = { ...this.state, pendingPrompt: null, pendingPromptId: null }
+        this.emitState()
+      }
+      throw error
+    })
+    if (!opened) {
+      // It never went out: it comes back to the composer as one Stop ends in the runtime.
+      if (options.pendingPromptId !== null) {
+        this.parkedInput.handleMessage({
+          type: 'worker.promptReturned',
+          payload: { promptUuid: options.pendingPromptId, text: options.pendingPrompt ?? '' },
+        })
+      }
+      return
+    }
+
+    this.parkedInput.noteTurnStartPosted(options.pendingPromptId)
     await this.transport?.postMessage({
       type: 'worker.submitMessage',
       payload: {
@@ -669,6 +698,7 @@ export class BrowserRuntimeClient {
 
   async interrupt(): Promise<void> {
     this.interruptRequested = true
+    for (const stop of [...this.heldSubmitStops]) stop()
     await this.startOnce()
     await this.transport?.postMessage({
       type: 'worker.interrupt',
@@ -1180,6 +1210,32 @@ export class BrowserRuntimeClient {
         ),
         this.waitForReady().then(() => undefined),
       ])
+    }
+  }
+
+  /**
+   * Waits until the session is open. A submit that reaches the runtime before it has registered
+   * the session is refused with an error no session client hears, so the message would be lost.
+   * Resolves false when Stop ended the wait or the open failed; any other error is another
+   * request's and keeps waiting. Rejects once this client is disposed or is a read-only view.
+   */
+  private async waitForOpen(): Promise<boolean> {
+    if (this.state.snapshot) return true
+    let unsubscribe = () => {}
+    let stop = () => {}
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        stop = () => resolve(false)
+        this.heldSubmitStops.add(stop)
+        unsubscribe = this.subscribe(({ snapshot, status, lastError, transcriptOnly }) => {
+          if (snapshot) resolve(true)
+          else if (status === 'error' && endsOpen(lastError?.code)) resolve(false)
+          else if (!this.transport || transcriptOnly) reject(new Error('the session is not open'))
+        })
+      })
+    } finally {
+      unsubscribe()
+      this.heldSubmitStops.delete(stop)
     }
   }
 

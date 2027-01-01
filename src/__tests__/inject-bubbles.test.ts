@@ -644,6 +644,7 @@ describe('BrowserRuntimeClient — an inject message hands its attachments back'
     await client.start()
     await client.submitMessage('typed early')
     const uuid = lastSubmit(posted).payload.promptUuid!
+    emit({ type: 'worker.state', payload: snapshot({ isBusy: true }) })
     emit({ type: 'worker.state', payload: snapshot({ isBusy: false }) })
     emit({ type: 'worker.messages', payload: { messages: [] } })
     await tick()

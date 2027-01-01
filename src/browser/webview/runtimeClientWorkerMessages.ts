@@ -9,6 +9,23 @@ import type { BrowserRuntimeClient } from './BrowserRuntimeClient'
 import type { BrowserWorkerClientInboundMessage } from './sharedWorkerTransport'
 import { routeWorkerDebugLog } from './workerDebugLog'
 
+/** Whether `message` shows that the runtime has acted on the page's last send. */
+function answersSend(message: BrowserWorkerClientInboundMessage): boolean {
+  switch (message.type) {
+    case 'worker.stream':
+    case 'worker.streamGap':
+    case 'worker.completed':
+    case 'worker.error':
+      return true
+    case 'worker.uiReady':
+    case 'worker.ready':
+    case 'worker.state':
+      return message.payload.isBusy
+    default:
+      return false
+  }
+}
+
 /**
  * Applies one inbound worker message to its session client: state, waiters,
  * the parked-input tracker and the detail caches. Hot: every stream event
@@ -18,6 +35,7 @@ export async function handleWorkerMessage(
   client: BrowserRuntimeClient,
   message: BrowserWorkerClientInboundMessage,
 ): Promise<void> {
+  if (answersSend(message)) client.parkedInput.noteTurnStartAnswered()
   switch (message.type) {
     case 'worker.pendingMessageUpdated':
     case 'worker.injectMessagesUpdated':
@@ -221,7 +239,8 @@ export async function handleWorkerMessage(
       // Preserve the in-flight turn's pending prompt + live stream while a
       // turn is still live (`submitting`) OR has just failed (`error`): in
       // both cases the reconcile fetch must not blank the partial content
-      // the user is looking at. Any other state (idle/ready) clears them.
+      // the user is looking at. Any other state (idle/ready) clears them,
+      // but for the bubble of a send the runtime has not acted on yet.
       const turnLive =
         client.state.status === 'submitting' || client.state.status === 'error'
       // Drop the bubble once the transcript carries the persisted message, whatever the status:
@@ -231,7 +250,8 @@ export async function handleWorkerMessage(
         mergedMessages.some(
           m => (m as { uuid?: string }).uuid === client.state.pendingPromptId,
         )
-      const keepBubble = turnLive && !bubblePersisted
+      const keepBubble =
+        (turnLive || client.parkedInput.isTurnStartUnanswered(client.state.pendingPromptId)) && !bubblePersisted
       client.parkedInput.forgetTurnStartSend(mergedMessages)
       // Pre-split live events (a finished turn kept on screen only until
       // its reconcile landed — see `liveEventsTurnStart`) are persisted by
