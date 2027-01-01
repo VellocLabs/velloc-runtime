@@ -38,9 +38,9 @@ export type PlanUsageWindow = {
   usedPercent: number
   /** Epoch ms of the next reset, when known. */
   resetsAt?: number
-  /** Of a shared provider alone: whose share the window is of, by the name it has here, and its amounts in
-   *  hundredths of a US cent. `start`: what each period begins with; `total` has what was added as well. */
-  share?: { name: string; used: number; total: number; start: number }
+  /** Of a shared provider alone: whose share the window is of, by the name it has here (`name`) and the name
+   *  of the person (`sharer`), and its amounts in hundredths of a US cent. `start`: what each period begins with; `total` has what was added as well. */
+  share?: { name: string; sharer: string; used: number; total: number; start: number }
 }
 
 /** A share's window as it is at `now`: once its period is over, a new one that nothing is used of, whose end is not known yet. */

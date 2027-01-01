@@ -92,10 +92,10 @@ function sharedEntries(): Map<string, string> {
 }
 
 /** The balance as the usage figures every provider has. `name`: what the shared provider is called here. */
-function usageOf(offer: SharedProviderRecord['offer'], name: string): PlanUsageSnapshot | undefined {
+function usageOf({ offer, sharerName }: Pick<SharedProviderRecord, 'offer' | 'sharerName'>, name: string): PlanUsageSnapshot | undefined {
   if (!offer) return undefined
   const { period, start, added, usedPercent, resetsAt } = offer.balance
-  const share = { name, used: usedOf(offer.balance), total: start + added, start }
+  const share = { name, sharer: sharerName, used: usedOf(offer.balance), total: start + added, start }
   return {
     windows: [
       period === 'none'
@@ -281,7 +281,7 @@ export async function startConsumerHalf(
       relisted.push(id)
     }
     for (const record of records) {
-      const usage = usageOf(record.offer, nameOf(record))
+      const usage = usageOf(record, nameOf(record))
       const text = JSON.stringify(usage ?? null)
       if ((shownUsage.get(record.id) ?? 'null') === text) continue
       shownUsage.set(record.id, text)

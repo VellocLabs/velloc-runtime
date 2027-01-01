@@ -65,7 +65,7 @@ export function ShareBalance({
         <span className="shrink-0" data-testid="composer-share-used">{usedText}</span>
         <span className={cn('min-w-0', isBudget && isUsedUp && 'max-w-52')} data-testid="composer-share-note">
           {!isBudget ? reset : isUsedUp
-            ? <WithName text={t('tokenUsage.share.askForMore', { name: NAME_PLACE })} name={share.name} />
+            ? <WithName text={t('tokenUsage.share.askForMore', { name: NAME_PLACE })} name={share.sharer} />
             : t('tokenUsage.share.noReset')}
         </span>
       </div>
