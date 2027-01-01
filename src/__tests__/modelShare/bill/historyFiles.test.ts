@@ -35,7 +35,7 @@ it('keeps the files in a folder under that of the key, and takes no other name f
   expect([...disk.keys()]).toEqual([`${KEYS}/${key}/share-history/sharer-2027-01-02-1.jsonl`])
   expect(await files.list()).toEqual(['sharer-2027-01-02-1.jsonl'])
   expect(await files.read('sharer-2027-01-02-1.jsonl')).toBe('{"k":1}\n')
-  for (const name of ['../model-sharing.json', 'sharer-2027-01-02-1.jsonl/..', 'model-sharing.json']) {
+  for (const name of ['../spaces.json', 'sharer-2027-01-02-1.jsonl/..', 'spaces.json']) {
     await expect(files.write(name, '')).rejects.toThrow('not the name of a history file')
     await expect(files.remove(name)).rejects.toThrow('not the name of a history file')
   }

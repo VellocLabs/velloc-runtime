@@ -411,7 +411,7 @@ describe('running side by side', () => {
 
   it('reserves, so two together cannot pass one person\u2019s allowance', async () => {
     // Two cents: room for one reply of 8000 tokens at $2 a million and little more.
-    world = await setUp({ ada: { dailyAllowance: 200 } })
+    world = await setUp({ ada: { start: 200 } })
     await started()
     expect(refusal(await start())).toBe('busy')
     expect(world.provider.calls).toHaveLength(1)
@@ -429,15 +429,15 @@ describe('one person at two computers', () => {
 
   it('has one allowance, which requests at the same time cannot pass', async () => {
     // Room for one reply of 8000 tokens at $2 a million, and not for two.
-    await twoComputers({ dailyAllowance: 200 })
+    await twoComputers({ start: 200 })
     const answers = await Promise.all([start(), start(world.bob), start(), start(world.bob)])
     expect(answers.map(refusal).sort()).toEqual(['busy', 'busy', 'busy', null].sort())
     expect(world.provider.calls).toHaveLength(1)
   })
 
   it('cannot pass it either when both are found to be one person while a request runs', async () => {
-    world = await setUp({ ada: { dailyAllowance: 200, user: { id: 'mia', checkedAt: NOW } } })
-    world.state = { ...world.state, credentials: world.state.credentials.map((row, nth) => (nth === 1 ? { ...row, user: null, dailyAllowance: 200, ownAllowance: 200 } : row)) }
+    world = await setUp({ ada: { start: 200, user: { id: 'mia', checkedAt: NOW } } })
+    world.state = { ...world.state, credentials: world.state.credentials.map((row, nth) => (nth === 1 ? { ...row, user: null, start: 200, ownStart: 200 } : row)) }
     await started()
     const id = mint(16)
     expect(refusal(await world.requests.start(world.bob, { id, user: 'mia', request: ask() }) as ModelShareStreamStartReply)).toBe('busy')
@@ -484,7 +484,7 @@ describe('a statement that comes with a request', () => {
 
   it('counts for that request already', async () => {
     // Half of it has no room for the reply.
-    world = await setUp({ ada: { dailyAllowance: 200, user: null } })
+    world = await setUp({ ada: { start: 200, user: null } })
     world.state = addCost(world.state, NOW * 1000, `invite:${world.ada.credentialId}`, 9_000)
     expect(refusal(await startWith('mia'))).toBeNull()
   })
@@ -511,7 +511,7 @@ describe('what one person may use', () => {
   }
 
   it('is their own allowance from the next request on, also after the share was changed', async () => {
-    world = await setUp({ ada: { dailyAllowance: 200 } })
+    world = await setUp({ ada: { start: 200 } })
     use(20_000)
     expect(refusal(await start())).toBe('allowance_used')
     edit({ allowance: 1_000 })
@@ -524,7 +524,7 @@ describe('what one person may use', () => {
   })
 
   it('is more once something was added for today, for several requests at a time no more than that', async () => {
-    world = await setUp({ ada: { dailyAllowance: 200 } })
+    world = await setUp({ ada: { start: 200 } })
     use(20_000)
     // Room for one reply of 8000 tokens at $2 a million, and not for two.
     edit({ extraToday: 200 })
@@ -534,7 +534,7 @@ describe('what one person may use', () => {
   })
 
   it('has lost what was added when midnight has passed, with a request still running', async () => {
-    world = await setUp({ ada: { dailyAllowance: 0 } })
+    world = await setUp({ ada: { start: 0 } })
     edit({ extraToday: 10_000 })
     const late = await started()
     passedMs = (midnightAfter(NOW) - NOW) * 1000
@@ -815,7 +815,7 @@ describe('a model of a router', () => {
     }
     // One place, one spot, and an allowance that one reservation takes whole.
     world = await setUp({
-      model: ROUTE, limits: { perPerson: 1, total: 1 }, spots: 1, ada: { dailyAllowance: 40 },
+      model: ROUTE, limits: { perPerson: 1, total: 1 }, spots: 1, ada: { start: 40 },
       source: { membersOf: async () => new Set(['free']), priceAt },
     })
     for (let round = 0; round < 6; round += 1) {

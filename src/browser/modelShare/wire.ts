@@ -236,16 +236,28 @@ export type ModelShareOfferRow = {
   price?: { input: number; output: number; cacheRead: number }
 }
 
+/** What a person is told of their own balance in the sharer's space; amounts in hundredths of a US cent. */
+export type OfferBalance = {
+  /** `day`: it begins anew at `resetsAt`. `none`: it never does. */
+  period: 'day' | 'none'
+  /** What the period began with for this person, and what was added for them since. */
+  start: number
+  added: number
+  /** They are served down to it, 0 at most; null: there is none. */
+  floor: number | null
+  /** Share of `start` and `added` that is used, 0 to 100. */
+  usedPercent: number
+  /** Nothing is left above the floor. */
+  usedUp: boolean
+  /** Unix seconds; 0 when the period never ends. */
+  resetsAt: number
+}
+
 /** `modelShare/offer`: the subscribing credential's own view. */
 export type ModelShareOffer = {
   sharerName: string
   tier: ShareTier
-  /** Per day, in hundredths of a US cent. */
-  dailyAllowance: number
-  /** Share of today's allowance used, 0 to 100. */
-  usedPercent: number
-  /** Unix seconds. */
-  resetsAt: number
+  balance: OfferBalance
   /** Unix seconds; 0 means sharing has no end date. */
   sharingEnds: number
   paused: boolean

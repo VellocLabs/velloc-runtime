@@ -84,9 +84,9 @@ describe('acting on a person', () => {
     // With every place taken the link stays, and is kept as known to them.
     expect(person(id)).toEqual({ ...before, paused: true, knownLink: before.joinedBy })
     expect(await act('changePerson', { id, paused: false, name: 'Mia B', allowance: 5, extraToday: 2 })).toEqual({ ok: true })
-    expect(person(id)).toMatchObject({ paused: false, name: 'Mia B', nameTyped: false, ownAllowance: 5, extra: { amount: 2 } })
+    expect(person(id)).toMatchObject({ paused: false, name: 'Mia B', nameTyped: false, ownStart: 5, added: { amount: 2 } })
     await act('changePerson', { id, allowance: null })
-    expect(person(id)).toMatchObject({ ownAllowance: null, extra: { amount: 2 } })
+    expect(person(id)).toMatchObject({ ownStart: null, added: { amount: 2 } })
     expect(await act('changePerson', { id, name: '' })).toEqual({ ok: false, reason: 'bad_value' })
     expect(await act('changePerson', { id: 'nobody', name: 'x' })).toEqual({ ok: false, reason: 'not_found' })
   })
@@ -161,7 +161,7 @@ describe('acting on a share', () => {
     const { inviteId: id } = await share()
     const { row } = rules().models[0]!
     expect(await act('changeShare', { id, label: 'Team', totalLimit: 5 })).toEqual({ ok: true })
-    expect(state.invites[0]).toMatchObject({ label: 'Team', dailyAllowance: 30_000, rules: { totalLimit: 5, effortCapped: true } })
+    expect(state.invites[0]).toMatchObject({ label: 'Team', start: 30_000, rules: { totalLimit: 5, effortCapped: true, balance: { period: 'day', floor: 0, adders: 'creator' } } })
     expect(await act('changeShare', { id, models: [{ ...LARGE, highestTier: 'low' }] })).toEqual({ ok: true })
     expect(rules().models).toEqual([{ ...LARGE, row, highestTier: 'low', price: { input: 1, output: 2, cacheRead: 0.1 } }])
     expect(await act('changeShare', { id, models: [] })).toEqual({ ok: false, reason: 'bad_value' })

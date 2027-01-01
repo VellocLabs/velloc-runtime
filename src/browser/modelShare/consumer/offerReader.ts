@@ -12,7 +12,7 @@ import type { ProviderModelInfo } from '../../../config/nexusModelConfig/provide
 import { THINKING_TIER_ORDER } from '../../../config/nexusModelConfig/providers/shared/listing'
 import { readModelPrice } from '../bill/price'
 import { isDisplayText } from '../invite/inviteBody'
-import { SHARE_NAME_MAX, isFixedBytes, type ModelShareOffer, type ModelShareOfferRow, type ShareTier } from '../wire'
+import { SHARE_NAME_MAX, isFixedBytes, type ModelShareOffer, type ModelShareOfferRow, type OfferBalance, type ShareTier } from '../wire'
 
 type Dict = Record<string, unknown>
 
@@ -70,14 +70,25 @@ function readRow(value: unknown): ModelShareOfferRow | null {
   }
 }
 
+/** A balance with a figure out of its bounds is none, and so is the offer it came in. One that never begins anew is not shown yet, so it is none too. */
+function readBalance(value: unknown): OfferBalance | null {
+  if (!isDict(value)) return null
+  const { period, start, added, floor, usedPercent, usedUp, resetsAt } = value
+  if (period !== 'day') return null
+  if (!isWithin(start, 0, ALLOWANCE_MAX) || !isWithin(added, 0, ALLOWANCE_MAX) || start + added > ALLOWANCE_MAX) return null
+  if (floor !== null && !isWithin(floor, -ALLOWANCE_MAX, 0)) return null
+  if (typeof usedPercent !== 'number' || !(usedPercent >= 0 && usedPercent <= 100)) return null
+  if (!isFlag(usedUp) || !isWithin(resetsAt, 0, TIME_MAX)) return null
+  return { period, start, added, floor, usedPercent, usedUp, resetsAt }
+}
+
 export function readOffer(value: unknown): ModelShareOffer | null {
   if (!isDict(value) || !Array.isArray(value.models) || value.models.length > MODELS_MAX) return null
-  const { sharerName, dailyAllowance, usedPercent, resetsAt, sharingEnds, paused } = value
+  const { sharerName, sharingEnds, paused } = value
   const tier = TIERS.find(known => known === value.tier)
-  if (!tier || !isDisplayText(sharerName, SHARE_NAME_MAX)) return null
-  if (!isWithin(dailyAllowance, 0, ALLOWANCE_MAX)) return null
-  if (typeof usedPercent !== 'number' || !(usedPercent >= 0 && usedPercent <= 100)) return null
-  if (!isWithin(resetsAt, 0, TIME_MAX) || !isWithin(sharingEnds, 0, TIME_MAX)) return null
+  const balance = readBalance(value.balance)
+  if (!tier || !balance || !isDisplayText(sharerName, SHARE_NAME_MAX)) return null
+  if (!isWithin(sharingEnds, 0, TIME_MAX)) return null
   if (!isFlag(paused)) return null
   const models = new Map<string, ModelShareOfferRow>()
   for (const raw of value.models as unknown[]) {
@@ -87,9 +98,7 @@ export function readOffer(value: unknown): ModelShareOffer | null {
   return {
     sharerName,
     tier,
-    dailyAllowance,
-    usedPercent,
-    resetsAt,
+    balance,
     sharingEnds,
     paused,
     direct: value.direct === true,

@@ -18,7 +18,10 @@ export type Account = {
   spent: number
 }
 
-export const balanceOf = ({ start, added, earned, spent }: Account): number => start + added + earned - spent
+/** What the member had to spend in the period, before anything was spent. */
+export const hadOf = ({ start, added, earned }: Account): number => start + added + earned
+
+export const balanceOf = (account: Account): number => hadOf(account) - account.spent
 
 /** Stands for the room a space without a floor leaves: more than any request costs, and a whole number still. */
 export const UNLIMITED_ROOM = Number.MAX_SAFE_INTEGER
@@ -28,7 +31,7 @@ export const roomLeft = ({ floor }: Pick<BalanceRules, 'floor'>, account: Accoun
   floor === null ? UNLIMITED_ROOM : balanceOf(account) - floor * MICROS_PER_UNIT
 
 /** Share of what the member had to spend in this period that is spent, 0 to 100; 100 only once all of it is. */
-export function usedPercent({ start, added, earned, spent }: Account): number {
-  const had = start + added + earned
-  return spent >= had ? 100 : Math.min(99, Math.floor((spent / had) * 100))
+export function usedPercent(account: Account): number {
+  const had = hadOf(account)
+  return account.spent >= had ? 100 : Math.min(99, Math.floor((account.spent / had) * 100))
 }

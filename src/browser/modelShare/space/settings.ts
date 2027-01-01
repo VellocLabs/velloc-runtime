@@ -3,8 +3,12 @@
  * who may share in it, who sees its members and what they used, how somebody
  * joins, and how each member's balance is counted. One sharer with the people
  * they invited is the space `INVITE_SPACE` describes. Amounts are hundredths of
- * a US cent. Nothing here reads or keeps anything.
+ * a US cent.
+ *
+ * Security: rules read back from disk are not trusted. Those that break a
+ * bound, or that this version cannot count by, are none, which serves nobody.
  */
+import { DAILY_ALLOWANCE_MAX } from '../sharer/limits'
 
 /** How a member's balance is counted. */
 export type BalanceRules = {
@@ -36,6 +40,25 @@ export type SpaceSettings = {
   balance: BalanceRules
 }
 
+/** What a share keeps of them: the amount stands beside it, on the share and on each of its people. */
+export type BalanceTerms = Omit<BalanceRules, 'start'>
+
+const ADDERS: readonly unknown[] = ['none', 'creator', 'admins']
+const isAmount = (value: unknown, min: number, max: number): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+
+/** Whether `value` can be what a member has when a period begins. */
+export const isStart = (value: unknown): value is number => isAmount(value, 0, DAILY_ALLOWANCE_MAX)
+
+/** A balance that never begins anew is not counted yet, so its terms are none. */
+export function readBalanceTerms(raw: unknown): BalanceTerms | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const { period, floor, adders } = raw as Record<string, unknown>
+  if (period !== 'day' || !ADDERS.includes(adders)) return null
+  if (floor !== null && !isAmount(floor, -DAILY_ALLOWANCE_MAX, 0)) return null
+  return { period, floor, adders: adders as BalanceTerms['adders'] }
+}
+
 /** What holds in every space of one sharer and the people they invited. */
 export const INVITE_SPACE = {
   whoShares: 'creator',
@@ -44,4 +67,4 @@ export const INVITE_SPACE = {
   join: 'linkSecret',
   approval: false,
   balance: { period: 'day', floor: 0, adders: 'creator' },
-} as const satisfies Omit<SpaceSettings, 'id' | 'admins' | 'balance'> & { balance: Omit<BalanceRules, 'start'> }
+} as const satisfies Omit<SpaceSettings, 'id' | 'admins' | 'balance'> & { balance: BalanceTerms }

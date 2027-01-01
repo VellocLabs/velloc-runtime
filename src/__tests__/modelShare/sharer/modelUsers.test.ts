@@ -57,7 +57,7 @@ describe('who is using the shared models', () => {
   it('is nobody at a limit, once the reply that reached it has ended', () => {
     const atTotal = one(1, {}, { totalLimit: 5, spent: 5 * MICROS_PER_UNIT })
     expect([users(atTotal).length, users(atTotal, NOW_MS, [atTotal.id]).length]).toEqual([0, 1])
-    const { state, id } = one(1, { ownAllowance: 5 })
+    const { state, id } = one(1, { ownStart: 5 })
     const used = (units: number) => ({ state: addCost(state, NOW_MS, `invite:${id}`, units * MICROS_PER_UNIT) })
     expect(users(used(4))).toHaveLength(1)
     expect([users(used(5)).length, users(used(5), NOW_MS, [id]).length]).toEqual([0, 1])

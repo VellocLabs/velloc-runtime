@@ -16,7 +16,7 @@ import { NOW, at, credential, facts, freshState, shared, sharedModel, sourceOf }
 const PRICE = { input: 3, output: 15, cacheRead: 0.3 }
 const NOW_MS = NOW * 1000
 const rules = (patch: Partial<ShareRules> = {}): ShareRules => ({
-  models: [sharedModel()], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, paused: false, spent: 0, since: 0, ...patch,
+  models: [sharedModel()], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, balance: INVITE_SPACE.balance, paused: false, spent: 0, since: 0, ...patch,
 })
 
 describe('choosing the models of a share', () => {

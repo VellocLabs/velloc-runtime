@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { reserve } from '../../../browser/modelShare/sharer/spending'
 import type { ShareRules } from '../../../browser/modelShare/sharer/shareState'
-import { UNLIMITED_ROOM, balanceOf, roomLeft, usedPercent, type Account } from '../../../browser/modelShare/space/balance'
+import { UNLIMITED_ROOM, balanceOf, hadOf, roomLeft, usedPercent, type Account } from '../../../browser/modelShare/space/balance'
+import { INVITE_SPACE } from '../../../browser/modelShare/space/settings'
 import { sharedModel } from '../sharer/fixtures'
 
 const account = (patch: Partial<Account> = {}): Account => ({ start: 0, added: 0, earned: 0, spent: 0, ...patch })
@@ -12,6 +13,7 @@ describe('a member\u2019s balance', () => {
     expect(balanceOf(account())).toBe(0)
     expect(balanceOf(account({ start: 700, added: 50, earned: 20, spent: 300 }))).toBe(470)
     expect(balanceOf(account({ earned: 5, spent: 9 }))).toBe(-4)
+    expect(hadOf(account({ start: 700, added: 50, earned: 20, spent: 300 }))).toBe(770)
   })
 
   it('leaves what is above the floor, which can be below nothing', () => {
@@ -42,7 +44,7 @@ describe('a member\u2019s balance', () => {
 })
 
 describe('a request against a balance', () => {
-  const share: ShareRules = { models: [sharedModel()], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, paused: false, spent: 0, since: 0 }
+  const share: ShareRules = { models: [sharedModel()], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, balance: INVITE_SPACE.balance, paused: false, spent: 0, since: 0 }
   const request = { share, price: { input: 3, output: 15, cacheRead: 0.3 }, inputTokens: 100, maxOutputTokens: 8000 }
   const none = { person: 0, share: 0 }
 

@@ -65,7 +65,7 @@ const use = async (rig: Computer, id: string) => {
   await run.ended
 }
 const rows = () => sharer.hub.state().credentials
-const perDay = (rig: Computer, id: string) => rig.store.get(id)!.offer!.dailyAllowance
+const perDay = (rig: Computer, id: string) => rig.store.get(id)!.offer!.balance.start
 
 describe('accepting an invite', () => {
   it('gives half to who is not signed in, and the whole with a user id that is proven', async () => {
@@ -211,5 +211,5 @@ it('goes on as before with an app that shows nothing', async () => {
   const rig = await consumerRig(sharer)
   consumers.push(rig)
   const id = await addShared(sharer, rig)
-  await until(() => expect(rig.store.get(id)!.offer!.dailyAllowance).toBe(PER_DAY / 2))
+  await until(() => expect(rig.store.get(id)!.offer!.balance.start).toBe(PER_DAY / 2))
 })

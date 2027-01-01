@@ -61,7 +61,7 @@ export function failureEvent(failure: SharedFailure, facts: FailureFacts): Error
     return { type: 'error', message: 'context_length_exceeded: prompt is too long for the shared model', httpStatus: 400 }
   }
   const kind = KIND_OF[failure]
-  const seconds = kind === 'allowance_used_up' ? facts.offer?.resetsAt : kind === 'ended' ? facts.offer?.sharingEnds : undefined
+  const seconds = kind === 'allowance_used_up' ? facts.offer?.balance.resetsAt : kind === 'ended' ? facts.offer?.sharingEnds : undefined
   const shared: SharedProviderFailure = {
     kind,
     sharer: facts.sharer,
@@ -105,7 +105,7 @@ export function statusOfFailure(failure: SharedFailure): SharedProviderStatus | 
 
 export function statusOfOffer(offer: ModelShareOffer): SharedProviderStatus {
   if (offer.paused) return 'paused'
-  return offer.usedPercent >= 100 ? 'allowance_used_up' : 'online'
+  return offer.balance.usedUp ? 'allowance_used_up' : 'online'
 }
 
 /** What a refused redeem leaves a waiting invite as. */

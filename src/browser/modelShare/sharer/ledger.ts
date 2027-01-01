@@ -52,10 +52,10 @@ export function billed(ledger: ShareLedger | null, now: number, reply: BilledRep
 export const unsignedMicros = (ledger: ShareLedger | null): number =>
   ledger?.lines.reduce((sum, { micros }) => sum + micros, 0) ?? 0
 
-/** Whether the person has to sign before anything else is served. */
-export const isSignatureDue = (ledger: ShareLedger | null, dailyAllowance: number): boolean =>
+/** Whether the person has to sign before anything else is served. `had`: what they have for the period, in hundredths of a US cent. */
+export const isSignatureDue = (ledger: ShareLedger | null, had: number): boolean =>
   ledger !== null &&
-  (ledger.lines.length >= UNSIGNED_LINES || unsignedMicros(ledger) > unsignedMax(dailyAllowance))
+  (ledger.lines.length >= UNSIGNED_LINES || unsignedMicros(ledger) > unsignedMax(had))
 
 export const statementOf = (ledger: ShareLedger | null): BillStatement | null =>
   ledger && { created: ledger.created, signed: ledger.signed, lines: ledger.lines }

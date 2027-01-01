@@ -111,7 +111,7 @@ export async function inviteLinks(
       sharerName: state.sharerName,
       modelNames: models.map(model => model.displayName).filter(name => isDisplayText(name, INVITE_NAME_LENGTH)).slice(0, INVITE_NAMES_MAX),
       modelCount: models.length,
-      dailyAllowance: invite.dailyAllowance,
+      dailyAllowance: invite.start,
       useBy: invite.useBy,
       sharingEnds: invite.sharingEnds,
       // A share can have more over its whole life than a link may say, which is how many it can hold at once.
@@ -149,13 +149,13 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
     const state = ports.state()
     const person = state.credentials.find(({ id }) => id === invite.forCredential)
     const share = person?.share ?? invite.id
-    const own = person?.ownAllowance ?? null
+    const own = person?.ownStart ?? null
     return {
       ok: true,
       inviteId: invite.id,
       useBy: invite.useBy,
       ...(await inviteLinks(
-        state, own === null ? invite : { ...invite, dailyAllowance: own }, ports.offered(share), shareOf(state, share)?.asks ?? [], ports.fingerprint,
+        state, own === null ? invite : { ...invite, start: own }, ports.offered(share), shareOf(state, share)?.asks ?? [], ports.fingerprint,
         // The whole of the link's stays theirs too, once their account is known.
         own !== null || !!person?.user,
       )),

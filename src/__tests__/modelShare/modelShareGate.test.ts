@@ -7,7 +7,7 @@ import { __setUiChannelForTest } from '../../branding/updateChannels'
 import {
   HALF_ACTIONS, MODEL_SHARE_RELAY, createModelShareGate, registerModelShareGate, relayBaseFrom, type ModelShareGateDeps,
 } from '../../browser/modelShare/modelShareGate'
-import { MODEL_SHARING_FILE, isKeyLost, shareFilesOver, startSharerHalf, startSharingOver } from '../../browser/modelShare/sharer/sharerHalf'
+import { SPACES_FILE, isKeyLost, shareFilesOver, startSharerHalf, startSharingOver } from '../../browser/modelShare/sharer/sharerHalf'
 import { NEW_BOOK } from '../../browser/modelShare/consumer/billBook'
 import { SharedProviderStore, type SharedProviderRecord } from '../../browser/modelShare/consumer/sharedProviders'
 import { addCost } from '../../browser/modelShare/sharer/spending'
@@ -476,7 +476,7 @@ describe('the stored file', () => {
     const first = await startSharerHalf(context, { runtimeVersion: 't', keys })
     await first.dispose()
     expect(dirs.size).toBe(1)
-    expect([...disk.keys()]).toEqual([expect.stringMatching(new RegExp(`\\.velloc.keys.${fingerprint}.${MODEL_SHARING_FILE.replace('.', '\\.')}$`))])
+    expect([...disk.keys()]).toEqual([expect.stringMatching(new RegExp(`\\.velloc.keys.${fingerprint}.${SPACES_FILE.replace('.', '\\.')}$`))])
     const second = await startSharerHalf(context, { runtimeVersion: 't', keys })
     await second.dispose()
     expect(second.state()).toEqual(first.state())
@@ -508,7 +508,7 @@ describe('the stored file', () => {
     await expect(startSharerHalf(context, { runtimeVersion: 't', keys })).rejects.toMatchObject({ code: 'state_unreadable' })
     expect(disk.get(name!)).toBe(odd)
     await startSharingOver(context, keys)
-    const kept = [...disk].filter(([path]) => /model-sharing\.unreadable-\d+\.json$/.test(path))
+    const kept = [...disk].filter(([path]) => /spaces\.unreadable-\d+\.json$/.test(path))
     expect(kept.map(([, bytes]) => bytes)).toEqual([odd])
     await (await startSharerHalf(context, { runtimeVersion: 't', keys })).dispose()
   })
@@ -519,7 +519,7 @@ describe('the stored file', () => {
     await (await startSharerHalf(context, { runtimeVersion: 't', keys })).dispose()
     const [name] = [...disk.keys()]
     const consumer = `C:\\Users\\ada\\.velloc\\keys\\${fingerprint}\\shared-providers.json`
-    expect(name).toBe(consumer.replace('shared-providers', 'model-sharing'))
+    expect(name).toBe(consumer.replace('shared-providers', 'spaces'))
     const removed: string[] = []
     configureRuntimeProviders({ removeProviderConfig: async (id: string) => { removed.push(id) } } as never)
     setRuntimeProviderConfigs({ [SHARED.id]: { source: 'shared' }, 'shared.ffffffffffff': { source: 'shared' } } as never)

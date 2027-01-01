@@ -5,7 +5,8 @@ import {
   KNOCKS_MAX, changePerson, changeShare, identify, knocksOf, leave, pauseComputer, peopleIn, redeemPlace, removeComputer, removePerson, replaceDevice, standingOf,
 } from '../../../browser/modelShare/sharer/people'
 import { readShareState, type ShareState } from '../../../browser/modelShare/sharer/shareState'
-import { addCost, allowanceOn, spentToday, withRebuilt } from '../../../browser/modelShare/sharer/spending'
+import { addCost, spentToday, withRebuilt } from '../../../browser/modelShare/sharer/spending'
+import { hadOn } from '../../../browser/modelShare/space/ofShare'
 import { sharerView } from '../../../browser/modelShare/sharer/sharerView'
 import { NOW, at, deviceKeyText, freshState, must, shared } from './fixtures'
 
@@ -26,7 +27,7 @@ function join(state: ShareState, share: string, seed: number, user: string | nul
 }
 const refusalOf = (result: ReturnType<typeof redeem>) => (result.value.ok ? null : result.value.refusal)
 const row = (state: ShareState, id: string) => state.credentials.find(one => one.id === id)!
-const allowed = (state: ShareState, id: string) => allowanceOn(row(state, id), MS)
+const allowed = (state: ShareState, id: string) => hadOn(row(state, id), MS)
 const used = (state: ShareState, person: string) => spentToday(state, MS)(`invite:${person}`)
 const viewOf = (state: ShareState) => sharerView({
   state, nowMs: MS + 60_000, serving: true, relay: 'online', running: [], lastModel: () => null, refusing: [], offered: () => 1,
@@ -167,7 +168,7 @@ describe('two rows that turn out to be one person', () => {
     next = must(changePerson(next, at(NOW), b, { extraToday: 2_000, allowance: 10_000, paused: true })).state
     const one = identify(next, at(NOW), a, 'mia')
     for (const id of [a, b]) {
-      expect(row(one, id)).toMatchObject({ person: b, name: 'Old', ownAllowance: 10_000, paused: true, extra: { amount: 3_000 }, user: { id: 'mia' } })
+      expect(row(one, id)).toMatchObject({ person: b, name: 'Old', ownStart: 10_000, paused: true, added: { amount: 3_000 }, user: { id: 'mia' } })
     }
     expect([used(one, b), used(one, a)]).toEqual([700, 0])
     expect(viewOf(one).roster).toHaveLength(1)

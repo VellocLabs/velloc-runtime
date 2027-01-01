@@ -1,12 +1,11 @@
 /**
- * Contract: what the shared models have cost, what a person's day allows them
- * and what their share's limit for all time leaves
+ * Contract: what the shared models have cost, what was added to a person's
+ * day and what their share's limit for all time leaves
  * (F-47), as pure functions. Costs are whole millionths of a US dollar, which
  * is what a token count times a price per million tokens gives, rounded up; limits are
  * hundredths of a US cent. A day is one of this machine's local calendar.
  */
 import { DEFAULT_PRICE, MICROS_PER_UNIT, costMicros, rateOf, rateText, tokensWithin, type EffectivePrice, type ModelPrice, type SharePrice, type TokenCounts } from '../bill/price'
-import { DAILY_ALLOWANCE_MAX, halfOf } from './limits'
 import { identityOf, personKeyOf, type ShareCredential, type ShareRules, type ShareState } from './shareState'
 
 export { DEFAULT_PRICE, MICROS_PER_UNIT, costMicros, rateOf, rateText, type EffectivePrice, type ModelPrice, type SharePrice, type TokenCounts }
@@ -53,16 +52,8 @@ export const countedDayEnd = (state: Pick<ShareState, 'spending'>, nowMs: number
   countedDay(state, nowMs) === dayOf(nowMs) ? dayEndOf(nowMs) : dayEndOf(dayEndOf(nowMs))
 
 /** What was added for the day `nowMs` is in; nothing from the midnight that ends it. */
-export const extraOn = ({ extra }: Pick<ShareCredential, 'extra'>, nowMs: number): number =>
-  extra && isCounted(extra.day, nowMs) ? extra.amount : 0
-
-/** Of the share's allowance somebody whose account is not known has half. What the sharer chose for them is theirs whole. */
-export const linkAllowanceOf = ({ dailyAllowance, user }: Pick<ShareCredential, 'dailyAllowance' | 'user'>): number =>
-  user ? dailyAllowance : halfOf(dailyAllowance)
-
-/** What a person may use on the day `nowMs` is in, and the one figure every limit of theirs is held against. */
-export const allowanceOn = (person: Pick<ShareCredential, 'dailyAllowance' | 'ownAllowance' | 'extra' | 'user'>, nowMs: number): number =>
-  Math.min(DAILY_ALLOWANCE_MAX, (person.ownAllowance ?? linkAllowanceOf(person)) + extraOn(person, nowMs))
+export const addedOn = ({ added }: Pick<ShareCredential, 'added'>, nowMs: number): number =>
+  added && isCounted(added.day, nowMs) ? added.amount : 0
 
 /** Null spending (its record was lost) reads as none. */
 export function spentToday(state: Pick<ShareState, 'spending'>, nowMs: number): (personKey: string) => number {

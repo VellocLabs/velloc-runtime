@@ -15,6 +15,7 @@ import { BILLS_ENFORCED, readAll, readSlip, type Slip } from '../bill/bill'
 import { readModelPrice, type ModelPrice } from '../bill/price'
 import { readLedger, type ShareLedger } from './ledger'
 import { NO_SPENDING, type Spending } from './spending'
+import { isStart, readBalanceTerms, type BalanceTerms } from '../space/settings'
 
 /** Models of one share. */
 export const SHARED_MODELS_MAX = 200
@@ -59,12 +60,12 @@ export type ShareCredential = {
   /** The share this person belongs to; a later invite of their own keeps it. */
   share: string
   tier: ShareTier
-  /** Per day, in hundredths of a US cent: what the share gives each of its people. */
-  dailyAllowance: number
+  /** What the share gives each of its people when a period of their balance begins, in hundredths of a US cent. */
+  start: number
   /** This person's own in its place, which a change of the share leaves alone; null: they have the share's. */
-  ownAllowance: number | null
-  /** On top of either on that one local day, `YYYY-MM-DD`. */
-  extra: { day: string; amount: number } | null
+  ownStart: number | null
+  /** Added to their balance on top of either, for that one local day, `YYYY-MM-DD`. */
+  added: { day: string; amount: number } | null
   /** Millionths of a US dollar since they joined; null: not known, until it is read from the usage log. */
   total: number | null
   status: CredentialStatus
@@ -119,6 +120,8 @@ export type ShareRules = {
   totalLimit: number
   /** People who may use it at the same time. */
   spotCount: number
+  /** How the balance of each of its people is counted; what a period of it begins with is the share's `start`. */
+  balance: BalanceTerms
   paused: boolean
   /** Millionths of a US dollar since `since`, which is 0 while nothing was counted. */
   spent: number
@@ -135,7 +138,8 @@ export type ShareInvite = {
   /** Places redeemed. A place is never given back. */
   used: number
   tier: ShareTier
-  dailyAllowance: number
+  /** What each of its people has when a period of their balance begins, in hundredths of a US cent. */
+  start: number
   createdAt: number
   useBy: number
   sharingEnds: number
@@ -203,13 +207,13 @@ const STATUSES: readonly unknown[] = ['active', 'revoked', 'left']
 export function readCredential(raw: unknown, isBillKept = true): ShareCredential | null {
   if (!isDict(raw) || raw.kind !== 'invite') return null
   const ledger = isBillKept ? readLedger(raw.ledger) : null
-  const { id, inviteId, joinedBy, share, name, tier, dailyAllowance, status, paused, sharingEnds, joinedAt, endedAt, deviceKey, knock } = raw
+  const { id, inviteId, joinedBy, share, name, tier, start, status, paused, sharingEnds, joinedAt, endedAt, deviceKey, knock } = raw
   if (!isId(id) || !isId(inviteId) || !isId(joinedBy) || !isId(share) || !isDisplayText(name, SHARE_NAME_MAX) || !isTier(tier)) return null
-  if (!isInt(dailyAllowance, 0, DAILY_ALLOWANCE_MAX) || !STATUSES.includes(status) || typeof paused !== 'boolean') return null
+  if (!isStart(start) || !STATUSES.includes(status) || typeof paused !== 'boolean') return null
   if (!isTime(sharingEnds) || !isTime(joinedAt) || !isTime(endedAt)) return null
   // Without it they would have the share's, which can be more than the sharer left them.
-  const ownAllowance = raw.ownAllowance ?? null
-  if (ownAllowance !== null && !isInt(ownAllowance, 0, DAILY_ALLOWANCE_MAX)) return null
+  const ownStart = raw.ownStart ?? null
+  if (ownStart !== null && !isStart(ownStart)) return null
   if ((deviceKey === null) !== (knock === null)) return null
   if (deviceKey !== null && !isDeviceKeyText(deviceKey)) return null
   if (knock !== null && !isId(knock)) return null
@@ -222,7 +226,7 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
   if (ended !== endedAt > 0) return null
   return {
     id, person, user, computerPaused: raw.computerPaused === true,
-    kind: 'invite', inviteId, joinedBy, share, name, tier, dailyAllowance, ownAllowance, status: known, paused, sharingEnds, joinedAt, endedAt,
+    kind: 'invite', inviteId, joinedBy, share, name, tier, start, ownStart, status: known, paused, sharingEnds, joinedAt, endedAt,
     knownLink: isId(raw.knownLink) ? raw.knownLink : null,
     replacedLink: isId(raw.replacedLink) ? raw.replacedLink : null,
     // What the list shows and no access depends on; absent in a file written before there was a list.
@@ -233,7 +237,7 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
     isNew: raw.isNew === true,
     redeemedAt: isTime(raw.redeemedAt) ? raw.redeemedAt : joinedAt,
     lastUsedAt: isTime(raw.lastUsedAt) ? raw.lastUsedAt : 0,
-    extra: readExtra(raw.extra),
+    added: readAdded(raw.added),
     total: isInt(raw.total, 0, COST_MAX) ? raw.total : null,
     hidden: raw.hidden === true && ended,
     deviceKey: deviceKey as string | null,
@@ -246,18 +250,18 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
 
 export function readInviteRow(raw: unknown): ShareInvite | null {
   if (!isDict(raw)) return null
-  const { id, knock, redeemCode, label, places, used, tier, dailyAllowance, createdAt, useBy, sharingEnds, cancelled, forCredential } = raw
+  const { id, knock, redeemCode, label, places, used, tier, start, createdAt, useBy, sharingEnds, cancelled, forCredential } = raw
   if (!isId(id) || !isId(knock) || !isId(redeemCode) || !isDisplayText(label, SHARE_NAME_MAX)) return null
   if (!isInt(places, 1, PLACES_MAX) || !isInt(used, 0, places)) return null
   if (typeof cancelled !== 'boolean') return null
-  if (!isTier(tier) || !isInt(dailyAllowance, 0, DAILY_ALLOWANCE_MAX)) return null
+  if (!isTier(tier) || !isStart(start)) return null
   if (!isTime(createdAt) || !isInt(useBy, 1, TIME_MAX) || !isTime(sharingEnds)) return null
   if (sharingEnds !== 0 && sharingEnds < useBy) return null
   if (forCredential !== null && !(isId(forCredential) && places === 1)) return null
   const rules = forCredential === null ? readRules(raw.rules) : null
   if (forCredential === null && !rules) return null
   return {
-    id, knock, redeemCode, label, places, used, tier, dailyAllowance, createdAt, useBy, sharingEnds, cancelled,
+    id, knock, redeemCode, label, places, used, tier, start, createdAt, useBy, sharingEnds, cancelled,
     forCredential, rules,
   }
 }
@@ -278,7 +282,7 @@ function readPeople(credentials: readonly ShareCredential[]): ShareCredential[] 
 }
 
 /** One that cannot be read is none, which gives nobody more. */
-function readExtra(raw: unknown): ShareCredential['extra'] {
+function readAdded(raw: unknown): ShareCredential['added'] {
   if (!isDict(raw) || typeof raw.day !== 'string' || !DAY.test(raw.day) || !isInt(raw.amount, 1, DAILY_ALLOWANCE_MAX)) return null
   return { day: raw.day, amount: raw.amount }
 }
@@ -304,9 +308,11 @@ function readRules(raw: unknown): ShareRules | null {
   if (!isInt(totalLimit, 0, DAILY_ALLOWANCE_MAX) || !isInt(spotCount, 1, PEOPLE_LIMIT_MAX)) return null
   if (typeof windowLimit !== 'number' || !WINDOW_LIMITS.includes(windowLimit)) return null
   if (!isInt(spent, 0, COST_MAX) || !isTime(since)) return null
+  const balance = readBalanceTerms(raw.balance)
+  if (!balance) return null
   const asks = readAsks(raw.asks) ?? []
   const models = readRows(raw.models, model => model.row, readSharedModel)
-  return { models, asks, effortCapped, windowLimit, totalLimit, spotCount, paused, spent, since }
+  return { models, asks, effortCapped, windowLimit, totalLimit, spotCount, balance, paused, spent, since }
 }
 
 function readSpending(raw: unknown): Spending | null {

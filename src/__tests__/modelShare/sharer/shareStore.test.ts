@@ -27,9 +27,9 @@ describe('reading the stored state', () => {
     ['an id of another length', { id: 'AAAA' }],
     ['a name with a control character', { name: 'a\nb' }],
     ['no name', { name: undefined }],
-    ['a negative allowance', { dailyAllowance: -1 }],
-    ['an allowance as text', { dailyAllowance: '1' }],
-    ['an own allowance that cannot be read', { ownAllowance: '5' }],
+    ['a negative start', { start: -1 }],
+    ['a start as text', { start: '1' }],
+    ['a start of their own that cannot be read', { ownStart: '5' }],
     ['an unknown status', { status: 'admin' }],
     ['the status of someone not let in, which there was once', { status: 'awaiting' }],
     ['an unknown tier', { tier: 'unlimited' }],
@@ -66,18 +66,34 @@ describe('reading the stored state', () => {
     ['a window limit nobody can pick', { windowLimit: 5 }],
     ['a pause that is not yes or no', { paused: undefined }],
     ['a negative total', { spent: -1 }],
+    ['nothing about balances', { balance: undefined }],
+    ['a balance that never begins anew, which is not counted yet', { balance: { period: 'none', floor: 0, adders: 'creator' } }],
+    ['a floor above zero', { balance: { period: 'day', floor: 1, adders: 'creator' } }],
+    ['a floor that is not a whole amount', { balance: { period: 'day', floor: -0.5, adders: 'creator' } }],
+    ['somebody unknown adding to balances', { balance: { period: 'day', floor: 0, adders: 'members' } }],
   ])('drops a share with its people when its rules have %s', (_what, patch) => {
     const [invite] = full.invites
     const read = readShareState({ ...full, invites: [{ ...invite, rules: patch && { ...invite!.rules, ...patch } }] })!
     expect([read.invites, read.credentials]).toEqual([[], []])
   })
 
-  it('keeps an own allowance and what was added for a day, and takes one that cannot be read for none', () => {
+  it.each([
+    [{ period: 'day', floor: 0, adders: 'creator' }],
+    [{ period: 'day', floor: -25_000, adders: 'admins' }],
+    [{ period: 'day', floor: null, adders: 'none' }],
+  ])('keeps how the balances of a share are counted: %j', balance => {
+    const [invite] = full.invites
+    const read = readShareState({ ...full, invites: [{ ...invite, rules: { ...invite!.rules, balance, more: 1 } }] })!
+    expect(read.invites[0]!.rules!.balance).toEqual(balance)
+    expect(read.credentials).toHaveLength(1)
+  })
+
+  it('keeps a start of their own and what was added for a day, and takes one that cannot be read for none', () => {
     const read = (patch: object) => readShareState({ ...full, credentials: [{ ...full.credentials[0], ...patch }] })!.credentials[0]!
-    const extra = { day: '2027-01-15', amount: 5 }
-    expect(read({ ownAllowance: 0, extra })).toMatchObject({ ownAllowance: 0, extra })
-    for (const odd of [undefined, 5, { ...extra, amount: -5 }, { ...extra, amount: '5' }, { ...extra, day: 'today' }, { ...extra, amount: 1e9 }]) {
-      expect(read({ extra: odd }).extra).toBeNull()
+    const added = { day: '2027-01-15', amount: 5 }
+    expect(read({ ownStart: 0, added })).toMatchObject({ ownStart: 0, added })
+    for (const odd of [undefined, 5, { ...added, amount: -5 }, { ...added, amount: '5' }, { ...added, day: 'today' }, { ...added, amount: 1e9 }]) {
+      expect(read({ added: odd }).added).toBeNull()
     }
     expect([read({ total: undefined }).total, read({ total: -1 }).total, read({ total: 7 }).total]).toEqual([null, null, 7])
   })
