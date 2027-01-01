@@ -15,7 +15,7 @@ const START = 1_800_000_000_000
 
 const rulesOf = (creator: string, patch: Partial<ToldSettings> = {}): ToldSettings => ({
   version: 1, epoch: 1, ledgerPeriod: 1, name: '', whoShares: 'members', rosterSeenBy: 'members', ledgerSeenBy: 'members', forwarding: 'members',
-  join: 'password', approval: false, admins: [creator], kept: null, balance: { period: 'none', floor: 0, adders: 'none', start: 1000 }, ...patch,
+  join: 'password', approval: false, admins: [creator], kept: null, secretId: '', balance: { period: 'none', floor: 0, adders: 'none', start: 1000 }, ...patch,
 })
 /** One who shares with people who do not hear of each other. */
 const INVITED: Partial<ToldSettings> = { whoShares: 'creator', rosterSeenBy: 'sharers', ledgerSeenBy: 'pair', forwarding: 'none', join: 'linkSecret' }

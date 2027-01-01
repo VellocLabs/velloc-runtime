@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { reserve } from '../../../browser/modelShare/sharer/spending'
 import type { ShareRules } from '../../../browser/modelShare/sharer/shareState'
 import { UNLIMITED_ROOM, balanceOf, hadOf, roomLeft, usedPercent, type Account } from '../../../browser/modelShare/space/balance'
-import { INVITE_SPACE } from '../../../browser/modelShare/space/settings'
+import { INVITE_SPACE, inviteTerms } from '../../../browser/modelShare/space/settings'
 import { sharedModel } from '../sharer/fixtures'
 
 const account = (patch: Partial<Account> = {}): Account => ({ start: 0, added: 0, earned: 0, spent: 0, ...patch })
@@ -44,7 +44,7 @@ describe('a member\u2019s balance', () => {
 })
 
 describe('a request against a balance', () => {
-  const share: ShareRules = { models: [sharedModel()], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, balance: INVITE_SPACE.balance, paused: false, spent: 0, since: 0 }
+  const share: ShareRules = { models: [sharedModel()], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, balance: INVITE_SPACE.balance, space: inviteTerms(), paused: false, spent: 0, since: 0 }
   const request = { share, price: { input: 3, output: 15, cacheRead: 0.3 }, inputTokens: 100, maxOutputTokens: 8000 }
   const none = { person: 0, share: 0 }
 

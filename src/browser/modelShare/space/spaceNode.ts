@@ -19,9 +19,10 @@
 import type { DeviceKey } from '../../deviceKey/deviceKey'
 import { fingerprintOf } from '../../deviceKey/deviceKey'
 import { base64UrlDecode, base64UrlEncode } from '../base64url'
-import { maySee, type Audience } from './audience'
+import { mayKnowOf, maySee, type Audience } from './audience'
+import { createBelonging } from './belonging'
 import { sameBody } from './bodies'
-import { nextNumber, openItem, signItem, type Item, type ItemHead } from './item'
+import { KINDS, nextNumber, openItem, signItem, type Item, type ItemHead } from './item'
 import { EMPTY_STORE, itemAt, itemsAfter, putItems, streamKey, streamOf, type ItemStore, type StreamName } from './itemStore'
 import { BATCH_CHARS_MAX, packMessage, readBatch, type SpaceMessage, type StreamAt } from './messages'
 import { audienceIn, rulesIn } from './rules'
@@ -33,6 +34,8 @@ const ITEMS_PER_MINUTE = 1_000
 /** After this many things nobody may send, a connection is not listened to. */
 const STRIKES_MAX = 20
 const SAVE_MS = 1_000
+/** One for a secret that came, one for the record that follows, and one to see that nothing more does. */
+const LEARN_ROUNDS_MAX = 4
 const FILE_VERSION = 1
 
 export type SpaceFiles = { read(): Promise<Uint8Array | null>; write(bytes: Uint8Array): Promise<void> }
@@ -84,6 +87,13 @@ export type SpaceNode = {
   attach(link: SpaceLink, speaks: boolean): Attached
   /** Resolves when it is said to those connected. Rejects when this computer's key does not sign. */
   write(rows: readonly Row[]): Promise<void>
+  /** This member proves itself with the secret of that epoch, and says so; `name`: what it calls itself. */
+  join(epoch: number, secret: Uint8Array, name: string): Promise<void>
+  /** Those who are in, and whether somebody is; those a link let in count for who let them in. */
+  members(): ReadonlySet<string>
+  isIn(member: string): boolean
+  /** Takes them out, and gives those who stay another secret. With nobody named it changes the secret alone. Rejects, and nothing changed, when this member is not the creator, or it could not be saved or signed. */
+  exclude(gone: readonly string[]): Promise<void>
   /** What was said between this member and those `isGone` names is not kept any longer, so that there is room for others. */
   forget(isGone: (member: string) => boolean): Promise<void>
   /** Saves what is not saved; nothing is sent or saved after it. */
@@ -98,6 +108,8 @@ type Link = SpaceLink & {
   strikes: number
   deaf: boolean
   heard: boolean
+  /** Whether the other is known to be a member. */
+  isKnown: boolean
   /** The streams something was passed on of over it, unasked. */
   passed: Set<string>
   settle(isReady: boolean): void
@@ -109,6 +121,12 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   const log = deps.log ?? (() => {})
   let store: ItemStore = EMPTY_STORE
   let audience = audienceIn(store, creator)
+  let hasSecret: boolean | null = null
+  const readRules = (): void => {
+    audience = audienceIn(store, creator)
+    const rules = rulesIn(store, creator)
+    hasSecret = rules === null || rules === 'newer' ? null : Boolean(rules.secretId)
+  }
   let sync: SyncState = NO_SYNC
   const links = new Map<number, Link>()
   const out = new Map<number, SpaceMessage[]>()
@@ -120,8 +138,25 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   let looking: ReturnType<typeof setTimeout> | undefined
   let queue: Promise<unknown> = Promise.resolve()
 
-  const isMember = (who: string): boolean => who === me.fingerprint || who === creator || deps.letIn?.(who) === true
-  const takes = (stream: StreamName): boolean => isMember(stream.by) && maySee(audience, me.fingerprint, stream)
+  const belonging = createBelonging({ space, creator, me: me.fingerprint, now, hasSecret: () => hasSecret, ...(deps.letIn ? { letIn: deps.letIn } : {}) })
+
+  const isMember = belonging.isIn
+  /** Before the rules are here, two who have the secret get to know each other, or neither could bring the other the rules. */
+  const isMeeting = ({ peer }: StreamName): boolean => peer === null && belonging.takesProof() && rulesIn(store, creator) === null
+  /** Somebody unknown can have a record that proves them, where members do that. */
+  const mayProve = (stream: StreamName): boolean =>
+    belonging.takesProof() && stream.peer === null && (mayKnowOf(audience, me.fingerprint, stream.by) || isMeeting(stream))
+  const takes = (stream: StreamName): boolean =>
+    (isMember(stream.by) || mayProve(stream)) && (maySee(audience, me.fingerprint, stream) || isMeeting(stream))
+  /**
+   * Security: who is not known to be a member is told this member's own word to all, by which they can come to know each
+   * other as members, and nothing more; who is out is told nothing.
+   */
+  const tells = (peer: string, stream: StreamName): boolean =>
+    isMember(peer)
+      ? maySee(audience, peer, stream) || (isOwn(stream) && isMeeting(stream))
+      : isOwn(stream) && belonging.takesProof() && !belonging.isOut(peer) && (maySee(audience, peer, stream) || isMeeting(stream))
+  const isOwn = ({ by, peer }: StreamName): boolean => by === me.fingerprint && peer === null
   const post = (link: number, message: SpaceMessage): void => void out.set(link, [...(out.get(link) ?? []), message])
 
   // ---- keeping -----------------------------------------------------------------
@@ -130,25 +165,30 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     if (next === store) return
     store = next
     const before = audience
-    audience = audienceIn(store, creator)
+    readRules()
     nameMore(before)
+    keep()
+  }
+  function keep(): void {
     isUnsaved = true
     if (deps.files && !isClosed) saving ??= setTimeout(() => void save(), SAVE_MS)
   }
-  /** Resolves when nothing is being written any more. */
-  function save(): Promise<void> {
+  /** Resolves when nothing is being written any more: whether what there was to save now is saved. */
+  function save(): Promise<boolean> {
     clearTimeout(saving)
     saving = undefined
     const { files } = deps
-    if (!isUnsaved || !files) return writing
+    if (!isUnsaved || !files) return writing.then(() => true)
     isUnsaved = false
     const items = Array.from(store.values()).flatMap(stream => Array.from(stream.items.values(), ({ bytes }) => base64UrlEncode(bytes)))
-    const bytes = new TextEncoder().encode(JSON.stringify({ version: FILE_VERSION, space, creator, items }))
-    writing = writing.then(() => files.write(bytes)).catch(error => {
+    const keys = belonging.text()
+    const saved = writing.then(async () => files.write(new TextEncoder().encode(JSON.stringify({ version: FILE_VERSION, space, creator, items, keys: await keys })))).then(() => true, error => {
       isUnsaved = true
       log(`[space] saving what members said failed: ${String(error)}`)
+      return false
     })
-    return writing
+    writing = saved.then(() => undefined)
+    return saved
   }
   /** What cannot be read is asked for again. */
   const load = async (): Promise<void> => {
@@ -160,14 +200,15 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     } catch {
       return
     }
-    const { version, space: of, creator: by, items } = (raw ?? {}) as Record<string, unknown>
+    const { version, space: of, creator: by, items, keys } = (raw ?? {}) as Record<string, unknown>
     if (version !== FILE_VERSION || of !== space || by !== creator || !Array.isArray(items)) return
+    await belonging.load(keys)
     const opened = await Promise.all((items as unknown[]).map(async text => {
       const item = typeof text === 'string' ? base64UrlDecode(text) : null
       return item && openItem(item)
     }))
     for (const [name, group] of byStream(opened.filter((item): item is Item => item !== null && item !== 'newer' && item.space === space))) store = putItems(store, name, group, true, me.fingerprint).store
-    audience = audienceIn(store, creator)
+    readRules()
   }
 
   // ---- sending -----------------------------------------------------------------
@@ -185,7 +226,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   const spread = (items: readonly Item[], from: string | null): void => {
     for (const link of reached()) {
       if (link.peer === from) continue
-      const theirs = items.filter(item => item.keep === 0 && item.by !== link.peer && maySee(audience, link.peer, item))
+      const theirs = items.filter(item => item.keep === 0 && item.by !== link.peer && tells(link.peer, item))
       if (theirs.length === 0) continue
       for (const item of theirs) link.passed.add(streamKey(item))
       post(link.id, { t: 'items', space, items: theirs.map(({ bytes }) => bytes), of: [] })
@@ -195,6 +236,17 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   function nameMore(before: Audience): void {
     for (const link of reached()) {
       const streams = digestFor(view(), link.id).filter(stream => !maySee(before, link.peer, stream))
+      if (streams.length > 0) post(link.id, { t: 'digest', space, streams, isReply: true })
+    }
+  }
+  /** Who turned out to be a member is told what is here beyond what anybody is. */
+  const nameToNew = (): void => {
+    for (const link of reached()) {
+      const wasKnown = link.isKnown
+      link.isKnown = isMember(link.peer)
+      if (wasKnown || !link.isKnown) continue
+      // Also this member's own: who was out meanwhile was not told it.
+      const streams = digestFor(view(), link.id)
       if (streams.length > 0) post(link.id, { t: 'digest', space, streams, isReply: true })
     }
   }
@@ -226,7 +278,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     out.clear()
   }
 
-  const view = (): SyncView => ({ space, store, now: now(), takes, tells: (link, stream) => maySee(audience, links.get(link)!.peer, stream) })
+  const view = (): SyncView => ({ space, store, now: now(), takes, tells: (link, stream) => tells(links.get(link)!.peer, stream) })
   const step = (event: SyncEvent): void => {
     const result = syncStep(sync, event, view())
     sync = result.state
@@ -234,6 +286,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
   }
   /** The end of everything that is done. */
   const settle = (): void => {
+    nameToNew()
     flush()
     for (const link of links.values()) if (link.heard && !isBehind(sync, link.id, view())) link.settle(true)
     clearTimeout(looking)
@@ -266,7 +319,7 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
 
   /** Security: `asked`, everything one batch asks for, has each stream once, or the answer could be many times as large as what is here. */
   const answer = (link: Link, asked: Iterable<StreamAt>): void => {
-    const of = Array.from(asked).filter(stream => maySee(audience, link.peer, stream))
+    const of = Array.from(asked).filter(stream => tells(link.peer, stream))
     // One message for each stream, so that a batch can be cut between two.
     const parts = of.map(stream => ({ stream, items: itemsAfter(streamOf(store, stream), stream.n) }))
     let message: { items: Uint8Array[]; of: StreamAt[]; size: number } = { items: [], of: [], size: 0 }
@@ -284,6 +337,34 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     post1()
   }
 
+  /** Whether the author of these, of whom nothing is known, proves with them to be a member. */
+  const admits = async (stream: StreamName, items: readonly Item[]): Promise<boolean> => {
+    const record = mayProve(stream) ? items.findLast(({ kind, key }) => kind === KINDS.member && key === '') : undefined
+    return record !== undefined && belonging.admits(store, record)
+  }
+  /**
+   * After something came or was said: a new secret is opened, this member's record follows it, and what those said who
+   * are not in any longer is let go of. `onLearnt`: who is in is known, and nothing was said yet.
+   */
+  const learn = async (onLearnt: () => void = () => {}): Promise<void> => {
+    if (!belonging.takesProof()) return onLearnt()
+    for (let round = 0; round < LEARN_ROUNDS_MAX; round += 1) {
+      const { rows, isChanged } = await belonging.learn(store)
+      const rules = rulesIn(store, creator)
+      if (rules !== null && rules !== 'newer') {
+        const mine = Array.from(store).filter(([, name]) => isMember(name.by) && (name.peer === null || isMember(name.peer)) && maySee(audience, me.fingerprint, name))
+        if (mine.length < store.size) hold(new Map(mine))
+      }
+      if (isChanged) {
+        // Who is in is saved with the items, also when none of them changed.
+        keep()
+        step({ on: 'anew' })
+      }
+      if (round === 0) onLearnt()
+      if ((await say(rows)) === 0 && !isChanged) return
+    }
+  }
+
   const receive = async (link: Link, packed: readonly Uint8Array[], of: readonly StreamAt[]): Promise<void> => {
     const held = new Set(Array.from(store.values()).flatMap(stream => Array.from(stream.items.values(), ({ hash }) => hash)))
     const items: Item[] = []
@@ -297,7 +378,9 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     const isAsked = (stream: StreamName): boolean =>
       of.some(one => streamKey(one) === streamKey(stream)) && isOpenAt(sync, link.id, stream)
     const fresh: Item[] = []
-    for (const [name, group] of byStream(items)) {
+    // What is for all first: it can have the record of who wrote the rest.
+    for (const [name, group] of byStream(items).sort(([a], [b]) => Number(a.peer !== null) - Number(b.peer !== null))) {
+      if (!isMember(name.by) && mayProve(name) && !(await admits(name, group))) continue
       if (!takes(name)) {
         // Before the rules are here, they may come to allow it; it is asked for then.
         if (rulesIn(store, creator) !== null) strike(link, 'an item that is not for this member')
@@ -311,8 +394,12 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     if (of.length > 0) step({ on: 'answered', link: link.id, of })
     else step({ on: 'told', link: link.id, streams: byStream(items).map(([name, group]) => ({ ...name, n: Math.max(...group.map(({ n }) => n)) })) })
     if (fresh.length === 0) return
-    spread(fresh, link.peer)
-    deps.onChange?.()
+    try {
+      // To those who are in by it, and before what this member says to it, which the others understand by it.
+      await learn(() => spread(fresh.filter(({ by }) => isMember(by)), link.peer))
+    } finally {
+      deps.onChange?.()
+    }
   }
 
   const mayBring = (link: Link, batch: readonly SpaceMessage[]): boolean => {
@@ -342,7 +429,37 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     answer(link, asked.values())
   }
 
+  /** Signs, keeps and passes on what is not the same as what is there; gives how much that was. */
+  const say = async (rows: readonly Row[]): Promise<number> => {
+    const written: Item[] = []
+    try {
+      for (const row of rows) {
+        const name = { by: me.fingerprint, peer: row.peer }
+        const there = itemAt(store, name, row.kind, row.key)
+        if (there && sameBody(there.body, row.body)) continue
+        const { head } = streamOf(store, name)
+        const item = await signItem(me, { ...row, space, n: nextNumber(head, now()), prev: head, keep: 0, at: now() })
+        const put = putItems(store, name, [item], false, me.fingerprint)
+        if (put.lacks) log(`[space] there is no room for what this member says (${row.kind})`)
+        hold(put.store)
+        written.push(...put.taken)
+      }
+    } finally {
+      // What is held counts as said, also when a later one could not be signed.
+      if (written.length > 0) spread(written, null)
+    }
+    return written.length
+  }
+
   await load()
+  try {
+    await learn()
+  } catch (error) {
+    // Nobody gets this node, so nobody could stop it from saving.
+    isClosed = true
+    clearTimeout(saving)
+    throw error
+  }
 
   return {
     space,
@@ -354,10 +471,11 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
       linkIds += 1
       let settleReady!: (isReady: boolean) => void
       const ready = new Promise<boolean>(resolve => (settleReady = resolve))
-      const link: Link = { ...over, id: linkIds, since: now(), messages: 0, items: 0, strikes: 0, deaf: false, heard: false, passed: new Set(), settle: settleReady }
+      const link: Link = { ...over, id: linkIds, since: now(), messages: 0, items: 0, strikes: 0, deaf: false, heard: false, isKnown: false, passed: new Set(), settle: settleReady }
       const opened = run(async () => {
         if (isClosed) return
         links.set(link.id, link)
+        link.isKnown = isMember(link.peer)
         step({ on: 'opened', link: link.id, speaks })
       })
       return {
@@ -380,23 +498,33 @@ export async function openSpaceNode(deps: SpaceNodeDeps): Promise<SpaceNode> {
     },
     write: rows => run(async () => {
       if (isClosed) return
-      const written: Item[] = []
+      if ((await say(rows)) > 0) await learn()
+    }),
+    join: (epoch, secret, name) => run(async () => {
+      if (isClosed) throw new Error('the space is closed')
+      await belonging.join(epoch, secret, name)
+      keep()
+      await save()
+      await learn()
+    }),
+    members: belonging.members,
+    isIn: belonging.isIn,
+    exclude: gone => run(async () => {
+      if (isClosed) throw new Error('the space is closed')
+      const { rows, undo } = await belonging.exclude(store, gone)
       try {
-        for (const row of rows) {
-          const name = { by: me.fingerprint, peer: row.peer }
-          const there = itemAt(store, name, row.kind, row.key)
-          if (there && sameBody(there.body, row.body)) continue
-          const { head } = streamOf(store, name)
-          const item = await signItem(me, { ...row, space, n: nextNumber(head, now()), prev: head, keep: 0, at: now() })
-          const put = putItems(store, name, [item], false, me.fingerprint)
-          if (put.lacks) log(`[space] there is no room for what this member says (${row.kind})`)
-          hold(put.store)
-          written.push(...put.taken)
-        }
-      } finally {
-        // What is held counts as said, also when a later one could not be signed.
-        if (written.length > 0) spread(written, null)
+        // Nobody has the new secret before it is kept here, as nobody else could give it back.
+        keep()
+        if (!(await save())) throw new Error('the new secret could not be saved')
+        await say(rows)
+      } catch (error) {
+        undo()
+        keep()
+        throw error
       }
+      await learn()
+      keep()
+      await save()
     }),
     forget: isGone => run(async () => {
       const left = Array.from(store).filter(([, { by, peer }]) => ![by, peer].some(who => who !== null && who !== me.fingerprint && who !== creator && isGone(who)))

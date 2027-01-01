@@ -448,7 +448,7 @@ describe('which relay is used', () => {
 
 const SHARED: SharedProviderRecord = {
   id: 'shared.0a1b2c3d4e5f', room: mint(32), sharerFingerprint: mint(32), knock: mint(16), inviteId: mint(16), clientId: mint(16), deviceKey: mint(65),
-  credentialId: mint(16), waiting: null, sharerName: 'Sam', offer: null, status: 'online', checkedAt: 5, onlineAt: null, usedAt: null,
+  credentialId: mint(16), space: mint(16), waiting: null, sharerName: 'Sam', offer: null, status: 'online', checkedAt: 5, onlineAt: null, usedAt: null,
   autoRunAccepted: false, direct: true, told: [], renewsInfo: false, tellToForget: false, bills: NEW_BOOK, prices: {},
 }
 

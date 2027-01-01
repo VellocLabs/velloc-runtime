@@ -24,7 +24,7 @@ beforeAll(async () => {
 })
 const rules = (patch: Partial<ToldSettings> = {}, balance: Partial<ToldSettings['balance']> = {}): ToldSettings => ({
   version: 1, epoch: 1, ledgerPeriod: 1, name: '', whoShares: 'members', rosterSeenBy: 'members', ledgerSeenBy: 'members', forwarding: 'members',
-  join: 'password', approval: false, admins: [creator.fingerprint, admin.fingerprint], kept: null, ...patch,
+  join: 'password', approval: false, admins: [creator.fingerprint, admin.fingerprint], kept: null, secretId: '', ...patch,
   balance: { period: 'utcDay', floor: 0, adders: 'creator', start: 1000, ...balance },
 })
 type Said = [key: DeviceKey, kind: number, about: string, body: Uint8Array]

@@ -73,6 +73,7 @@ import { endReply, fitSpots, mergeSpots, releaseSpots, takeSpot, type SpotRules,
 import { MICROS_PER_UNIT, limitReached } from './spending'
 import { hadOf } from '../space/balance'
 import { accountOf } from '../space/ofShare'
+import { NO_TRIALS, afterWrong, isShut, type DoorTrials } from '../space/join'
 import type { KeptSpaces } from '../space/spaceFiles'
 import { createSharedSpaces } from './sharedSpaces'
 
@@ -455,6 +456,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   const requests: ShareRequests = createShareRequests({
     state: () => store.state,
     credential: credentialOf,
+    saidOf: id => spaces.saidOf(id),
     apply: step => store.change(state => ({ state: step(state), value: undefined })),
     keep: step => store.keep(step),
     identify: identifyCaller,
@@ -652,6 +654,11 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     }),
   }
 
+  /** Wrong codes at each invite, in a row. */
+  const trials = new Map<string, DoorTrials>()
+  /** Security: a password can be guessed, a code from a link cannot. */
+  const isDoorShut = (inviteId: string): boolean =>
+    shareOf(store.state, inviteId)?.space.join === 'password' && isShut(trials.get(inviteId) ?? NO_TRIALS, nowMs())
   const spaces = createSharedSpaces({ state: () => store.state, key, now: nowMs, log, ...(deps.spaces ? { kept: deps.spaces } : {}) })
 
   /** `only`: the person a direct connection was made for; nobody else is let in on it. */
@@ -676,6 +683,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       if (mode === MODE_REDEEM) {
         const invite = store.state.invites.find(row => row.id === id)
         if (!invite || !isOpen(invite, now)) return null
+        if (isDoorShut(id)) return null
         checkedCode = invite.redeemCode
         return { kind: 'redeemCode', code: base64UrlDecode(checkedCode)! }
       }
@@ -684,6 +692,11 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       return { kind: 'deviceKey', publicKey: base64UrlDecode(credential.deviceKey!)! }
     }
     const { socket, handshake } = acceptSharerChannel(under, {
+      isShut: rawId => isDoorShut(base64UrlEncode(rawId)),
+      onWrongCode: rawId => {
+        const id = base64UrlEncode(rawId)
+        if (store.state.invites.some(invite => invite.id === id)) trials.set(id, afterWrong(trials.get(id) ?? NO_TRIALS, nowMs()))
+      },
       key: {
         ...key,
         sign: (purpose, message) => (isCrowded ? Promise.reject(new Error('too many connections at once')) : key.sign(purpose, message)),
@@ -706,6 +719,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         const isInvite = peer.mode === MODE_REDEEM
         if (tooMany(id, CONNECTIONS_PER_MINUTE[isInvite ? 'invite' : 'credential'])) return socket.close(CLOSE_NORMAL)
         const deviceKey = base64UrlEncode(peer.publicKey)
+        if (isInvite) trials.delete(id)
         if (isInvite) redeemOn(socket, id, checkedCode, deviceKey)
         else serve(socket, id, deviceKey, only === undefined ? 'relay' : 'direct')
       },

@@ -561,7 +561,7 @@ describe('while bills stop nothing', () => {
 const NOW_MS = 1_800_000_000_000
 /** A slip as a key would sign it, without the key. */
 const slipOf = (line: BillLine, half: SlipHalf): Slip =>
-  ({ consumer: 'C', sharer: 'S', place: 'P', created: 1, seq: line.seq, ...half, line: `line ${line.seq}`, at: 0, signature: 'x' })
+  ({ consumer: 'C', sharer: 'S', place: 'P', space: 'X', created: 1, seq: line.seq, ...half, line: `line ${line.seq}`, at: 0, signature: 'x' })
 const SEEN: Seen = { isEnforced: true, now: NOW_MS, call: () => undefined, slip: async (line, half) => slipOf(line, half) }
 const seenCall = (patch: Partial<SeenCall>): SeenCall => ({ bytes: 0, isWhole: true, isOpen: false, firstMs: 0, tookMs: 0, trace: NO_TRACE, ...patch })
 const sent = (input: number, output: number) => {

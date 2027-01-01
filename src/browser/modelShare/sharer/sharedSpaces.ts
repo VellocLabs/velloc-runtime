@@ -12,7 +12,8 @@
  */
 import { fingerprintOf, type DeviceKey } from '../../deviceKey/deviceKey'
 import { base64UrlDecode } from '../base64url'
-import { rowsToTell, spaceOf } from '../space/ofShare'
+import { NOTHING_SAID, saidByOthers, type SaidByOthers } from '../space/ledger'
+import { membersOf, periodOf, rowsToTell, spaceOf } from '../space/ofShare'
 import type { KeptSpaces } from '../space/spaceFiles'
 import { openSpaceNode, type Attached, type SpaceNode } from '../space/spaceNode'
 import type { ShareCredential, ShareState } from './shareState'
@@ -25,6 +26,8 @@ export type SharedSpaces = {
   take(connectionId: string, batch: unknown): Promise<Batch>
   ended(connectionId: string): void
   tell(): void
+  /** What others who share in the space say that this person, who is connected, used and earned. */
+  saidOf(credentialId: string): SaidByOthers
   /** Resolves when everything is saved. */
   dispose(): Promise<void>
 }
@@ -41,7 +44,7 @@ export type SharedSpacesDeps = {
 const AGAIN_MS = 60_000
 
 type Space = { id: string; node: Promise<SpaceNode>; isTelling: boolean; isStale: boolean; again?: ReturnType<typeof setTimeout> }
-type Line = { credentialId: string; member: string; space: Space; attached: Attached; push(batch: Batch): void; /** Gathers what goes out while something is answered. */ answering: Batch[] | null }
+type Line = { credentialId: string; member: string; space: Space; node: SpaceNode; attached: Attached; push(batch: Batch): void; /** Gathers what goes out while something is answered. */ answering: Batch[] | null }
 
 export function createSharedSpaces(deps: SharedSpacesDeps): SharedSpaces {
   const { key } = deps
@@ -89,8 +92,8 @@ export function createSharedSpaces(deps: SharedSpacesDeps): SharedSpaces {
       if (person) people.set(member, { member, person })
     }
     // Those who came and went would take up all the room in time.
-    const here = new Set(await Promise.all(deps.state().credentials.flatMap(({ share, deviceKey, status }) => (share === space.id && deviceKey && status === 'active' ? [memberOf(deviceKey)] : []))))
-    await node.forget(member => !here.has(member) && !people.has(member))
+    const here = new Set(await Promise.all(Array.from(membersOf(deps.state(), space.id).keys(), memberOf)))
+    await node.forget(member => !here.has(member) && !people.has(member) && !node.isIn(member))
     await node.write(rowsToTell(deps.state(), settings, node.store(), node.me, [...people.values()], deps.now()))
   }
 
@@ -145,7 +148,7 @@ export function createSharedSpaces(deps: SharedSpacesDeps): SharedSpaces {
       // Before the first word, which then has it all.
       await write(space, [{ member, person }])
       if (isDisposed) return null
-      const line: Line = { credentialId, member, space, push, answering: [], attached: null as never }
+      const line: Line = { credentialId, member, space, node, push, answering: [], attached: null as never }
       line.attached = node.attach({ peer: member, way, send: batch => void (line.answering ? line.answering.push(batch) : push(batch)) }, true)
       lines.set(connectionId, line)
       await line.attached.opened
@@ -173,6 +176,13 @@ export function createSharedSpaces(deps: SharedSpacesDeps): SharedSpaces {
       }
       shares = now
       for (const space of new Set(Array.from(lines.values(), line => line.space))) if (now.has(space.id)) tellIn(space)
+    },
+    saidOf(credentialId) {
+      const line = Array.from(lines.values()).find(one => one.credentialId === credentialId)
+      const settings = line && spaceOf(deps.state(), line.space.id)
+      if (!settings) return NOTHING_SAID
+      const { node, member } = line
+      return saidByOthers(node.store(), node.creator, node.me, member, periodOf(deps.state(), settings, deps.now()).id)
     },
     async dispose() {
       isDisposed = true

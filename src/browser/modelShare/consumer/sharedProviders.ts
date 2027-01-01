@@ -68,6 +68,8 @@ export type SharedProviderRecord = {
   deviceKey: string | null
   /** Exactly one of the two is set. */
   credentialId: string | null
+  /** The space the place is in, as the sharer named it last; null until they did. */
+  space: string | null
   waiting: WaitingInvite | null
   /** What the sharer calls themselves. */
   sharerName: string
@@ -151,6 +153,7 @@ export function readSharedProvider(raw: unknown, isBillKept = true): SharedProvi
     clientId,
     deviceKey: deviceKey as string | null,
     credentialId: credentialId as string | null,
+    space: isFixedBytes(raw.space, 16) ? raw.space : null,
     waiting,
     sharerName,
     offer,

@@ -9,7 +9,7 @@ import type { ModelShareOffer } from '../../../browser/modelShare/wire'
 
 const record = (patch: Partial<SharedProviderRecord> = {}): SharedProviderRecord => ({
   id: 'shared.0a1b2c3d4e5f', room: base64UrlEncode(new Uint8Array(32).fill(1)), sharerFingerprint: base64UrlEncode(new Uint8Array(32).fill(2)),
-  knock: mint(16), inviteId: mint(16), clientId: mint(16), deviceKey: mint(65), credentialId: mint(16), waiting: null,
+  knock: mint(16), inviteId: mint(16), clientId: mint(16), deviceKey: mint(65), credentialId: mint(16), space: mint(16), waiting: null,
   sharerName: 'Sam', offer: null, status: 'online', checkedAt: 5, onlineAt: null, usedAt: null, autoRunAccepted: false, direct: true, told: [], renewsInfo: false, tellToForget: false, bills: NEW_BOOK, prices: {}, ...patch,
 })
 

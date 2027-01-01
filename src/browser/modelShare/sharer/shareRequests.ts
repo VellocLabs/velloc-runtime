@@ -61,6 +61,7 @@ import { allowedTiers, liveModel, tierFor, type LiveModel, type ModelSource } fr
 import { markUsed, shareOf, standingOf, type Standing } from './people'
 import { identityOf, personKeyOf, type ShareCredential, type ShareRules, type SharedModel, type ShareState } from './shareState'
 import { MICROS_PER_UNIT, addCost, costMicros, limitReached, rateOf, rateText, reserve, type ModelPrice, type TokenCounts } from './spending'
+import type { SaidByOthers } from '../space/ledger'
 import { roomOf } from '../space/ofShare'
 import { withHeld } from './budgets'
 
@@ -129,6 +130,8 @@ export type ReplyPath = {
 export type ShareRequestPorts = {
   state(): ShareState
   credential(id: string): ShareCredential | undefined
+  /** What others who share in the same space say this person used and earned there; absent: nobody does. */
+  saidOf?(credentialId: string): SaidByOthers
   /** Applies a change that cannot be refused, and saves it. */
   apply(step: (state: ShareState) => ShareState): Promise<void>
   /** The same for a change that nobody else sees. */
@@ -613,7 +616,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       const together = Array.from(held.values()).reduce((sum, one) => (one.share === credential.share ? sum + one.micros : sum), 0)
       const reserved = reserve({ person: heldBy(credential), share: together }, {
         share,
-        room: roomOf(ports.state(), credential, ports.now()),
+        room: roomOf(ports.state(), credential, ports.now(), ports.saidOf?.(credential.id)),
         price: routedPrices.get(live.model.row) ?? live.price,
         inputTokens,
         maxOutputTokens: Math.min(request.maxOutputTokens ?? live.facts.defaultOutputTokens, live.facts.maxOutputTokens),

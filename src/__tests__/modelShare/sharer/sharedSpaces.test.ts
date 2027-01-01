@@ -2,8 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DeviceKey } from '../../../browser/deviceKey/deviceKey'
-import { KINDS, openItem } from '../../../browser/modelShare/space/item'
-import { readBatch } from '../../../browser/modelShare/space/messages'
+import { writeSettings, writeTotal } from '../../../browser/modelShare/space/bodies'
+import { KINDS, openItem, signItem } from '../../../browser/modelShare/space/item'
+import { packMessage, readBatch } from '../../../browser/modelShare/space/messages'
+import { NOTHING_SAID } from '../../../browser/modelShare/space/ledger'
+import { periodOf, rowsToTell, spaceOf } from '../../../browser/modelShare/space/ofShare'
+import { inviteTerms } from '../../../browser/modelShare/space/settings'
+import { openSpaceNode } from '../../../browser/modelShare/space/spaceNode'
 import type { KeptSpaces } from '../../../browser/modelShare/space/spaceFiles'
 import { createSharedSpaces, type SharedSpaces } from '../../../browser/modelShare/sharer/sharedSpaces'
 import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
@@ -123,6 +128,34 @@ describe('what somebody connected is told', () => {
     await expect(connect(row.id)).rejects.toThrow('locked')
     isLocked = false
     expect((await connect(row.id)).first).toHaveLength(1)
+  })
+
+  it('says nothing of them that others said, as nobody else shares in it', async () => {
+    const { row } = await joins()
+    await connect(row.id)
+    expect([spaces.saidOf(row.id), spaces.saidOf(mint(16))]).toEqual([NOTHING_SAID, NOTHING_SAID])
+  })
+
+  it('hears what somebody used of others who share in it', async () => {
+    const space = { ...inviteTerms(), whoShares: 'members', rosterSeenBy: 'members', ledgerSeenBy: 'members' } as const
+    state = { ...state, invites: state.invites.map(invite => (invite.rules ? { ...invite, rules: { ...invite.rules, space } } : invite)) }
+    const [ada, bob] = [await joins(), await joins()]
+    await connect(ada.row.id)
+    const { connectionId } = await connect(bob.row.id)
+    const total = { ledgerPeriod: 1, period: periodOf(state, spaceOf(state, share)!, NOW * 1000).id, earned: 5_000, spent: 0 }
+    const said = { space: share, kind: KINDS.total, peer: null, n: NOW, prev: 0, key: ada.person.fingerprint, keep: 0, at: NOW * 1000, body: writeTotal(total) }
+    const { bytes } = await signItem(bob.person, said)
+    await spaces.take(connectionId, [packMessage({ t: 'items', space: share, items: [bytes], of: [] })])
+    expect([spaces.saidOf(ada.row.id), spaces.saidOf(bob.row.id)]).toEqual([{ earned: 0, spent: 5_000 }, NOTHING_SAID])
+  })
+
+  it('leaves the rules alone once a later epoch began in the space', async () => {
+    const settings = spaceOf(state, share)!
+    const { balance, id: _id, ...rules } = settings
+    const node = await openSpaceNode({ space: share, creator: key.fingerprint, me: key, now: () => NOW * 1000 })
+    await node.write([{ kind: KINDS.settings, key: '', peer: null, body: writeSettings({ ...rules, epoch: 2, kept: null, secretId: '', balance }) }])
+    expect(rowsToTell(state, settings, node.store(), key.fingerprint, [], NOW * 1000)).toEqual([])
+    await node.close()
   })
 
   it('leaves what was said to those who left out of what is kept', async () => {

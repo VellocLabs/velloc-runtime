@@ -35,7 +35,8 @@ export const EMPTY_STORE: ItemStore = new Map()
 
 export const STREAM_BYTES_MAX = 20 * 1024
 export const STREAM_ITEMS_MAX = 64
-export const STORE_BYTES_MAX = 1024 * 1024
+/** Room for both streams of each of the most who can be in beside this member. */
+export const STORE_BYTES_MAX = 2 * 31 * STREAM_BYTES_MAX
 
 export const streamKey = ({ by, peer }: StreamName): string => `${by}>${peer ?? ''}`
 export const slotOf = ({ kind, key }: Pick<Item, 'kind' | 'key'>): string => `${kind}:${key}`

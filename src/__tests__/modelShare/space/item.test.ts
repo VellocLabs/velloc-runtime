@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import type { DeviceKey } from '../../../browser/deviceKey/deviceKey'
 import { readGrant, readSettings, readTotal, writeGrant, writeSettings, writeTotal, type Grant, type ToldSettings, type Total } from '../../../browser/modelShare/space/bodies'
 import { BODY_MAX, ITEM_MAX, KINDS, nextNumber, openItem, signItem, type Item, type ItemHead } from '../../../browser/modelShare/space/item'
+import { readMember, writeMember, type MemberRecord } from '../../../browser/modelShare/space/membership'
 import { AMOUNT_MAX, LayoutReader, LayoutWriter } from '../../../browser/modelShare/space/layout'
 import { newDeviceKey } from '../../deviceKey/memoryKeys'
 import { seeded } from './net'
@@ -29,6 +30,7 @@ describe('an item', () => {
     expect(Buffer.from(read).toString('hex')).toBe(bytes)
     const [readBody, writeBody] = {
       settings: [readSettings, () => writeSettings(says as ToldSettings)], total: [readTotal, () => writeTotal(says as Total)], grant: [readGrant, () => writeGrant(says as Grant)],
+      member: [readMember, () => writeMember(says as MemberRecord)],
     }[name]! as [(body: Uint8Array) => unknown, () => Uint8Array]
     expect(readBody(body)).toEqual(says)
     expect(writeBody()).toEqual(body)
