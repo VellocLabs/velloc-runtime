@@ -393,10 +393,11 @@ describe('usage log insights', () => {
         expect(fileReads.length).toBeGreaterThan(0)
         if (by === 'total') expect(fileReads).toHaveLength(1)
         // The page and its totals come from the one scan.
-        if (by === 'file_read' || by === 'file_edit' || by === 'file_type') expect(fileReads).toHaveLength(1)
+        if (by === 'file_read' || by === 'file_edit' || by === 'file_type') expect(fileReads.map(q => q.sql.split('FROM file_ops').length - 1)).toEqual([1])
         for (const q of fileReads) {
           const plan = db.prepare(`EXPLAIN QUERY PLAN ${q.sql}`).all(...q.params) as Array<{ detail: string }>
           const details = plan.map(row => row.detail).filter(detail => /file_ops/.test(detail))
+          expect(details).toHaveLength(1)
           expect(details.join('\n')).toContain(project ? 'file_ops_project' : 'file_ops_at')
           expect(details.join('\n')).not.toContain('file_ops_file')
         }
@@ -547,6 +548,18 @@ describe('usage log rankings', () => {
       const long = await store.query({ ...range, by, limit: 60 })
       const page = await store.query({ ...range, by, limit: 30, offset: 30 })
       expect('files' in page && page.files).toEqual('files' in long && long.files.slice(30, 60))
+    }
+  })
+
+  it('carries the total of every file on a page past the last one, and zeros where no file is kept', async () => {
+    const { store, models } = await ranking()
+    const read = models.filter(m => m.reads > 0)
+    const edited = models.filter(m => m.edits > 0)
+    for (const [by, kept] of [['file_read', read], ['file_edit', edited], ['file_type', models]] as const) {
+      const past = await store.query({ ...range, by, offset: 5_000 })
+      expect(past).toEqual({ by, [by === 'file_type' ? 'types' : 'files']: [], truncated: false, total: { files: kept.length, ...sumAll(kept) } })
+      const none = await store.query({ from: T0 - 2 * HOUR_MS, to: T0 - HOUR_MS, by })
+      expect(none).toEqual({ by, [by === 'file_type' ? 'types' : 'files']: [], truncated: false, total: { files: 0, ...sumAll([]) } })
     }
   })
 
