@@ -1,5 +1,5 @@
 import type { DeviceKey } from '../../../browser/deviceKey/deviceKey'
-import { openSpaceNode, type Attached, type SpaceFiles, type SpaceNode } from '../../../browser/modelShare/space/spaceNode'
+import { openSpaceNode, type Attached, type SpaceFiles, type SpaceNode, type SpaceNodeDeps } from '../../../browser/modelShare/space/spaceNode'
 import { newDeviceKey } from '../../deviceKey/memoryKeys'
 
 /** The same numbers for the same seed. */
@@ -45,12 +45,13 @@ export class SpaceNet {
     readonly clock: { ms: number },
   ) {}
 
-  async join(creator: string | null, over: { key?: DeviceKey; files?: Member['files']; letIn?(member: string): boolean; onChange?(): void } = {}): Promise<Member> {
+  async join(creator: string | null, over: { key?: DeviceKey; files?: Member['files']; letIn?(member: string): boolean; onChange?(): void } & Pick<SpaceNodeDeps, 'onDial' | 'forwards'> = {}): Promise<Member> {
     const key = over.key ?? (await newDeviceKey())
     const files = over.files ?? memoryFile()
     const node = await openSpaceNode({
       space: this.space, creator: creator ?? key.fingerprint, me: key, files, now: () => this.clock.ms,
       letIn: over.letIn ?? (() => true), ...(over.onChange ? { onChange: over.onChange } : {}),
+      ...(over.onDial ? { onDial: over.onDial } : {}), ...(over.forwards ? { forwards: over.forwards } : {}),
     })
     const member = { key, id: key.fingerprint, node, files }
     this.members.set(member.id, member)
@@ -89,9 +90,10 @@ export class SpaceNet {
     this.members.delete(member.id)
   }
 
-  /** Carries everything until nobody has anything more to say. */
+  /** Carries everything until nobody has anything more to say, also after the time that something only named is waited for. */
   async settle(): Promise<void> {
-    for (let quiet = 0; quiet < 3; quiet += 1) {
+    for (let quiet = 0; quiet < 5; quiet += 1) {
+      this.clock.ms += 500
       await Promise.all(Array.from(this.members.values(), ({ node }) => node.write([])))
       while (this.waiting.length > 0) {
         quiet = 0

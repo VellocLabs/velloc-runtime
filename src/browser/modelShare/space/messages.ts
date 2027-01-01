@@ -23,6 +23,17 @@ export type SpaceMessage =
   | { t: 'want'; space: string; streams: readonly StreamAt[] }
   /** `of`: the streams it is the answer for, each whole beyond the number that was asked from. Without it: what is new. */
   | { t: 'items'; space: string; items: readonly Uint8Array[]; of: readonly StreamAt[] }
+  /** Names what is new at the sender, up to each number, to somebody who gets it whole from others. */
+  | { t: 'have'; space: string; streams: readonly StreamAt[] }
+  /** What is new is to be named to the sender from now on, or to be sent whole again. */
+  | { t: 'prune' | 'graft'; space: string }
+  /** Whom else the sender is connected to, and whether directly. Each says all of it. */
+  | { t: 'peers'; space: string; peers: readonly { member: string; isDirect: boolean }[] }
+  /**
+   * A part of what `from` sends to `to` over somebody connected to both. `id`: which of their connections, 8 bytes, which
+   * `isOpening` begins and `end` ends, with a close code. `isMore`: the next part belongs to the same message.
+   */
+  | { t: 'via'; space: string; from: string; to: string; id: string; isOpening: boolean; data: Uint8Array; isMore: boolean; end: number | null }
 
 /** Longest batch, as the characters of its JSON, and the most messages and streams in one. */
 export const BATCH_CHARS_MAX = 64 * 1024
@@ -30,6 +41,8 @@ export const BATCH_MESSAGES_MAX = 64
 const STREAMS_MAX = 256
 const ITEMS_MAX = 256
 const N_MAX = 2 ** 32 - 1
+const PEERS_MAX = 64
+const PART_CHARS_MAX = 44 * 1024
 
 type WireStream = readonly [by: string, peer: string, n: number, sum?: string]
 const packStream = ({ by, peer, n }: StreamAt): WireStream => [by, peer ?? '', n]
@@ -39,7 +52,18 @@ export function packMessage(message: SpaceMessage): Record<string, unknown> {
   const { t, space } = message
   switch (message.t) {
     case 'digest': return { t, space, streams: message.streams.map(line => [...packStream(line), line.sum]), ...(message.isReply ? { re: 1 } : {}) }
-    case 'want': return { t, space, streams: message.streams.map(packStream) }
+    case 'want':
+    case 'have': return { t, space, streams: message.streams.map(packStream) }
+    case 'prune':
+    case 'graft': return { t, space }
+    case 'peers': return { t, space, peers: message.peers.map(({ member, isDirect }) => [member, isDirect ? 1 : 0]) }
+    case 'via': {
+      const { from, to, id, isOpening, data, isMore, end } = message
+      return {
+        t, space, from, to, id, ...(data.byteLength > 0 ? { data: base64UrlEncode(data) } : {}),
+        ...(isOpening ? { open: 1 } : {}), ...(isMore ? { more: 1 } : {}), ...(end !== null ? { end } : {}),
+      }
+    }
     case 'items': return { t, space, items: message.items.map(base64UrlEncode), ...(message.of.length > 0 ? { of: message.of.map(packStream) } : {}) }
   }
 }
@@ -65,7 +89,7 @@ function readEach<T>(raw: unknown, most: number, one: (value: unknown) => T | nu
 
 function readMessage(raw: unknown): SpaceMessage | 'unknown' | null {
   if (typeof raw !== 'object' || raw === null) return null
-  const { t, space, streams, items, of, re } = raw as Record<string, unknown>
+  const { t, space, streams, items, of, re, peers } = raw as Record<string, unknown>
   if (typeof t !== 'string' || !isFixedBytes(space, 16)) return null
   if (t === 'digest') {
     const lines = readEach(streams, STREAMS_MAX, value => {
@@ -75,7 +99,7 @@ function readMessage(raw: unknown): SpaceMessage | 'unknown' | null {
     })
     return lines && { t, space, streams: lines, isReply: re === 1 }
   }
-  if (t === 'want') {
+  if (t === 'want' || t === 'have') {
     const wanted = readEach(streams, STREAMS_MAX, readStream)
     return wanted && { t, space, streams: wanted }
   }
@@ -84,7 +108,23 @@ function readMessage(raw: unknown): SpaceMessage | 'unknown' | null {
     const answered = of === undefined ? [] : readEach(of, STREAMS_MAX, readStream)
     return read && answered && { t, space, items: read, of: answered }
   }
-  return 'unknown'
+  if (t === 'prune' || t === 'graft') return { t, space }
+  if (t === 'peers') {
+    const read = readEach(peers, PEERS_MAX, value => {
+      const [member, way] = Array.isArray(value) ? (value as unknown[]) : []
+      return isFixedBytes(member, 32) ? { member, isDirect: way === 1 } : null
+    })
+    return read && { t, space, peers: read }
+  }
+  return t === 'via' ? readVia(raw as Record<string, unknown>, space) : 'unknown'
+}
+
+function readVia({ from, to, id, data, open, more, end }: Record<string, unknown>, space: string): SpaceMessage | null {
+  if (!isFixedBytes(from, 32) || !isFixedBytes(to, 32) || !isFixedBytes(id, 8)) return null
+  const bytes = data === undefined ? new Uint8Array(0) : typeof data === 'string' && data.length <= PART_CHARS_MAX ? base64UrlDecode(data) : null
+  const isEnd = end !== undefined
+  if (!bytes || (isEnd && !(Number.isInteger(end) && (end as number) >= 1000 && (end as number) <= 4999))) return null
+  return { t: 'via', space, from, to, id, isOpening: open === 1, data: bytes, isMore: more === 1, end: isEnd ? (end as number) : null }
 }
 
 /** The messages in `raw`; null when it is no batch, or something in it is not what it says it is. */
