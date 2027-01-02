@@ -36,13 +36,15 @@ export interface ShellPaneLayoutInputs {
   browserPictures: boolean
   pictureTabs: ReadonlyMap<string, number>
   settingsSection: SettingsSectionId | null
+  /** The active session could not open: no pane is drawn over the chat, which says why. */
+  activeOpenFailed: boolean
 }
 
 /** Each session's side-pane layout (F-9): the persisted records, the active session's drawn layout and focus, and the record updates the panes go through. */
 export function useShellPaneLayout({
   activeSessionId, getSessionTemplateType, sessions, sidebarCollapsed, presentRightPanel,
   sessionAreaWidth, sidebarWidth, sessionTabCounts, sessionTabLists, browserPictures, pictureTabs,
-  settingsSection,
+  settingsSection, activeOpenFailed,
 }: ShellPaneLayoutInputs) {
   // Side panes (F-9). Each session's arrangement is a persisted record held
   // in one store seeded at boot; the pane content that is not layout stays
@@ -118,7 +120,7 @@ export function useShellPaneLayout({
   }, [activeCli, storedPaneRecord, activeNexusTabCount, sessionLayoutsStore, modPanesDocked])
   const paneLayout = activePaneRecord.layout
   const openPanes = useMemo(() => panesIn(paneLayout), [paneLayout])
-  const paneMaximized = activePaneRecord.maximized
+  const paneMaximized = activeOpenFailed ? null : activePaneRecord.maximized
   const sideVisible = openPanes.length > 0
   const rightPanelDiffTarget = activePaneUi.diffTarget
   const rightPanelSkillTarget = activePaneUi.skillTarget

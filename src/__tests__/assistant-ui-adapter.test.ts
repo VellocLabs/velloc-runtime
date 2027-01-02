@@ -3782,6 +3782,15 @@ describe('shouldShowLoadingSkeleton', () => {
     )
   })
 
+  it('hides once the session failed to open, so its error card is not covered', () => {
+    const failed = (snapshot: Parameters<typeof makeState>[0]) =>
+      shouldShowLoadingSkeleton({...makeState(snapshot, transcriptOf(0)), status: 'error'}, 0)
+    expect(failed(null)).toBe(false)
+    expect(failed({messageCount: 0, initialized: false})).toBe(false)
+    // An open session whose turn failed keeps its own loading rule.
+    expect(failed({messageCount: 3})).toBe(true)
+  })
+
   it('hides for an empty new thread (messageCount === 0)', () => {
     expect(
       shouldShowLoadingSkeleton(makeState({messageCount: 0}, transcriptOf(0)), 0),
@@ -4020,10 +4029,12 @@ describe('shouldDismissBootWelcome', () => {
     ).toBe(true)
   })
 
-  it('holds for a session in error', () => {
+  it('dismisses for a session in error, whether or not it got a snapshot', () => {
+    // A session that cannot open (its plugin install is gone) is one broken session, not a broken app.
+    expect(shouldDismissBootWelcome(makeState(null, transcriptOf(0), 'error'), notPainted)).toBe(true)
     expect(
-      shouldDismissBootWelcome(makeState({messageCount: 5}, transcriptOf(5), 'error'), painted),
-    ).toBe(false)
+      shouldDismissBootWelcome(makeState({messageCount: 5}, transcriptOf(5), 'error'), notPainted),
+    ).toBe(true)
   })
 
   it('dismisses an all-internal transcript via the bodyHydrated signal', () => {

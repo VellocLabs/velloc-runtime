@@ -143,6 +143,7 @@ import {
 } from './nexusSettingsBridge'
 import { useSessionManager } from './useSessionManager'
 import { useMultiSessionClients } from './useMultiSessionClients'
+import { sessionOpenFailed } from './assistantUiAdapter'
 import { useGuestReadySignal } from './useGuestReadySignal'
 import { revealSettled } from './revealSettle'
 import { isScrollRestorePending, subscribeScrollRestore } from './scrollMemory'
@@ -1102,13 +1103,13 @@ export function MultiSessionShell({
   } = useShellPaneLayout({
     activeSessionId, getSessionTemplateType, sessions, sidebarCollapsed, presentRightPanel,
     sessionAreaWidth, sidebarWidth, sessionTabCounts, sessionTabLists, browserPictures,
-    pictureTabs, settingsSection,
+    pictureTabs, settingsSection, activeOpenFailed: sessionOpenFailed(activeState),
   })
   const {
     handleOpenApp, handleAppSignIn, appPressPort,
   } = useShellApps({
     runtimeConnection, t, runtimeCapabilities, sessions, focusSession: openSessionFromList, openNewSession,
-    openSidePane,
+    openSidePane, sessionStates,
   })
   openSideChatPaneForRef.current = (parentId: string) => openSidePane('sidechat', { sessionId: parentId })
   const {

@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { createTranslate, type TranslateFn } from './i18n'
+import { registerLoadingSkeleton, type LoadingSkeletonReporter } from './loadingSkeletonPresence'
 
 /**
  * How many times the thread may re-mount itself after a render error before
@@ -48,6 +49,7 @@ export class ThreadErrorBoundary extends Component<
 
   private recoveryTimer: ReturnType<typeof setTimeout> | null = null
   private stableTimer: ReturnType<typeof setTimeout> | null = null
+  private cardReport: LoadingSkeletonReporter | null = null
 
   static getDerivedStateFromError(
     error: Error,
@@ -71,6 +73,7 @@ export class ThreadErrorBoundary extends Component<
     })
 
     if (!willAutoRecover) {
+      this.reportCardShown()
       return
     }
 
@@ -98,6 +101,19 @@ export class ThreadErrorBoundary extends Component<
   componentWillUnmount(): void {
     this.clearRecoveryTimer()
     this.clearStableTimer()
+    this.clearCardReport()
+  }
+
+  // The card is what this session shows: the boot overlay waits for no message body behind it.
+  private reportCardShown(): void {
+    this.cardReport ??= registerLoadingSkeleton(this.props.sessionId)
+    this.cardReport.report(false)
+    globalThis.dispatchEvent(new CustomEvent('nexus:assistantMessageBody:firstHydrated'))
+  }
+
+  private clearCardReport(): void {
+    this.cardReport?.release()
+    this.cardReport = null
   }
 
   private clearRecoveryTimer(): void {
@@ -117,6 +133,7 @@ export class ThreadErrorBoundary extends Component<
   private handleRetry = (): void => {
     this.clearRecoveryTimer()
     this.clearStableTimer()
+    this.clearCardReport()
     this.setState({ error: null, autoRecoveries: 0 })
   }
 

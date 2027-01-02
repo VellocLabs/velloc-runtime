@@ -730,6 +730,16 @@ export function threadContentKey(
 }
 
 /**
+ * Whether the session ended in an error before it had anything to show: nothing more will load,
+ * and its error card is what the thread has to say.
+ */
+export function sessionOpenFailed(
+  state: Pick<BrowserRuntimeClientState, 'status' | 'snapshot'>,
+): boolean {
+  return state.status === 'error' && !state.snapshot?.initialized && !state.snapshot?.uiReady
+}
+
+/**
  * Whether the loading skeleton (`ThreadWelcome`) may render; ANDed with `thread.isEmpty`.
  * False once the transcript is fully delivered, even if it converts to nothing.
  *
@@ -745,6 +755,8 @@ export function shouldShowLoadingSkeleton(
   if (state.transcriptOnly) {
     return false
   }
+  // The skeleton would cover the card that says why the session did not open.
+  if (sessionOpenFailed(state)) return false
   // Snapshot not yet arrived — still booting the session.
   if (state.snapshot == null) {
     return true
@@ -815,7 +827,7 @@ export function transcriptWillHydrateAssistantBody(
 /**
  * Whether the host boot-welcome overlay can be dismissed: the DISMISS half of the loading
  * contract, consistent with `shouldShowLoadingSkeleton` (the SHOW half). Event-driven, no
- * timer: an attached session (idle or mid-turn) + snapshot; then, for a non-empty thread, `threadWelcomeUnmounted`
+ * timer: a session in error at once; else an attached session (idle or mid-turn) + snapshot; then, for a non-empty thread, `threadWelcomeUnmounted`
  * AND `bodyHydrated`.
  */
 export function shouldDismissBootWelcome(
@@ -825,6 +837,8 @@ export function shouldDismissBootWelcome(
   // A SETTLED transcript-only view dismisses immediately, before the status check (a failed
   // read leaves `status: 'error'`); the SHOW half is false for it too.
   if (state.transcriptOnly) return true
+  // An error is an outcome: the rest of the app must stay in reach of a session that cannot open.
+  if (state.status === 'error') return true
   // A turn in flight is no reason to hold: the session is attached and usable.
   if (!sessionIsAttached(state.status)) return false
   if (state.snapshot == null) return false

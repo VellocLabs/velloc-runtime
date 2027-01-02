@@ -77,19 +77,27 @@ export function unlistedAppSessionSet(key: string): ReadonlySet<string> {
 export function createOpenApp<T extends AppSessionEntry>(
   sessions: { readonly current: readonly T[] },
   focusSession: (sessionId: string) => void,
-  /** Opens a session of `type` (an empty one of that type may be reused); its id. */
-  openNewSession: (type: string) => string,
+  /** Opens a session of `type` (an empty one of that type may be reused, unless `alwaysNew`); its id. */
+  openNewSession: (type: string, projectRoot?: string, options?: { alwaysNew?: boolean }) => string,
   openSidePane: OpenSidePane,
-  now: () => number = Date.now,
+  { now = Date.now, openFailed = () => false }: {
+    now?: () => number
+    /** Whether the session is known to be unable to open; a press passes it by. */
+    openFailed?: (sessionId: string) => boolean
+  } = {},
 ): (type: string) => string {
   return type => {
-    const today = pickAppSession(sessions.current, type, now())
+    const ofType = sessions.current.filter(entry => entry.templateType === type)
+    const openable = ofType.filter(entry => !openFailed(entry.sessionId))
+    const today = pickAppSession(openable, type, now())
     let sessionId: string
     if (today) {
       sessionId = today.sessionId
       focusSession(sessionId)
     } else {
-      sessionId = openNewSession(type)
+      // An empty session that cannot open must not be the one reused.
+      const passedBy = openable.length < ofType.length
+      sessionId = passedBy ? openNewSession(type, undefined, { alwaysNew: true }) : openNewSession(type)
     }
     openSidePane('a2ui', { sessionId, maximized: true, foreground: true })
     return sessionId
