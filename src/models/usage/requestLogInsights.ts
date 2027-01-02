@@ -451,8 +451,9 @@ const TIE_ORDERS: Record<RankingBy, readonly RankingOrder[]> = {
   file_edit: ['edits', 'changed'],
   file_type: ['files'],
 }
-const orderBy = (by: RankingBy, ranking: Ranking, names: string): string =>
-  [...new Set([ranking.order, ...TIE_ORDERS[by]])].map(order => `${ORDER_COLUMN[order]} DESC`).join(', ') + `, ${names}`
+/** The order of a ranking over the columns of `alias`, `names` last. */
+const orderBy = (by: RankingBy, ranking: Ranking, alias: string, names: readonly string[]): string =>
+  [...[...new Set([ranking.order, ...TIE_ORDERS[by]])].map(order => `${alias}.${ORDER_COLUMN[order]} DESC`), ...names.map(name => `${alias}.${name}`)].join(', ')
 
 /** The length of `x` up to and including its last `ch`, 0 when it has none. */
 const upToLast = (x: string, ch: string): string => `length(rtrim(${x}, replace(${x}, '${ch}', '')))`
@@ -481,74 +482,66 @@ function fileGroups(query: InsightQuery, ranking: Ranking, params: SqlValue[]): 
     GROUP BY f.repo, f.path${kept.length > 0 ? `\n    HAVING ${kept.join(' AND ')}` : ''}`
 }
 
-/** A ranking's totals when no group is kept. */
-const NO_FILE_TOTALS: InsightRankingTotal = {
-  files: 0, reads: 0, readBytes: 0, readLines: 0, edits: 0, failedEdits: 0, added: 0, removed: 0,
-}
+const sumsOf = (alias: string): string => FILE_SUMS.map((_, i) => `TOTAL(${alias}.s${i}) AS s${i}`).join(', ')
+const SUM_NAMES = FILE_SUMS.map((_, i) => `s${i}`)
+/** Columns a ranking row starts with: the count of every file kept and its sums. */
+const TOTAL_COLUMNS = 1 + FILE_SUMS.length
 
-/** The sums of every group `fileGroups` keeps, at any offset. */
-async function rankingTotal(read: InsightRead, query: InsightQuery, ranking: Ranking): Promise<InsightRankingTotal> {
+/**
+ * One page of a ranking beside the sums of every file it keeps, from one scan of the file rows. `rowsSql` selects the
+ * ranked rows from `g`, one row per file; `columns` of them are returned after the totals. The totals are there also when
+ * the page is empty: the one row then has NULL in every other column, so `columns[0]` must never be NULL in a ranked row.
+ */
+async function rankingPage(
+  read: InsightRead,
+  query: InsightQuery,
+  ranking: Ranking,
+  page: { rowsSql: string; columns: readonly string[]; names: readonly string[] },
+): Promise<{ rows: SqlValue[][]; truncated: boolean; total: InsightRankingTotal }> {
   const params: SqlValue[] = []
-  const result = await read(`SELECT COUNT(*), ${FILE_SUMS.map((_, i) => `TOTAL(g.s${i})`).join(', ')} FROM (${fileGroups(query, ranking, params)}) g`, params, 1)
-  const row = result.rows[0] ?? []
-  return { files: num(row[0]), ...filesAt(row, 1) }
+  const order = (alias: string): string => orderBy(query.by as RankingBy, ranking, alias, page.names)
+  const result = await read(
+    `WITH g AS MATERIALIZED (${fileGroups(query, ranking, params)})
+    SELECT a.total_files, ${SUM_NAMES.map(name => `a.${name}`).join(', ')}, ${page.columns.map(name => `r.${name}`).join(', ')}
+    FROM (SELECT COUNT(*) AS total_files, ${sumsOf('g')} FROM g) a
+      LEFT JOIN (SELECT * FROM (${page.rowsSql}) k ORDER BY ${order('k')} LIMIT ${ranking.limit + 1} OFFSET ${ranking.offset}) r ON 1
+    ORDER BY ${order('r')}`,
+    params,
+    ranking.limit + 1,
+  )
+  const first = result.rows[0] ?? []
+  const rows = result.rows.map(row => row.slice(TOTAL_COLUMNS)).filter(row => row[0] !== null && row[0] !== undefined)
+  return { rows: rows.slice(0, ranking.limit), truncated: rows.length > ranking.limit, total: { files: num(first[0]), ...filesAt(first, 1) } }
 }
 
 async function files(read: InsightRead, query: InsightQuery): Promise<InsightResult> {
   const by = query.by as 'file_read' | 'file_edit'
-  const ranking = rankingOf(by, query) as Ranking
-  const params: SqlValue[] = []
-  const groups = fileGroups(query, ranking, params)
-  const result = await read(
-    `SELECT g.repo, g.path, ${FILE_SUMS.map((_, i) => `g.s${i}`).join(', ')}, g.partial_reads, g.max_read_bytes,
-      COUNT(*) OVER () AS total_files, ${FILE_SUMS.map((_, i) => `TOTAL(g.s${i}) OVER () AS t${i}`).join(', ')}
-      FROM (${groups}) g
-      ORDER BY ${orderBy(by, ranking, 'g.repo, g.path')}
-      LIMIT ${ranking.limit + 1} OFFSET ${ranking.offset}`,
-    params,
-    ranking.limit + 1,
-  )
-  const list = result.rows.slice(0, ranking.limit).map((row): InsightFile => {
-    const repo = text(row[0])
+  const { rows, truncated, total } = await rankingPage(read, query, rankingOf(by, query) as Ranking, {
+    rowsSql: 'SELECT * FROM g',
+    columns: ['path', 'repo', ...SUM_NAMES, 'partial_reads', 'max_read_bytes'],
+    names: ['repo', 'path'],
+  })
+  const list = rows.map((row): InsightFile => {
+    const repo = text(row[1])
     return {
       ...(repo !== undefined ? { repo } : {}),
-      path: text(row[1]) ?? '',
+      path: text(row[0]) ?? '',
       ...filesAt(row, 2),
       partialReads: num(row[2 + FILE_SUMS.length]),
       maxReadBytes: num(row[3 + FILE_SUMS.length]),
     }
   })
-  const first = result.rows[0]
-  const total = first
-    ? { files: num(first[2 + FILE_SUMS.length + 2]), ...filesAt(first, 3 + FILE_SUMS.length + 2) }
-    : ranking.offset === 0 ? NO_FILE_TOTALS : await rankingTotal(read, query, ranking)
-  return { by, files: list, truncated: result.rows.length > ranking.limit, total }
+  return { by, files: list, truncated, total }
 }
 
 async function fileTypes(read: InsightRead, query: InsightQuery): Promise<InsightResult> {
-  const ranking = rankingOf('file_type', query) as Ranking
-  const params: SqlValue[] = []
-  const groups = fileGroups(query, ranking, params)
-  const result = await read(
-    `SELECT t.ext, COUNT(*) AS files, ${FILE_SUMS.map((_, i) => `TOTAL(t.s${i}) AS s${i}`).join(', ')}, TOTAL(t.changed) AS changed,
-      MAX(t.total_files) AS total_files, ${FILE_SUMS.map((_, i) => `MAX(t.t${i}) AS t${i}`).join(', ')}
-      FROM (
-        SELECT ${extensionOf('g.name')} AS ext, g.*,
-          COUNT(*) OVER () AS total_files, ${FILE_SUMS.map((_, i) => `TOTAL(g.s${i}) OVER () AS t${i}`).join(', ')}
-        FROM (${groups}) g
-      ) t
-      GROUP BY t.ext
-      ORDER BY ${orderBy('file_type', ranking, 't.ext')}
-      LIMIT ${ranking.limit + 1} OFFSET ${ranking.offset}`,
-    params,
-    ranking.limit + 1,
-  )
-  const types = result.rows.slice(0, ranking.limit).map((row): InsightFileType => ({ ext: text(row[0]) ?? '', files: num(row[1]), ...filesAt(row, 2) }))
-  const first = result.rows[0]
-  const total = first
-    ? { files: num(first[2 + FILE_SUMS.length + 1]), ...filesAt(first, 3 + FILE_SUMS.length + 1) }
-    : ranking.offset === 0 ? NO_FILE_TOTALS : await rankingTotal(read, query, ranking)
-  return { by: 'file_type', types, truncated: result.rows.length > ranking.limit, total }
+  const { rows, truncated, total } = await rankingPage(read, query, rankingOf('file_type', query) as Ranking, {
+    rowsSql: `SELECT ${extensionOf('g.name')} AS ext, COUNT(*) AS files, ${sumsOf('g')}, TOTAL(g.changed) AS changed FROM g GROUP BY ext`,
+    columns: ['ext', 'files', ...SUM_NAMES],
+    names: ['ext'],
+  })
+  const types = rows.map((row): InsightFileType => ({ ext: text(row[0]) ?? '', files: num(row[1]), ...filesAt(row, 2) }))
+  return { by: 'file_type', types, truncated, total }
 }
 
 async function rereads(read: InsightRead, query: InsightQuery): Promise<InsightResult> {
