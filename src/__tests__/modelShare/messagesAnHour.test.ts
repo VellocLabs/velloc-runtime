@@ -2,7 +2,7 @@
  * What the two sides send through the relay, which counts every message: in an hour in which nothing
  * happens, for a reply, and when what somebody may use changes.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { changePerson } from '../../browser/modelShare/sharer/people'
 import { MODEL_ROW, addShared, consumerRig, sharerRig, type ConsumerRig, type SharerRig } from './consumer/rig'
@@ -21,6 +21,8 @@ let tokens: number
 
 beforeEach(async () => {
   hours = fakeHours()
+  // A new day gives a new allowance, which is a message more.
+  vi.setSystemTime(new Date().setHours(1, 0, 0, 0))
   tokens = 1
   sharer = await sharerRig()
   Object.defineProperty(sharer.clock, 'ms', { get: () => Date.now() })
