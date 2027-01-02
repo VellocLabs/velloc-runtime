@@ -5,9 +5,8 @@ import {
   installSessionTracer,
 } from '../../utils/sessionTrace'
 import { isTraceLogUrlFlagEnabled } from '../../utils/traceLogGate'
-import { TRANSCRIPT_READ_FAILED } from '../worker/workerProtocol'
 import type { BrowserRuntimeClient } from './BrowserRuntimeClient'
-import { endsOpen } from './browserRuntimeClientState'
+import { endsOpen, transcriptReadFailed } from './browserRuntimeClientState'
 import type { BrowserWorkerClientInboundMessage } from './sharedWorkerTransport'
 import { routeWorkerDebugLog } from './workerDebugLog'
 
@@ -17,9 +16,8 @@ function answersSend(message: BrowserWorkerClientInboundMessage): boolean {
     case 'worker.stream':
     case 'worker.streamGap':
     case 'worker.completed':
-      return true
     case 'worker.error':
-      return message.payload?.code !== TRANSCRIPT_READ_FAILED
+      return true
     case 'worker.uiReady':
     case 'worker.ready':
     case 'worker.state':
@@ -141,7 +139,6 @@ export async function handleWorkerMessage(
       return
 
     case 'worker.streamGap': {
-      client.isRefetchDue = true
       // A stream with a hole cannot be rebuilt (a missing
       // `content_block_start` misplaces every later delta), so the current
       // turn's partial events go. Events before `liveEventsTurnStart` belong
@@ -196,7 +193,7 @@ export async function handleWorkerMessage(
         ...client.state,
         openFailed: false,
         snapshot: message.payload,
-        status: message.payload.isBusy ? 'submitting' : 'ready',
+        status: message.payload.isBusy ? 'submitting' : transcriptReadFailed(client.state) ? 'error' : 'ready',
         ...client.parkedInput.restoreParkedInputFromSnapshot(message.payload),
       }
       client.resolveStateWaiters(message.payload)
@@ -207,20 +204,9 @@ export async function handleWorkerMessage(
       const sinceOrdinal = message.payload.sinceOrdinal
       const isDelta =
         sinceOrdinal !== undefined && sinceOrdinal > 0
-      // Rows past a gap are not the conversation: another client's read, answered to all.
-      if (isDelta && sinceOrdinal > client.state.transcriptMessages.length) {
-        if (!client.isReadingTranscript()) void client.requestMessages()
-        return
-      }
-      client.isRefetchDue = false
-      if (client.state.transcriptReadError) {
-        const isReadError = client.state.lastError?.code === TRANSCRIPT_READ_FAILED
-        client.state = {
-          ...client.state,
-          transcriptReadError: null,
-          ...(isReadError ? { lastError: null } : {}),
-          ...(isReadError && client.state.status === 'error' ? { status: 'ready' as const } : {}),
-        }
+      if (transcriptReadFailed(client.state)) {
+        const status = client.state.status === 'error' ? 'ready' : client.state.status
+        client.state = { ...client.state, status, lastError: null }
       }
       let mergedMessages: Message[]
       if (isDelta) {
@@ -395,23 +381,6 @@ export async function handleWorkerMessage(
         for (const w of waiters) w()
         return
       }
-      // Only the read failed: a turn in flight goes on.
-      if (message.payload?.code === TRANSCRIPT_READ_FAILED) {
-        // Another client's read, answered to all.
-        if (!client.isReadingTranscript() && !client.isRefetchDue) return
-        client.isRefetchDue = false
-        const { status, lastError, snapshot } = client.state
-        client.state = {
-          ...client.state,
-          status: status === 'submitting' || !snapshot ? status : 'error',
-          // A failed turn's own error stays the one shown.
-          lastError: status === 'error' && lastError ? lastError : message.payload,
-          transcriptReadError: message.payload,
-        }
-        client.resolveMessagesWaiters(client.state.transcriptMessages)
-        client.emitState()
-        return
-      }
       client.state = {
         ...client.state,
         status: 'error',
@@ -427,6 +396,8 @@ export async function handleWorkerMessage(
         // persisted the prompt before failing.
       }
       client.emitState()
+      // A failed read was tried again by the runtime already.
+      if (transcriptReadFailed(client.state)) return
       // Reconcile the transcript after a failed turn too: the engine may already hold the user
       // message, and an empty thread with messageCount > 0 would wedge the loading skeleton.
       void client.requestMessages()

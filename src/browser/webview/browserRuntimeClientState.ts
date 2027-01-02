@@ -1,3 +1,4 @@
+import { TRANSCRIPT_READ_FAILED } from '../worker/workerProtocol'
 import type { AgentRuntimeWorkerSnapshot } from '../worker/workerProtocol'
 import type { Message, StreamRecord } from '../../runtime/RuntimeTypes'
 import type { TurnDiffMeta } from '../../utils/turnDiffs'
@@ -15,6 +16,11 @@ export function endsOpen(code: string | undefined): boolean {
     code === 'runtime_connection_failed' || code?.startsWith('plugin_template_') === true
 }
 
+/** Whether the error on show is that of a transcript that could not be read. */
+export function transcriptReadFailed(state: Pick<BrowserRuntimeClientState, 'lastError'>): boolean {
+  return state.lastError?.code === TRANSCRIPT_READ_FAILED
+}
+
 export type BrowserRuntimeClientState = {
   status: 'idle' | 'initializing' | 'ready' | 'submitting' | 'error'
   snapshot: AgentRuntimeWorkerSnapshot | null
@@ -23,8 +29,6 @@ export type BrowserRuntimeClientState = {
   lastError: { code: string; message: string } | null
   /** The open was refused or ended in an error (`endsOpen`) before the runtime was ready; until a new start or a snapshot of an opening session. */
   openFailed?: boolean
-  /** Why the transcript could not be read; until one arrives or a new start. */
-  transcriptReadError?: { code: string; message: string } | null
   /**
    * A TRANSCRIPT-ONLY view (`startReadOnly`) whose load has settled, with the transcript or
    * `transcript_read_failed`. The loading gates read `snapshot != null`, and a read-only

@@ -39,6 +39,7 @@ import {
 } from './assistantUiAdapterLines'
 import { createLiveAssistantMessages } from './assistantUiAdapterLive'
 import { lastDerivation } from './rowDerivation'
+import { transcriptReadFailed } from './browserRuntimeClientState'
 import { sessionHasOpened } from './loadingSkeletonPresence'
 export {
   PROVIDER_API_ERROR_RESUME_PROMPT,
@@ -757,7 +758,7 @@ export function shouldShowLoadingSkeleton(
     return false
   }
   // The skeleton would cover the card that says why the session or its transcript did not open.
-  if (sessionOpenFailed(state) || state.transcriptReadError) return false
+  if (sessionOpenFailed(state) || transcriptReadFailed(state)) return false
   // Snapshot not yet arrived — still booting the session.
   if (state.snapshot == null) {
     return true
@@ -839,7 +840,7 @@ export function shouldDismissBootWelcome(
   // read leaves `status: 'error'`); the SHOW half is false for it too.
   if (state.transcriptOnly) return true
   // A failed open or transcript read is an outcome: the rest of the app must stay in reach.
-  if (sessionOpenFailed(state) || state.transcriptReadError) return true
+  if (sessionOpenFailed(state) || transcriptReadFailed(state)) return true
   // A turn in flight or a failed request is no reason to hold: the session is open and usable.
   if (!sessionHasOpened(state)) return false
   if (state.snapshot == null) return false

@@ -139,43 +139,24 @@ describe('a transcript that cannot be read', () => {
 
     const failed = { type: 'worker.error', payload: { code: 'transcript_read_failed', message: 'broken' } }
     const before = reads.length
-    await say(failed)
-    expect(reads).toHaveLength(before)
-    expect(client.getState()).toMatchObject({ status: 'error', transcriptReadError: { message: 'broken' }, lastError: { message: 'broken' } })
+    await say({ type: 'worker.error', payload: { code: 'transcript_read_failed', message: 'broken' } })
+    const shown = { status: 'error', lastError: { message: 'broken' } }
+    expect(client.getState()).toMatchObject(shown)
     expect(shouldShowLoadingSkeleton(client.getState(), 0)).toBe(false)
     expect(shouldDismissBootWelcome(client.getState(), gates)).toBe(true)
+    expect(reads).toHaveLength(before)
+    // A change of the session's settings is no sign that the transcript is there.
+    await say({ type: 'worker.state', payload: { sessionId: 's', initialized: true, isBusy: false, messageCount: 2, toolNames: [] } })
+    expect(client.getState()).toMatchObject(shown)
 
-    // The rows another window asked for do not stand for the whole conversation, but show that it can be read.
-    await say({ type: 'worker.messages', payload: { messages: good, sinceOrdinal: 5 } })
-    expect(client.getState()).toMatchObject({ transcriptReadError: { message: 'broken' }, transcriptMessages: [] })
-    expect(reads.slice(before)).toEqual(['worker.getMessages'])
-
-    // Sending on does not hide that the conversation is missing.
     void client.submitMessage('next').catch(() => {})
     await new Promise(resolve => setTimeout(resolve, 0))
-    expect(client.getState()).toMatchObject({ status: 'submitting', lastError: { message: 'broken' } })
+    expect(reads.slice(before)).toEqual(['worker.getMessages'])
 
+    await say({ type: 'worker.error', payload: { code: 'transcript_read_failed', message: 'broken' } })
     await say({ type: 'worker.messages', payload: { messages: good } })
-    expect(client.getState()).toMatchObject({ transcriptReadError: null, lastError: null })
+    expect(client.getState()).toMatchObject({ status: 'ready', lastError: null })
     expect(client.getState().transcriptMessages).toHaveLength(2)
-
-    // Every window hears of a failed read; it is nothing to one that asked for none, unless its connection did.
-    const asked = reads.length
-    await say(failed)
-    expect(client.getState()).toMatchObject({ transcriptReadError: null, lastError: null })
-    await say({ type: 'worker.streamGap' })
-    await say(failed)
-    expect(client.getState()).toMatchObject({ transcriptReadError: { message: 'broken' } })
-    expect(reads).toHaveLength(asked)
-    await say({ type: 'worker.messages', payload: { messages: good } })
-
-    await say({ type: 'worker.error', payload: { code: 'worker_submit_failed', message: 'the turn failed' } })
-    await say(failed)
-    expect(client.getState().lastError?.message).toBe('the turn failed')
-    // The next send drops the turn's error and keeps the transcript's.
-    void client.submitMessage('again').catch(() => {})
-    await new Promise(resolve => setTimeout(resolve, 0))
-    expect(client.getState().lastError?.message).toBe('broken')
     await client.dispose()
   })
 })

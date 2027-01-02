@@ -9,14 +9,14 @@ import { withTranscriptLines } from './transcriptLineStamp'
 /** Waits before a failed read is tried again; after the last one its error is the answer. */
 const READ_RETRY_DELAYS_MS = [250, 1_000]
 
-/** The display rows from `from` on, with their transcript lines. */
+/** The display rows from `from` on, with their transcript lines when those can be had. */
 async function readRows(worker: AgentRuntimeWorker, from: number): Promise<Message[]> {
   for (let attempt = 0; ; attempt++) {
+    // Served from the early transcript read while the build is pending (F-32).
+    await worker.waitForDisplay()
     try {
-      return await withTranscriptLines(
-        worker.displayTranscriptRows().slice(from).map(sanitizeMessageForUi),
-        worker.displayConversationStore(),
-      )
+      const rows = worker.displayTranscriptRows().slice(from).map(sanitizeMessageForUi)
+      return await withTranscriptLines(rows, worker.displayConversationStore()).catch(() => rows)
     } catch (error) {
       const delay = READ_RETRY_DELAYS_MS[attempt]
       if (delay === undefined) throw error
@@ -29,8 +29,6 @@ async function readRows(worker: AgentRuntimeWorker, from: number): Promise<Messa
 export async function onGetMessages(
   this: AgentRuntimeWorker,
 ): Promise<void> {
-  // Served from the early transcript read while the build is pending (F-32).
-  await this.waitForDisplay()
   this.emit({
     type: 'worker.messages',
     payload: {
@@ -49,7 +47,6 @@ export async function onGetMessagesSince(
   this: AgentRuntimeWorker,
   message: Extract<AgentWorkerInboundMessage, { type: 'worker.getMessagesSince' }>,
 ): Promise<void> {
-  await this.waitForDisplay()
   const sinceOrdinal = message.payload.sinceOrdinal
   // Stamped like the full read above: a delta row without its
   // transcript line is one a search jump cannot land on.

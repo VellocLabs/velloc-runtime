@@ -43,7 +43,7 @@ import { RuntimeClientTurnDiffHistory } from './RuntimeClientTurnDiffHistory'
 import type { RuntimeClientDetailRequests } from './RuntimeClientDetailRequests'
 import { handleWorkerMessage } from './runtimeClientWorkerMessages'
 import { TRANSCRIPT_READ_FAILED } from '../worker/workerProtocol'
-import { endsOpen } from './browserRuntimeClientState'
+import { endsOpen, transcriptReadFailed } from './browserRuntimeClientState'
 import { placeSettled } from './pendingSessionPlace'
 
 export {
@@ -167,8 +167,6 @@ export class BrowserRuntimeClient {
   private cancelReadOnlyLoad: (() => void) | null = null
   /** Ends the wait of each submit held until the session opens (`waitForOpen`). */
   private readonly heldSubmitStops = new Set<() => void>()
-  /** The connection lost part of the stream and reads the transcript by itself. */
-  isRefetchDue = false
   private messagesWaiters: Array<(messages: Message[]) => void> = []
   readonly parkedInput: RuntimeClientParkedInput
   private readonly fileRequests: RuntimeClientFileRequests
@@ -257,14 +255,12 @@ export class BrowserRuntimeClient {
     // already awaiting waitForReady which races the same event.
     this.startSpan = startSpan
 
-    this.isRefetchDue = false
     this.state = {
       ...this.state,
       status: 'initializing',
       snapshot: null,
       lastError: null,
       openFailed: false,
-      transcriptReadError: null,
       // A LIVE start is not a settled read-only view. Clearing it here matters
       // for the restart-after-read-only order (`dispose` → `start`) as much as
       // for the first start.
@@ -607,6 +603,8 @@ export class BrowserRuntimeClient {
     }
     // A session that failed to open keeps its error on screen.
     const openFailed = this.state.status === 'error' && !this.state.snapshot
+    // The send takes the error down, so the missing messages are asked for again.
+    if (transcriptReadFailed(this.state)) void this.requestMessages()
     const optimisticImages = nextOptimisticImages(
       this.state,
       prompt,
@@ -615,8 +613,7 @@ export class BrowserRuntimeClient {
     )
     this.state = {
       ...this.state,
-      // The error of a transcript that is still missing stays in sight.
-      ...(openFailed ? {} : { status: 'submitting' as const, lastError: this.state.transcriptReadError ?? null }),
+      ...(openFailed ? {} : { status: 'submitting' as const, lastError: null }),
       ...(optimisticImages ? { optimisticImages } : {}),
       ...(showInjectBubble
         ? {
@@ -1006,14 +1003,12 @@ export class BrowserRuntimeClient {
     }
     // Reset to the loading state so `waitForReady` actually waits for the NEW
     // worker.ready (it short-circuits while `state.snapshot` is still set).
-    this.isRefetchDue = false
     this.state = {
       ...this.state,
       status: 'initializing',
       snapshot: null,
       lastError: null,
       openFailed: false,
-      transcriptReadError: null,
     }
     this.emitState()
     // A re-init the runtime refuses is answered by an error alone, with no snapshot to follow.
@@ -1178,7 +1173,6 @@ export class BrowserRuntimeClient {
     await this.transport?.dispose?.()
     this.transport = null
     this.lastKnownOrdinal = 0
-    this.isRefetchDue = false
     this.catchUpPullPending = false
     this.detailRequests?.releaseWaiters()
     this.parkedInput.forgetTurnStartSend()
@@ -1309,11 +1303,6 @@ export class BrowserRuntimeClient {
     for (const waiter of waiters) {
       waiter(snapshot)
     }
-  }
-
-  /** Whether a transcript read of this client waits for its answer. */
-  isReadingTranscript(): boolean {
-    return this.messagesWaiters.length > 0
   }
 
   resolveMessagesWaiters(messages: Message[]): void {
