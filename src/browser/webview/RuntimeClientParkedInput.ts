@@ -508,6 +508,8 @@ export class RuntimeClientParkedInput {
         const sent = isLatestSend
           ? this.turnStartSend
           : this.recentSends.has(promptUuid) ? { draft: this.sentDrafts.get(promptUuid)?.draft } : null
+        // A run of sends merged into one turn carries more than its first was typed as.
+        const isOwnText = isLatestSend || this.sentDrafts.get(promptUuid)?.sentText === text
         const followingIds = new Set(following.map(turn => turn.promptUuid))
         const shownId = this.host.state.pendingPromptId
         const showsBubble = shownId != null && (shownId === promptUuid || followingIds.has(shownId))
@@ -526,7 +528,7 @@ export class RuntimeClientParkedInput {
           this.sentDrafts.delete(turn.promptUuid)
           return kept?.sentText === turn.text ? kept.draft : undefined
         })
-        const ownText = sent?.draft?.text ?? text
+        const ownText = isOwnText ? sent?.draft?.text ?? text : text
         const restoreText =
           following.length === 0
             ? ownText

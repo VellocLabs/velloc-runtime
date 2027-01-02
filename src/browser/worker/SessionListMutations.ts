@@ -235,9 +235,10 @@ export class SessionListMutations {
   }
 
   /**
-   * A rename or pin stashed for a runtime that never bound is written the disk-only way as the entry goes.
+   * A rename or pin stashed for a runtime that never bound is written the disk-only way, as the entry goes or its
+   * rebuild failed.
    */
-  private flushPendingRename(sessionId: string, entry: SessionEntry): void {
+  flushPendingRename(sessionId: string, entry: SessionEntry): void {
     const pendingPinned = entry.pendingPinned
     if (pendingPinned !== undefined && this.storage) {
       entry.pendingPinned = undefined

@@ -747,6 +747,7 @@ export class SharedWorkerSessionManager {
     entry.isReopening = stage === 'building'
     if (stage === 'building') entry.conversationStore = undefined
     if (stage !== 'building') entry.initFailed = stage === 'failed'
+    if (stage === 'failed') this.listMutations.flushPendingRename(sessionId, entry)
     // An archived session starts nothing by itself; what is kept on its record stays there.
     if (stage !== 'ready' || this.fsSummaries.peek(sessionId)?.archived) return
     this.maybeFlushTaskResults(sessionId)
@@ -1536,7 +1537,8 @@ export class SharedWorkerSessionManager {
    * go to disk.
    */
   awaitsStoreBind(entry: SessionEntry): boolean {
-    return cliOfTypeInAnyChannel(entry.templateType) === undefined
+    // After a rebuild that failed no store is on its way: disk takes the write.
+    return cliOfTypeInAnyChannel(entry.templateType) === undefined && entry.isReopening !== false
   }
 
   /** A CLI session's conversation id (F-34), in its session metadata. */

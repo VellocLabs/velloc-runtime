@@ -310,6 +310,20 @@ describe('building an unreadable session anew', () => {
     expect(builds).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps a new name for the next store while building, and writes it to disk once that failed', () => {
+    const entry: Record<string, unknown> = { conversationStore: {} }
+    const flushPendingRename = vi.fn()
+    const manager = Object.assign(Object.create(SharedWorkerSessionManager.prototype), {
+      sessions: new Map([['s', entry]]), listMutations: { flushPendingRename },
+    }) as SharedWorkerSessionManager
+    manager.noteReopen('s', 'building')
+    expect(entry.conversationStore).toBeUndefined()
+    expect(manager.awaitsStoreBind(entry as never)).toBe(true)
+    manager.noteReopen('s', 'failed')
+    expect(flushPendingRename).toHaveBeenCalledTimes(1)
+    expect(manager.awaitsStoreBind(entry as never)).toBe(false)
+  })
+
   it('keeps a write to the session for the new store', async () => {
     const receiveFrame = vi.fn(async () => {})
     const entry: Record<string, unknown> = { isReopening: true }
@@ -365,6 +379,15 @@ describe('the thread', () => {
     expect(restored).toContain('first')
     expect(restored).toContain('second')
     expect(restored).not.toContain('another')
+  })
+
+  it('takes back a merged run of sends whole, with the file of its first', async () => {
+    const { client, say } = await openClient()
+    const files = [{ id: 'f' }]
+    client.parkedInput.noteComposerSend('p1')
+    client.parkedInput.noteAttachmentSend('p1', 'first', { text: 'first', files } as never)
+    await say({ type: 'worker.promptReturned', payload: { promptUuid: 'p1', text: 'first\nsecond' } })
+    expect(client.getState().injectRestore).toMatchObject({ text: 'first\nsecond', files })
   })
 
   const t = ((key: string) => key) as never
