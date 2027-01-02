@@ -159,7 +159,7 @@ export class SessionBundleWriter {
   ): Promise<{ ok: true; cutUuid: string } | { ok: false; reason: string }> {
     const storage = this.storage
     if (!storage) return { ok: false, reason: 'session storage is not available.' }
-    const payload = await storage.load(parentSessionId)
+    const payload = await storage.load(parentSessionId).catch(() => null)
     const sourceEntries = Array.isArray(payload) ? payload : []
     return modelForkCut(sourceEntries)
   }

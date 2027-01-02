@@ -36,7 +36,7 @@ export function useProjectFolderControls({
       ...(snapshot.projectRepositoryUrl ? { repositoryUrl: snapshot.projectRepositoryUrl } : {}),
       ...(snapshot.ownWorkspaceRoot ? { ownWorkspaceRoot: snapshot.ownWorkspaceRoot } : {}),
       needsProjectFolder: snapshot.needsProjectFolder === true,
-      locked: snapshot.messageCount > 0,
+      locked: snapshot.messageCount > 0 || snapshot.recordUnreadable === true,
       onSelectFolder: (path, options) =>
         onSelectProjectFolder?.(activeSessionId, path, options),
       onOpenFolder: onOpenProjectFolder ? () => onOpenProjectFolder(activeSessionId) : undefined,

@@ -301,7 +301,8 @@ export class SessionInitOrchestrator {
     }
     live.ports.add(port)
     const snapshot = live.worker.getSnapshot()
-    if (live.worker.isBusy() || snapshot.messageCount > 0) {
+    // A session whose record cannot be read only looks empty.
+    if (live.worker.isBusy() || snapshot.messageCount > 0 || snapshot.recordUnreadable) {
       this.host.trace('worker.manager.init.forceReinit.rejected', traceId, {
         sessionId,
       })

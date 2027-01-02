@@ -1,5 +1,6 @@
 // The pure i18n core — no React, so importing it here does not drag React
 // into the SharedWorker's separate Rollup build.
+import { whenRecordReadable } from '../../sessions/unreadableRecord'
 import { primeEnCatalog } from '../webview/i18n/translate'
 import { createAgentRuntime } from '../runtime/createAgentRuntime'
 import type { AgentRuntimeState } from '../runtime/AgentRuntimeState'
@@ -99,6 +100,9 @@ export interface AgentRuntimeBootHost {
   projectRepositoryUrl: string | undefined
   projectBranches: string[] | undefined
   transcriptRewrittenInTurn: boolean
+  /** The settings applied since the runtime was built, over those of its init. */
+  recordUnreadable: boolean
+  readonly latestRuntimeSettings: Record<string, unknown> | undefined
   emitError(code: string, message: string): void
   getSnapshot(): AgentRuntimeWorkerSnapshot
   isBusy(): boolean
@@ -108,6 +112,10 @@ export interface AgentRuntimeBootHost {
   disposeRuntimeScope(reason: string): Promise<void>
   emitWholeTranscript(): Promise<void>
 }
+
+/** Builds tried again soon after one failed; later ones come once a minute. */
+const QUICK_REOPENS = 3
+const SLOW_REOPEN_MS = 60_000
 
 /**
  * Contract: a worker's runtime boot — scope switching on (re)init, the
@@ -135,7 +143,7 @@ export class AgentRuntimeBoot {
     // is null), so the check would incorrectly pass.
     if (payload.forceReinit && this.worker.runtime) {
       const snapshot = this.worker.getSnapshot()
-      if (snapshot.isBusy || snapshot.messageCount > 0) {
+      if (snapshot.isBusy || snapshot.messageCount > 0 || snapshot.recordUnreadable) {
         this.worker.emitError(
           'worker_reinit_not_allowed',
           'A runtime can only be rebound while the session is idle and empty.',
@@ -143,6 +151,10 @@ export class AgentRuntimeBoot {
         return { status: 'rejected', code: 'worker_reinit_not_allowed' }
       }
     }
+
+    this.stopWatchingRecord()
+    const reopeningId = this.worker.recordUnreadable ? this.worker.boundSessionId ?? payload.sessionId : undefined
+    if (reopeningId) this.worker.host?.noteReopen?.(reopeningId, 'building')
 
     // Create a new runtime scope with an incremented generation.
     const generation = ++this.worker.generation
@@ -228,6 +240,12 @@ export class AgentRuntimeBoot {
       if (this.worker.generation !== generation) {
         return { status: 'superseded', generation }
       }
+      if (this.worker.recordUnreadable && !this.disposed) {
+        if (reopeningId) this.worker.host?.noteReopen?.(reopeningId, 'failed')
+        // The old store cannot be asked any more: its transport ended with its scope.
+        this.failedReopens += 1
+        this.watchRecord(async () => true, payload, this.failedReopens > QUICK_REOPENS ? SLOW_REOPEN_MS : undefined)
+      }
       return {
         status: 'failed',
         code: 'worker_init_failed',
@@ -240,6 +258,15 @@ export class AgentRuntimeBoot {
     // Ready carries the bind-persist outcome and the EFFECTIVE init slice
     // so the Manager commits stub deletion, pointers,
     // and the template from the same final truth this build used.
+    const store = this.worker.runtime?.conversationStore
+    if (this.worker.recordUnreadable && this.worker.isCurrentScope(scope) && store && !store.isRecordUnreadable()) {
+      this.worker.recordUnreadable = false
+      this.failedReopens = 0
+      this.worker.emit({ type: 'worker.state', payload: this.worker.getSnapshot() })
+      // What waited for the record goes on.
+      this.worker.turns.pumpSubmits()
+      this.worker.host?.noteReopen?.(store.getSessionId(), 'ready')
+    }
     return this.worker.isCurrentScope(scope)
       ? {
           status: 'ready',
@@ -248,6 +275,37 @@ export class AgentRuntimeBoot {
           effectiveInit: scope.effectiveInit,
         }
       : { status: 'superseded', generation }
+  }
+
+  /** Builds the session anew once `canRead` says its record can be read. */
+  private watchRecord(
+    canRead: () => Promise<boolean>,
+    payload: AgentRuntimeWorkerInitPayload,
+    everyMs?: number,
+  ): void {
+    this.stopWatchingRecord()
+    this.stopWatchingRecord = whenRecordReadable({
+      canRead,
+      isBusy: () => this.worker.isBusy(),
+      reopen: () => void this.reinitialize({
+        ...payload,
+        forceReinit: undefined,
+        runtimeSettings: { ...payload.runtimeSettings, ...this.worker.latestRuntimeSettings },
+      }),
+    }, everyMs)
+  }
+
+  /** Builds of an unreadable session that failed since the last one that did not. */
+  private failedReopens = 0
+
+  private disposed = false
+
+  /** Ends the wait for an unreadable record; nothing when none is under way. */
+  private stopWatchingRecord: () => void = () => {}
+
+  dispose(): void {
+    this.disposed = true
+    this.stopWatchingRecord()
   }
 
   /**
@@ -513,6 +571,12 @@ export class AgentRuntimeBoot {
     runtimeSpan.end({
       messageCount: createdRuntime.engine.transcriptRows().length ?? 0,
     })
+
+    const store = createdRuntime.conversationStore
+    if (store?.isRecordUnreadable?.()) {
+      this.worker.recordUnreadable = true
+      this.watchRecord(() => store.canReadRecord(), payload)
+    }
 
     // File-snapshot crash recovery: a crash/kill mid-turn leaves that turn's
     // rows unfinalized; the disk was not touched since (the session was not
@@ -824,6 +888,7 @@ export class AgentRuntimeBoot {
         display.restore.terminal.timestamp,
       )
     }
+    if (info.conversationStore?.isRecordUnreadable?.()) this.worker.recordUnreadable = true
     const earlyRows = info.messages
     const messages = earlyRows.map(sanitizeMessageForUi)
     this.worker.provisionalBoot = {

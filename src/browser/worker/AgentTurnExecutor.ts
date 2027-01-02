@@ -1,3 +1,4 @@
+import { RECORD_UNREADABLE } from '../../sessions/unreadableRecord'
 import {
   submitCarriesToolResult,
   toolResultIdsInPrompt,
@@ -66,8 +67,23 @@ export interface AgentTurnExecutorHost {
   emitError(code: string, message: string): void
   getSnapshot(): AgentRuntimeWorkerSnapshot
   haltedOnUser(): boolean
+  /** No turn may write into the stored record. */
+  readonly recordUnreadable: boolean
   refreshProjectBranch(scope: RuntimeScope): Promise<boolean>
   waitForInit(): Promise<void>
+}
+
+type SubmitMessage = Extract<AgentWorkerInboundMessage, { type: 'worker.submitMessage' }>
+type ComposerPrompt = SubmitMessage & { payload: { promptUuid: string } }
+
+/** Whether a turn is a prompt the person typed: it carries the id its page gave it. */
+function isComposerPrompt(
+  message: SubmitMessage,
+  source: import('./AgentTurnController').QueuedTurn['source'],
+  plugin: import('../../mods/promptNouns').PluginPromptTurn | undefined,
+): message is ComposerPrompt {
+  const { promptUuid, isMeta, routineFireId } = message.payload
+  return source === 'user' && !plugin && !isMeta && !routineFireId && !!promptUuid
 }
 
 /**
@@ -122,9 +138,12 @@ export class AgentTurnExecutor {
     source: import('./AgentTurnController').QueuedTurn['source'],
     plugin: import('../../mods/promptNouns').PluginPromptTurn | undefined,
   ): void {
-    const { promptUuid, isMeta, routineFireId } = message.payload
-    if (source !== 'user' || plugin || isMeta || routineFireId || !promptUuid) return
-    if (!this.worker.turns.isStopping()) return
+    if (isComposerPrompt(message, source, plugin) && this.worker.turns.isStopping()) this.returnPrompt(message)
+  }
+
+  /** Gives a composer's prompt, and the composer turns behind it, back to the page. */
+  private returnPrompt(message: ComposerPrompt): void {
+    const { promptUuid } = message.payload
     const following = this.worker.turns.takeQueuedComposerTurns().map(queued => ({
       promptUuid: queued.payload.promptUuid!,
       text: returnedText(queued),
@@ -145,6 +164,13 @@ export class AgentTurnExecutor {
     plugin?: import('../../mods/promptNouns').PluginPromptTurn,
   ): Promise<import('./AgentTurnController').AgentTurnResult> {
     await this.worker.waitForInit()
+    if (this.worker.recordUnreadable) {
+      const refusal = 'The record of this session cannot be read, so nothing is written into it.'
+      if (isComposerPrompt(message, source, plugin)) this.returnPrompt(message)
+      else if (source === 'user') this.worker.emitError(RECORD_UNREADABLE, refusal)
+      this.normalizeTurnEndPhase()
+      return { status: 'failed', code: RECORD_UNREADABLE, message: refusal }
+    }
     if (!this.worker.runtime) {
       this.worker.emitError('worker_not_initialized', 'Worker has not been initialized.')
       // Pre-engine exit: normalize the dequeue-time busy phase (

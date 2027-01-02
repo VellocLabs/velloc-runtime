@@ -2093,6 +2093,8 @@ export const ko: Messages = {
   'thread.topbarCommandUnknown': '플러그인이 이 항목이 실행하는 명령을 제공하지 않습니다.',
   'thread.runtimeRequestInterrupted':
     '마지막 작업이 확인되기 전에 연결이 끊어졌습니다. 작업이 적용되었는지 확인하고 필요하면 다시 시도하세요.',
+  'thread.recordUnreadable':
+    '이 세션의 기록을 읽을 수 없습니다. 덮어쓰지 않도록 여기서는 입력이 중지되었습니다.',
   'thread.runtimeConnectionFailed':
     '에이전트 런타임에 연결하지 못했습니다. 창을 새로 고쳐 다시 시도하세요.',
 

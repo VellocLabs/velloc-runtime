@@ -73,9 +73,11 @@ export async function onApplyRuntimeSettings(
   this: AgentRuntimeWorker,
   message: Extract<AgentWorkerInboundMessage, { type: 'worker.applyRuntimeSettings' }>,
 ): Promise<void> {
+  const config = message.payload.config
+  // Kept without a runtime too: the next build takes them.
+  this.latestRuntimeSettings = { ...this.latestRuntimeSettings, ...config }
   await this.runWithRuntime(
     runtime => {
-      const config = message.payload.config
       // Generic: forward the whole config dict to the engine, which
       // applies the keys it recognizes (maxTurns, …).
       runtime.engine.applyRuntimeSettings(config)

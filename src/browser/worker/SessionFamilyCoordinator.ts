@@ -82,6 +82,8 @@ export interface SessionFamilyHost {
   isStarting(sessionId: string): boolean
   /** Halted on a question or permission card for the user. */
   needsAnswer(sessionId: string): boolean
+  /** An open session whose record cannot be read: messages for it stay on its session record. */
+  isRecordUnreadable?(sessionId: string): boolean
   /** Under a Stop until the user's next submit. */
   isDeliverySuppressed(sessionId: string): boolean
   /** A sub-agent or background shell of the session is running. */
@@ -377,7 +379,7 @@ export class SessionFamilyCoordinator implements SessionDirectory {
       at: Date.now(),
     }
     const addressee = this.addressee(target)
-    if (!this.host.isLive(target)) {
+    if (!this.host.isLive(target) || this.host.isRecordUnreadable?.(target)) {
       if (!(await this.keepOnRecord(target, entry))) {
         return refused('unknown', 'the session has no record to keep the message on.', target)
       }
@@ -410,7 +412,7 @@ export class SessionFamilyCoordinator implements SessionDirectory {
   maybeDrain(sessionId: string): void {
     if (!this.mailbox.hasPending(sessionId)) return
     if (this.host.isDeliverySuppressed(sessionId)) return
-    if (this.host.needsAnswer(sessionId)) return
+    if (this.host.needsAnswer(sessionId) || this.host.isRecordUnreadable?.(sessionId)) return
     if (!this.host.isLive(sessionId) || this.host.isBusy(sessionId)) return
     const prompt = this.mailbox.takePending(sessionId)
     if (prompt === null) return
@@ -426,6 +428,7 @@ export class SessionFamilyCoordinator implements SessionDirectory {
   /** A session's runtime is bound: the messages kept on its record move to
    *  its mailbox, and the first becomes a turn if it can take one. */
   async onSessionBound(sessionId: string): Promise<void> {
+    if (this.host.isRecordUnreadable?.(sessionId)) return
     const kept = await this.withRecordLock(sessionId, async () => {
       const meta = await this.host.readMeta(sessionId)
       const entries = Array.isArray(meta?.metadata.peerInbox) ? meta.metadata.peerInbox.filter(isPeerInboxEntry) : []
@@ -455,7 +458,11 @@ export class SessionFamilyCoordinator implements SessionDirectory {
     if (this.host.needsAnswer(target)) {
       return { ok: false, code: 'waiting_user', reason: 'the session is waiting on the user (a question or permission card); that is the user\'s to answer, not the model\'s to stop.' }
     }
-    if (!this.host.isLive(target) || !this.host.isBusy(target)) return { ok: true, result: 'idle' }
+    if (!this.host.isLive(target) || !this.host.isBusy(target)) {
+      // Turns may wait for its record; they end too.
+      if (this.host.isRecordUnreadable?.(target)) this.host.interrupt(target, callerSessionId)
+      return { ok: true, result: 'idle' }
+    }
     this.host.interrupt(target, callerSessionId)
     return { ok: true, result: 'interrupted' }
   }
@@ -481,6 +488,9 @@ export class SessionFamilyCoordinator implements SessionDirectory {
       messagesQueued: this.mailbox.hasPending(target) || this.host.hasQueuedInput(target),
     })
     if (!decision.ok) return decision
+    if (this.host.isRecordUnreadable?.(target)) {
+      return { ok: false, code: 'unavailable', reason: 'the session\'s record cannot be read, so nothing in it can be cleared now.' }
+    }
     this.host.clearConversation(target)
     return { ok: true }
   }
@@ -544,6 +554,7 @@ export class SessionFamilyCoordinator implements SessionDirectory {
     })
     if (!decision.ok) return decision
     if (!decision.changed) return { ok: true, changed: false }
+    if (this.host.isRecordUnreadable?.(target)) await this.host.stopForArchive(target)
     await this.host.patchMeta(target, { archived: true, archivedAt: Date.now() })
     return { ok: true, changed: true }
   }

@@ -67,6 +67,11 @@ export function haltRecordsHaltOnUser(
   return false
 }
 
+/** Whether no turn may start from outside: the session waits for the user, or its record cannot be read. */
+export function snapshotTakesNoTurn(snapshot: AgentRuntimeWorkerSnapshot): boolean {
+  return snapshot.recordUnreadable === true || snapshotNeedsAnswer(snapshot)
+}
+
 /**
  * True only when halted on an AskUserQuestion-style interaction that blocks the
  * composer. Plan approval and permission asks are excluded: they have their own

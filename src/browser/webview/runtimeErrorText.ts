@@ -1,3 +1,4 @@
+import { RECORD_UNREADABLE } from '../../sessions/unreadableRecord'
 import type { BrowserRuntimeClientState } from './BrowserRuntimeClient'
 import type { TranslateFn } from './i18n'
 
@@ -26,7 +27,8 @@ export function runtimeErrorText(
   lastError: BrowserRuntimeClientState['lastError'],
   t: TranslateFn,
 ): { text: string; detail: string | null } | null {
-  if (!lastError) return null
+  // The snapshot says it, for as long as it is so.
+  if (!lastError || lastError.code === RECORD_UNREADABLE) return null
   const raw = `${lastError.code}: ${lastError.message}`
   const key = RUNTIME_ERROR_MESSAGE_KEYS[lastError.code]
   return key ? { text: t(key), detail: raw } : { text: raw, detail: null }

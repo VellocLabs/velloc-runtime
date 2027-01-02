@@ -862,6 +862,7 @@ function InteractiveAssistantUiThread({
     errorMessage,
     errorDetail,
     errorKey,
+    isErrorLasting,
   } = useThreadErrorBanner({ state, t })
 
   // Compute if conversation is resumable using helper from sessionStorage
@@ -916,7 +917,7 @@ function InteractiveAssistantUiThread({
             className="relative flex h-full w-full flex-col overflow-hidden"
           >
             {errorMessage !== null && errorKey !== null && (
-              <ThreadErrorBanner errorKey={errorKey} message={errorMessage} detail={errorDetail} />
+              <ThreadErrorBanner errorKey={errorKey} message={errorMessage} detail={errorDetail} isLasting={isErrorLasting} />
             )}
             {/* Permission ASK moved OUT of this top banner into the composer
                 footer (PermissionAskFooterControl, via PermissionAskContext) —
@@ -975,13 +976,16 @@ function InteractiveAssistantUiThread({
                     state.snapshot?.isBusy === true
                   }
                 >
-                <SnapshotNeedsAnswerProvider value={snapshotNeedsAnswer(state.snapshot) || !!onUnarchive}>
+                <SnapshotNeedsAnswerProvider
+                  value={snapshotNeedsAnswer(state.snapshot) || !!onUnarchive || state.snapshot?.recordUnreadable === true}
+                >
                 <ArchivedSessionProvider value={onUnarchive ? { onUnarchive } : null}>
                 <UnreadSettingsProvider value={state.snapshot?.unreadSettings ?? NO_UNREAD_SETTINGS}>
                 <AwaitingOwnerApprovalProvider value={state.snapshot?.awaitingOwnerApproval === true}>
                 <SnapshotBlocksComposerInputProvider
                   value={
                     readOnly || snapshotBlocksComposerInput(state.snapshot) || !!onUnarchive
+                    || state.snapshot?.recordUnreadable === true
                   }
                 >
                   <PermissionModeProvider

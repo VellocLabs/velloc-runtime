@@ -1,5 +1,6 @@
 // Sidecar edits for sessions with no live store: rename, metadata patch, AI title, activity.
 
+import { isRecordUnreadableError } from './unreadableRecord'
 import { CUSTOM_TITLE_TYPE } from '../runtime/VercelModelConstants'
 import type {
   BrowserSessionMetadata,
@@ -32,27 +33,37 @@ function serializeDiskOnlyMeta<T>(
 export function applyDiskOnlyRename(
   backend: Pick<
     BrowserConversationStorageBackend,
-    'append' | 'readSessionMeta' | 'writeSessionMeta' | 'migrateLegacySessionMeta'
+    'append' | 'load' | 'readSessionMeta' | 'writeSessionMeta' | 'migrateLegacySessionMeta'
   >,
   sessionId: string,
   title: string,
   now: number,
+  /** Asked before anything is written: false when a later rename took this one's place. */
+  isNewest: () => boolean = () => true,
 ): Promise<boolean> {
   return serializeDiskOnlyMeta(sessionId, async () => {
     const trimmed = title.trim()
+    // The meta alone keeps a title the record cannot take. Asked first: the meta
+    // below is read and written close together.
+    const takesTitle = await backend.load(sessionId).then(() => true, error => {
+      if (isRecordUnreadableError(error)) return false
+      throw error
+    })
     const existing =
       (await backend.readSessionMeta(sessionId)) ??
       (await backend.migrateLegacySessionMeta?.(sessionId)) ??
       null
-    if (!existing) {
+    if (!existing || !isNewest()) {
       return false
     }
-    await backend.append(sessionId, {
-      type: CUSTOM_TITLE_TYPE,
-      sessionId,
-      customTitle: trimmed,
-      updatedAt: now,
-    })
+    if (takesTitle) {
+      await backend.append(sessionId, {
+        type: CUSTOM_TITLE_TYPE,
+        sessionId,
+        customTitle: trimmed,
+        updatedAt: now,
+      })
+    }
     const { customTitle: _previous, ...rest } = existing
     await backend.writeSessionMeta(sessionId, {
       ...rest,

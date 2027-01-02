@@ -45,6 +45,7 @@ function hostWith(
     emitError: vi.fn(),
     getSnapshot: vi.fn() as never,
     haltedOnUser: () => false,
+    recordUnreadable: false,
     refreshProjectBranch: async () => false,
     waitForInit: async () => {},
   }

@@ -2087,6 +2087,8 @@ export const zh: Messages = {
   'thread.topbarCommandUnknown': '该插件未提供此项要运行的命令。',
   'thread.runtimeRequestInterrupted':
     '连接在你的上一个操作得到确认前断开了。请检查该操作是否已生效，如有需要再重试。',
+  'thread.recordUnreadable':
+    '无法读取这个会话的记录。为避免覆盖，已停止在这里输入。',
   'thread.runtimeConnectionFailed':
     '连接智能体运行时失败。请重新加载窗口后重试。',
 

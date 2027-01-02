@@ -21,6 +21,9 @@ export type SessionEntry = {
   background?: boolean
   // Set after `bindSessionRuntime` lands; the counter-persist write path.
   conversationStore?: BrowserConversationStore
+  // Being built anew from a record that can be read again: a write waits for
+  // the new store, which may have read `meta.json` already.
+  isReopening?: boolean
   // A rename that arrived while the runtime existed but its store was not
   // bound yet (the `createAgentRuntime` window — MCP connect sits in it).
   // Applied through the store at bind, BEFORE the backfill write, so that
@@ -68,4 +71,27 @@ export type SessionEntry = {
   // Per-runtime globals snapshot captured at worker.ready — the sub-agent
   // ownerGlobals restore source; never re-read from the shared process slot.
   runtimeGlobals?: OwnerRuntimeGlobals
+}
+
+/**
+ * Writes through the session's bound store. A write that a rebuild from the record cut short goes to the store
+ * that replaces it. Rejects when nothing was written.
+ */
+export async function writeThroughStore(
+  entry: SessionEntry,
+  write: (store: BrowserConversationStore) => Promise<unknown>,
+): Promise<void> {
+  const store = entry.conversationStore!
+  try {
+    await write(store)
+  } catch (error) {
+    await reopening(entry)
+    if (!entry.conversationStore || entry.conversationStore === store) throw error
+    await write(entry.conversationStore)
+  }
+}
+
+/** Settles once the session is not being built anew from its record; at once for any other. */
+export async function reopening(entry: SessionEntry | undefined): Promise<void> {
+  if (entry?.isReopening && !entry.conversationStore) await entry.worker.waitForInit?.()
 }

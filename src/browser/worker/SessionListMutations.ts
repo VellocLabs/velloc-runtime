@@ -9,6 +9,7 @@ import { currentRenderCachePolicy } from '../../renderCache/runtimeRenderCache'
 import type { CliConversationRecord } from '../../terminal/TerminalService'
 import type { SessionWorkerInboundMessage, ForkRetarget } from './sharedWorkerProtocol'
 import type { SharedWorkerSessionManager } from './SharedWorkerSessionManager'
+import { writeThroughStore } from './sessionEntry'
 
 type Manager = SharedWorkerSessionManager
 type SessionEntry = NonNullable<ReturnType<Manager['sessions']['get']>>
@@ -61,6 +62,11 @@ export type SessionListMutationsDeps = {
  */
 export class SessionListMutations {
   constructor(private readonly deps: SessionListMutationsDeps) {}
+
+  /** Each session's newest rename; an older one still under way gives way to it. */
+  private readonly renames = new Map<string, object>()
+  /** The same for its pin. */
+  private readonly pins = new Map<string, object>()
 
   /** The tail of the `session.delete` queue: deletes run one at a time, in arrival order. */
   private sessionDeleteQueue: Promise<void> = Promise.resolve()
@@ -229,9 +235,10 @@ export class SessionListMutations {
   }
 
   /**
-   * A rename or pin stashed for a runtime that never bound is written the disk-only way as the entry goes.
+   * A rename or pin stashed for a runtime that never bound is written the disk-only way, as the entry goes or its
+   * rebuild failed. One that disk did not take stays for the next bind, unless a newer one came.
    */
-  private flushPendingRename(sessionId: string, entry: SessionEntry): void {
+  flushPendingRename(sessionId: string, entry: SessionEntry): void {
     const pendingPinned = entry.pendingPinned
     if (pendingPinned !== undefined && this.storage) {
       entry.pendingPinned = undefined
@@ -240,7 +247,9 @@ export class SessionListMutations {
       })
         .catch(() => false)
         .then(persisted => {
-          if (!persisted) this.dropPinnedOverlay(sessionId)
+          if (persisted) return
+          if (this.sessions.get(sessionId) === entry) entry.pendingPinned ??= pendingPinned
+          else this.dropPinnedOverlay(sessionId)
         })
     }
     const pendingChapterMarks = entry.pendingChapterMarks
@@ -248,7 +257,9 @@ export class SessionListMutations {
       entry.pendingChapterMarks = undefined
       void applyDiskOnlyMetadataPatch(this.storage, sessionId, {
         chapterMarks: pendingChapterMarks,
-      }).catch(() => false)
+      }).catch(() => false).then(persisted => {
+        if (!persisted) entry.pendingChapterMarks ??= pendingChapterMarks
+      })
     }
     const pendingRename = entry.pendingRename
     if (pendingRename === undefined || !this.storage) return
@@ -258,7 +269,9 @@ export class SessionListMutations {
       sessionId,
       pendingRename,
       Date.now(),
-    ).catch(() => {})
+    ).catch(() => false).then(persisted => {
+      if (!persisted) entry.pendingRename ??= pendingRename
+    })
   }
 
   /** The live overlay stops claiming a pin that never reached storage; the summary falls back to disk. */
@@ -502,6 +515,11 @@ export class SessionListMutations {
   ): Promise<void> {
     const trimmed = title.trim()
     const entry = this.sessions.get(sessionId)
+    const rename = {}
+    this.renames.set(sessionId, rename)
+    const isNewest = (): boolean => this.renames.get(sessionId) === rename
+    // This name supersedes a stashed one.
+    if (entry) entry.pendingRename = undefined
 
     // A manual rename supersedes any in-flight auto-title generation: tell the
     // live worker to abort its fast-model title call so it doesn't land and
@@ -519,10 +537,15 @@ export class SessionListMutations {
       // Live session: route through the store, which logs ONE `custom-title`
       // record and rewrites `meta.json`.
       try {
-        await entry.conversationStore.storeUserTitle(trimmed, 'user')
+        await writeThroughStore(entry, async store => { if (isNewest()) await store.storeUserTitle(trimmed, 'user') })
       } catch {
         // best-effort; the live overlay + broadcast below still reflect it
+        if (isNewest() && !entry.conversationStore) {
+          entry.pendingRename = trimmed
+          this.flushPendingRename(sessionId, entry)
+        }
       }
+      if (!isNewest()) return
     } else if (entry && this.awaitsStoreBind(entry)) {
       // Runtime exists, store not bound yet: the store already loaded its
       // state, so a disk write here would be overwritten by its first persist.
@@ -543,11 +566,17 @@ export class SessionListMutations {
           sessionId,
           trimmed,
           Date.now(),
+          isNewest,
         )
       } catch {
         // best-effort
       }
-      if (!persisted) {
+      if (!isNewest()) return
+      const waiting = this.sessions.get(sessionId)
+      // A session whose rebuild failed takes the name at its next one.
+      const isKept = waiting?.isReopening !== undefined && !waiting.conversationStore
+      if (isKept) waiting.pendingRename = persisted ? undefined : trimmed
+      if (!persisted && !isKept) {
         // Nothing on disk describes this session (or it could not be read):
         // there is nothing to rename. Do not paint the overlay with a title
         // that has no durable counterpart — the row keeps its real title.
@@ -556,6 +585,14 @@ export class SessionListMutations {
             'no meta.json or transcript found for it',
         )
         return
+      }
+      // A runtime that opened during the write may hold the old title; hand it
+      // the new one so its own next save keeps it.
+      const opened = this.sessions.get(sessionId)
+      if (opened?.conversationStore) {
+        await opened.conversationStore.storeUserTitle(trimmed, 'user').catch(() => {})
+      } else if (opened && this.awaitsStoreBind(opened)) {
+        opened.pendingRename = trimmed
       }
     }
 
@@ -630,16 +667,26 @@ export class SessionListMutations {
       return
     }
     const entry = this.sessions.get(sessionId)
+    const pin = {}
+    this.pins.set(sessionId, pin)
+    const isNewest = (): boolean => this.pins.get(sessionId) === pin
+    // This choice supersedes a pre-bind stash, so a bind still in flight
+    // does not write the older value after it.
+    if (entry) entry.pendingPinned = undefined
     if (entry?.conversationStore) {
-      // This choice supersedes a pre-bind stash, so a bind still in flight
-      // does not write the older value after it.
-      entry.pendingPinned = undefined
       try {
-        await entry.conversationStore.updateSessionMetadata({ pinned })
+        await writeThroughStore(entry, async store => { if (isNewest()) await store.updateSessionMetadata({ pinned }) })
       } catch (error) {
-        console.warn(`[SharedWorkerSessionManager] pin of ${sessionId} not persisted`, error)
-        return
+        if (entry.conversationStore) {
+          console.warn(`[SharedWorkerSessionManager] pin of ${sessionId} not persisted`, error)
+          return
+        }
+        if (isNewest()) {
+          entry.pendingPinned = pinned
+          this.flushPendingRename(sessionId, entry)
+        }
       }
+      if (!isNewest()) return
     } else if (entry && this.awaitsStoreBind(entry)) {
       entry.pendingPinned = pinned
     } else if (this.storage) {
@@ -652,7 +699,11 @@ export class SessionListMutations {
       } catch {
         // best-effort
       }
-      if (!persisted) {
+      if (!isNewest()) return
+      const waiting = this.sessions.get(sessionId)
+      const isKept = waiting?.isReopening !== undefined && !waiting.conversationStore
+      if (isKept) waiting.pendingPinned = persisted ? undefined : pinned
+      if (!persisted && !isKept) {
         console.warn(
           `[SharedWorkerSessionManager] pin of ${sessionId} not persisted: ` +
             'no meta.json or transcript found for it',

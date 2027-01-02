@@ -70,7 +70,7 @@ export const SessionSetupContext = createContext<SessionSetup | null>(null)
 
 type SetupSnapshot = Pick<
   AgentRuntimeWorkerSnapshot,
-  'sessionId' | 'uiReady' | 'needsProjectFolder' | 'messageCount' | 'projectRoot' | 'modelCatalog' | 'modelCatalogLoadEnded' | 'currentSelection'
+  'sessionId' | 'uiReady' | 'needsProjectFolder' | 'messageCount' | 'recordUnreadable' | 'projectRoot' | 'modelCatalog' | 'modelCatalogLoadEnded' | 'currentSelection'
 >
 
 /**
@@ -146,7 +146,7 @@ export function useSessionSetup({
   }, [])
 
   const sessionId = isClosed ? null : setupSession(snapshot, threadSessionId)
-  const started = (snapshot?.messageCount ?? 0) > 0
+  const started = (snapshot?.messageCount ?? 0) > 0 || snapshot?.recordUnreadable === true
   const templateType = sessions?.find(session => session.sessionId === sessionId)?.templateType
   const standing = useMemo(
     () => (sessionId && snapshot ? modelStanding(snapshot, canAdoptDefault) : null),

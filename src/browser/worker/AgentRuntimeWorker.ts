@@ -1,3 +1,4 @@
+import { RECORD_UNREADABLE } from '../../sessions/unreadableRecord'
 import type { BrowserLlmSelection } from '../bridge/browserBridgeProtocol'
 import { haltRecordsHaltOnUser } from '../../utils/sessionNeedsAnswer'
 import type { HookNotification } from '../../lifecycleHooks/sessionLifecycleHooks'
@@ -92,6 +93,8 @@ export const IDLE_PAYLOAD_RELEASE_MS = 5 * 60_000
 export interface AgentRuntimeWorkerHost {
   /** The trace gates last published to the runtime; null before any publish. */
   getPublishedTraceGates?(): TraceGates | null
+  /** A session whose record can be read again is being built anew, was, or failed to be. */
+  noteReopen?(sessionId: string, stage: 'building' | 'ready' | 'failed'): void
   /** Report a boot-progress stage for the boot-welcome overlay. */
   broadcastBootStage(stage: string, sessionId: string): void
   /** Bind a freshly-created runtime's conversation store to its session.
@@ -187,6 +190,11 @@ export class AgentRuntimeWorker {
    * mid-build replay `worker.uiReady` + `worker.messages`.
    */
   private provisionalBoot: ProvisionalBootState | null = null
+  latestRuntimeSettings: Record<string, unknown> | undefined
+  /** The stored record could not be read, and no runtime built since has read it. */
+  recordUnreadable = false
+  /** How often Stop was asked for. */
+  stopsAsked = 0
   /** SINGLE runtime source: the runtime always belongs to the
    *  current scope. Deriving it kills the old dual `this.runtime` field —
    *  the two could disagree across dispose/install races, and every "null
@@ -330,6 +338,9 @@ export class AgentRuntimeWorker {
       get generation() { return worker.generation },
       set generation(v) { worker.generation = v },
       get provisionalBoot() { return worker.provisionalBoot },
+      get latestRuntimeSettings() { return worker.latestRuntimeSettings },
+      get recordUnreadable() { return worker.recordUnreadable },
+      set recordUnreadable(v) { worker.recordUnreadable = v },
       set provisionalBoot(v) { worker.provisionalBoot = v },
       get initPromise() { return worker.initPromise },
       set initPromise(v) { worker.initPromise = v },
@@ -369,6 +380,7 @@ export class AgentRuntimeWorker {
       get scopePermissions() { return worker.scopePermissions },
       get scopeRecovery() { return worker.scopeRecovery },
       get scopeTranscript() { return worker.scopeTranscript },
+      get recordUnreadable() { return worker.recordUnreadable },
       get executingTurn() { return worker.executingTurn },
       set executingTurn(v) { worker.executingTurn = v },
       get transcriptRewrittenInTurn() { return worker.transcriptRewrittenInTurn },
@@ -408,6 +420,7 @@ export class AgentRuntimeWorker {
         // completion deferred is resolved with that result directly — no
         // more inferring success/failure from promise resolution/rejection.
         this.cancelIdlePayloadRelease()
+        const stopsBefore = this.stopsAsked
         void this.executeSubmit(turn.message, turn.source, turn.plugin)
           .catch((error): import('./AgentTurnController').AgentTurnResult => ({
             // Hardening: a throw that escapes executeSubmit's own
@@ -421,6 +434,9 @@ export class AgentRuntimeWorker {
           .then(result => {
             if (turn.completion) {
               turn.completion.resolve(result)
+            }
+            if (result.status === 'failed' && result.code === RECORD_UNREADABLE && this.stopsAsked === stopsBefore) {
+              this.turns.keepForRecord(turn)
             }
             // Settle ⇒ not busy (mirrors executeSubmit's finally, which the
             // escape-throw path above bypasses). Safe here: the pump is still
@@ -467,7 +483,9 @@ export class AgentRuntimeWorker {
       onInjectMessagesCleared: entries => {
         this.emit({ type: 'worker.injectMessagesCleared', payload: { entries } })
       },
-      isAwaitingUser: () => this.haltedOnUser(),
+      // A question of an unreadable record cannot be answered, so it holds nothing back.
+      isAwaitingUser: () => !this.recordUnreadable && this.haltedOnUser(),
+      isRecordUnreadable: () => this.recordUnreadable,
     })
   }
 
@@ -872,6 +890,7 @@ export class AgentRuntimeWorker {
       nextMessages: this.turns.getNextMessageTexts(),
       autoCompactSaveError: this.autoCompactSaveError,
       awaitingOwnerApproval: this.scopePermissions.hasRelayedAsks(),
+      recordUnreadable: this.recordUnreadable,
     })
   }
 
@@ -1158,6 +1177,7 @@ export class AgentRuntimeWorker {
     // idle loop permanently). Later submits resolve aborted immediately.
     this.turns.dispose()
     this.cancelIdlePayloadRelease()
+    this.boot.dispose()
     await this.disposeRuntimeScope('worker_disposed')
     this.bridgeTransport.dispose()
   }

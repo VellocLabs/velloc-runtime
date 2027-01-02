@@ -1,4 +1,4 @@
-import { snapshotNeedsAnswer } from '../../utils/sessionNeedsAnswer'
+import { snapshotTakesNoTurn } from '../../utils/sessionNeedsAnswer'
 import { type BrowserSessionMetadata, applyDiskOnlyMetadataPatch } from '../../sessions/sessionStore'
 import { lineageInputFromRelationFields, type SessionLineageInput } from '../../sessions/sessionLineage'
 import { sanitizeChildReportText } from '../../sessions/childReports'
@@ -10,6 +10,7 @@ import type { SessionWorkerInboundMessage } from './sharedWorkerProtocol'
 import type { ChildReportHost } from './ChildReportCoordinator'
 import { modSlotFor } from '../../mods/modSlotRegistry'
 import { SUBMIT_PRIORITY } from './submitPriority'
+import { reopening } from './sessionEntry'
 import type { SharedWorkerSessionManager } from './SharedWorkerSessionManager'
 
 type Manager = SharedWorkerSessionManager
@@ -95,6 +96,8 @@ export class SessionMetaRecords {
     if (!(await applyDiskOnlyMetadataPatch(storage, sessionId, { chapterMarks }))) {
       throw new Error(`no stored session ${sessionId}`)
     }
+    // An older list that disk refused must not follow this one.
+    if (entry) entry.pendingChapterMarks = undefined
     // A runtime that opened during the write loaded the sidecar without this
     // list; hand it over so its own next save keeps it.
     const opened = this.deps.sessions.get(sessionId)
@@ -122,6 +125,7 @@ export class SessionMetaRecords {
     next: SessionEnvironment | null,
     started = false,
   ): Promise<void> {
+    await reopening(this.deps.sessions.get(sessionId))
     const entry = this.deps.sessions.get(sessionId)
     const store = entry?.conversationStore
     if (!entry || !store) throw new Error(`session ${sessionId} is not open`)
@@ -182,6 +186,7 @@ export class SessionMetaRecords {
     sessionId: string,
     childProposals: NonNullable<BrowserSessionMetadata['childProposals']>,
   ): Promise<void> {
+    await reopening(this.deps.sessions.get(sessionId))
     const store = this.deps.sessions.get(sessionId)?.conversationStore
     if (store) {
       await store.updateSessionMetadata({ childProposals })
@@ -235,7 +240,7 @@ export class SessionMetaRecords {
         if (!entry) return 'not_live'
         if (entry.worker.isBusy()) return 'busy'
         if (this.deps.taskDelivery.isSuppressed(sessionId)) return 'stopped'
-        if (snapshotNeedsAnswer(entry.worker.getSnapshot())) return 'needs_answer'
+        if (snapshotTakesNoTurn(entry.worker.getSnapshot())) return 'needs_answer'
         if (this.deps.deletingSessions.has(sessionId)) return 'deleting'
         if (this.deps.getTeams().hasQueuedFrames(sessionId)) return 'queued'
         return null

@@ -121,6 +121,8 @@ export type WorkerSnapshotSources = {
   autoCompactSaveError?: string
   /** An ask of this session waits in its owner's queue (F-13). */
   awaitingOwnerApproval?: boolean
+  /** The stored record cannot be read. A plan that waits cannot be answered then, so it is not shown. */
+  recordUnreadable?: boolean
 }
 
 /**
@@ -231,6 +233,7 @@ export function buildWorkerSnapshot(
   return {
     initialized: runtime !== null,
     ...(provisional ? { uiReady: true } : {}),
+    ...(src.recordUnreadable ? { recordUnreadable: true as const } : {}),
     sessionId: runtime ? runtime.engine.boundSessionId() : provisional?.sessionId,
     cwd: runtime ? runtime.options.cwd : provisional?.cwd,
     projectRoot: runtime
@@ -324,7 +327,7 @@ export function buildWorkerSnapshot(
     pendingPermissions: runtime?.engine.getPendingPermissions?.(),
     // ExitPlanMode calls halted for the user's plan approval (Phase 1 plan
     // handshake). Drives the plan-approval banner.
-    pendingPlanApproval: runtime
+    pendingPlanApproval: src.recordUnreadable ? undefined : runtime
       ? runtime.engine.getPendingPlanApproval?.()
       : display?.pendingPlanApproval,
     // requiresUserInteraction tools (e.g. AskUserQuestion) halted for the

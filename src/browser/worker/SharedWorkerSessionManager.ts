@@ -7,7 +7,7 @@ import {
   type RunJsTaskFinish,
   type RunJsTaskStart,
 } from '../../backgroundTasks/sideTaskSink'
-import { snapshotNeedsAnswer, snapshotWaitingFor } from '../../utils/sessionNeedsAnswer'
+import { snapshotNeedsAnswer, snapshotTakesNoTurn, snapshotWaitingFor } from '../../utils/sessionNeedsAnswer'
 import { SessionBundleWriter } from './SessionBundleWriter'
 import { SessionFrameRouter } from './SessionFrameRouter'
 import { SUBMIT_PRIORITY } from './submitPriority'
@@ -188,7 +188,7 @@ import {
   createFamily,
 } from './sessionManagerFamilyWiring'
 import { isPluginTemplateId } from '../../mods/ui/uiManifest'
-import type { SessionEntry } from './sessionEntry'
+import { reopening, type SessionEntry } from './sessionEntry'
 
 const TOOL_DETAIL_CACHE_MAX = 64
 
@@ -468,7 +468,7 @@ export class SharedWorkerSessionManager {
     const { sessionId, routine } = params[0]
     const session = this.sessions.get(sessionId)
     if (!session) return 'session_gone'
-    if (snapshotNeedsAnswer(session.worker.getSnapshot())) return 'busy_ask'
+    if (snapshotTakesNoTurn(session.worker.getSnapshot())) return 'busy_ask'
     // A session the user just halted (Stop → `TaskDeliveryQueue.isSuppressed`,
     // lifted by the next genuine submit) must not be revived by a routine
     // fire — the rule sub-agent results and team mail already follow
@@ -505,7 +505,7 @@ export class SharedWorkerSessionManager {
     const session = this.sessions.get(sessionId)
     if (!session) return 'session_gone'
     if (session.worker.isBusy()) return 'busy'
-    if (snapshotNeedsAnswer(session.worker.getSnapshot())) return 'busy'
+    if (snapshotTakesNoTurn(session.worker.getSnapshot())) return 'busy'
     // Mirrors `deliverRoutineToSession`: a Stop-suppressed session is not
     // free for a fire either.
     if (this.taskDelivery.isSuppressed(sessionId)) return 'busy'
@@ -740,10 +740,28 @@ export class SharedWorkerSessionManager {
     await this.metaRecords.writeEnvironment(owner, projectRoot, next && { ...next, cwd: projectRoot }, started)
   }
 
+  noteReopen(sessionId: string, stage: 'building' | 'ready' | 'failed'): void {
+    const entry = this.sessions.get(sessionId)
+    if (!entry) return
+    // A rename or a pin meanwhile waits for the next store; the old one can write nothing more.
+    entry.isReopening = stage === 'building'
+    if (stage === 'building') entry.conversationStore = undefined
+    if (stage !== 'building') entry.initFailed = stage === 'failed'
+    if (stage === 'failed') this.listMutations.flushPendingRename(sessionId, entry)
+    // An archived session starts nothing by itself; what is kept on its record stays there.
+    if (stage !== 'ready' || this.fsSummaries.peek(sessionId)?.archived) return
+    this.maybeFlushTaskResults(sessionId)
+    this.teams.maybeDrainLeadInbox(sessionId)
+    void this.family.onSessionBound(sessionId).catch(() => {}).then(() => this.family.maybeDrain(sessionId))
+    this.childReports.streamEnded(sessionId)
+  }
+
   /** Whether an open session holds messages; undefined for a session that is not open. */
   sessionHasMessages(sessionId: string): boolean | undefined {
     const worker = this.sessions.get(sessionId)?.worker
-    return worker ? worker.isBusy() || worker.getSnapshot().messageCount > 0 : undefined
+    if (!worker) return undefined
+    const { messageCount, recordUnreadable } = worker.getSnapshot()
+    return worker.isBusy() || messageCount > 0 || recordUnreadable === true
   }
 
   /** The environment the engine sessions were started with; the host publishes one for all of them. */
@@ -1519,7 +1537,8 @@ export class SharedWorkerSessionManager {
    * go to disk.
    */
   awaitsStoreBind(entry: SessionEntry): boolean {
-    return cliOfTypeInAnyChannel(entry.templateType) === undefined
+    // After a rebuild that failed no store is on its way: disk takes the write.
+    return cliOfTypeInAnyChannel(entry.templateType) === undefined && entry.isReopening !== false
   }
 
   /** A CLI session's conversation id (F-34), in its session metadata. */
@@ -1787,6 +1806,7 @@ export class SharedWorkerSessionManager {
     patch: Partial<BrowserSessionMetadata>,
     opts: { touch?: boolean } = {},
   ): Promise<void> {
+    await reopening(this.sessions.get(sessionId))
     const live = this.sessions.get(sessionId)
     if (live?.conversationStore) {
       await live.worker.receiveFrame({
