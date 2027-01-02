@@ -26,7 +26,7 @@ export const person = (patch: Partial<PersonView> = {}): PersonView => {
 }
 const personAlone = (patch: Partial<PersonView>): PersonView => ({
   id: 'p1', user: 'u1', computers: [], name: 'Dana', nameTyped: false, ownName: null, info: { system: null, country: null, ip: null }, infoTakenBack: false, billLost: false, sameComputer: [], isNew: false, share: 's1', standing: 'active', paused: false, using: false, way: null,
-  dailyAllowance: 3 * DOLLAR, ownAllowance: null, extraToday: 0, budget: null, total: 0, usedToday: 0, lastUsedAt: 0, joinedAt: NOW - 2 * DAY,
+  dailyAllowance: 3 * DOLLAR, ownAllowance: null, extraToday: 0, budget: null, total: 0, usedToday: 0, speed: null, lastUsedAt: 0, joinedAt: NOW - 2 * DAY,
   endedAt: 0, invite: null, ...patch,
 })
 

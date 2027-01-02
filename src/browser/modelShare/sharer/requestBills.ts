@@ -23,6 +23,7 @@ import { placesThatDiffer } from '../bill/trace'
 import { changeLedger, firstOpen, isSignatureDue, statementOf, takeSlip, takeSlipOf, type ShareLedger } from './ledger'
 import { signingBase } from '../bill/price'
 import { hadOn } from '../space/ofShare'
+import { withSpeeds } from './speeds'
 import type { ShareRequestPorts } from './shareRequests'
 import type { ShareState } from './shareState'
 
@@ -162,7 +163,7 @@ export function createRequestBills(
     // Another computer may have taken the place while that was written.
     if (consumerOf(credentialId) !== consumer) return false
     const kept = ready.slice(0, written)
-    saved(ports.keep(state => changeLedger(state, credentialId, ledger => ledgerWith(ledger, kept))))
+    saved(ports.keep(state => withSpeeds(state, changeLedger(state, credentialId, ledger => ledgerWith(ledger, kept)), credentialId, kept)))
     // A bill that made way for another meanwhile took none of them.
     const signed = ledgerOf(credentialId)?.signed
     for (const { line, slip } of kept) {

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { COMPUTERS_KEPT_MAX, COMPUTERS_MAX, FURTHER_COMPUTERS_MAX, PEOPLE_LIMIT_MAX, SHARES_MAX, halfOf } from '../../../browser/modelShare/sharer/limits'
 import {
-  KNOCKS_MAX, changePerson, changeShare, identify, knocksOf, leave, pauseComputer, peopleIn, redeemPlace, removeComputer, removePerson, replaceDevice, standingOf,
+  KNOCKS_MAX, changePerson, changeShare, identify, knocksOf, leave, pauseComputer, peopleIn, redeemPlace, removeComputer, removePerson, replaceDevice, revoke, standingOf,
 } from '../../../browser/modelShare/sharer/people'
 import { readShareState, type ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { addCost, spentToday, withRebuilt } from '../../../browser/modelShare/sharer/spending'
@@ -321,12 +321,22 @@ describe('one computer of several', () => {
     expect(replaceDevice(state, at(NOW), state.credentials[1]!.id).ok).toBe(true)
   })
 
-  it('is not brought back to a person who was removed once somebody new has the account', () => {
-    const { state, a } = twoComputers()
-    const moved = must(replaceDevice(must(removePerson(state, at(NOW), a)).state, at(NOW), a))
+  it('is not brought back to a person who was stopped once somebody new has the account', () => {
+    const { state, a, b } = twoComputers()
+    const stopped = must(revoke(must(revoke(state, at(NOW), b)).state, at(NOW), a)).state
+    const moved = must(replaceDevice(stopped, at(NOW), a))
     const { state: anew } = join(moved.state, moved.state.invites[0]!.id, 5, 'mia')
     expect(refusalOf(redeemPlace(anew, at(NOW), moved.value.id, deviceKeyText(6), {}, 'mia'))).toBe('invite_invalid')
     expect(replaceDevice(anew, at(NOW), a)).toEqual({ ok: false, reason: 'wrong_state' })
+  })
+
+  it('gives the place of the person back only when it is their last one', () => {
+    const { state, share, a, b } = twoComputers()
+    const one = must(removeComputer(state, at(NOW), a)).state
+    expect(one.invites[0]!.used).toBe(1)
+    const none = must(removeComputer(one, at(NOW), b)).state
+    expect(none.invites[0]!.used).toBe(0)
+    expect(peopleIn(none, share, NOW)).toBe(3)
   })
 
   it('goes with the person, as every other one does', () => {

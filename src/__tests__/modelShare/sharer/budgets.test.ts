@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { withHeld } from '../../../browser/modelShare/sharer/budgets'
 import { DAILY_ALLOWANCE_MAX } from '../../../browser/modelShare/sharer/limits'
-import { changePerson, changeShare, identify, leave, redeemPlace, removePerson, replaceDevice } from '../../../browser/modelShare/sharer/people'
+import { changePerson, changeShare, identify, leave, redeemPlace, removePerson, replaceDevice, withPlacesBack } from '../../../browser/modelShare/sharer/people'
 import { readShareState, type ShareCredential, type ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { sharerView } from '../../../browser/modelShare/sharer/sharerView'
 import { MICROS_PER_UNIT, addCost } from '../../../browser/modelShare/sharer/spending'
@@ -254,6 +254,14 @@ describe('what is read back', () => {
     const removed = must(removePerson(stored(state, raw => { delete (raw as any).budgets }), at(NOW), id)).state
     const again = join(removed, 1, 'user-1', NOW + DAY)
     expect(left(again.state, again.id)).toBe(0)
+  })
+
+  it('keeps the place of a lost row taken when an earlier version\u2019s file gets its places back', () => {
+    const other = join(state, 2)
+    const removed = must(removePerson(other.state, at(NOW), other.id)).state
+    // That version had read the file with a row lost, took every place for taken, and saved it without the row.
+    const read = stored(removed, raw => { Object.assign(raw, { placesBack: undefined, invites: removed.invites.map(invite => ({ ...invite, used: invite.places })) }) })
+    expect(withPlacesBack(read, at(NOW)).invites[0]!.used).toBe(4)
   })
 
   it('lets nobody new in with a row lost, as it could be theirs, until the sharer makes room', () => {

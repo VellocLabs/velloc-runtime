@@ -81,6 +81,14 @@ describe('the people list', () => {
     expect(look().shares).toHaveLength(2)
   })
 
+  it('says how fast the last replies reached a person, if any was timed', () => {
+    const [timed, other] = [join(), join()]
+    const speeds = [{ first: 900, rate: 40 }, { first: 1_200, rate: null }, { first: 3_000, rate: 60 }]
+    state = { ...state, credentials: state.credentials.map(row => (row.id === timed ? { ...row, speeds } : row)) }
+    const speedOf = (id: string) => look().roster.find(person => person.id === id)!.speed
+    expect([speedOf(timed), speedOf(other)]).toEqual([{ firstTokenMs: 1_200, tokensPerSecond: 40 }, null])
+  })
+
   it('leaves out those taken off it', () => {
     const id = join()
     state = must(removePerson(state, at(NOW), id)).state

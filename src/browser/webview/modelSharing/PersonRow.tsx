@@ -14,6 +14,7 @@ import { UNKNOWN_COUNTRY } from '../../modelShare/wire'
 import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
 import type { TranslateFn } from '../i18n/translate'
+import { speedText } from '../speedText'
 import { Meter } from './parts'
 import { ago, day, dayAndClock, listed, money, regionName } from './sharingFormat'
 import { UsageDetails } from './UsageDetails'
@@ -123,6 +124,11 @@ export function PersonRow({ person, share, now, conn, note, menu, onEdit }: {
             <span className="min-w-0 break-words font-semibold">{name}</span>
             {person.way ? <WayMark way={person.way} testId={`${testId}-way`} /> : null}
             <span className={cn('rounded-[6px] px-1.5 py-0.5 font-semibold text-[11px] leading-[15px]', TAGS[tag.tone])} data-testid={`${testId}-state`}>{tag.text}</span>
+            {person.speed ? (
+              <span className="text-muted-foreground text-xs tabular-nums" title={t('modelSharing.people.speedHint')} data-testid={`${testId}-speed`}>
+                {speedText(t, locale, person.speed)}
+              </span>
+            ) : null}
             {note}
           </div>
           {about ? <div className="truncate text-muted-foreground text-xs" title={about} data-testid={`${testId}-about`}>{about}</div> : null}
