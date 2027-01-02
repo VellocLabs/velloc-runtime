@@ -307,6 +307,8 @@ describe('paneRecordWhenNotOpened', () => {
     const closed = withUndrawnKept(setMaximized(stored, 'files'), closePane(paneRecordWhenNotOpened(stored), 'files'))
     expect(panesIn(closed.layout)).toEqual(['a2ui'])
     expect(closed.maximized).toBeNull()
+    const reset = resetPaneLayout(paneRecordWhenNotOpened(stored))
+    expect(withUndrawnKept(stored, reset)).toEqual(reset)
   })
 })
 

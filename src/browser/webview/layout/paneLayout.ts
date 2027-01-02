@@ -578,7 +578,8 @@ export function paneRecordWhenNotOpened(record: SessionPaneRecord): SessionPaneR
 
 /** `next`, derived from `stored` as `paneRecordWhenNotOpened` draws it, with what that leaves out put back. */
 export function withUndrawnKept(stored: SessionPaneRecord, next: SessionPaneRecord): SessionPaneRecord {
-  const kept = hasPane(stored.layout, 'a2ui') ? openPane(next, 'a2ui', {}) : next
+  // A reset forgets the slots of closed panes: the app view it dropped stays dropped.
+  const kept = hasPane(stored.layout, 'a2ui') && next.closedSlots.a2ui ? openPane(next, 'a2ui', {}) : next
   return kept.maximized === null ? setMaximized(kept, stored.maximized) : kept
 }
 
