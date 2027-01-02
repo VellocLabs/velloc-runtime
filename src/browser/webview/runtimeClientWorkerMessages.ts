@@ -14,14 +14,24 @@ import { routeWorkerDebugLog } from './workerDebugLog'
 /** How many transcript reads in a row may fail before the page shows the error. */
 const TRANSCRIPT_READ_ATTEMPTS = 3
 
+/**
+ * Reads the transcript unless a read is under way or has failed for good: the answers go to every client
+ * of the session, and two of them must not keep each other reading.
+ */
+function readOnce(client: BrowserRuntimeClient): void {
+  if (client.isReadingTranscript() || client.state.transcriptReadError) return
+  void client.requestMessages()
+}
+
 /** Whether `message` shows that the runtime has acted on the page's last send. */
 function answersSend(message: BrowserWorkerClientInboundMessage): boolean {
   switch (message.type) {
     case 'worker.stream':
     case 'worker.streamGap':
     case 'worker.completed':
-    case 'worker.error':
       return true
+    case 'worker.error':
+      return message.payload?.code !== TRANSCRIPT_READ_FAILED
     case 'worker.uiReady':
     case 'worker.ready':
     case 'worker.state':
@@ -209,13 +219,16 @@ export async function handleWorkerMessage(
       const isDelta =
         sinceOrdinal !== undefined && sinceOrdinal > 0
       // Rows past a gap are not the conversation: another client's read, answered to all.
-      if (isDelta && client.failedTranscriptReads > 0 && sinceOrdinal > client.state.transcriptMessages.length) return
+      if (isDelta && sinceOrdinal > client.state.transcriptMessages.length) {
+        readOnce(client)
+        return
+      }
       client.failedTranscriptReads = 0
-      if (client.state.transcriptReadFailed) {
+      if (client.state.transcriptReadError) {
         const isReadError = client.state.lastError?.code === TRANSCRIPT_READ_FAILED
         client.state = {
           ...client.state,
-          transcriptReadFailed: false,
+          transcriptReadError: null,
           ...(isReadError ? { lastError: null } : {}),
           ...(isReadError && client.state.status === 'error' ? { status: 'ready' as const } : {}),
         }
@@ -395,8 +408,11 @@ export async function handleWorkerMessage(
       }
       // Only the read failed: a turn in flight goes on.
       if (message.payload?.code === TRANSCRIPT_READ_FAILED) {
-        // Another client's read, answered to all.
-        if (!client.isReadingTranscript()) return
+        // Another client's read, answered to all, or one the connection asked for.
+        if (!client.isReadingTranscript()) {
+          readOnce(client)
+          return
+        }
         client.failedTranscriptReads += 1
         if (client.failedTranscriptReads < TRANSCRIPT_READ_ATTEMPTS) {
           void client.requestMessages()
@@ -408,7 +424,7 @@ export async function handleWorkerMessage(
           status: status === 'submitting' || !snapshot ? status : 'error',
           // A failed turn's own error stays the one shown.
           lastError: status === 'error' && lastError ? lastError : message.payload,
-          transcriptReadFailed: true,
+          transcriptReadError: message.payload,
         }
         client.resolveMessagesWaiters(client.state.transcriptMessages)
         client.emitState()

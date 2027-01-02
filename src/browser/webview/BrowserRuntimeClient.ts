@@ -264,7 +264,7 @@ export class BrowserRuntimeClient {
       snapshot: null,
       lastError: null,
       openFailed: false,
-      transcriptReadFailed: false,
+      transcriptReadError: null,
       // A LIVE start is not a settled read-only view. Clearing it here matters
       // for the restart-after-read-only order (`dispose` → `start`) as much as
       // for the first start.
@@ -616,7 +616,7 @@ export class BrowserRuntimeClient {
     this.state = {
       ...this.state,
       // The error of a transcript that is still missing stays in sight.
-      ...(openFailed ? {} : { status: 'submitting' as const, lastError: this.state.transcriptReadFailed ? this.state.lastError : null }),
+      ...(openFailed ? {} : { status: 'submitting' as const, lastError: this.state.transcriptReadError ?? null }),
       ...(optimisticImages ? { optimisticImages } : {}),
       ...(showInjectBubble
         ? {
@@ -1013,7 +1013,7 @@ export class BrowserRuntimeClient {
       snapshot: null,
       lastError: null,
       openFailed: false,
-      transcriptReadFailed: false,
+      transcriptReadError: null,
     }
     this.emitState()
     // A re-init the runtime refuses is answered by an error alone, with no snapshot to follow.

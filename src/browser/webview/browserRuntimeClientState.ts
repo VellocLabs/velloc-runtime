@@ -23,8 +23,8 @@ export type BrowserRuntimeClientState = {
   lastError: { code: string; message: string } | null
   /** The open was refused or ended in an error (`endsOpen`) before the runtime was ready; until a new start or a snapshot of an opening session. */
   openFailed?: boolean
-  /** The transcript could not be read (`lastError` says why); until one arrives or a new start. */
-  transcriptReadFailed?: boolean
+  /** Why the transcript could not be read; until one arrives or a new start. */
+  transcriptReadError?: { code: string; message: string } | null
   /**
    * A TRANSCRIPT-ONLY view (`startReadOnly`) whose load has settled, with the transcript or
    * `transcript_read_failed`. The loading gates read `snapshot != null`, and a read-only
