@@ -5,6 +5,7 @@ import {
   installSessionTracer,
 } from '../../utils/sessionTrace'
 import { isTraceLogUrlFlagEnabled } from '../../utils/traceLogGate'
+import { TRANSCRIPT_READ_FAILED } from '../worker/workerProtocol'
 import type { BrowserRuntimeClient } from './BrowserRuntimeClient'
 import { endsOpen, transcriptReadFailed } from './browserRuntimeClientState'
 import type { BrowserWorkerClientInboundMessage } from './sharedWorkerTransport'
@@ -205,7 +206,8 @@ export async function handleWorkerMessage(
       const isDelta =
         sinceOrdinal !== undefined && sinceOrdinal > 0
       if (transcriptReadFailed(client.state)) {
-        const status = client.state.status === 'error' ? 'ready' : client.state.status
+        const settled = client.state.snapshot?.isBusy ? 'submitting' as const : 'ready' as const
+        const status = client.state.status === 'error' ? settled : client.state.status
         client.state = { ...client.state, status, lastError: null }
       }
       let mergedMessages: Message[]
@@ -383,7 +385,9 @@ export async function handleWorkerMessage(
       }
       client.state = {
         ...client.state,
-        status: 'error',
+        // A turn in flight goes on without the transcript.
+        status: client.state.status === 'submitting' && message.payload?.code === TRANSCRIPT_READ_FAILED
+          ? 'submitting' : 'error',
         lastError: message.payload,
         openFailed: client.state.openFailed ||
           ((message.payload?.isOpen === true || endsOpen(message.payload?.code)) && !client.state.snapshot?.initialized),

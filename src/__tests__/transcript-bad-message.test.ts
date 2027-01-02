@@ -139,7 +139,7 @@ describe('a transcript that cannot be read', () => {
 
     const failed = { type: 'worker.error', payload: { code: 'transcript_read_failed', message: 'broken' } }
     const before = reads.length
-    await say({ type: 'worker.error', payload: { code: 'transcript_read_failed', message: 'broken' } })
+    await say(failed)
     const shown = { status: 'error', lastError: { message: 'broken' } }
     expect(client.getState()).toMatchObject(shown)
     expect(shouldShowLoadingSkeleton(client.getState(), 0)).toBe(false)
@@ -153,9 +153,12 @@ describe('a transcript that cannot be read', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(reads.slice(before)).toEqual(['worker.getMessages'])
 
-    await say({ type: 'worker.error', payload: { code: 'transcript_read_failed', message: 'broken' } })
+    // The turn that runs meanwhile is neither ended by the failure nor by the transcript.
+    expect(client.getState().status).toBe('submitting')
+    await say(failed)
+    expect(client.getState()).toMatchObject({ status: 'submitting', lastError: { message: 'broken' } })
     await say({ type: 'worker.messages', payload: { messages: good } })
-    expect(client.getState()).toMatchObject({ status: 'ready', lastError: null })
+    expect(client.getState()).toMatchObject({ status: 'submitting', lastError: null })
     expect(client.getState().transcriptMessages).toHaveLength(2)
     await client.dispose()
   })
