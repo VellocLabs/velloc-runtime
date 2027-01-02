@@ -144,15 +144,22 @@ function convertOne(
 ): { row: ThreadMessageLike | null; idsAfter: number } {
   const message = context.source[at]!
   const counter = { value: idsBefore }
-  const row = convertTranscriptMessage(
-    message,
-    context.results,
-    context.calls,
-    counter,
-    prompt,
-    context.t,
-    context.absorbed,
-  )
+  let row: ThreadMessageLike | null
+  try {
+    row = convertTranscriptMessage(
+      message,
+      context.results,
+      context.calls,
+      counter,
+      prompt,
+      context.t,
+      context.absorbed,
+    )
+  } catch (error) {
+    // One message that cannot be drawn leaves the rest of the conversation in place.
+    console.warn('A message of the conversation could not be drawn', error)
+    return { row: null, idsAfter: idsBefore }
+  }
   const line = lineOf(message)
   if (row !== null && line !== null && Array.isArray(row.content)) {
     // Bind the line to each PART OBJECT, not a positional list: later merges and dedup would

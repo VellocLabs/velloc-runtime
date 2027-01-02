@@ -1,3 +1,4 @@
+import { TRANSCRIPT_READ_FAILED } from '../worker/workerProtocol'
 import type { AgentRuntimeWorkerSnapshot } from '../worker/workerProtocol'
 import type { Message, StreamRecord } from '../../runtime/RuntimeTypes'
 import type { TurnDiffMeta } from '../../utils/turnDiffs'
@@ -13,6 +14,11 @@ export type SubmitDelivery = 'inject' | 'next'
 export function endsOpen(code: string | undefined): boolean {
   return code === 'worker_init_failed' || code === 'worker_manager_init_failed' || code === 'plugin_app_seed' ||
     code === 'runtime_connection_failed' || code?.startsWith('plugin_template_') === true
+}
+
+/** Whether the error on show is that of a transcript that could not be read. */
+export function transcriptReadFailed(state: Pick<BrowserRuntimeClientState, 'lastError'>): boolean {
+  return state.lastError?.code === TRANSCRIPT_READ_FAILED
 }
 
 export type BrowserRuntimeClientState = {

@@ -5,8 +5,9 @@ import {
   installSessionTracer,
 } from '../../utils/sessionTrace'
 import { isTraceLogUrlFlagEnabled } from '../../utils/traceLogGate'
+import { TRANSCRIPT_READ_FAILED } from '../worker/workerProtocol'
 import type { BrowserRuntimeClient } from './BrowserRuntimeClient'
-import { endsOpen } from './browserRuntimeClientState'
+import { endsOpen, transcriptReadFailed } from './browserRuntimeClientState'
 import type { BrowserWorkerClientInboundMessage } from './sharedWorkerTransport'
 import { routeWorkerDebugLog } from './workerDebugLog'
 
@@ -16,8 +17,9 @@ function answersSend(message: BrowserWorkerClientInboundMessage): boolean {
     case 'worker.stream':
     case 'worker.streamGap':
     case 'worker.completed':
-    case 'worker.error':
       return true
+    case 'worker.error':
+      return message.payload?.code !== TRANSCRIPT_READ_FAILED
     case 'worker.uiReady':
     case 'worker.ready':
     case 'worker.state':
@@ -193,7 +195,7 @@ export async function handleWorkerMessage(
         ...client.state,
         openFailed: false,
         snapshot: message.payload,
-        status: message.payload.isBusy ? 'submitting' : 'ready',
+        status: message.payload.isBusy ? 'submitting' : transcriptReadFailed(client.state) ? 'error' : 'ready',
         ...client.parkedInput.restoreParkedInputFromSnapshot(message.payload),
       }
       client.resolveStateWaiters(message.payload)
@@ -204,6 +206,16 @@ export async function handleWorkerMessage(
       const sinceOrdinal = message.payload.sinceOrdinal
       const isDelta =
         sinceOrdinal !== undefined && sinceOrdinal > 0
+      // Rows past what this window holds answer another one's read: this one reads for itself.
+      if (isDelta && sinceOrdinal > client.state.transcriptMessages.length) {
+        void client.requestMessages()
+        return
+      }
+      if (transcriptReadFailed(client.state)) {
+        const settled = client.state.snapshot?.isBusy ? 'submitting' as const : 'ready' as const
+        const status = client.state.status === 'error' ? settled : client.state.status
+        client.state = { ...client.state, status, lastError: null }
+      }
       let mergedMessages: Message[]
       if (isDelta) {
         const existing = client.state.transcriptMessages
@@ -379,8 +391,13 @@ export async function handleWorkerMessage(
       }
       client.state = {
         ...client.state,
-        status: 'error',
-        lastError: message.payload,
+        // A turn or a start in flight goes on without the transcript.
+        status: message.payload?.code === TRANSCRIPT_READ_FAILED
+          && (client.state.status === 'submitting' || client.state.status === 'initializing')
+          ? client.state.status : 'error',
+        // A failed turn's own error stays the one shown.
+        lastError: message.payload?.code === TRANSCRIPT_READ_FAILED && client.state.status === 'error'
+          ? client.state.lastError ?? message.payload : message.payload,
         openFailed: client.state.openFailed ||
           ((message.payload?.isOpen === true || endsOpen(message.payload?.code)) && !client.state.snapshot?.initialized),
         // Preserve pendingPrompt + liveEvents: the failed turn's partial
@@ -392,6 +409,8 @@ export async function handleWorkerMessage(
         // persisted the prompt before failing.
       }
       client.emitState()
+      // A failed read was tried again by the runtime already.
+      if (message.payload?.code === TRANSCRIPT_READ_FAILED) return
       // Reconcile the transcript after a failed turn too: the engine may already hold the user
       // message, and an empty thread with messageCount > 0 would wedge the loading skeleton.
       void client.requestMessages()

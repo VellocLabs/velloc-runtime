@@ -14,6 +14,7 @@ import {
   isBrowserSessionMetaEntry,
   isBrowserCustomTitleEntry,
   isBrowserAiTitleEntry,
+  readableRows,
   looksLikeRow,
   isMessageLike,
 } from './sessionRecords'
@@ -255,7 +256,8 @@ export function normalizeConversationState(
     messageIndex++
   }
 
-  const activeChain = activeBranchRows(normalizedMessages)
+  // A row no reader can use stays in the stored rows, where it still links its neighbours.
+  const activeChain = readableRows(activeBranchRows(normalizedMessages))
   const trimmedChain = trimTrailingBrokenMessages(activeChain)
 
   return {

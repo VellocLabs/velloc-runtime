@@ -7,7 +7,7 @@ import { composeSessionInit } from './sessionOpenComposer'
 import { modContributionsState } from '../../mods/ui/contributionsState'
 import { takesLastChoice } from '../../utils/conversationStoragePaths'
 import { withLastFolderForType } from '../../utils/workspaceState'
-import { DEFAULT_TEMPLATE_TYPE } from './workerProtocol'
+import { DEFAULT_TEMPLATE_TYPE, TRANSCRIPT_READ_FAILED } from './workerProtocol'
 import type { SharedWorkerSessionManager } from './SharedWorkerSessionManager'
 
 type Manager = SharedWorkerSessionManager
@@ -175,6 +175,8 @@ export class SessionFrameRouter {
       ) {
         return
       }
+      const isTranscriptRead =
+        message.type === 'worker.getMessages' || message.type === 'worker.getMessagesSince'
       const messageText =
         error instanceof Error ? error.message : String(error)
       try {
@@ -182,7 +184,7 @@ export class SessionFrameRouter {
           type: 'worker.error',
           sessionId,
           payload: {
-            code: 'worker_message_failed',
+            code: isTranscriptRead ? TRANSCRIPT_READ_FAILED : 'worker_message_failed',
             message: messageText,
           },
         })

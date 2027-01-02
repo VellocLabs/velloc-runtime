@@ -42,7 +42,8 @@ import { RuntimeClientFileRequests } from './RuntimeClientFileRequests'
 import { RuntimeClientTurnDiffHistory } from './RuntimeClientTurnDiffHistory'
 import type { RuntimeClientDetailRequests } from './RuntimeClientDetailRequests'
 import { handleWorkerMessage } from './runtimeClientWorkerMessages'
-import { endsOpen } from './browserRuntimeClientState'
+import { TRANSCRIPT_READ_FAILED } from '../worker/workerProtocol'
+import { endsOpen, transcriptReadFailed } from './browserRuntimeClientState'
 import { placeSettled } from './pendingSessionPlace'
 
 export {
@@ -602,6 +603,8 @@ export class BrowserRuntimeClient {
     }
     // A session that failed to open keeps its error on screen.
     const openFailed = this.state.status === 'error' && !this.state.snapshot
+    // The send takes the error down, so the missing messages are asked for again.
+    if (transcriptReadFailed(this.state)) void this.requestMessages()
     const optimisticImages = nextOptimisticImages(
       this.state,
       prompt,
@@ -1137,7 +1140,7 @@ export class BrowserRuntimeClient {
         snapshot: null,
         transcriptMessages: [],
         liveEvents: [],
-        lastError: { code: 'transcript_read_failed', message: reason },
+        lastError: { code: TRANSCRIPT_READ_FAILED, message: reason },
         // Settled — badly, but settled. Without this the loading overlay stays
         // up and COVERS the error banner it is meant to have made way for, so
         // the failure the read-only tab exists to report renders as a spinner.
