@@ -758,6 +758,12 @@ describe('taking someone off the list', () => {
     }
   })
 
+  it('lets nobody be sent a link of their own any more, which would take no place', () => {
+    const { state, person } = withPerson(empty, 1, { places: 2 })
+    const removed = must(removePerson(state, at(NOW), person.id)).state
+    expect(replaceDevice(removed, at(NOW), person.id)).toEqual(missing)
+  })
+
   it('leaves no more places than a share can have, after some were added for those who had ended', () => {
     const { state, value } = shared(empty, { places: PEOPLE_LIMIT_MAX })
     const all = crowd(state, value.id, PEOPLE_LIMIT_MAX)

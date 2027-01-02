@@ -97,6 +97,9 @@ function withCredential(state: ShareState, id: string, patch: Partial<ShareCrede
   }
 }
 
+/** What is left of a row once it is on no list. */
+const OFF_LIST: Partial<ShareCredential> = { hidden: true, isNew: false, info: NO_SHARE_INFO, speeds: [] }
+
 /** What a person has of their own is written to all their computers alike. */
 function withPerson(state: ShareState, person: string, patch: Partial<Pick<ShareCredential, 'name' | 'nameTyped' | 'ownStart' | 'added' | 'paused'>>): ShareState {
   return { ...state, credentials: state.credentials.map(credential => (credential.person === person ? { ...credential, ...patch } : credential)) }
@@ -263,7 +266,7 @@ export function deleteShare(state: ShareState, now: number, id: string): Change 
   let next = withInvite(state, id, { cancelled: true })
   for (const credential of state.credentials.filter(({ share }) => share === id)) {
     next = hasEnded(credential) ? withoutReplacements(next, credential.id) : end(next, now, credential.id, 'revoked')
-    next = withCredential(next, credential.id, { hidden: true, isNew: false, info: NO_SHARE_INFO })
+    next = withCredential(next, credential.id, OFF_LIST)
   }
   return done(next)
 }
@@ -288,7 +291,8 @@ export function invitedBy(state: ShareState, ctx: ShareContext, id: string): Cha
 export function replaceDevice(state: ShareState, ctx: ShareContext, credentialId: string): Change<ShareInvite> {
   const credential = credentialOf(state, credentialId)
   const share = credential && liveShare(state, credential.share)
-  if (!credential || !share) return refused('not_found')
+  // Who was taken off the list gave their place back: they join like anybody else.
+  if (!credential || credential.hidden || !share) return refused('not_found')
   const { sharingEnds, tier, start } = share
   if (sharingEnds !== 0 && sharingEnds <= ctx.now) return refused('wrong_state')
   if (isSomebodyElse(state, credential)) return refused('wrong_state')
@@ -422,10 +426,10 @@ export function withPlacesBack(state: ShareState, ctx: ShareContext): ShareState
   if (state.placesBack) return state
   let next = state
   for (const { id } of state.invites) {
-    for (let before = null as ShareState | null; before !== next;) {
-      before = next
-      next = withPlaceBack(next, ctx, id)
-    }
+    const mine = state.credentials.filter(({ share }) => share === id)
+    const gone = peopleOf(mine) - peopleOf(mine.filter(({ hidden }) => !hidden))
+    // No more than that: another place without anybody can be that of a lost row (`readBudgets`).
+    for (let count = 0; count < gone; count += 1) next = withPlaceBack(next, ctx, id)
   }
   return { ...next, placesBack: true }
 }
@@ -753,7 +757,7 @@ export function removeComputer(state: ShareState, ctx: ShareContext, credentialI
   const before = credentialOf(state, credentialId)
   const ended = revoke(state, ctx, credentialId)
   if (!before || !ended.ok) return ended
-  const next = withCredential(ended.state, credentialId, { hidden: true, isNew: false, info: NO_SHARE_INFO, speeds: [] })
+  const next = withCredential(ended.state, credentialId, OFF_LIST)
   const isGone = !before.hidden && computersOf(next, before.person).every(({ hidden }) => hidden)
   return done(isGone ? withPlaceBack(next, ctx, before.share) : next)
 }

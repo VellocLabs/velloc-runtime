@@ -62,6 +62,7 @@ import { createPace, type Rate } from './pace'
 import { billed, changeLedger, UNSIGNED_LINES, type ShareLedger } from './ledger'
 import { mergeUsage, NO_USAGE, tokensOf } from './replyUsage'
 import { readFailure, restoreSignatures, shareChunk, type SignatureOrigin, type StreamFailure } from './replyFilter'
+import { FIRST_WORDS_MS } from './limits'
 import { countKey, createRequestBills, type OwnCount } from './requestBills'
 import { createRequestGate, type RequestGateLimits } from './requestGate'
 import { createRequestIntake, type RequestIntakeLimits } from './requestIntake'
@@ -118,7 +119,7 @@ export const SHARE_REQUEST_LIMITS: ShareRequestLimits = {
   pieceIdleMs: 300_000,
   gatherMs: 50,
   relayedPartMs: 30_000,
-  firstWordsMs: 1_000,
+  firstWordsMs: FIRST_WORDS_MS,
   bufferBytes: 1024 * 1024,
   holdMs: 60_000,
   keptBytes: 2 * 1024 * 1024,

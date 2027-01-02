@@ -484,6 +484,24 @@ describe('the stored file', () => {
     expect(inPlace).toEqual([])
   })
 
+  it('gives back the places an earlier version kept taken, once sharing starts', async () => {
+    const { disk, context } = hostFiles()
+    await (await startSharerHalf(context, { runtimeVersion: 't', keys })).dispose()
+    const [name] = [...disk.keys()]
+    const made = shared(await freshState({ keyFingerprint: (await keys.obtain()).fingerprint }), { places: 2 })
+    const old = {
+      ...made.state,
+      placesBack: undefined,
+      invites: made.state.invites.map(invite => ({ ...invite, used: 2 })),
+      credentials: [credential(made.value.id), credential(made.value.id, { status: 'revoked', endedAt: 1, hidden: true })],
+    }
+    disk.set(name!, new TextEncoder().encode(JSON.stringify(old)))
+    const half = await startSharerHalf(context, { runtimeVersion: 't', keys })
+    await half.dispose()
+    expect(half.state().invites[0]).toMatchObject({ places: 2, used: 1 })
+    expect(JSON.parse(new TextDecoder().decode(disk.get(name!)))).toMatchObject({ placesBack: true, invites: [{ used: 1 }] })
+  })
+
   it('says the Full name of the profile in its invites, but none that no invite could say', async () => {
     const { context } = hostFiles()
     let fullName = 'Mira Chen'

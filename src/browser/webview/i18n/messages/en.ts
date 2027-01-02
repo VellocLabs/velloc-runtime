@@ -4759,7 +4759,7 @@ export const en = {
   'modelSharing.shares.ends': 'Ends {date}',
   'modelSharing.shares.totalUsed': '{used} of {limit} limit used',
   'modelSharing.shares.copyAria': 'Copy the message for {name}',
-  'modelSharing.shares.linkFull': 'Every place of this link is taken, so it lets nobody new in. After allowing more people, copy it again.',
+  'modelSharing.shares.linkFull': 'Every place of this link is taken, so it lets nobody new in. After removing someone or allowing more people, copy it again.',
   'modelSharing.shares.endedFirst': 'Sharing with this link has ended. Edit it and choose a new end date first.',
   'modelSharing.shares.resumeAria': 'Resume {name}',
   'modelSharing.shares.edit': 'Edit…',

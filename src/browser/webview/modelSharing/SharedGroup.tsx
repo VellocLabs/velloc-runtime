@@ -133,7 +133,7 @@ export function SharedGroup({
     const { id, invite, paused, standing, computers } = person
     const [computer] = computers
     // Nothing is taken from someone it is over for already, but the link they still know changes.
-    const asks = standing === 'revoked' ? share.link === 'full' : standing !== 'left' || share.link !== 'lapsed'
+    const asks = (standing !== 'revoked' || share.linkKnownTo !== null) && (!isOver(person) || standing === 'expired' || share.link !== 'lapsed')
     return [
       ...(invite ? [{ id: 'copy', label: t('modelSharing.people.copyInvite'), run: () => void copyInvite(id, invite.id, true) }] : []),
       // It takes the place of one computer: of several, each has it in *More information*.

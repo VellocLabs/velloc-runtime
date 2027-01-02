@@ -9,6 +9,8 @@
  */
 import { SPEED_SPAN_MIN_MS, SPEED_TOKENS_MIN, type ModelSpeed } from '../../../models/usage/modelSpeed'
 import type { BillLine, Slip } from '../bill/bill'
+import { arrivalOf } from '../bill/trace'
+import { FIRST_WORDS_MS } from './limits'
 import type { ShareState } from './shareState'
 
 /** One reply. `rate`: output tokens a second; null: too short to tell. */
@@ -22,13 +24,16 @@ const RATE_MAX = 1_000_000
 const within = (value: unknown, max: number): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max
 
-/** Null when the slip does not say when the reply began, or a longer one came all at once, as a tool call does: its first token was earlier. */
-export function speedOfReply({ parts }: Pick<BillLine, 'parts'>, { firstMs, tookMs }: Pick<Slip, 'firstMs' | 'tookMs'>): ReplySpeed | null {
+/** Null when the reply did not come to its end, is tool calls alone, whose first token was before any of them came, or has no time of its own. */
+export function speedOfReply({ parts }: Pick<BillLine, 'parts'>, { firstMs, tookMs, trace }: Pick<Slip, 'firstMs' | 'tookMs' | 'trace'>): ReplySpeed | null {
+  const arrival = arrivalOf(trace)
+  if (!arrival?.isWhole || !arrival.hasWords) return null
   if (firstMs === 0 || !within(firstMs, FIRST_MAX_MS) || tookMs < firstMs) return null
   const output = parts.reduce((sum, { tokens }) => sum + tokens.output, 0)
   const span = tookMs - firstMs
-  if (output > SPEED_TOKENS_MIN && span < SPEED_SPAN_MIN_MS) return null
-  const rate = output > SPEED_TOKENS_MIN ? (output * 1000) / span : null
+  if (output <= SPEED_TOKENS_MIN || span < SPEED_SPAN_MIN_MS) return { first: firstMs, rate: null }
+  // What was made while the first words waited came with them.
+  const rate = (output * 1000) / (span + (arrival.isRelayed ? FIRST_WORDS_MS : 0))
   return { first: firstMs, rate: within(rate, RATE_MAX) ? rate : null }
 }
 

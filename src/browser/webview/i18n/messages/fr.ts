@@ -4717,7 +4717,7 @@ export const fr: Messages = {
   'modelSharing.shares.ends': 'Se termine le {date}',
   'modelSharing.shares.totalUsed': '{used} utilisés sur la limite totale de {limit}',
   'modelSharing.shares.copyAria': 'Copier le message pour {name}',
-  'modelSharing.shares.linkFull': 'Toutes les places de ce lien sont prises : plus personne ne peut entrer. Après avoir autorisé plus de personnes, copiez-le à nouveau.',
+  'modelSharing.shares.linkFull': 'Toutes les places de ce lien sont prises : plus personne ne peut entrer. Après avoir retiré quelqu’un ou autorisé plus de personnes, copiez-le à nouveau.',
   'modelSharing.shares.endedFirst': 'Le partage avec ce lien est terminé. Modifiez-le et choisissez d’abord une nouvelle date de fin.',
   'modelSharing.shares.resumeAria': 'Reprendre {name}',
   'modelSharing.shares.edit': 'Modifier…',

@@ -609,6 +609,15 @@ describe('the people on the list', () => {
     expect(changes(conn)).toEqual([['removePerson', { id: 'p1' }]])
   })
 
+  it('asks before somebody stopped is removed when the link changes with it', async () => {
+    await open({ shares: [share({ link: 'full', linkKnownTo: 'Dana' })], roster: [person({ standing: 'revoked', endedAt: NOW - DAY })] })
+    await press('model-sharing-ended-s1')
+    await fromMenu('p1', 'remove')
+    const said = screen.getByTestId('model-sharing-remove-dialog').textContent!
+    expect(said).toContain('Friends gets a new address')
+    expect(said).not.toContain('can no longer use')
+  })
+
   it('says behind the name how fast replies reach somebody, and nothing of who was not timed', async () => {
     await open({ roster: [
       person({ speed: { firstTokenMs: 1_240, tokensPerSecond: 80 } }),

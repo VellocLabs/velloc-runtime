@@ -1130,7 +1130,8 @@ describe('a slip that comes by itself', () => {
       { created, line: third.line, slip: slips[2], note: { unchecked: true } },
       { created, line: fourth.line, slip: slips[3], note: { differs: [34] } },
     ])
-    const timed = Array.from({ length: 4 }, () => ({ first: 1, rate: null }))
+    // The third has no trace.
+    const timed = Array.from({ length: 3 }, () => ({ first: 1, rate: null }))
     expect(world.state.credentials[0]!.speeds).toEqual(timed)
     // The same again is for nothing.
     await world.requests.sign(world.ada, { signed: slips })

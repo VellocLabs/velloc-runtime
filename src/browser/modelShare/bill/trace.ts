@@ -220,6 +220,12 @@ export function createReplyCount(): ReplyCount {
 export const traceOf = (kind: number, request: readonly number[], same: number, reply: readonly number[], way: number): Trace =>
   ({ v: TRACE_VERSION, n: [kind, 0, 0, ...request, same, ...reply, way] })
 
+/** What a trace says of how its reply came, or null for one that this side cannot read. `hasWords`: with text or thinking, and not tool calls alone. */
+export function arrivalOf({ v, n }: Trace): { isWhole: boolean; hasWords: boolean; isRelayed: boolean } | null {
+  if (v !== TRACE_VERSION || n.length !== LENGTH) return null
+  return { isWhole: n[WHOLE_AT] === 1, hasWords: n[REPLY_AT]! + n[REPLY_AT + 1]! > 0, isRelayed: n[WAY_AT] === WAY_RELAY }
+}
+
 /**
  * The places where a trace of this version says something else than what was
  * worked out here from the same request and reply. What it came from and what
