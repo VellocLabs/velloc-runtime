@@ -198,6 +198,8 @@ describe('ThreadErrorBoundary and the startup splash', () => {
     expect(crashed()).not.toBeNull()
     expect(loadingSkeletonState('session-1')).toBe(false)
     expect(hydrated).toHaveBeenCalledTimes(1)
+    act(() => crashed()!.querySelector('button')!.click())
+    expect(loadingSkeletonState('session-1')).toBeUndefined()
     cleanup()
     expect(loadingSkeletonState('session-1')).toBeUndefined()
     globalThis.removeEventListener('nexus:assistantMessageBody:firstHydrated', hydrated)
