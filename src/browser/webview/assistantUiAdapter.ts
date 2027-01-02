@@ -756,8 +756,8 @@ export function shouldShowLoadingSkeleton(
   if (state.transcriptOnly) {
     return false
   }
-  // The skeleton would cover the card that says why the session did not open.
-  if (sessionOpenFailed(state)) return false
+  // The skeleton would cover the card that says why the session or its transcript did not open.
+  if (sessionOpenFailed(state) || state.transcriptReadFailed) return false
   // Snapshot not yet arrived — still booting the session.
   if (state.snapshot == null) {
     return true
@@ -838,8 +838,8 @@ export function shouldDismissBootWelcome(
   // A SETTLED transcript-only view dismisses immediately, before the status check (a failed
   // read leaves `status: 'error'`); the SHOW half is false for it too.
   if (state.transcriptOnly) return true
-  // A failed open is an outcome: the rest of the app must stay in reach.
-  if (sessionOpenFailed(state)) return true
+  // A failed open or transcript read is an outcome: the rest of the app must stay in reach.
+  if (sessionOpenFailed(state) || state.transcriptReadFailed) return true
   // A turn in flight or a failed request is no reason to hold: the session is open and usable.
   if (!sessionHasOpened(state)) return false
   if (state.snapshot == null) return false

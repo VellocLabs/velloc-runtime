@@ -42,6 +42,7 @@ import { RuntimeClientFileRequests } from './RuntimeClientFileRequests'
 import { RuntimeClientTurnDiffHistory } from './RuntimeClientTurnDiffHistory'
 import type { RuntimeClientDetailRequests } from './RuntimeClientDetailRequests'
 import { handleWorkerMessage } from './runtimeClientWorkerMessages'
+import { TRANSCRIPT_READ_FAILED } from '../worker/workerProtocol'
 import { endsOpen } from './browserRuntimeClientState'
 import { placeSettled } from './pendingSessionPlace'
 
@@ -260,6 +261,7 @@ export class BrowserRuntimeClient {
       snapshot: null,
       lastError: null,
       openFailed: false,
+      transcriptReadFailed: false,
       // A LIVE start is not a settled read-only view. Clearing it here matters
       // for the restart-after-read-only order (`dispose` → `start`) as much as
       // for the first start.
@@ -1006,6 +1008,7 @@ export class BrowserRuntimeClient {
       snapshot: null,
       lastError: null,
       openFailed: false,
+      transcriptReadFailed: false,
     }
     this.emitState()
     // A re-init the runtime refuses is answered by an error alone, with no snapshot to follow.
@@ -1137,7 +1140,7 @@ export class BrowserRuntimeClient {
         snapshot: null,
         transcriptMessages: [],
         liveEvents: [],
-        lastError: { code: 'transcript_read_failed', message: reason },
+        lastError: { code: TRANSCRIPT_READ_FAILED, message: reason },
         // Settled — badly, but settled. Without this the loading overlay stays
         // up and COVERS the error banner it is meant to have made way for, so
         // the failure the read-only tab exists to report renders as a spinner.

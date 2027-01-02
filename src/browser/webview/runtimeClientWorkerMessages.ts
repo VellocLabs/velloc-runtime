@@ -5,6 +5,7 @@ import {
   installSessionTracer,
 } from '../../utils/sessionTrace'
 import { isTraceLogUrlFlagEnabled } from '../../utils/traceLogGate'
+import { TRANSCRIPT_READ_FAILED } from '../worker/workerProtocol'
 import type { BrowserRuntimeClient } from './BrowserRuntimeClient'
 import { endsOpen } from './browserRuntimeClientState'
 import type { BrowserWorkerClientInboundMessage } from './sharedWorkerTransport'
@@ -282,6 +283,10 @@ export async function handleWorkerMessage(
           : client.state.liveEvents
       client.state = {
         ...client.state,
+        transcriptReadFailed: false,
+        lastError: client.state.transcriptReadFailed && client.state.lastError?.code === TRANSCRIPT_READ_FAILED
+          ? null
+          : client.state.lastError,
         transcriptMessages: mergedMessages,
         liveEvents: keptLiveEvents,
         liveEventsTurnStart: 0,
@@ -375,6 +380,13 @@ export async function handleWorkerMessage(
         const waiters = [...client.shutdownWaiters]
         client.shutdownWaiters = []
         for (const w of waiters) w()
+        return
+      }
+      // Only the read failed: a turn in flight goes on. Reading again at once would fail again, without end.
+      if (message.payload?.code === TRANSCRIPT_READ_FAILED) {
+        client.state = { ...client.state, lastError: message.payload, transcriptReadFailed: true }
+        client.resolveMessagesWaiters(client.state.transcriptMessages)
+        client.emitState()
         return
       }
       client.state = {

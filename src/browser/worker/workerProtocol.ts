@@ -28,6 +28,9 @@ import type { BundledSkillBodyResult } from '../../skillLibrary/builtinSkillBody
 import type { McpServerOrigin, McpServerTransportKind } from '../../mcp/serverOrigin'
 import type { McpToolSummary } from '../../mcp/toolSummary'
 
+/** The error code of a `worker.getMessages` / `worker.getMessagesSince` that could not be answered. */
+export const TRANSCRIPT_READ_FAILED = 'transcript_read_failed'
+
 /**
  * Default per-session agent-template type when an init payload omits
  * `templateType`. `createBrowserRuntime` applies this (`options.templateType ??

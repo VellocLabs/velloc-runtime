@@ -23,7 +23,7 @@ import type {
   AgentRuntimeInitResult,
   AgentRuntimeWorkerSnapshot,
 } from './workerProtocol'
-import { sanitizeMessageForUi } from '../../utils/toolCallDetails'
+import { displayRow } from './transcriptDisplayRows'
 import type { TraceLoggerEntry } from '../../engine/turn/modelTrace'
 import { getSessionTracer } from '../../utils/sessionTrace'
 import type { AgentTurnController } from './AgentTurnController'
@@ -825,7 +825,7 @@ export class AgentRuntimeBoot {
       )
     }
     const earlyRows = info.messages
-    const messages = earlyRows.map(sanitizeMessageForUi)
+    const messages = earlyRows.map(displayRow)
     this.worker.provisionalBoot = {
       snapshot: {
         sessionId: info.sessionId,
