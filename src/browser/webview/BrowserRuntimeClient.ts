@@ -257,6 +257,7 @@ export class BrowserRuntimeClient {
     // already awaiting waitForReady which races the same event.
     this.startSpan = startSpan
 
+    this.failedTranscriptReads = 0
     this.state = {
       ...this.state,
       status: 'initializing',
@@ -614,7 +615,8 @@ export class BrowserRuntimeClient {
     )
     this.state = {
       ...this.state,
-      ...(openFailed ? {} : { status: 'submitting' as const, lastError: null }),
+      // The error of a transcript that is still missing stays in sight.
+      ...(openFailed ? {} : { status: 'submitting' as const, lastError: this.state.transcriptReadFailed ? this.state.lastError : null }),
       ...(optimisticImages ? { optimisticImages } : {}),
       ...(showInjectBubble
         ? {
@@ -1004,6 +1006,7 @@ export class BrowserRuntimeClient {
     }
     // Reset to the loading state so `waitForReady` actually waits for the NEW
     // worker.ready (it short-circuits while `state.snapshot` is still set).
+    this.failedTranscriptReads = 0
     this.state = {
       ...this.state,
       status: 'initializing',
@@ -1306,6 +1309,11 @@ export class BrowserRuntimeClient {
     for (const waiter of waiters) {
       waiter(snapshot)
     }
+  }
+
+  /** Whether a transcript read of this client waits for its answer. */
+  isReadingTranscript(): boolean {
+    return this.messagesWaiters.length > 0
   }
 
   resolveMessagesWaiters(messages: Message[]): void {

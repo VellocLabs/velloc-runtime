@@ -209,10 +209,7 @@ export async function handleWorkerMessage(
       const isDelta =
         sinceOrdinal !== undefined && sinceOrdinal > 0
       // Rows past a gap are not the conversation: another client's read, answered to all.
-      if (isDelta && client.failedTranscriptReads > 0 && sinceOrdinal > client.state.transcriptMessages.length) {
-        void client.requestMessages()
-        return
-      }
+      if (isDelta && client.failedTranscriptReads > 0 && sinceOrdinal > client.state.transcriptMessages.length) return
       client.failedTranscriptReads = 0
       if (client.state.transcriptReadFailed) {
         const isReadError = client.state.lastError?.code === TRANSCRIPT_READ_FAILED
@@ -398,15 +395,17 @@ export async function handleWorkerMessage(
       }
       // Only the read failed: a turn in flight goes on.
       if (message.payload?.code === TRANSCRIPT_READ_FAILED) {
+        // Another client's read, answered to all.
+        if (!client.isReadingTranscript()) return
         client.failedTranscriptReads += 1
         if (client.failedTranscriptReads < TRANSCRIPT_READ_ATTEMPTS) {
           void client.requestMessages()
           return
         }
-        const { status, lastError } = client.state
+        const { status, lastError, snapshot } = client.state
         client.state = {
           ...client.state,
-          status: status === 'submitting' ? status : 'error',
+          status: status === 'submitting' || !snapshot ? status : 'error',
           // A failed turn's own error stays the one shown.
           lastError: status === 'error' && lastError ? lastError : message.payload,
           transcriptReadFailed: true,

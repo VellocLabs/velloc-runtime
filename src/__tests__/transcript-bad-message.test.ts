@@ -125,11 +125,23 @@ describe('a transcript that cannot be read', () => {
     // The rows another window asked for do not stand for the whole conversation.
     await say({ type: 'worker.messages', payload: { messages: good, sinceOrdinal: 5 } })
     expect(client.getState()).toMatchObject({ transcriptReadFailed: true, transcriptMessages: [] })
-    expect(reads.slice(before)).toEqual(Array(3).fill('worker.getMessages'))
+    expect(reads.slice(before)).toEqual(Array(2).fill('worker.getMessages'))
+
+    // Sending on does not hide that the conversation is missing.
+    void client.submitMessage('next').catch(() => {})
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(client.getState()).toMatchObject({ status: 'submitting', lastError: { message: 'broken' } })
 
     await say({ type: 'worker.messages', payload: { messages: good } })
-    expect(client.getState()).toMatchObject({ status: 'ready', transcriptReadFailed: false, lastError: null })
+    expect(client.getState()).toMatchObject({ transcriptReadFailed: false, lastError: null })
     expect(client.getState().transcriptMessages).toHaveLength(2)
+
+    // Every window hears of a failed read; one that asked for none goes on.
+    const asked = reads.length
+    await say(failed)
+    expect(reads).toHaveLength(asked)
+    expect(client.getState().transcriptReadFailed).toBe(false)
+
     await say({ type: 'worker.error', payload: { code: 'worker_submit_failed', message: 'the turn failed' } })
     for (let i = 0; i < 3; i++) await say(failed)
     expect(client.getState().lastError?.message).toBe('the turn failed')
