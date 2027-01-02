@@ -39,16 +39,16 @@ const RECHECK_MAX_MS = 60_000
 /** A check of a large record: one that took longer is followed by a longer rest. */
 const LONG_CHECK_MS = 2_000
 
-/** Calls `reopen` once `canRead` says yes and the session is idle; returns the call that stops waiting. */
+/** Asks every `everyMs` and calls `reopen` once `canRead` says yes and the session is idle; returns the call that stops waiting. */
 export function whenRecordReadable(watch: {
   canRead(): Promise<boolean>
   isBusy(): boolean
   reopen(): void
-}): () => void {
+}, everyMs = RECHECK_MS): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null
   let stopped = false
   const wait = (took = 0): void => {
-    timer = setTimeout(() => void check(), took > LONG_CHECK_MS ? RECHECK_MAX_MS : RECHECK_MS)
+    timer = setTimeout(() => void check(), took > LONG_CHECK_MS ? RECHECK_MAX_MS : everyMs)
   }
   const check = async (): Promise<void> => {
     const startedAt = Date.now()

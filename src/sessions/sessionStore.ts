@@ -24,6 +24,7 @@ import {
   type BrowserTranscriptMessage,
   type BrowserTranscriptWriteEntry,
   type BrowserConversationStorageBackend,
+  type BrowserConversationStoragePayload,
 } from './sessionRecords'
 import {
   deriveSessionMetadataFromMessages,

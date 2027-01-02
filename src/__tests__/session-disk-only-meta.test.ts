@@ -19,6 +19,7 @@ describe('disk-only meta writes', () => {
     const tick = () => new Promise(resolve => setTimeout(resolve, 1))
     const backend = {
       append: async () => {},
+      load: async () => null,
       readSessionMeta: async () => {
         const copy = structuredClone(stored)
         await tick()

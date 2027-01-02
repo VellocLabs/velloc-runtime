@@ -2111,7 +2111,7 @@ export const de: Messages = {
   'thread.runtimeRequestInterrupted':
     'Die Verbindung wurde unterbrochen, bevor deine letzte Aktion bestätigt wurde. Prüfe, ob sie wirksam wurde, und versuche es bei Bedarf erneut.',
   'thread.recordUnreadable':
-    'Die Aufzeichnung dieser Unterhaltung kann nicht gelesen werden. Damit nichts überschrieben wird, ist die Eingabe hier gesperrt.',
+    'Die Aufzeichnung dieser Sitzung kann nicht gelesen werden. Damit nichts überschrieben wird, ist die Eingabe hier gesperrt.',
   'thread.runtimeConnectionFailed':
     'Die Verbindung zur Agent-Runtime ist fehlgeschlagen. Laden Sie das Fenster neu, um es erneut zu versuchen.',
 

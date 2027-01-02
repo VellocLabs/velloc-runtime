@@ -10,6 +10,7 @@ import type { SessionWorkerInboundMessage } from './sharedWorkerProtocol'
 import type { ChildReportHost } from './ChildReportCoordinator'
 import { modSlotFor } from '../../mods/modSlotRegistry'
 import { SUBMIT_PRIORITY } from './submitPriority'
+import { reopening } from './sessionEntry'
 import type { SharedWorkerSessionManager } from './SharedWorkerSessionManager'
 
 type Manager = SharedWorkerSessionManager
@@ -122,6 +123,7 @@ export class SessionMetaRecords {
     next: SessionEnvironment | null,
     started = false,
   ): Promise<void> {
+    await reopening(this.deps.sessions.get(sessionId))
     const entry = this.deps.sessions.get(sessionId)
     const store = entry?.conversationStore
     if (!entry || !store) throw new Error(`session ${sessionId} is not open`)
@@ -182,6 +184,7 @@ export class SessionMetaRecords {
     sessionId: string,
     childProposals: NonNullable<BrowserSessionMetadata['childProposals']>,
   ): Promise<void> {
+    await reopening(this.deps.sessions.get(sessionId))
     const store = this.deps.sessions.get(sessionId)?.conversationStore
     if (store) {
       await store.updateSessionMetadata({ childProposals })

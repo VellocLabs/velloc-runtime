@@ -188,7 +188,7 @@ import {
   createFamily,
 } from './sessionManagerFamilyWiring'
 import { isPluginTemplateId } from '../../mods/ui/uiManifest'
-import type { SessionEntry } from './sessionEntry'
+import { reopening, type SessionEntry } from './sessionEntry'
 
 const TOOL_DETAIL_CACHE_MAX = 64
 
@@ -744,6 +744,7 @@ export class SharedWorkerSessionManager {
     const entry = this.sessions.get(sessionId)
     if (!entry) return
     // A rename or a pin meanwhile waits for the next store; the old one can write nothing more.
+    entry.isReopening = stage === 'building'
     if (stage === 'building') entry.conversationStore = undefined
     // The next open builds it again.
     if (stage !== 'building') entry.initFailed = stage === 'failed'
@@ -1803,6 +1804,7 @@ export class SharedWorkerSessionManager {
     patch: Partial<BrowserSessionMetadata>,
     opts: { touch?: boolean } = {},
   ): Promise<void> {
+    await reopening(this.sessions.get(sessionId))
     const live = this.sessions.get(sessionId)
     if (live?.conversationStore) {
       await live.worker.receiveFrame({

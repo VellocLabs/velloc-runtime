@@ -7,6 +7,8 @@ import { BridgeFsConversationStorageBackend } from '../browser/storage/BridgeFsS
 import { runtimeErrorText } from '../browser/webview/runtimeErrorText'
 import { useThreadErrorBanner } from '../browser/webview/useThreadErrorBanner'
 import { clientIsInUse } from '../browser/webview/useMultiSessionClients'
+import { AgentRuntimeBoot } from '../browser/worker/AgentRuntimeBoot'
+import { SharedWorkerSessionManager } from '../browser/worker/SharedWorkerSessionManager'
 import { SessionInitOrchestrator } from '../browser/worker/SessionInitOrchestrator'
 import { snapshotTakesNoTurn } from '../utils/sessionNeedsAnswer'
 import { AgentTurnController, type QueuedTurn } from '../browser/worker/AgentTurnController'
@@ -195,6 +197,67 @@ describe('a session with an unreadable record', () => {
     expect(started).toBe(true)
     expect(reinitialize).not.toHaveBeenCalled()
     expect(posted.map(message => message.payload.code)).toEqual(['worker_reinit_not_allowed'])
+  })
+})
+
+describe('building an unreadable session anew', () => {
+  /** A boot whose build is `build`; the worker starts out with an unreadable record. */
+  function rig(build: () => void) {
+    const stages: string[] = []
+    const pumpSubmits = vi.fn()
+    const worker = {
+      recordUnreadable: true, runtime: null as unknown, runtimeScope: null as unknown, generation: 1,
+      boundSessionId: 's', latestRuntimeSettings: undefined,
+      makePermissionHost: () => ({}), makeModelHost: () => ({}), isBusy: () => false,
+      bridgeTransport: { setActiveGeneration: () => {} }, turns: { pumpSubmits }, emit: () => {}, emitError: () => {},
+      getSnapshot: () => ({}), host: { noteReopen: (_id: string, stage: string) => stages.push(stage) },
+      isCurrentScope: (scope: unknown) => worker.runtimeScope === scope,
+      disposeRuntimeScope: async () => { worker.runtimeScope = null },
+    }
+    const boot = new AgentRuntimeBoot(worker as never)
+    const builds = vi.fn(async () => {
+      build()
+      worker.runtime = { conversationStore: { isRecordUnreadable: () => false, getSessionId: () => 's' } }
+    })
+    Object.assign(boot, { runInit: builds, disposeDetachedScope: async () => {} })
+    return { boot, worker, stages, pumpSubmits, builds }
+  }
+
+  it('goes on trying after builds that fail, and then lets what waited go on', async () => {
+    let isBroken = true
+    const { boot, worker, stages, pumpSubmits, builds } = rig(() => { if (isBroken) throw new Error('bridge down') })
+    expect((await boot.reinitialize({ sessionId: 's' } as never)).status).toBe('failed')
+    await vi.advanceTimersByTimeAsync(16_000)
+    expect(builds).toHaveBeenCalledTimes(4)
+    expect(worker.recordUnreadable).toBe(true)
+    expect(pumpSubmits).not.toHaveBeenCalled()
+    isBroken = false
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(worker.recordUnreadable).toBe(false)
+    expect(pumpSubmits).toHaveBeenCalledTimes(1)
+    expect(stages.slice(-3)).toEqual(['failed', 'building', 'ready'])
+  })
+
+  it('stops with the session', async () => {
+    const { boot, builds } = rig(() => { throw new Error('gone') })
+    const building = boot.reinitialize({ sessionId: 's' } as never)
+    boot.dispose()
+    await building
+    await vi.advanceTimersByTimeAsync(200_000)
+    expect(builds).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a write to the session for the new store', async () => {
+    const receiveFrame = vi.fn(async () => {})
+    const entry: Record<string, unknown> = { isReopening: true }
+    entry.worker = { receiveFrame, waitForInit: async () => { entry.conversationStore = {} } }
+    const writeSessionMeta = vi.fn()
+    await SharedWorkerSessionManager.prototype.patchSessionRecord.call({
+      sessions: new Map([['s', entry]]), storage: { readSessionMeta: async () => ({}), writeSessionMeta },
+      summaryRepo: { refreshFsSummary: async () => {} },
+    } as never, 's', { lineageDetached: true })
+    expect(receiveFrame).toHaveBeenCalledTimes(1)
+    expect(writeSessionMeta).not.toHaveBeenCalled()
   })
 })
 

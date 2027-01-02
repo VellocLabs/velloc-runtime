@@ -2113,7 +2113,7 @@ export const es: Messages = {
   'thread.runtimeRequestInterrupted':
     'La conexión se interrumpió antes de que se confirmara su última acción. Compruebe si surtió efecto y vuelva a intentarlo si es necesario.',
   'thread.recordUnreadable':
-    'No se puede leer el registro de esta conversación. Para no sobrescribir nada, aquí no se puede escribir.',
+    'No se puede leer el registro de esta sesión. Para no sobrescribir nada, aquí no se puede escribir.',
   'thread.runtimeConnectionFailed':
     'Falló la conexión con el runtime del agente. Recarga la ventana para volver a intentarlo.',
 

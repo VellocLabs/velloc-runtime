@@ -2172,7 +2172,7 @@ export const en = {
   'thread.runtimeRequestInterrupted':
     'The connection dropped before your last action was confirmed. Check whether it took effect, then try again if needed.',
   'thread.recordUnreadable':
-    "This conversation's record can't be read. Typing is off here so nothing gets overwritten.",
+    "This session's record can't be read. Typing is off here so nothing gets overwritten.",
   'thread.runtimeConnectionFailed':
     'The connection to the agent runtime failed. Reload the window to try again.',
 

@@ -70,7 +70,7 @@ export const SessionSetupContext = createContext<SessionSetup | null>(null)
 
 type SetupSnapshot = Pick<
   AgentRuntimeWorkerSnapshot,
-  'sessionId' | 'uiReady' | 'needsProjectFolder' | 'messageCount' | 'projectRoot' | 'modelCatalog' | 'modelCatalogLoadEnded' | 'currentSelection'
+  'sessionId' | 'uiReady' | 'needsProjectFolder' | 'messageCount' | 'recordUnreadable' | 'projectRoot' | 'modelCatalog' | 'modelCatalogLoadEnded' | 'currentSelection'
 >
 
 /**

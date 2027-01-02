@@ -557,6 +557,14 @@ export class SessionListMutations {
         )
         return
       }
+      // A runtime that opened during the write may hold the old title; hand it
+      // the new one so its own next save keeps it.
+      const opened = this.sessions.get(sessionId)
+      if (opened?.conversationStore) {
+        await opened.conversationStore.storeUserTitle(trimmed, 'user').catch(() => {})
+      } else if (opened && this.awaitsStoreBind(opened)) {
+        opened.pendingRename = trimmed
+      }
     }
 
     // Reflect the rename in the live overlay immediately (before the fs

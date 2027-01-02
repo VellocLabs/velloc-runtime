@@ -2094,7 +2094,7 @@ export const ko: Messages = {
   'thread.runtimeRequestInterrupted':
     '마지막 작업이 확인되기 전에 연결이 끊어졌습니다. 작업이 적용되었는지 확인하고 필요하면 다시 시도하세요.',
   'thread.recordUnreadable':
-    '이 대화의 기록을 읽을 수 없습니다. 덮어쓰지 않도록 여기서는 입력이 중지되었습니다.',
+    '이 세션의 기록을 읽을 수 없습니다. 덮어쓰지 않도록 여기서는 입력이 중지되었습니다.',
   'thread.runtimeConnectionFailed':
     '에이전트 런타임에 연결하지 못했습니다. 창을 새로 고쳐 다시 시도하세요.',
 
