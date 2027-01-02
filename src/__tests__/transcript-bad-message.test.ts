@@ -1,9 +1,11 @@
 /**
- * A stored message the page cannot draw takes only its own place: the rest of the conversation shows, the
- * row count stays that of the file, and a read that fails as a whole ends the loading view with its error.
+ * A stored message of a wrong shape takes only its own place: the rest of the conversation loads and shows,
+ * and a read that fails as a whole ends the loading view with its error.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { displayableRow, displayRow } from '../browser/worker/transcriptDisplayRows'
+import { normalizeConversationState } from '../sessions/conversationNormalization'
+import { hasReadableContent } from '../sessions/sessionRecords'
+import { hydrateMessageToolPayloads, sanitizeMessageForUi } from '../utils/toolCallDetails'
 import { SessionFrameRouter } from '../browser/worker/SessionFrameRouter'
 import {
   convertTranscriptToThreadMessages,
@@ -15,44 +17,49 @@ import type { Message } from '../runtime/RuntimeTypes'
 
 const row = (value: unknown) => value as Message
 const good = [
-  row({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'first' }, transcriptLine: 0 }),
-  row({ type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [{ type: 'text', text: 'answer' }] }, transcriptLine: 1 }),
+  row({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'first' } }),
+  row({ type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [{ type: 'text', text: 'answer' }] } }),
 ]
 const bad = [
-  row({ type: 'user', uuid: 'b1', message: null, transcriptLine: 2 }),
-  row({ type: 'user', uuid: 'b2', transcriptLine: 3 }),
-  row({ type: 'assistant', uuid: 'b3', message: { role: 'assistant', content: { no: 1 } }, transcriptLine: 4 }),
-  row({ type: 'assistant', uuid: 'b4', message: { role: 'assistant', content: 'text' }, transcriptLine: 5 }),
-  row({ type: 'assistant', uuid: 'b5', message: { role: 'assistant', content: [null, { type: 'tool-call' }] }, transcriptLine: 6 }),
-  row({ type: 'user', uuid: 'b6', message: { role: 'user', content: [7] }, transcriptLine: 7 }),
+  row({ type: 'user', uuid: 'b1', message: null }),
+  row({ type: 'user', uuid: 'b2' }),
+  row({ type: 'assistant', uuid: 'b3', message: { role: 'assistant', content: { no: 1 } } }),
+  row({ type: 'assistant', uuid: 'b4', message: { role: 'assistant', content: 'text' } }),
+  row({ type: 'assistant', uuid: 'b5', message: { role: 'assistant', content: [null, { type: 'tool-call' }] } }),
+  row({ type: 'user', uuid: 'b6', message: { role: 'user', content: [7] } }),
 ]
-const last = row({ type: 'user', uuid: 'u2', message: { role: 'user', content: 'last' }, transcriptLine: 8 })
 
-describe('rows the page cannot draw', () => {
-  it('leave the others as they are, and draw nothing in their own place', () => {
-    const rows = [...good, ...bad, last]
-    const before = structuredClone(rows)
-    const shown = rows.map(displayRow)
-    expect(shown).toHaveLength(rows.length)
-    expect(shown.map(m => m.uuid)).toEqual(rows.map(m => m.uuid))
-    expect(convertTranscriptToThreadMessages(shown).messages.map(m => m.id)).toEqual(['u1', 'a1', 'u2'])
-    expect(rows).toEqual(before)
+const later = row({ type: 'user', uuid: 'u2', message: { role: 'user', content: 'last' } })
+const clock = { createTimestamp: () => '2027-01-01T00:00:00.000Z' }
+const load = (rows: readonly Message[]) => normalizeConversationState('s', structuredClone(rows) as never, clock)
+const uuids = (rows: readonly { uuid?: string }[]) => rows.map(m => m.uuid)
+
+describe('stored messages of a wrong shape', () => {
+  it('are left out of the conversation wherever they stand, and the rest is as it would be without them', () => {
+    for (const rows of [[...good, ...bad, later], [...bad, ...good, later], [...good, later, ...bad]]) {
+      const loaded = load(rows)
+      expect(uuids(loaded.activeMessages)).toEqual(['u1', 'a1', 'u2'])
+      expect(loaded.leafUuid).toBe('u2')
+      expect(uuids(loaded.messages)).toEqual(uuids(rows))
+      const shown = loaded.activeMessages.map(sanitizeMessageForUi)
+      expect(convertTranscriptToThreadMessages(shown).messages.map(m => m.id)).toEqual(['u1', 'a1', 'u2'])
+      expect(loaded.activeMessages.map(m => hydrateMessageToolPayloads(m, new Map()))).toHaveLength(3)
+    }
   })
 
-  it('are replaced in a read-only view too, where a good row is handed on untouched', () => {
-    expect(good.map(displayableRow).every((shown, at) => shown === good[at])).toBe(true)
-    expect(convertTranscriptToThreadMessages(bad.map(displayableRow)).messages).toEqual([])
+  it('leave an empty conversation when there is no other', () => {
+    expect(load(bad).activeMessages).toEqual([])
   })
 
-  it('keep parts of an unknown kind', () => {
-    const unknown = row({ type: 'assistant', uuid: 'x', message: { role: 'assistant', content: [{ type: 'later', text: 'kept' }] } })
-    expect(displayRow(unknown)).toEqual(unknown)
+  it('are not those with a part of an unknown kind', () => {
+    expect(hasReadableContent(row({ type: 'assistant', message: { content: [{ type: 'later', text: 'kept' }] } }))).toBe(true)
+    expect(hasReadableContent(row({ type: 'system', subtype: 'informational' }))).toBe(true)
   })
 
   it('take no other row with them when only the page finds them bad', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const broken = row({ type: 'system', uuid: 's', subtype: 'informational', get message() { throw new Error('unreadable') } })
-    expect(convertTranscriptToThreadMessages([good[0]!, broken, last]).messages.map(m => m.id)).toEqual(['u1', 'u2'])
+    expect(convertTranscriptToThreadMessages([good[0]!, broken, later]).messages.map(m => m.id)).toEqual(['u1', 'u2'])
     expect(warn).toHaveBeenCalledTimes(1)
     warn.mockRestore()
   })
@@ -108,6 +115,10 @@ describe('a transcript that cannot be read', () => {
     await say({ type: 'worker.messages', payload: { messages: good } })
     expect(client.getState()).toMatchObject({ transcriptReadFailed: false, lastError: null })
     expect(client.getState().transcriptMessages).toHaveLength(2)
+
+    await say({ type: 'worker.error', payload: { code: 'worker_submit_failed', message: 'the turn failed' } })
+    await say({ type: 'worker.error', payload: { code: 'transcript_read_failed', message: 'broken' } })
+    expect(client.getState().lastError?.message).toBe('the turn failed')
     await client.dispose()
   })
 })

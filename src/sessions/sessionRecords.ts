@@ -368,6 +368,20 @@ export function looksLikeRow(value: unknown): value is Message {
   )
 }
 
+/**
+ * Whether a stored row's content has the shape its readers rely on: text (user rows only) or a list of
+ * parts, each a string or an object. Parts of an unknown kind pass; rows of other types always do.
+ */
+export function hasReadableContent(row: Message): boolean {
+  if (row.type !== MSG_TYPE_USER && row.type !== MSG_TYPE_ASSISTANT) return true
+  const content = (row as { message?: { content?: unknown } | null }).message?.content
+  if (typeof content === 'string') return row.type === MSG_TYPE_USER
+  return (
+    Array.isArray(content) &&
+    content.every(part => typeof part === 'string' || (typeof part === 'object' && part !== null))
+  )
+}
+
 export function isMessageLike(value: unknown): value is Message {
   if (typeof value !== 'object' || value === null) {
     return false

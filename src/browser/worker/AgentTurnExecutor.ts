@@ -14,7 +14,10 @@ import type {
   AgentWorkerOutboundMessage,
   AgentRuntimeWorkerSnapshot,
 } from './workerProtocol'
-import { sanitizeSdkMessageForUi } from '../../utils/toolCallDetails'
+import {
+  sanitizeMessageForUi,
+  sanitizeSdkMessageForUi,
+} from '../../utils/toolCallDetails'
 import type { AgentTurnController } from './AgentTurnController'
 import type { AgentModelController } from './AgentModelController'
 import type { AgentPermissionCoordinator } from './AgentPermissionCoordinator'
@@ -27,7 +30,6 @@ import {
   beginRoutineFireTurn,
   endRoutineFireTurn,
 } from '../../routines/routineTurnScope'
-import { displayRow } from './transcriptDisplayRows'
 import { withTranscriptLines } from './transcriptLineStamp'
 
 /**
@@ -458,7 +460,7 @@ export class AgentTurnExecutor {
       type: 'worker.messages',
       payload: {
         messages: await withTranscriptLines(
-          runtime.engine.transcriptRows().map(displayRow),
+          runtime.engine.transcriptRows().map(sanitizeMessageForUi),
           runtime.conversationStore,
         ),
       },

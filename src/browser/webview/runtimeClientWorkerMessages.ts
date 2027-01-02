@@ -384,7 +384,13 @@ export async function handleWorkerMessage(
       }
       // Only the read failed: a turn in flight goes on. Reading again at once would fail again, without end.
       if (message.payload?.code === TRANSCRIPT_READ_FAILED) {
-        client.state = { ...client.state, lastError: message.payload, transcriptReadFailed: true }
+        const { status, lastError } = client.state
+        client.state = {
+          ...client.state,
+          // A failed turn's own error stays the one shown.
+          lastError: status === 'error' && lastError ? lastError : message.payload,
+          transcriptReadFailed: true,
+        }
         client.resolveMessagesWaiters(client.state.transcriptMessages)
         client.emitState()
         return

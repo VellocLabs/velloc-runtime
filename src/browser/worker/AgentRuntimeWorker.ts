@@ -31,7 +31,7 @@ import type {
   AgentRuntimeInitResult,
   AgentRuntimeWorkerSnapshot,
 } from './workerProtocol'
-import { displayRow } from './transcriptDisplayRows'
+import { sanitizeMessageForUi } from '../../utils/toolCallDetails'
 import type {
   AgentSessionPhase,
   AgentToolKind,
@@ -848,7 +848,7 @@ export class AgentRuntimeWorker {
     if (this.runtime || !this.provisionalBoot) return null
     return {
       snapshot: this.getSnapshot(),
-      messages: this.provisionalBoot.messages.map(displayRow),
+      messages: this.provisionalBoot.messages.map(sanitizeMessageForUi),
     }
   }
 

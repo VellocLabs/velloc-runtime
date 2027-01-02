@@ -22,7 +22,7 @@ import type {
   BrowserSessionMetadata,
 } from '../../sessions/sessionStore'
 import { isMessageLike } from '../../sessions/sessionStore'
-import { displayableRow } from './transcriptDisplayRows'
+import { hasReadableContent } from '../../sessions/sessionRecords'
 import {
   familyOf,
   lineageInputFromRelationFields,
@@ -1298,7 +1298,7 @@ export class SharedWorkerSessionManager {
   ): Promise<{ messages: Message[]; error?: string }> {
     try {
       const entries = await this.readPersistedEntries(sessionId)
-      return { messages: entries.filter(isMessageLike).map(displayableRow) }
+      return { messages: entries.filter(isMessageLike).filter(hasReadableContent) }
     } catch (err) {
       return {
         messages: [],

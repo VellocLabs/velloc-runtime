@@ -2,7 +2,7 @@
 
 import type { AgentRuntimeWorker } from './AgentRuntimeWorker'
 import type { AgentWorkerInboundMessage } from './workerProtocol'
-import { displayRow } from './transcriptDisplayRows'
+import { sanitizeMessageForUi } from '../../utils/toolCallDetails'
 import { withTranscriptLines } from './transcriptLineStamp'
 
 /** `worker.getMessages`. */
@@ -15,7 +15,7 @@ export async function onGetMessages(
     type: 'worker.messages',
     payload: {
       messages: await withTranscriptLines(
-        this.displayTranscriptRows().map(displayRow),
+        this.displayTranscriptRows().map(sanitizeMessageForUi),
         this.displayConversationStore(),
       ),
     },
@@ -38,7 +38,7 @@ export async function onGetMessagesSince(
   // Stamped like the full read above: a delta row without its
   // transcript line is one a search jump cannot land on.
   const deltaMessages = await withTranscriptLines(
-    allMessages.slice(sinceOrdinal).map(displayRow),
+    allMessages.slice(sinceOrdinal).map(sanitizeMessageForUi),
     this.displayConversationStore(),
   )
   this.emit({
