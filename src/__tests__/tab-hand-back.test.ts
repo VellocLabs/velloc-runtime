@@ -74,11 +74,11 @@ afterEach(() => {
 describe('a browser tool while the user has the tab', () => {
   it('waits on a card for as long as the user needs, then looks at the page', async () => {
     const t = setup()
-    const shot = t.call('BrowserScreenshot')
+    const shot = t.call('BrowserFindText')
     await vi.advanceTimersByTimeAsync(30 * 60_000)
     expect(t.queue()).toHaveLength(1)
     expect(t.queue()[0]).toMatchObject({
-      toolName: 'BrowserScreenshot',
+      toolName: 'BrowserFindText',
       approvalCallId: 'call-1',
       permissionResult: { reason: 'tabHandBack', allowRulesOffered: false },
     })
@@ -119,7 +119,7 @@ describe('a browser tool while the user has the tab', () => {
 
   it('a kept tab stays with the user, and the same turn shows no second card', async () => {
     const t = setup()
-    const shot = t.call('BrowserScreenshot')
+    const shot = t.call('BrowserFindText')
     await settle()
     await t.answer('reject')
     expect(await shot).toBe(JSON.stringify(TAB_KEPT_RESULT))
@@ -129,7 +129,7 @@ describe('a browser tool while the user has the tab', () => {
     expect(t.queue()).toHaveLength(0)
 
     t.messages.push({ type: 'user', uuid: 'u2', message: { role: 'user', content: 'go on' } })
-    const next = t.call('BrowserScreenshot', 'call-3')
+    const next = t.call('BrowserFindText', 'call-3')
     await settle()
     expect(t.queue()).toHaveLength(1)
     await t.answer('allow')
@@ -138,7 +138,7 @@ describe('a browser tool while the user has the tab', () => {
 
   it('calls made together share one card', async () => {
     const t = setup()
-    const both = Promise.all([t.call('BrowserScreenshot', 'a'), t.call('BrowserReadPage', 'b')])
+    const both = Promise.all([t.call('BrowserFindText', 'a'), t.call('BrowserReadPage', 'b')])
     await settle()
     expect(t.queue()).toHaveLength(1)
     await t.answer('allow')
@@ -147,7 +147,7 @@ describe('a browser tool while the user has the tab', () => {
 
   it('is asked in bypass mode too: the user took the tab over themselves', async () => {
     const t = setup({ mode: 'bypassPermissions' })
-    const shot = t.call('BrowserScreenshot')
+    const shot = t.call('BrowserFindText')
     await settle()
     expect(t.queue()).toHaveLength(1)
     await t.answer('allow')
@@ -156,7 +156,7 @@ describe('a browser tool while the user has the tab', () => {
 
   it('an ask nobody could take is not the user keeping the tab', async () => {
     const t = setup()
-    const shot = t.call('BrowserScreenshot')
+    const shot = t.call('BrowserFindText')
     await settle()
     await t.coordinator.resolveConfirm({ approvalCallId: 'call-1', behavior: 'reject', feedback: 'no one can answer' })
     expect(await shot).toContain('actor_error_23')
@@ -164,7 +164,7 @@ describe('a browser tool while the user has the tab', () => {
 
   it('stopping the turn leaves the tab with the user', async () => {
     const t = setup()
-    const shot = t.call('BrowserScreenshot')
+    const shot = t.call('BrowserFindText')
     await settle()
     t.coordinator.resolveAllAsAbort()
     expect(await shot).toContain('actor_error_23')
@@ -183,14 +183,14 @@ describe('a browser tool while the user has the tab', () => {
 describe('where no card can be shown', () => {
   it('a run with nobody to ask gets the refusal and never takes the tab back', async () => {
     const t = setup({ suppressAsks: true })
-    expect(await t.call('BrowserScreenshot')).toContain('actor_error_23')
+    expect(await t.call('BrowserFindText')).toContain('actor_error_23')
     expect(t.taskControl).not.toHaveBeenCalled()
   })
 
   it('a host without the action answers as before', async () => {
     setHostPrimitives([])
     const t = setup()
-    expect(await t.call('BrowserScreenshot')).toContain('actor_error_23')
+    expect(await t.call('BrowserFindText')).toContain('actor_error_23')
     expect(t.queue()).toHaveLength(0)
   })
 })

@@ -83,7 +83,7 @@ export class PermissionRelayRouter {
       if (!init.isSubAgent) return answered
       return answered.then(resolution => {
         // Keeping the browser tab is no refusal of the agent's work.
-        if (item.permissionResult.reason !== 'tabHandBack' && this.deniedByPerson(resolution) && this.host.subAgentOf(childId)?.background) {
+        if (item.permissionResult?.reason !== 'tabHandBack' && this.deniedByPerson(resolution) && this.host.subAgentOf(childId)?.background) {
           this.host.stopForDeniedAsk?.(childId)
         }
         return resolution
