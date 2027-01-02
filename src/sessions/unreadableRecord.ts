@@ -35,8 +35,9 @@ export function isDamagedRecord(text: string): boolean {
 }
 
 const RECHECK_MS = 5_000
-/** A check that took long is not repeated before this many times as long has passed. */
-const RECHECK_REST = 30
+const RECHECK_MAX_MS = 60_000
+/** A check of a large record: one that took longer is followed by a longer rest. */
+const LONG_CHECK_MS = 2_000
 
 /** Calls `reopen` once `canRead` says yes and the session is idle; returns the call that stops waiting. */
 export function whenRecordReadable(watch: {
@@ -47,7 +48,7 @@ export function whenRecordReadable(watch: {
   let timer: ReturnType<typeof setTimeout> | null = null
   let stopped = false
   const wait = (took = 0): void => {
-    timer = setTimeout(() => void check(), Math.max(RECHECK_MS, took * RECHECK_REST))
+    timer = setTimeout(() => void check(), took > LONG_CHECK_MS ? RECHECK_MAX_MS : RECHECK_MS)
   }
   const check = async (): Promise<void> => {
     const startedAt = Date.now()

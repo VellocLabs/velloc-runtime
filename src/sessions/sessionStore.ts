@@ -222,6 +222,7 @@ export class BrowserConversationStore implements ConversationStore {
   private metaUnreadableAtLoad = false
   /** The record is there and could not be read: this store writes nothing into it. */
   private recordUnreadable = false
+  private emptyRecordChecks = 0
   /** Creation time of a session that loaded with no meta and no transcript,
    *  folded into its metadata by the first persist. */
   private pendingCreatedAt: number | undefined
@@ -317,10 +318,15 @@ export class BrowserConversationStore implements ConversationStore {
     return this.recordUnreadable
   }
 
-  /** Whether the record is there and can be read now. What this store holds stays as it was loaded. */
+  /**
+   * Whether the record can be read now; one that is gone or empty counts from the second time on, since a
+   * file may be on its way back. What this store holds stays as it was loaded.
+   */
   async canReadRecord(): Promise<boolean> {
     try {
-      return (await this.storageBackend.load(this.sessionId)) !== null
+      if ((await this.storageBackend.load(this.sessionId)) !== null) return true
+      this.emptyRecordChecks += 1
+      return this.emptyRecordChecks > 1
     } catch {
       return false
     }

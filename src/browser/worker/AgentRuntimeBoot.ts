@@ -113,6 +113,9 @@ export interface AgentRuntimeBootHost {
   emitWholeTranscript(): Promise<void>
 }
 
+/** Builds tried again after one failed though the record could be read. */
+const REOPEN_RETRIES = 3
+
 /**
  * Contract: a worker's runtime boot — scope switching on (re)init, the
  * runtime build and install, the provisional UI-ready publish, and the
@@ -149,7 +152,6 @@ export class AgentRuntimeBoot {
     }
 
     this.stopWatchingRecord()
-    const wasRecordUnreadable = this.worker.recordUnreadable
 
     // Create a new runtime scope with an incremented generation.
     const generation = ++this.worker.generation
@@ -247,11 +249,13 @@ export class AgentRuntimeBoot {
     // Ready carries the bind-persist outcome and the EFFECTIVE init slice
     // so the Manager commits stub deletion, pointers,
     // and the template from the same final truth this build used.
-    if (wasRecordUnreadable && !this.worker.recordUnreadable && this.worker.isCurrentScope(scope)) {
+    const store = this.worker.runtime?.conversationStore
+    if (this.worker.recordUnreadable && this.worker.isCurrentScope(scope) && store && !store.isRecordUnreadable()) {
+      this.worker.recordUnreadable = false
+      this.worker.emit({ type: 'worker.state', payload: this.worker.getSnapshot() })
       // What waited for the record goes on.
       this.worker.turns.pumpSubmits()
-      const sessionId = this.worker.runtime?.conversationStore.getSessionId()
-      if (sessionId) this.worker.host?.noteReopened?.(sessionId, true)
+      this.worker.host?.noteReopen?.(store.getSessionId(), 'ready')
     }
     return this.worker.isCurrentScope(scope)
       ? {
@@ -263,25 +267,44 @@ export class AgentRuntimeBoot {
       : { status: 'superseded', generation }
   }
 
-  /** Builds the session anew once its record can be read; a build that fails is tried again the same way. */
-  private watchRecord(store: BrowserConversationStore, payload: AgentRuntimeWorkerInitPayload): void {
+  /**
+   * Builds the session anew once its record can be read. A build that fails is tried again a few times; the
+   * old store cannot be asked then, its transport ended with its scope.
+   */
+  private watchRecord(
+    canRead: () => Promise<boolean>,
+    payload: AgentRuntimeWorkerInitPayload,
+    retriesLeft = REOPEN_RETRIES,
+  ): void {
     this.stopWatchingRecord = whenRecordReadable({
-      canRead: () => store.canReadRecord(),
+      canRead,
       isBusy: () => this.worker.isBusy(),
-      reopen: () => void this.reinitialize({
-        ...payload,
-        forceReinit: undefined,
-        runtimeSettings: { ...payload.runtimeSettings, ...this.worker.latestRuntimeSettings },
-      }).then(result => {
-        if (result.status !== 'failed') return
-        this.worker.host?.noteReopened?.(store.getSessionId(), false)
-        this.watchRecord(store, payload)
-      }),
+      reopen: () => void this.reopen(payload, retriesLeft),
     })
   }
 
+  private async reopen(payload: AgentRuntimeWorkerInitPayload, retriesLeft: number): Promise<void> {
+    const sessionId = this.worker.boundSessionId ?? payload.sessionId
+    if (sessionId) this.worker.host?.noteReopen?.(sessionId, 'building')
+    const result = await this.reinitialize({
+      ...payload,
+      forceReinit: undefined,
+      runtimeSettings: { ...payload.runtimeSettings, ...this.worker.latestRuntimeSettings },
+    })
+    if (result.status !== 'failed' || this.disposed) return
+    if (sessionId) this.worker.host?.noteReopen?.(sessionId, 'failed')
+    if (retriesLeft > 0) this.watchRecord(async () => true, payload, retriesLeft - 1)
+  }
+
+  private disposed = false
+
   /** Ends the wait for an unreadable record; nothing when none is under way. */
-  stopWatchingRecord: () => void = () => {}
+  private stopWatchingRecord: () => void = () => {}
+
+  dispose(): void {
+    this.disposed = true
+    this.stopWatchingRecord()
+  }
 
   /**
    * Dispose a scope that has already been detached (replaced by a newer scope).
@@ -548,8 +571,10 @@ export class AgentRuntimeBoot {
     })
 
     const store = createdRuntime.conversationStore
-    this.worker.recordUnreadable = store?.isRecordUnreadable?.() === true
-    if (this.worker.recordUnreadable) this.watchRecord(store, payload)
+    if (store?.isRecordUnreadable?.()) {
+      this.worker.recordUnreadable = true
+      this.watchRecord(() => store.canReadRecord(), payload)
+    }
 
     // File-snapshot crash recovery: a crash/kill mid-turn leaves that turn's
     // rows unfinalized; the disk was not touched since (the session was not

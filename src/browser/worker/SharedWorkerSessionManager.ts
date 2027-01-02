@@ -740,12 +740,14 @@ export class SharedWorkerSessionManager {
     await this.metaRecords.writeEnvironment(owner, projectRoot, next && { ...next, cwd: projectRoot }, started)
   }
 
-  noteReopened(sessionId: string, isReady: boolean): void {
+  noteReopen(sessionId: string, stage: 'building' | 'ready' | 'failed'): void {
     const entry = this.sessions.get(sessionId)
     if (!entry) return
+    // A rename or a pin meanwhile waits for the next store; the old one can write nothing more.
+    if (stage === 'building') entry.conversationStore = undefined
     // The next open builds it again.
-    entry.initFailed = !isReady
-    if (!isReady) return
+    if (stage !== 'building') entry.initFailed = stage === 'failed'
+    if (stage !== 'ready') return
     this.maybeFlushTaskResults(sessionId)
     this.teams.maybeDrainLeadInbox(sessionId)
     void this.family.onSessionBound(sessionId).catch(() => {}).then(() => this.family.maybeDrain(sessionId))

@@ -91,6 +91,7 @@ describe('the store of an unreadable record', () => {
     expect((await settle(store.canReadRecord())).value).toBe(false)
     text = ''
     expect((await settle(store.canReadRecord())).value).toBe(false)
+    expect((await settle(store.canReadRecord())).value).toBe(true)
     text = LINE
     expect((await settle(store.canReadRecord())).value).toBe(true)
     // What it holds is not the record's: it still writes nothing.

@@ -93,8 +93,8 @@ export const IDLE_PAYLOAD_RELEASE_MS = 5 * 60_000
 export interface AgentRuntimeWorkerHost {
   /** The trace gates last published to the runtime; null before any publish. */
   getPublishedTraceGates?(): TraceGates | null
-  /** A session whose record can be read again was built anew, or failed to be. */
-  noteReopened?(sessionId: string, isReady: boolean): void
+  /** A session whose record can be read again is being built anew, was, or failed to be. */
+  noteReopen?(sessionId: string, stage: 'building' | 'ready' | 'failed'): void
   /** Report a boot-progress stage for the boot-welcome overlay. */
   broadcastBootStage(stage: string, sessionId: string): void
   /** Bind a freshly-created runtime's conversation store to its session.
@@ -478,7 +478,8 @@ export class AgentRuntimeWorker {
       onInjectMessagesCleared: entries => {
         this.emit({ type: 'worker.injectMessagesCleared', payload: { entries } })
       },
-      isAwaitingUser: () => this.haltedOnUser(),
+      // A question of an unreadable record cannot be answered, so it holds nothing back.
+      isAwaitingUser: () => !this.recordUnreadable && this.haltedOnUser(),
       isRecordUnreadable: () => this.recordUnreadable,
     })
   }
@@ -1171,7 +1172,7 @@ export class AgentRuntimeWorker {
     // idle loop permanently). Later submits resolve aborted immediately.
     this.turns.dispose()
     this.cancelIdlePayloadRelease()
-    this.boot.stopWatchingRecord()
+    this.boot.dispose()
     await this.disposeRuntimeScope('worker_disposed')
     this.bridgeTransport.dispose()
   }
