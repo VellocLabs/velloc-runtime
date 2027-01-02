@@ -483,7 +483,7 @@ const ACTOR_DESCRIPTIONS: Record<number, string> = {
   20: 'the element is offscreen — prepend a scroll_to action targeting that index, then retry',
   21: 'the supplied coordinate is outside the viewport',
   22: "the action's arguments are invalid for this target",
-  23: 'the actor task was paused',
+  23: 'the user has taken over the browser tab — do not retry; tell the user you are waiting for them to hand it back',
   24: 'the tool executor was destroyed before the action finished — the page may have navigated',
   25: 'the target window no longer exists',
   26: 'the page changed location since the observation — re-observe before retrying',

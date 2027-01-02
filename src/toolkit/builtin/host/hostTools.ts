@@ -25,6 +25,7 @@ import { SHELL_TOOL_ID } from '../../../prompting/processToolNames'
 import { shellToolSelfVerdict } from '../../../permissions/shellDirectoryGuard'
 import { isHostedToolReadOnly } from '../../../permissions/hostedToolReadOnly'
 import { normalizePathKey } from '../../../utils/paths'
+import { runWithTabHandBack } from './tabHandBack'
 import {
   HOST_DISPLAY_COMMAND,
   HOST_RESULT_ACKNOWLEDGED,
@@ -581,6 +582,18 @@ function buildHostTool(
           }
           shellPlan = started.plan
           rawResult = started.raw
+        } else if (definition.name.startsWith('Browser')) {
+          const outcome = await runWithTabHandBack({
+            toolName: definition.name,
+            input: input as Record<string, unknown>,
+            toolCallId: invocation?.toolCallId ?? crypto.randomUUID(),
+            assistantMessage: parentMessage,
+            context,
+            run: () => startOnHost(undefined),
+            dataOf: unwrapData,
+          })
+          if ('text' in outcome) return { data: outcome.text }
+          rawResult = outcome.raw
         } else {
           rawResult = await startOnHost(undefined)
         }

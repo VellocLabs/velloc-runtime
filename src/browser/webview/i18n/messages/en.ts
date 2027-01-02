@@ -1472,6 +1472,10 @@ export const en = {
   'permission.feedbackPlaceholder': 'Optional: tell the model what to do differently…',
   'permission.startedBy': 'Started by {name}',
   'permission.awaitingLead': 'Waiting for approval in the lead session',
+  'tabHandBack.title': 'You have the browser tab. Hand it back when you are done.',
+  'tabHandBack.done': "I'm done, continue",
+  'tabHandBack.keep': 'Not yet',
+  'tabHandBack.keepHint': 'The task ends this turn and waits for your next message',
 
   // ── Shell write guard (F-45) ─────────────────────────────────────────
   'shellGuard.unguarded.message': 'A shell command in this session ran without the write guard: {cause}. Its writes were not limited.',

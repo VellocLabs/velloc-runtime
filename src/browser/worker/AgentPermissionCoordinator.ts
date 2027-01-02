@@ -404,7 +404,7 @@ export class AgentPermissionCoordinator {
   /** Resolve an interactive tool confirmation (worker.resolveToolUseConfirm). */
   async resolveConfirm(
     payload: ToolUseConfirmResolvePayload,
-    decidedBy?: 'hook' | 'rule',
+    decidedBy?: 'hook' | 'rule' | 'host',
   ): Promise<void> {
     const resolve = this.toolUseConfirmResolvers.get(payload.approvalCallId)
     if (!resolve) {

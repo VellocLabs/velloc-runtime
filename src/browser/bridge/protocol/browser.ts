@@ -2,6 +2,7 @@
 // `NexusBrowserBridgeAdapter`, declarations under api/declarations/browser/).
 // Each action drives the actor framework for the calling session and
 // answers with the tool result envelope.
+import type { BrowserTaskControlResult } from '../../../runtime/interfaces/PlatformCapabilities'
 import type { HostToolCallPayload, HostToolCallResult } from './files'
 
 /** The per-call context a runtime caller passes to `callTool`; the bridge sends its `sessionId` as the frame-level `context`. */
@@ -36,6 +37,8 @@ export type BrowserBridgeActionMap = {
   scrollTo: HostAction
   search: HostAction
   select: HostAction
+  /** Listed as `browser.taskControl` in the manifest's primitives. */
+  taskControl: { payload: { give_back?: boolean }; result: { data: BrowserTaskControlResult } }
   upload: HostAction
 }
 

@@ -550,6 +550,8 @@ export type TaskListEntry = {
 export type PermissionAskReason =
   | 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path' | 'repository-config'
   | 'sandboxOverride' | 'guardOverride'
+  /** Not a permission: the user has the browser tab and is asked to hand it back (F-21). */
+  | 'tabHandBack'
 
 /**
  * What a sandbox escalation ask shows beside the command (F-44), from the
@@ -705,8 +707,9 @@ export type ToolUseConfirmResolution = {
   feedback?: string
   replyBlocks?: Array<ContentBlockParam>
   /** Set when something other than the person settled the ask: a
-   *  `PermissionRequest` hook, or a rule change that lets the call through. */
-  decidedBy?: 'hook' | 'rule'
+   *  `PermissionRequest` hook, a rule change that lets the call through, or
+   *  what the host reports (the tab was handed back). */
+  decidedBy?: 'hook' | 'rule' | 'host'
 }
 
 /** An answer to an ask that comes from somewhere other than the dialog: a
@@ -718,7 +721,7 @@ export type ToolUseConfirmDecision = {
   feedback?: string
   ruleEdits?: RuleEdit[]
   /** Absent: a hook decided. */
-  decidedBy?: 'rule'
+  decidedBy?: 'rule' | 'host'
 }
 
 export type ToolUseConfirmOptions = {
