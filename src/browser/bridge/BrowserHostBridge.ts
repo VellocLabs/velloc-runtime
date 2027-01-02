@@ -4,6 +4,7 @@ import type {
   DOMSnapshotResult,
   OnStopReason,
   PlatformCapabilities,
+  BrowserTaskControlResult,
 } from '../../runtime/interfaces/PlatformCapabilities'
 import type {
   BridgeShellSpawnPayload,
@@ -221,6 +222,15 @@ export class BrowserHostBridge implements PlatformCapabilities {
       } finally {
         unsubscribe?.()
       }
+    },
+    taskControl: async (params: { sessionId?: string; giveBack?: boolean }): Promise<BrowserTaskControlResult> => {
+      this.requireCapability('browser')
+      const { data } = await this.send(
+        createBridgeRoute('browser', 'taskControl'),
+        params.giveBack ? { give_back: true } : {},
+        params.sessionId ? { sessionId: params.sessionId } : undefined,
+      )
+      return data
     },
   }
 

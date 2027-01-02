@@ -7,6 +7,7 @@ import {
   type ApprovalPick,
 } from './permission-ask-context'
 import { ModNoticeLine } from './mod-ui'
+import { TabHandBackAsk } from './tab-hand-back-ask'
 import { PermissionAskCauses } from './permission-ask-causes'
 import { shellRulesLabel } from '@/permissions/shellRuleSuggestions'
 import { shellDontAskOffer, type ShellDontAskOffer } from '@/permissions/shellAskOffer'
@@ -30,6 +31,7 @@ export function PermissionAskFooterControl() {
   const { pending } = usePermissionAsk()
   const heldAction = useRef<string | null>(null)
   if (!pending) return null
+  if (pending.request.reason === 'tabHandBack') return <TabHandBackAsk key={pending.toolCallId} />
   // Keyed by the ask: a note, an edited rule or a busy state never carries
   // over to the next one.
   return <PendingAsk key={pending.toolCallId} heldAction={heldAction} />

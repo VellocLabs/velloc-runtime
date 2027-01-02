@@ -338,6 +338,15 @@ describe('the relay router', () => {
     }
   })
 
+  it('a background sub-agent goes on when the person keeps the browser tab', async () => {
+    const { router: r, workers, stopped } = router()
+    workers.get('main')!.answer = { behavior: 'reject' }
+    const relay = r.relayFor({ sessionId: 'subagent-a', isSubAgent: true, modParentSessionId: 'main' })
+    const item = askItem('k')
+    await relay!({ ...item, permissionResult: { ...item.permissionResult, reason: 'tabHandBack' } }, undefined, signal)
+    expect(stopped).toEqual([])
+  })
+
   it("the person's Deny on a foreground sub-agent's or a teammate's ask stops nothing", async () => {
     const { router: r, workers, stopped } = router()
     workers.get('main')!.answer = { behavior: 'reject' }

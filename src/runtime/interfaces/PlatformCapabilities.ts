@@ -25,6 +25,9 @@ export type AccessibilitySnapshotResult = {
   nodes: Array<Record<string, unknown>>
 }
 
+/** Who has a session's browser tabs, and whether this call gave them back to the agent. */
+export type BrowserTaskControlResult = { held: boolean; givenBack: boolean }
+
 export interface PlatformCapabilities {
   // C++ `browser` capability (`ToolsAdapter`): `callTool` dispatches one
   // model-facing browser tool and returns `{ data, agent_meta }`. Optional.
@@ -35,6 +38,8 @@ export interface PlatformCapabilities {
       executionContext?: { sessionId?: string; providerId?: string; modelId?: string }
       onProgress?: (progress: unknown) => void
     }): Promise<unknown>
+    /** Whether the user has taken over the session's tabs; `giveBack` returns them to the agent and is sent only on the user's own answer. */
+    taskControl?(params: { sessionId?: string; giveBack?: boolean }): Promise<BrowserTaskControlResult>
   }
   // C++ `session` capability: `onStop({sessionId, reason})` runs the idempotent
   // OnStop cascade; `setAgentLoopSettings` pushes per-session budgets
