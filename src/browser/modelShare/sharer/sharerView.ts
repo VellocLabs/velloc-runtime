@@ -6,6 +6,7 @@
  * Security: no key, knock value, redeem code, device code or link is in it, and
  * nothing of what anyone sent.
  */
+import type { ModelSpeed } from '../../../models/usage/modelSpeed'
 import type { ShareInfo, ShareTier } from '../wire'
 import { hasEnded, isAllPaused, isExpired, isOpen, linkKnownTo, openReplacement, peopleIn, shareOf, standingOf } from './people'
 import { IN_USE_MS } from './limits'
@@ -13,6 +14,7 @@ import type { RelayLinkState } from './relayLink'
 import type { LegWay, RefusingProvider, RunningReply } from './sharingHub'
 import type { ModelChoice } from './sharedModels'
 import { personKeyOf, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
+import { speedOf } from './speeds'
 import { MICROS_PER_UNIT, addedOn, limitReached, spentToday } from './spending'
 import { hadOn, roomOf } from '../space/ofShare'
 import type { BalanceTerms } from '../space/settings'
@@ -73,6 +75,8 @@ export type PersonView = {
   budget: { added: number; used: number } | null
   /** Since they joined; null: not known. */
   total: number | null
+  /** How fast the last replies reached their computers; null: none was timed. */
+  speed: ModelSpeed | null
   /** 0: never. */
   lastUsedAt: number
   joinedAt: number
@@ -226,6 +230,7 @@ export function sharerView(input: SharerViewInput): SharerView {
       usedToday: units(today(personKeyOf(leading))),
       budget: budget && { added: budget.added, used: units(budget.spent) },
       total: totals.includes(null) ? null : units(totals.reduce<number>((sum, total) => sum + total!, 0)),
+      speed: speedOf(rows.flatMap(({ speeds }) => speeds ?? [])),
       lastUsedAt: Math.max(...rows.map(({ lastUsedAt }) => lastUsedAt)),
       joinedAt: Math.min(...rows.map(({ joinedAt }) => joinedAt)),
       billLost: rows.some(credential => credential.billLost && !hasEnded(credential)),

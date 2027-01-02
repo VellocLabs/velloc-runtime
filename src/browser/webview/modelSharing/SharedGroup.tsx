@@ -132,8 +132,8 @@ export function SharedGroup({
   const actionsOf = (person: PersonView, share: ShareView): MenuAction[] => {
     const { id, invite, paused, standing, computers } = person
     const [computer] = computers
-    // Nothing is taken from someone it is over for already, but the link someone who left still knows changes.
-    const asks = standing !== 'revoked' && (standing !== 'left' || share.link === 'open')
+    // Nothing is taken from someone it is over for already, but the link they still know changes.
+    const asks = standing === 'revoked' ? share.link === 'full' : standing !== 'left' || share.link !== 'lapsed'
     return [
       ...(invite ? [{ id: 'copy', label: t('modelSharing.people.copyInvite'), run: () => void copyInvite(id, invite.id, true) }] : []),
       // It takes the place of one computer: of several, each has it in *More information*.

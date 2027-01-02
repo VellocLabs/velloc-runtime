@@ -477,7 +477,11 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     credential: credentialOf,
     saidOf: id => spaces.saidOf(id),
     apply: step => store.change(state => ({ state: step(state), value: undefined })),
-    keep: step => store.keep(step),
+    keep: step => {
+      const saved = store.keep(step)
+      changed()
+      return saved
+    },
     identify: identifyCaller,
     fingerprint: store.key.fingerprint,
     ...(deps.history ? { history: deps.history } : {}),

@@ -15,12 +15,13 @@ import { BILLS_ENFORCED, readAll, readSlip, type Slip } from '../bill/bill'
 import { readModelPrice, type ModelPrice } from '../bill/price'
 import { readLedger, type ShareLedger } from './ledger'
 import { readBudgets, type Budgets } from './budgets'
+import { readSpeeds, type ReplySpeed } from './speeds'
 import { NO_SPENDING, type Spending } from './spending'
 import { isStart, readBalanceTerms, readSpaceTerms, type BalanceTerms, type SpaceTerms } from '../space/settings'
 
 /** Models of one share. */
 export const SHARED_MODELS_MAX = 200
-/** Places one share can have over its whole life: a place somebody took is never given back. */
+/** Places one share can have: more than people, since who left or was stopped keeps theirs until they are taken off the list. */
 export const PLACES_MAX = 64
 /** Bills kept of the computers a person used before. */
 export const CLOSED_BILLS_MAX = 20
@@ -92,6 +93,8 @@ export type ShareCredential = {
   /** Null from the moment a new invite was made for this person until it is redeemed. */
   deviceKey: string | null
   knock: string | null
+  /** How fast the last replies reached this computer, the oldest first; absent: none was timed. */
+  speeds?: readonly ReplySpeed[]
   /** Their running bill; null before the first reply on the computer in use now. */
   ledger: ShareLedger | null
   /** The bill that was running with this person is not here any more: they are served nothing. */
@@ -142,7 +145,7 @@ export type ShareInvite = {
   /** The title of the share; for a person's next computer, their name. */
   label: string
   places: number
-  /** Places redeemed. A place is never given back. */
+  /** Places redeemed. Taking somebody off the list gives theirs back. */
   used: number
   tier: ShareTier
   /** What each of its people has when a period of their balance begins, in hundredths of a US cent. */
@@ -171,6 +174,8 @@ export type ShareState = {
   budgets: Budgets
   /** The shares whose models somebody uses, by `modelUsers`: what is left when the app ends decides what comes back with it. */
   inUse: readonly string[]
+  /** The places of everybody taken off the list are free; false in a file of a version that kept them taken. */
+  placesBack: boolean
   invites: readonly ShareInvite[]
   credentials: readonly ShareCredential[]
 }
@@ -185,6 +190,7 @@ export function emptyShareState(identity: ShareIdentity): ShareState {
     spending: NO_SPENDING,
     budgets: {},
     inUse: [],
+    placesBack: true,
     invites: [],
     credentials: [],
   }
@@ -252,6 +258,7 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
     added: readAdded(raw.added),
     budget: isId(raw.budget) ? raw.budget : null,
     ...(pastKeys ? { pastKeys } : {}),
+    ...(Array.isArray(raw.speeds) ? { speeds: readSpeeds(raw.speeds) } : {}),
     total: isInt(raw.total, 0, COST_MAX) ? raw.total : null,
     hidden: raw.hidden === true && ended,
     deviceKey: deviceKey as string | null,
@@ -372,6 +379,8 @@ export function readShareState(raw: unknown): ShareState | null {
     direct: raw.direct !== false,
     spending: readSpending(raw.spending),
     inUse: Array.isArray(raw.inUse) ? raw.inUse.filter(isId) : [],
+    // With a row lost, a place without anybody may be that person's.
+    placesBack: raw.placesBack === true || isRowLost,
     ...readBudgets(raw.budgets, invites, credentials, isRowLost),
   }
 }

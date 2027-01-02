@@ -320,7 +320,7 @@ describe('the people on the list', () => {
     await waitFor(() => expect(screen.queryByTestId('model-sharing-remove-dialog')).toBeNull())
   })
 
-  it.each([['open', true], ['full', false], ['lapsed', false]] as const)('says that the link changes too when it is %s: %s', async (link, isSaid) => {
+  it.each([['open', true], ['full', true], ['lapsed', false]] as const)('says that the link changes too when it is %s: %s', async (link, isSaid) => {
     await open({ shares: [share({ link })] })
     await fromMenu('p1', 'remove')
     expect(screen.getByTestId('model-sharing-remove-dialog').textContent!.includes('Friends')).toBe(isSaid)
@@ -609,7 +609,17 @@ describe('the people on the list', () => {
     expect(changes(conn)).toEqual([['removePerson', { id: 'p1' }]])
   })
 
-  it.each([['open', true], ['full', false]] as const)('asks first when someone who left is removed and the link is %s: %s', async (link, asks) => {
+  it('says behind the name how fast replies reach somebody, and nothing of who was not timed', async () => {
+    await open({ roster: [
+      person({ speed: { firstTokenMs: 1_240, tokensPerSecond: 80 } }),
+      person({ id: 'p2', name: 'Kim', speed: { firstTokenMs: 900 } }),
+      person({ id: 'p3', name: 'Lee' }),
+    ] })
+    const said = (id: string) => screen.queryByTestId(`model-sharing-person-${id}-speed`)?.textContent ?? null
+    expect(['p1', 'p2', 'p3'].map(said)).toEqual(['First token 1.2 s · 80 tokens/s', 'First token 0.9 s', null])
+  })
+
+  it.each([['open', true], ['full', true], ['lapsed', false]] as const)('asks first when someone who left is removed and the link is %s: %s', async (link, asks) => {
     const { conn } = await open({ shares: [share({ link })], roster: [person({ standing: 'left', endedAt: NOW - DAY })] })
     await press('model-sharing-ended-s1')
     await fromMenu('p1', 'remove')

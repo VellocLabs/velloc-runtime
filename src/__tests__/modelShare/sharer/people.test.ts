@@ -23,6 +23,7 @@ import {
   restartShare,
   revoke,
   standingOf,
+  withPlacesBack,
 } from '../../../browser/modelShare/sharer/people'
 import { INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX } from '../../../browser/modelShare/sharer/limits'
 import type { ShareAsk } from '../../../browser/modelShare/invite/inviteBody'
@@ -55,6 +56,8 @@ const shareIn = (state: ShareState, id: string) => state.invites.find(row => row
 const standing = (state: ShareState, id: string, now = NOW) => standingOf(state, personIn(state, id), now)
 const full = { ok: false, reason: 'people_limit' }
 const missing = { ok: false, reason: 'not_found' }
+const crowd = (state: ShareState, id: string, count: number): ShareState =>
+  Array.from({ length: count }, (_, index) => index + 1).reduce((now, seed) => join(now, id, seed).state, state)
 
 describe('redeeming', () => {
   it('makes a credential of its own, with what the share gives each person', () => {
@@ -129,11 +132,13 @@ describe('redeeming', () => {
     const { state, share, person } = withPerson(empty, 1, { places: 1 })
     const left = leave(state, NOW, person.id)
     const taken = must(removePerson(left, at(NOW), person.id)).state
-    expect(redeemPlace(taken, at(NOW), share.id, deviceKeyText(1), {}).value).toEqual({ ok: false, refusal: 'revoked' })
+    // The link they know is none any more.
+    expect(shareIn(taken, share.id).knock).not.toBe(share.knock)
+    expect(shareIn(taken, share.id).redeemCode).not.toBe(share.redeemCode)
     expect(redeemPlace(left, at(NOW), share.id, deviceKeyText(2), {}).value).toEqual({ ok: false, refusal: 'no_places_left' })
   })
 
-  it('changes the link when who left is taken off the list, since they know it, and when places are added to a full share', () => {
+  it('changes the link when who left is taken off the list, since they know it, also of a full share', () => {
     const open = withPerson(empty, 1, { places: 2 })
     const gone = must(removePerson(leave(open.state, NOW, open.person.id), at(NOW), open.person.id)).state
     expect(shareIn(gone, open.share.id).redeemCode).not.toBe(open.share.redeemCode)
@@ -141,8 +146,8 @@ describe('redeeming', () => {
 
     const full = withPerson(empty, 1, { places: 1 })
     const removed = must(removePerson(leave(full.state, NOW, full.person.id), at(NOW), full.person.id)).state
-    expect(shareIn(removed, full.share.id).redeemCode).toBe(full.share.redeemCode)
-    expect(shareIn(must(changeShare(removed, at(NOW), full.share.id, { places: 2 })).state, full.share.id).redeemCode).not.toBe(full.share.redeemCode)
+    expect(shareIn(removed, full.share.id).redeemCode).not.toBe(full.share.redeemCode)
+    expect(shareIn(removed, full.share.id).knock).not.toBe(full.share.knock)
   })
 
   it('lets who was taken off the list join again by a link made since, at a place of its own', () => {
@@ -219,9 +224,6 @@ describe('making a share', () => {
 })
 
 describe('the limits on shares and people', () => {
-  const crowd = (state: ShareState, id: string, count: number): ShareState =>
-    Array.from({ length: count }, (_, index) => index + 1).reduce((now, seed) => join(now, id, seed).state, state)
-
   it('allows three shares, and another once one was deleted', () => {
     let state = empty
     for (const label of ['One', 'Two', 'Three']) state = shared(state, { label, places: PEOPLE_LIMIT_MAX }).state
@@ -740,6 +742,58 @@ describe('what the list keeps of a person', () => {
 })
 
 describe('taking someone off the list', () => {
+  it('gives the place back to somebody new, by another link, also when every place was taken', () => {
+    for (const end of [(state: ShareState) => state, (state: ShareState, id: string) => leave(state, NOW, id)]) {
+      const { state, share, person } = withPerson(empty, 1, { places: 2 })
+      const full = end(join(state, share.id, 2).state, person.id)
+      const removed = must(removePerson(full, at(NOW), person.id)).state
+      const free = shareIn(removed, share.id)
+      expect(free).toMatchObject({ places: 2, used: 1 })
+      expect([free.knock, free.redeemCode]).not.toContain(share.knock)
+      expect([free.knock, free.redeemCode]).not.toContain(share.redeemCode)
+      expect(peopleIn(removed, share.id, NOW)).toBe(2)
+      expect(shareIn(join(removed, share.id, 3).state, share.id).used).toBe(2)
+      // Once: whoever is off the list already has no place to give.
+      expect(shareIn(must(removePerson(removed, at(NOW), person.id)).state, share.id).used).toBe(1)
+    }
+  })
+
+  it('leaves no more places than a share can have, after some were added for those who had ended', () => {
+    const { state, value } = shared(empty, { places: PEOPLE_LIMIT_MAX })
+    const all = crowd(state, value.id, PEOPLE_LIMIT_MAX)
+    const [gone, next] = all.credentials
+    const wider = must(changeShare(leave(all, NOW, gone!.id), at(NOW), value.id, { places: PEOPLE_LIMIT_MAX + 1 })).state
+    const removed = must(removePerson(wider, at(NOW), gone!.id)).state
+    expect(shareIn(removed, value.id)).toMatchObject({ places: PEOPLE_LIMIT_MAX, used: PEOPLE_LIMIT_MAX - 1 })
+    const again = must(removePerson(removed, at(NOW), next!.id)).state
+    expect(shareIn(again, value.id)).toMatchObject({ places: PEOPLE_LIMIT_MAX, used: PEOPLE_LIMIT_MAX - 2 })
+    expect(peopleIn(again, value.id, NOW)).toBe(PEOPLE_LIMIT_MAX)
+  })
+
+  it('frees the places of those an earlier version took off the list, once', () => {
+    const { state, value } = shared(empty, { places: 6 })
+    const all = crowd(state, value.id, 6)
+    // As that version left it: two are off the list, places were added in their stead, and all eight count as taken.
+    const old = {
+      ...all,
+      placesBack: undefined,
+      invites: all.invites.map(invite => ({ ...invite, places: 10, used: 8 })),
+      credentials: [
+        ...all.credentials,
+        ...[7, 8].map(seed => ({ ...all.credentials[0]!, id: at(NOW).random(16), deviceKey: deviceKeyText(seed), status: 'revoked', endedAt: NOW, hidden: true }))
+          .map(row => ({ ...row, person: row.id, user: null })),
+      ],
+    }
+    const read = readShareState(JSON.parse(JSON.stringify(old)))!
+    expect(read.placesBack).toBe(false)
+    const freed = withPlacesBack(read, at(NOW))
+    expect(shareIn(freed, value.id)).toMatchObject({ places: 8, used: 6 })
+    expect(shareIn(freed, value.id).knock).not.toBe(value.knock)
+    expect(peopleIn(freed, value.id, NOW)).toBe(8)
+    expect(withPlacesBack(freed, at(NOW))).toBe(freed)
+    expect(readShareState(JSON.parse(JSON.stringify(freed)))!.placesBack).toBe(true)
+  })
+
   it('ends what they may use at once, keeps their name, and changes the link they knew', () => {
     const { state, share, person: { id } } = withPerson(empty, 1, { places: 2 })
     const hidden = must(removePerson(state, at(NOW), id)).state

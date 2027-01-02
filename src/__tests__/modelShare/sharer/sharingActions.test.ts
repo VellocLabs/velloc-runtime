@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HALF_ACTIONS } from '../../../browser/modelShare/modelShareGate'
-import { redeemPlace, type Change, type ShareContext } from '../../../browser/modelShare/sharer/people'
+import { leave, redeemPlace, type Change, type ShareContext } from '../../../browser/modelShare/sharer/people'
 import { readInvite } from '../../../browser/modelShare/invite/inviteCode'
 import type { ModelSource } from '../../../browser/modelShare/sharer/sharedModels'
 import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
@@ -151,7 +151,8 @@ describe('acting on a share', () => {
     const joined = redeemPlace(state, at(NOW), inviteId as string, deviceKeyText(1), { name: 'Mia' })
     if (!joined.value.ok) throw new Error(joined.value.refusal)
     state = joined.state
-    await act('removePerson', { id: joined.value.credential.id })
+    // Who left has their place for when they come back, and counts for nobody until then.
+    state = leave(state, NOW, joined.value.credential.id)
     expect(await act('changeShare', { id: inviteId, places: 9 })).toEqual({ ok: true })
     const { link } = await act('inviteLink', { id: inviteId })
     expect(await readInvite(link as string, NOW)).toMatchObject({ result: 'ok', invite: { snapshot: { places: 8 } } })

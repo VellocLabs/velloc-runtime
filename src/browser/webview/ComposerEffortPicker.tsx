@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { useLocale, useT, type TranslateFn } from "./i18n";
 import { activeModelKey, activeModelLabel, findActiveModel } from "./activeModel";
 import { useModelSpeed } from "./modelSpeedStore";
-import type { ModelSpeed } from "../../models/usage/modelSpeed";
+import { speedText } from "./speedText";
 import type { RoutedVia } from "../../models/drivers/providerRouter";
 import { servingRouteMember } from "./routeDisplay";
 import { ComposerProviderUsage } from "./ProviderUsageIndicator";
@@ -122,16 +122,6 @@ export function effortTierName(t: TranslateFn, tier: string): string {
   }
 }
 
-function speedLine(t: TranslateFn, locale: string, speed: ModelSpeed): string {
-  const seconds = (speed.firstTokenMs / 1000).toLocaleString(locale, {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  });
-  return speed.tokensPerSecond === undefined
-    ? t("composerEffort.firstToken", { seconds })
-    : t("composerEffort.speed", { seconds, rate: String(speed.tokensPerSecond) });
-}
-
 export function ComposerEffortPicker({
   isForeground = true,
 }: {
@@ -175,7 +165,7 @@ export function ComposerEffortPicker({
           member
             ? t("composerEffort.viaRoute", { route: activeModelLabel(active) })
             : undefined,
-          speed ? speedLine(t, locale, speed) : undefined,
+          speed ? speedText(t, locale, speed) : undefined,
         ]
           .filter(Boolean)
           .join("\n") || undefined

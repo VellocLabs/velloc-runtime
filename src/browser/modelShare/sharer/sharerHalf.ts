@@ -34,8 +34,8 @@ import { identityOf, type ShareState } from './shareState'
 import { createSharingActions } from './sharingActions'
 import { nextQuiet, sharerView, type ProfileName, type SharerView } from './sharerView'
 import { dayEndOf, dayOf, dayStartOf, isSpendingMissing, withRebuilt, type Spending } from './spending'
-import { REPLY_KEPT_SECONDS, markReplying } from './people'
-import { ShareStore, type ShareFilesOf } from './shareStore'
+import { REPLY_KEPT_SECONDS, markReplying, withPlacesBack } from './people'
+import { ShareStore, randomBase64Url, type ShareFilesOf } from './shareStore'
 import { afterAppStart } from './afterAppStart'
 import { createSharingHub, type SharingHub } from './sharingHub'
 
@@ -192,6 +192,10 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
   const log = deps.log ?? (() => {})
   const keys = deps.keys ?? thisComputersKeys
   const store = await ShareStore.open(shareFilesOver(context), keys)
+  if (!store.state.placesBack) {
+    const ctx = { now: Math.floor(Date.now() / 1000), random: randomBase64Url }
+    await store.change(state => ({ state: withPlacesBack(state, ctx), value: null }))
+  }
   /** Follows the profile; a name that no invite could say leaves the last one. */
   const follow = async (fullName: string): Promise<void> => {
     const sharerName = accountName(fullName)

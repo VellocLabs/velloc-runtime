@@ -15,7 +15,7 @@ type DialogProps = { conn: ModelSharingConnection; onClose: () => void }
 export function RemoveDialog({ person, share, conn, onClose }: DialogProps & { person: PersonView; share: ShareView | undefined }) {
   const t = useT()
   // As it was when the dialog opened: removing someone changes both.
-  const [{ name, hasLeft, relinked }] = useState({ name: person.name, hasLeft: person.standing === 'left', relinked: share?.link === 'open' ? share.label : null })
+  const [{ name, hasLeft, relinked }] = useState({ name: person.name, hasLeft: person.standing === 'left' || person.standing === 'revoked', relinked: share && share.link !== 'lapsed' ? share.label : null })
   return (
     <ConfirmDialog
       title={t('modelSharing.remove.title', { name })}

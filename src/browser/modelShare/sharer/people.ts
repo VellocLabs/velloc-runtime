@@ -401,6 +401,36 @@ function withFreedPlace(state: ShareState, ctx: ShareContext, shareId: string): 
 }
 
 /**
+ * For somebody taken off the list: the place they had is free again, and the
+ * link they may know is another one (`withFreedPlace`). Where that would make
+ * room for more people than a share can have, as after places were added for
+ * those who had ended, it has as many places fewer.
+ */
+function withPlaceBack(state: ShareState, ctx: ShareContext, shareId: string): ShareState {
+  const share = liveShare(state, shareId)
+  if (!share) return state
+  const listed = peopleOf(state.credentials.filter(credential => credential.share === shareId && !credential.hidden))
+  // Each one who is listed still has theirs.
+  if (share.used <= listed) return state
+  const freed = withFreedPlace(state, ctx, shareId)
+  const over = peopleIn(freed, shareId, ctx.now) - Math.max(PEOPLE_LIMIT_MAX, peopleIn(state, shareId, ctx.now))
+  return over > 0 ? withInvite(freed, shareId, { places: Math.max(1, share.used - 1, share.places - over) }) : freed
+}
+
+/** Once, for a state of a version that gave no place back: those of everybody who was taken off the list are free. */
+export function withPlacesBack(state: ShareState, ctx: ShareContext): ShareState {
+  if (state.placesBack) return state
+  let next = state
+  for (const { id } of state.invites) {
+    for (let before = null as ShareState | null; before !== next;) {
+      before = next
+      next = withPlaceBack(next, ctx, id)
+    }
+  }
+  return { ...next, placesBack: true }
+}
+
+/**
  * The computer is signed in to the account `userId`. One whose account is known
  * already keeps it. Is the account somebody's of the same share, the two become
  * one person: the name of who joined first stays, what was used and what was
@@ -519,6 +549,7 @@ export function redeemPlace(
       endedAt: 0,
       hidden: false,
       sharingEnds: invite.sharingEnds,
+      speeds: [],
     }), person.id)
   }
 
@@ -714,10 +745,17 @@ export function removePerson(state: ShareState, ctx: ShareContext, person: strin
   return done(next)
 }
 
-/** Ends what a computer may use, for good, and takes it off the list. The row stays for what the usage log says of it. */
+/**
+ * Ends what a computer may use, for good, and takes it off the list. The row stays for what the usage log says of it.
+ * With a person's last one their place is free again.
+ */
 export function removeComputer(state: ShareState, ctx: ShareContext, credentialId: string): Change {
+  const before = credentialOf(state, credentialId)
   const ended = revoke(state, ctx, credentialId)
-  return ended.ok ? done(withCredential(ended.state, credentialId, { hidden: true, isNew: false, info: NO_SHARE_INFO })) : ended
+  if (!before || !ended.ok) return ended
+  const next = withCredential(ended.state, credentialId, { hidden: true, isNew: false, info: NO_SHARE_INFO, speeds: [] })
+  const isGone = !before.hidden && computersOf(next, before.person).every(({ hidden }) => hidden)
+  return done(isGone ? withPlaceBack(next, ctx, before.share) : next)
 }
 
 // ---- what follows from a state -------------------------------------------------
