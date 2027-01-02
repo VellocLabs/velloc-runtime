@@ -35,7 +35,8 @@ export class SessionArchiveSettler {
    *  runtime), its sub-agents, shells, teammates and terminals. (F-36) */
   async stopSessionForArchive(sessionId: string): Promise<void> {
     const session = this.deps.sessions.get(sessionId)
-    if (session?.worker.isBusy()) this.deps.interruptSessionTurn(sessionId)
+    // Turns that wait for an unreadable record end as a running one does.
+    if (session && (session.worker.isBusy() || session.worker.getSnapshot().recordUnreadable)) this.deps.interruptSessionTurn(sessionId)
     else this.deps.stopRunningSubAgentsForParent(sessionId)
     try {
       await this.deps.getTeams().abortTeammatesOf(sessionId)

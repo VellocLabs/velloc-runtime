@@ -746,9 +746,9 @@ export class SharedWorkerSessionManager {
     // A rename or a pin meanwhile waits for the next store; the old one can write nothing more.
     entry.isReopening = stage === 'building'
     if (stage === 'building') entry.conversationStore = undefined
-    // The next open builds it again.
     if (stage !== 'building') entry.initFailed = stage === 'failed'
-    if (stage !== 'ready') return
+    // An archived session starts nothing by itself; what is kept on its record stays there.
+    if (stage !== 'ready' || this.fsSummaries.peek(sessionId)?.archived) return
     this.maybeFlushTaskResults(sessionId)
     this.teams.maybeDrainLeadInbox(sessionId)
     void this.family.onSessionBound(sessionId).catch(() => {}).then(() => this.family.maybeDrain(sessionId))

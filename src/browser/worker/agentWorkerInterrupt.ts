@@ -6,6 +6,7 @@ import type { AgentRuntimeWorker } from './AgentRuntimeWorker'
 export async function onInterrupt(
   this: AgentRuntimeWorker,
 ): Promise<void> {
+  this.stopsAsked += 1
   // Wait for init in case Stop is clicked during the createBrowserRuntime
   // window. Without this, a fast Stop hits an empty `this.runtime` and
   // silently no-ops (isBusy is false), then a moments-later
@@ -15,6 +16,8 @@ export async function onInterrupt(
   // the controller; hitting the route again would just re-fire the
   // actor-stop request and do nothing else.
   if (!this.turns.beginStopping()) {
+    // Nothing runs, but turns may wait for the record: Stop ends those too.
+    if (this.recordUnreadable) this.turns.clearForInterrupt()
     this.emit({
       type: 'worker.state',
       payload: this.getSnapshot(),

@@ -193,6 +193,8 @@ export class AgentRuntimeWorker {
   latestRuntimeSettings: Record<string, unknown> | undefined
   /** The stored record could not be read, and no runtime built since has read it. */
   recordUnreadable = false
+  /** How often Stop was asked for. */
+  stopsAsked = 0
   /** SINGLE runtime source: the runtime always belongs to the
    *  current scope. Deriving it kills the old dual `this.runtime` field —
    *  the two could disagree across dispose/install races, and every "null
@@ -418,6 +420,7 @@ export class AgentRuntimeWorker {
         // completion deferred is resolved with that result directly — no
         // more inferring success/failure from promise resolution/rejection.
         this.cancelIdlePayloadRelease()
+        const stopsBefore = this.stopsAsked
         void this.executeSubmit(turn.message, turn.source, turn.plugin)
           .catch((error): import('./AgentTurnController').AgentTurnResult => ({
             // Hardening: a throw that escapes executeSubmit's own
@@ -432,7 +435,9 @@ export class AgentRuntimeWorker {
             if (turn.completion) {
               turn.completion.resolve(result)
             }
-            if (result.status === 'failed' && result.code === RECORD_UNREADABLE) this.turns.keepForRecord(turn)
+            if (result.status === 'failed' && result.code === RECORD_UNREADABLE && this.stopsAsked === stopsBefore) {
+              this.turns.keepForRecord(turn)
+            }
             // Settle ⇒ not busy (mirrors executeSubmit's finally, which the
             // escape-throw path above bypasses). Safe here: the pump is still
             // blocked by `submitting`, so no successor turn owns the phase yet.

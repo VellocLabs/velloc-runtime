@@ -8,6 +8,7 @@ import { runtimeErrorText } from '../browser/webview/runtimeErrorText'
 import { useThreadErrorBanner } from '../browser/webview/useThreadErrorBanner'
 import { clientIsInUse } from '../browser/webview/useMultiSessionClients'
 import { BrowserRuntimeClient } from '../browser/webview/BrowserRuntimeClient'
+import { onInterrupt } from '../browser/worker/agentWorkerInterrupt'
 import { AgentTurnExecutor } from '../browser/worker/AgentTurnExecutor'
 import { writeThroughStore } from '../browser/worker/sessionEntry'
 import { AgentRuntimeBoot } from '../browser/worker/AgentRuntimeBoot'
@@ -160,6 +161,19 @@ describe('turns of a session with an unreadable record', () => {
     turns.pumpSubmits()
     expect(ran.map(turn => turn.source)).toEqual(['user', 'mailbox'])
     expect(turns.keepForRecord(ran[1]!)).toBe(true)
+  })
+
+  it('that wait are dropped by Stop, though nothing runs', async () => {
+    const turns = new AgentTurnController({
+      onStateChanged: () => {}, onPendingMessageChanged: () => {}, onPendingMessageCleared: () => {},
+      onTurnReady: () => { throw new Error('ran') }, isRecordUnreadable: () => true,
+    })
+    turns.enqueueExternalTurn({ type: 'worker.submitMessage', payload: { prompt: 'mail' } } as never, 'mailbox')
+    const clear = vi.spyOn(turns, 'clearForInterrupt')
+    const worker = { stopsAsked: 0, recordUnreadable: true, turns, waitForInit: async () => {}, emit: () => {}, getSnapshot: () => ({}) }
+    await onInterrupt.call(worker as never)
+    expect(clear).toHaveBeenCalledTimes(1)
+    expect(worker.stopsAsked).toBe(1)
   })
 
   it('open anew once, when the record can be read and no turn runs', async () => {

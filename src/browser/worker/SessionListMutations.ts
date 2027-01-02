@@ -65,6 +65,8 @@ export class SessionListMutations {
 
   /** Each session's newest rename; an older one still under way gives way to it. */
   private readonly renames = new Map<string, object>()
+  /** The same for its pin. */
+  private readonly pins = new Map<string, object>()
 
   /** The tail of the `session.delete` queue: deletes run one at a time, in arrival order. */
   private sessionDeleteQueue: Promise<void> = Promise.resolve()
@@ -530,6 +532,7 @@ export class SessionListMutations {
       } catch {
         // best-effort; the live overlay + broadcast below still reflect it
       }
+      if (!isNewest()) return
     } else if (entry && this.awaitsStoreBind(entry)) {
       // Runtime exists, store not bound yet: the store already loaded its
       // state, so a disk write here would be overwritten by its first persist.
@@ -647,16 +650,20 @@ export class SessionListMutations {
       return
     }
     const entry = this.sessions.get(sessionId)
+    const pin = {}
+    this.pins.set(sessionId, pin)
+    const isNewest = (): boolean => this.pins.get(sessionId) === pin
     if (entry?.conversationStore) {
       // This choice supersedes a pre-bind stash, so a bind still in flight
       // does not write the older value after it.
       entry.pendingPinned = undefined
       try {
-        await writeThroughStore(entry, store => store.updateSessionMetadata({ pinned }))
+        await writeThroughStore(entry, async store => { if (isNewest()) await store.updateSessionMetadata({ pinned }) })
       } catch (error) {
         console.warn(`[SharedWorkerSessionManager] pin of ${sessionId} not persisted`, error)
         return
       }
+      if (!isNewest()) return
     } else if (entry && this.awaitsStoreBind(entry)) {
       entry.pendingPinned = pinned
     } else if (this.storage) {

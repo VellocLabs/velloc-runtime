@@ -119,6 +119,9 @@ export class RuntimeClientParkedInput {
   /** Forgets the send: always, or with `transcript` only once it carries the
    *  prompt. With `transcript`, also the attachment sends it carries. */
   forgetTurnStartSend(transcript?: readonly unknown[]): void {
+    if (transcript && this.recentSends.size > 0) {
+      for (const message of transcript) this.recentSends.delete((message as { uuid?: string }).uuid ?? '')
+    }
     if (transcript && this.sentDrafts.size > 0) {
       for (const m of transcript) {
         const uuid = (m as { uuid?: string }).uuid
@@ -128,6 +131,7 @@ export class RuntimeClientParkedInput {
     if (!this.turnStartSend) return
     const sentId = this.turnStartSend.promptUuid
     if (transcript && !transcript.some(m => (m as { uuid?: string }).uuid === sentId)) return
+    this.recentSends.delete(sentId)
     this.turnStartSend = null
   }
   /** The turn uuid the last re-arm (strip consume or inject landing) armed. */
