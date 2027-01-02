@@ -8,6 +8,7 @@ import {
   ThreadErrorBoundary,
 } from '../browser/webview/ThreadErrorBoundary'
 import { createTranslate, type TranslateFn } from '../browser/webview/i18n'
+import { loadingSkeletonState } from '../browser/webview/loadingSkeletonPresence'
 
 /**
  * The boundary's recovery contract: a one-frame read against a list that just shrank (assistant-ui looks rows up BY
@@ -183,5 +184,24 @@ describe('ThreadErrorBoundary', () => {
     expect(card).not.toBeNull()
     expect(card?.textContent).toContain('Conversation crashed')
     expect(card?.querySelector('button')?.textContent).toBe('Retry')
+  })
+})
+
+describe('ThreadErrorBoundary and the startup splash', () => {
+  it('counts its card, and no earlier error, as the conversation shown; until a retry', () => {
+    const hydrated = vi.fn()
+    globalThis.addEventListener('nexus:assistantMessageBody:firstHydrated', hydrated)
+    mount(AlwaysThrows)
+    expect(loadingSkeletonState('session-1')).toBeUndefined()
+    expect(hydrated).not.toHaveBeenCalled()
+    for (let i = 0; i < MAX_AUTO_RECOVERIES; i++) act(() => { vi.advanceTimersByTime(0) })
+    expect(crashed()).not.toBeNull()
+    expect(loadingSkeletonState('session-1')).toBe(false)
+    expect(hydrated).toHaveBeenCalledTimes(1)
+    act(() => crashed()!.querySelector('button')!.click())
+    expect(loadingSkeletonState('session-1')).toBeUndefined()
+    cleanup()
+    expect(loadingSkeletonState('session-1')).toBeUndefined()
+    globalThis.removeEventListener('nexus:assistantMessageBody:firstHydrated', hydrated)
   })
 })
