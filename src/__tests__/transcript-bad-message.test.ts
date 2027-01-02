@@ -4,6 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { normalizeConversationState } from '../sessions/conversationNormalization'
+import { buildForkedTranscriptEntries } from '../sessions/sessionFork'
 import { readableRow } from '../sessions/sessionRecords'
 import { hydrateMessageToolPayloads, sanitizeMessageForUi } from '../utils/toolCallDetails'
 import { onGetMessages } from '../browser/worker/agentWorkerTranscriptReads'
@@ -60,6 +61,12 @@ describe('stored messages of a wrong shape', () => {
     for (const whole of [...good, row({ type: 'assistant', message: { content: [{ type: 'later' }] } }), row({ type: 'system' })]) {
       expect(readableRow(whole)).toBe(whole)
     }
+  })
+
+  it('do not keep the conversation from being copied', () => {
+    const rows = [...good, ...bad, later].map(m => ({ ...m, sessionId: 's' }))
+    const copy = buildForkedTranscriptEntries(rows as never, 'u2', 'copy', 1)
+    expect(uuids((copy?.entries ?? []) as never)).toEqual(expect.arrayContaining(['u1', 'a1', 'b3', 'u2']))
   })
 
   it('take no other row with them when only the page finds them bad', () => {
@@ -148,6 +155,11 @@ describe('a transcript that cannot be read', () => {
     // A change of the session's settings is no sign that the transcript is there.
     await say({ type: 'worker.state', payload: { sessionId: 's', initialized: true, isBusy: false, messageCount: 2, toolNames: [] } })
     expect(client.getState()).toMatchObject(shown)
+
+    // Another window's rows do not stand for the whole conversation.
+    await say({ type: 'worker.messages', payload: { messages: [later], sinceOrdinal: 2 } })
+    expect(client.getState()).toMatchObject({ ...shown, transcriptMessages: [] })
+    expect(reads.splice(before)).toEqual(['worker.getMessages'])
 
     void client.submitMessage('next').catch(() => {})
     await new Promise(resolve => setTimeout(resolve, 0))

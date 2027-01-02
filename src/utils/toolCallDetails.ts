@@ -406,8 +406,9 @@ export function getLazyToolCallRefsFromMessage(
   const refs = new Map<string, BrowserToolCallDetailRef>()
 
   if (isAssistantMessage(message)) {
-    const assistantMessage = message as ModelReplyRow
-    for (const part of assistantMessage.message.content) {
+    const content: unknown = (message as ModelReplyRow).message?.content
+    // A stored row can be of a wrong shape: it names no calls.
+    for (const part of Array.isArray(content) ? content : []) {
       const record = asRecord(part)
       if (!record) {
         continue

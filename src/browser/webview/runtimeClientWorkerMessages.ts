@@ -17,8 +17,9 @@ function answersSend(message: BrowserWorkerClientInboundMessage): boolean {
     case 'worker.stream':
     case 'worker.streamGap':
     case 'worker.completed':
-    case 'worker.error':
       return true
+    case 'worker.error':
+      return message.payload?.code !== TRANSCRIPT_READ_FAILED
     case 'worker.uiReady':
     case 'worker.ready':
     case 'worker.state':
@@ -206,6 +207,11 @@ export async function handleWorkerMessage(
       const isDelta =
         sinceOrdinal !== undefined && sinceOrdinal > 0
       if (transcriptReadFailed(client.state)) {
+        // Another window's rows past what this one holds: the transcript can be read again.
+        if (isDelta && sinceOrdinal > client.state.transcriptMessages.length) {
+          void client.requestMessages()
+          return
+        }
         const settled = client.state.snapshot?.isBusy ? 'submitting' as const : 'ready' as const
         const status = client.state.status === 'error' ? settled : client.state.status
         client.state = { ...client.state, status, lastError: null }
@@ -385,9 +391,10 @@ export async function handleWorkerMessage(
       }
       client.state = {
         ...client.state,
-        // A turn in flight goes on without the transcript.
-        status: client.state.status === 'submitting' && message.payload?.code === TRANSCRIPT_READ_FAILED
-          ? 'submitting' : 'error',
+        // A turn or a start in flight goes on without the transcript.
+        status: message.payload?.code === TRANSCRIPT_READ_FAILED
+          && (client.state.status === 'submitting' || client.state.status === 'initializing')
+          ? client.state.status : 'error',
         lastError: message.payload,
         openFailed: client.state.openFailed ||
           ((message.payload?.isOpen === true || endsOpen(message.payload?.code)) && !client.state.snapshot?.initialized),
