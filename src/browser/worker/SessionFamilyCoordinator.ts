@@ -484,6 +484,9 @@ export class SessionFamilyCoordinator implements SessionDirectory {
       messagesQueued: this.mailbox.hasPending(target) || this.host.hasQueuedInput(target),
     })
     if (!decision.ok) return decision
+    if (this.host.isRecordUnreadable?.(target)) {
+      return { ok: false, code: 'unavailable', reason: 'the session\'s record cannot be read, so nothing in it can be cleared now.' }
+    }
     this.host.clearConversation(target)
     return { ok: true }
   }

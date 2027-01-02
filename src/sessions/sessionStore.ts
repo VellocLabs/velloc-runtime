@@ -317,11 +317,10 @@ export class BrowserConversationStore implements ConversationStore {
     return this.recordUnreadable
   }
 
-  /** Whether the record can be read now. What this store holds stays as it was loaded. */
+  /** Whether the record is there and can be read now. What this store holds stays as it was loaded. */
   async canReadRecord(): Promise<boolean> {
     try {
-      await this.storageBackend.load(this.sessionId)
-      return true
+      return (await this.storageBackend.load(this.sessionId)) !== null
     } catch {
       return false
     }

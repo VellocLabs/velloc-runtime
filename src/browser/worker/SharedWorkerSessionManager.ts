@@ -744,13 +744,12 @@ export class SharedWorkerSessionManager {
     const entry = this.sessions.get(sessionId)
     if (!entry) return
     // The next open builds it again.
-    if (!isReady) {
-      entry.initFailed = true
-      return
-    }
+    entry.initFailed = !isReady
+    if (!isReady) return
     this.maybeFlushTaskResults(sessionId)
     this.teams.maybeDrainLeadInbox(sessionId)
-    this.family.maybeDrain(sessionId)
+    void this.family.onSessionBound(sessionId).catch(() => {}).then(() => this.family.maybeDrain(sessionId))
+    this.childReports.streamEnded(sessionId)
   }
 
   /** Whether an open session holds messages; undefined for a session that is not open. */

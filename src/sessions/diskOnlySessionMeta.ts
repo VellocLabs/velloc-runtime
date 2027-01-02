@@ -41,6 +41,12 @@ export function applyDiskOnlyRename(
 ): Promise<boolean> {
   return serializeDiskOnlyMeta(sessionId, async () => {
     const trimmed = title.trim()
+    // The meta alone keeps a title the record cannot take. Asked first: the meta
+    // below is read and written close together.
+    const takesTitle = await backend.load(sessionId).then(() => true, error => {
+      if (isRecordUnreadableError(error)) return false
+      throw error
+    })
     const existing =
       (await backend.readSessionMeta(sessionId)) ??
       (await backend.migrateLegacySessionMeta?.(sessionId)) ??
@@ -48,11 +54,6 @@ export function applyDiskOnlyRename(
     if (!existing) {
       return false
     }
-    // The meta alone keeps a title the record cannot take.
-    const takesTitle = await backend.load(sessionId).then(() => true, error => {
-      if (isRecordUnreadableError(error)) return false
-      throw error
-    })
     if (takesTitle) {
       await backend.append(sessionId, {
         type: CUSTOM_TITLE_TYPE,

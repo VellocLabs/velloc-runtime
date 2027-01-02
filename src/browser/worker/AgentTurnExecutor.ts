@@ -67,6 +67,8 @@ export interface AgentTurnExecutorHost {
   emitError(code: string, message: string): void
   getSnapshot(): AgentRuntimeWorkerSnapshot
   haltedOnUser(): boolean
+  /** No turn may write into the stored record. */
+  readonly recordUnreadable: boolean
   refreshProjectBranch(scope: RuntimeScope): Promise<boolean>
   waitForInit(): Promise<void>
 }
@@ -155,6 +157,12 @@ export class AgentTurnExecutor {
     plugin?: import('../../mods/promptNouns').PluginPromptTurn,
   ): Promise<import('./AgentTurnController').AgentTurnResult> {
     await this.worker.waitForInit()
+    if (this.worker.recordUnreadable) {
+      const refusal = 'The record of this session cannot be read, so nothing is written into it.'
+      if (!this.returnPrompt(message, source, plugin) && source === 'user') this.worker.emitError(RECORD_UNREADABLE, refusal)
+      this.normalizeTurnEndPhase()
+      return { status: 'failed', code: RECORD_UNREADABLE, message: refusal }
+    }
     if (!this.worker.runtime) {
       this.worker.emitError('worker_not_initialized', 'Worker has not been initialized.')
       // Pre-engine exit: normalize the dequeue-time busy phase (
@@ -165,12 +173,6 @@ export class AgentTurnExecutor {
         code: 'worker_not_initialized',
         message: 'Worker has not been initialized.',
       }
-    }
-    if (this.worker.runtime.conversationStore?.isRecordUnreadable?.()) {
-      const refusal = 'The record of this session cannot be read, so nothing is written into it.'
-      if (!this.returnPrompt(message, source, plugin) && source === 'user') this.worker.emitError(RECORD_UNREADABLE, refusal)
-      this.normalizeTurnEndPhase()
-      return { status: 'failed', code: RECORD_UNREADABLE, message: refusal }
     }
     // The turn controller marks the phase busy AT DEQUEUE, so
     // "phase is running" is true for our own turn and can't serve as the

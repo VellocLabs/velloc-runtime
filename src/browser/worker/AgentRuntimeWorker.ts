@@ -191,6 +191,8 @@ export class AgentRuntimeWorker {
    */
   private provisionalBoot: ProvisionalBootState | null = null
   latestRuntimeSettings: Record<string, unknown> | undefined
+  /** The stored record could not be read, and no runtime built since has read it. */
+  recordUnreadable = false
   /** SINGLE runtime source: the runtime always belongs to the
    *  current scope. Deriving it kills the old dual `this.runtime` field —
    *  the two could disagree across dispose/install races, and every "null
@@ -335,6 +337,8 @@ export class AgentRuntimeWorker {
       set generation(v) { worker.generation = v },
       get provisionalBoot() { return worker.provisionalBoot },
       get latestRuntimeSettings() { return worker.latestRuntimeSettings },
+      get recordUnreadable() { return worker.recordUnreadable },
+      set recordUnreadable(v) { worker.recordUnreadable = v },
       set provisionalBoot(v) { worker.provisionalBoot = v },
       get initPromise() { return worker.initPromise },
       set initPromise(v) { worker.initPromise = v },
@@ -374,6 +378,7 @@ export class AgentRuntimeWorker {
       get scopePermissions() { return worker.scopePermissions },
       get scopeRecovery() { return worker.scopeRecovery },
       get scopeTranscript() { return worker.scopeTranscript },
+      get recordUnreadable() { return worker.recordUnreadable },
       get executingTurn() { return worker.executingTurn },
       set executingTurn(v) { worker.executingTurn = v },
       get transcriptRewrittenInTurn() { return worker.transcriptRewrittenInTurn },
@@ -474,7 +479,7 @@ export class AgentRuntimeWorker {
         this.emit({ type: 'worker.injectMessagesCleared', payload: { entries } })
       },
       isAwaitingUser: () => this.haltedOnUser(),
-      isRecordUnreadable: () => this.runtime?.conversationStore?.isRecordUnreadable?.() ?? false,
+      isRecordUnreadable: () => this.recordUnreadable,
     })
   }
 
@@ -879,6 +884,7 @@ export class AgentRuntimeWorker {
       nextMessages: this.turns.getNextMessageTexts(),
       autoCompactSaveError: this.autoCompactSaveError,
       awaitingOwnerApproval: this.scopePermissions.hasRelayedAsks(),
+      recordUnreadable: this.recordUnreadable,
     })
   }
 
@@ -1165,6 +1171,7 @@ export class AgentRuntimeWorker {
     // idle loop permanently). Later submits resolve aborted immediately.
     this.turns.dispose()
     this.cancelIdlePayloadRelease()
+    this.boot.stopWatchingRecord()
     await this.disposeRuntimeScope('worker_disposed')
     this.bridgeTransport.dispose()
   }

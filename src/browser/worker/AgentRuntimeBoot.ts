@@ -101,6 +101,7 @@ export interface AgentRuntimeBootHost {
   projectBranches: string[] | undefined
   transcriptRewrittenInTurn: boolean
   /** The settings applied since the runtime was built, over those of its init. */
+  recordUnreadable: boolean
   readonly latestRuntimeSettings: Record<string, unknown> | undefined
   emitError(code: string, message: string): void
   getSnapshot(): AgentRuntimeWorkerSnapshot
@@ -146,6 +147,9 @@ export class AgentRuntimeBoot {
         return { status: 'rejected', code: 'worker_reinit_not_allowed' }
       }
     }
+
+    this.stopWatchingRecord()
+    const wasRecordUnreadable = this.worker.recordUnreadable
 
     // Create a new runtime scope with an incremented generation.
     const generation = ++this.worker.generation
@@ -243,6 +247,12 @@ export class AgentRuntimeBoot {
     // Ready carries the bind-persist outcome and the EFFECTIVE init slice
     // so the Manager commits stub deletion, pointers,
     // and the template from the same final truth this build used.
+    if (wasRecordUnreadable && !this.worker.recordUnreadable && this.worker.isCurrentScope(scope)) {
+      // What waited for the record goes on.
+      this.worker.turns.pumpSubmits()
+      const sessionId = this.worker.runtime?.conversationStore.getSessionId()
+      if (sessionId) this.worker.host?.noteReopened?.(sessionId, true)
+    }
     return this.worker.isCurrentScope(scope)
       ? {
           status: 'ready',
@@ -252,6 +262,26 @@ export class AgentRuntimeBoot {
         }
       : { status: 'superseded', generation }
   }
+
+  /** Builds the session anew once its record can be read; a build that fails is tried again the same way. */
+  private watchRecord(store: BrowserConversationStore, payload: AgentRuntimeWorkerInitPayload): void {
+    this.stopWatchingRecord = whenRecordReadable({
+      canRead: () => store.canReadRecord(),
+      isBusy: () => this.worker.isBusy(),
+      reopen: () => void this.reinitialize({
+        ...payload,
+        forceReinit: undefined,
+        runtimeSettings: { ...payload.runtimeSettings, ...this.worker.latestRuntimeSettings },
+      }).then(result => {
+        if (result.status !== 'failed') return
+        this.worker.host?.noteReopened?.(store.getSessionId(), false)
+        this.watchRecord(store, payload)
+      }),
+    })
+  }
+
+  /** Ends the wait for an unreadable record; nothing when none is under way. */
+  stopWatchingRecord: () => void = () => {}
 
   /**
    * Dispose a scope that has already been detached (replaced by a newer scope).
@@ -518,23 +548,8 @@ export class AgentRuntimeBoot {
     })
 
     const store = createdRuntime.conversationStore
-    if (store?.isRecordUnreadable?.()) {
-      scope.disposeCallbacks.push(whenRecordReadable({
-        canRead: () => store.canReadRecord(),
-        isBusy: () => this.worker.isBusy(),
-        // Built anew from the record; the turns that waited for it run then.
-        reopen: () => void this.reinitialize({
-          ...payload,
-          forceReinit: undefined,
-          runtimeSettings: { ...payload.runtimeSettings, ...this.worker.latestRuntimeSettings },
-        }).then(result => {
-          if (result.status === 'ready') this.worker.turns.pumpSubmits()
-          if (result.status === 'ready' || result.status === 'failed') {
-            this.worker.host?.noteReopened?.(store.getSessionId(), result.status === 'ready')
-          }
-        }),
-      }))
-    }
+    this.worker.recordUnreadable = store?.isRecordUnreadable?.() === true
+    if (this.worker.recordUnreadable) this.watchRecord(store, payload)
 
     // File-snapshot crash recovery: a crash/kill mid-turn leaves that turn's
     // rows unfinalized; the disk was not touched since (the session was not
@@ -846,6 +861,7 @@ export class AgentRuntimeBoot {
         display.restore.terminal.timestamp,
       )
     }
+    if (info.conversationStore?.isRecordUnreadable?.()) this.worker.recordUnreadable = true
     const earlyRows = info.messages
     const messages = earlyRows.map(sanitizeMessageForUi)
     this.worker.provisionalBoot = {
@@ -856,7 +872,6 @@ export class AgentRuntimeBoot {
         usedSandboxProjectRoot: info.usedSandboxProjectRoot,
         hostMode: info.hostMode,
         messageCount: messages.length,
-        recordUnreadable: info.conversationStore?.isRecordUnreadable?.() === true,
         ...(display ? { display: display.view } : {}),
       },
       messages: earlyRows,

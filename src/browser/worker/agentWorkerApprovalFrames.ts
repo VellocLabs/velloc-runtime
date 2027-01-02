@@ -56,6 +56,8 @@ export async function onClearPlanApproval(
 ): Promise<void> {
   await this.runWithRuntime(
     runtime => {
+      // The answer would be lost: the record takes none.
+      if (this.recordUnreadable) return
       // Clear the pending plan approval AUTHORITATIVELY and immediately
       // emit a fresh snapshot, so the plan-approval control dismisses
       // before the follow-up implementation turn completes.
@@ -81,7 +83,7 @@ export async function onRejectPlanApproval(
   await this.runWithRuntime(
     async runtime => {
       // A running turn is ended by `worker.interrupt`; this is only for a halt whose turn is over.
-      if (this.turns.isBusy()) return
+      if (this.turns.isBusy() || this.recordUnreadable) return
       // The answer a Reject during the turn gives: the gate's text for a confirmation aborted by Stop.
       const answer = confirmRejectionMessage('abort', ABORTED_CONFIRM_FEEDBACK, CANCELLED_CALL_TEXT)
       const cancelled = await runtime.engine.cancelStagedPlanApproval(message.payload.toolCallId, answer)

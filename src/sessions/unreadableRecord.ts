@@ -35,6 +35,8 @@ export function isDamagedRecord(text: string): boolean {
 }
 
 const RECHECK_MS = 5_000
+/** A check that took long is not repeated before this many times as long has passed. */
+const RECHECK_REST = 30
 
 /** Calls `reopen` once `canRead` says yes and the session is idle; returns the call that stops waiting. */
 export function whenRecordReadable(watch: {
@@ -44,14 +46,15 @@ export function whenRecordReadable(watch: {
 }): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null
   let stopped = false
-  const wait = (): void => {
-    timer = setTimeout(() => void check(), RECHECK_MS)
+  const wait = (took = 0): void => {
+    timer = setTimeout(() => void check(), Math.max(RECHECK_MS, took * RECHECK_REST))
   }
   const check = async (): Promise<void> => {
+    const startedAt = Date.now()
     const readable = await watch.canRead().catch(() => false)
     if (stopped) return
     if (readable && !watch.isBusy()) watch.reopen()
-    else wait()
+    else wait(Date.now() - startedAt)
   }
   wait()
   return () => {

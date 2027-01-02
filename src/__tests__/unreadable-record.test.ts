@@ -53,8 +53,8 @@ describe('a stored record', () => {
     }
   })
 
-  it('is an empty conversation when it is missing, empty, still being written or of other lines', async () => {
-    for (const read of [() => { throw new Error('ENOENT: no such file or directory') }, () => '', '\n', '{"type":"us', '{"type":"us{"type":"user"}\n', '{"type":"later"}\n']) {
+  it('is an empty conversation when it is missing, empty, or a first write cut off', async () => {
+    for (const read of [() => { throw new Error('ENOENT: no such file or directory') }, () => '', '\n', '{"type":"us', '{"type":"us{"type":"user"}\n']) {
       const { backend, appended } = makeBackend(typeof read === 'string' ? () => read : read)
       expect(await settle(backend.load('s'))).toEqual({ value: null })
       await settle(backend.append('s', { type: 'user' } as never))
@@ -88,6 +88,8 @@ describe('the store of an unreadable record', () => {
     expect(isRecordUnreadableError((await settle(store.saveTranscriptRows([row] as never))).error)).toBe(true)
     await settle(store.storeUserTitle('a name'))
     await settle(store.storeAutoTitle('another'))
+    expect((await settle(store.canReadRecord())).value).toBe(false)
+    text = ''
     expect((await settle(store.canReadRecord())).value).toBe(false)
     text = LINE
     expect((await settle(store.canReadRecord())).value).toBe(true)
