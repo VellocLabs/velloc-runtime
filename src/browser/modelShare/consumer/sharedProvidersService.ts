@@ -90,7 +90,7 @@ export type SharedProvidersPorts = {
   history?: ShareHistory
   /** Where the items of the spaces this computer is in are kept; absent: nowhere. */
   spaces?: KeptSpaces
-  timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number; directAnswerMs?: number; lookMs?: number; silentMs?: number; directSteps?: LadderSteps; dialSteps?: LadderSteps }
+  timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number; directAnswerMs?: number; lookMs?: number; silentMs?: number; resumeAgainMs?: number; directSteps?: LadderSteps; dialSteps?: LadderSteps }
   /** Calls back when the network is back or the computer woke; returns how to stop that. */
   onReturn?(back: () => void): () => void
   /** The same when a page is there that can hold a direct connection. */
@@ -788,6 +788,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     },
     source: createSharedSource({
       ...(ports.timeouts?.silentMs !== undefined ? { silentMs: ports.timeouts.silentMs } : {}),
+      ...(ports.timeouts?.resumeAgainMs !== undefined ? { resumeAgainMs: ports.timeouts.resumeAgainMs } : {}),
       record: id => (ports.entries().has(id) ? store.get(id) : undefined),
       nameOf: id => ports.entries().get(id) ?? store.get(id)?.sharerName ?? '',
       connection: id => {

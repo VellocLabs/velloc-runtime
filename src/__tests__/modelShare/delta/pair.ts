@@ -118,7 +118,7 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
     offer: new Promise(() => undefined),
     failureOf: error => (error instanceof RuntimeRequestError && error.code === 'bad_payload' ? 'version_mismatch' : 'sharer_offline'),
   }
-  const connection: SharerConnection = { use: task => task(live, false), hold: () => undefined, leaveDirect: () => undefined, close: () => undefined }
+  const connection: SharerConnection = { heldMs: () => 0, use: task => task(live, false), hold: () => undefined, leaveDirect: () => undefined, close: () => undefined }
   const pair: Pair = {
     state, credentialId: person.id, provider: fakeProvider(), rows: 0, clock, between: null,
     ownBases: createRequestBases(ownLimits),

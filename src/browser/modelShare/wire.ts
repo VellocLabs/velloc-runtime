@@ -279,6 +279,8 @@ export type ModelShareOfferSaid = {
   direct: boolean
   /** The sharer knows which user id this computer has. False: a request may bring the statement of it. */
   userKnown: boolean
+  /** Seconds the sharer keeps a reply whose connection ended, for a `streamResume`; absent: it keeps none. */
+  resumeSeconds?: number
   models: readonly ModelShareOfferRow[]
 }
 
@@ -297,6 +299,13 @@ export const MODEL_SHARE_STREAM_START_KEYS = [
 
 export const MODEL_SHARE_STREAM_START_ACTION = 'streamStart'
 export const MODEL_SHARE_STREAM_CANCEL_ACTION = 'streamCancel'
+/**
+ * Has the reply to a request go on over the connection that asks, after the one it came over ended.
+ * `{ id, seq }`: the request, and the first part that did not arrive. Answered `{ ok: true }`, and the parts
+ * from `seq` on follow, or `{ ok: false }` when the sharer does not have them: the reply is over then.
+ * Only for a request whose `streamStart` said `resumes`, and only for the computer that sent it.
+ */
+export const MODEL_SHARE_STREAM_RESUME_ACTION = 'streamResume'
 /** `{ signed }`: slips of the consumer, by themselves. The next request carries those the sharer has not taken, too. */
 export const MODEL_SHARE_SIGN_ACTION = 'sign'
 
@@ -305,9 +314,10 @@ export const MODEL_SHARE_SIGN_ACTION = 'sign'
  * the id the consumer gave the request, by which it is billed. `signed`: the
  * slips for lines of the bill that the sharer has not said it took. They are
  * taken once the request is complete, before anything is served. `user`: the statement of a redeem, from somebody
- * who signed in after it; only to a sharer whose offer says it is not known.
+ * who signed in after it; only to a sharer whose offer says it is not known. `resumes`: when the connection ends
+ * the consumer asks for the rest of the reply with a `streamResume`; only to a sharer whose offer has `resumeSeconds`.
  */
-export type ModelShareStreamStartRequest = { id: string; request: unknown; signed?: readonly Slip[]; user?: string }
+export type ModelShareStreamStartRequest = { id: string; request: unknown; signed?: readonly Slip[]; user?: string; resumes?: true }
 
 /** Slips one message can carry. */
 export const SLIPS_MAX = 100
@@ -320,11 +330,11 @@ export const readSlips = (value: unknown): Slip[] | null => {
 const hasOnly = (value: object, keys: readonly string[]): boolean => Object.keys(value).every(key => keys.includes(key))
 
 export function readStreamStart(value: unknown): ModelShareStreamStartRequest | null {
-  if (typeof value !== 'object' || value === null || !hasOnly(value, ['id', 'request', 'signed', 'user'])) return null
-  const { id, request, signed, user } = value as Record<string, unknown>
-  if (!isBillId(id) || request === undefined) return null
+  if (typeof value !== 'object' || value === null || !hasOnly(value, ['id', 'request', 'signed', 'user', 'resumes'])) return null
+  const { id, request, signed, user, resumes } = value as Record<string, unknown>
+  if (!isBillId(id) || request === undefined || (resumes !== undefined && resumes !== true)) return null
   const slips = readSlips(signed)
-  return { id, request, ...(slips ? { signed: slips } : {}), ...readUser(user) }
+  return { id, request, ...(slips ? { signed: slips } : {}), ...readUser(user), ...(resumes ? { resumes } : {}) }
 }
 
 /**
@@ -440,8 +450,20 @@ export type ModelShareChunk =
 /** What a `streamCancel` is answered with. */
 export type ModelShareStreamCancelReply = { bill: BillStatement | null }
 
+export type ModelShareStreamResumeRequest = { id: string; seq: number }
+export type ModelShareStreamResumeReply = { ok: boolean }
+
+/** More parts than any reply has. */
+const SEQ_MAX = 1_000_000_000
+
+export function readStreamResume(value: unknown): ModelShareStreamResumeRequest | null {
+  if (typeof value !== 'object' || value === null || !hasOnly(value, ['id', 'seq']) || Object.keys(value).length !== 2) return null
+  const { id, seq } = value as Record<string, unknown>
+  return isBillId(id) && Number.isSafeInteger(seq) && (seq as number) >= 0 && (seq as number) <= SEQ_MAX ? { id, seq: seq as number } : null
+}
+
 /**
  * Part `seq`, counted from 0, of the reply to the request `id`. `done`: it is
- * the last one, and `bill` comes with it.
+ * the last one, and `bill` comes with it. After a `streamResume` a part may come a second time, with the same content.
  */
 export type ModelShareReplyPart = { id: string; seq: number; chunks: ModelShareChunk[]; done: boolean; bill?: BillStatement }

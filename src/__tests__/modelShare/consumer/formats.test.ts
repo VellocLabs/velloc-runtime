@@ -141,6 +141,12 @@ describe('an offer', () => {
     }
   })
 
+  it('says how long replies are kept only within ten minutes', () => {
+    const kept = (resumeSeconds: unknown) => readOffer({ ...offer, resumeSeconds })!.resumeSeconds
+    expect([1, 60, 600].map(kept)).toEqual([1, 60, 600])
+    for (const odd of [undefined, 0, -1, 601, 1.5, '60']) expect(kept(odd)).toBeUndefined()
+  })
+
   it('leaves out a model with hardly any room for a conversation', () => {
     const read = readOffer({ ...offer, models: [{ ...row, contextLength: 15_999 }, { ...row, contextLength: 16_000 }] })
     expect(read!.models.map(({ contextLength }) => contextLength)).toEqual([16_000])
