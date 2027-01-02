@@ -9,6 +9,7 @@ import { currentRenderCachePolicy } from '../../renderCache/runtimeRenderCache'
 import type { CliConversationRecord } from '../../terminal/TerminalService'
 import type { SessionWorkerInboundMessage, ForkRetarget } from './sharedWorkerProtocol'
 import type { SharedWorkerSessionManager } from './SharedWorkerSessionManager'
+import { writeThroughStore } from './sessionEntry'
 
 type Manager = SharedWorkerSessionManager
 type SessionEntry = NonNullable<ReturnType<Manager['sessions']['get']>>
@@ -525,7 +526,7 @@ export class SessionListMutations {
       // Live session: route through the store, which logs ONE `custom-title`
       // record and rewrites `meta.json`.
       try {
-        await entry.conversationStore.storeUserTitle(trimmed, 'user')
+        await writeThroughStore(entry, async store => { if (isNewest()) await store.storeUserTitle(trimmed, 'user') })
       } catch {
         // best-effort; the live overlay + broadcast below still reflect it
       }
@@ -651,7 +652,7 @@ export class SessionListMutations {
       // does not write the older value after it.
       entry.pendingPinned = undefined
       try {
-        await entry.conversationStore.updateSessionMetadata({ pinned })
+        await writeThroughStore(entry, store => store.updateSessionMetadata({ pinned }))
       } catch (error) {
         console.warn(`[SharedWorkerSessionManager] pin of ${sessionId} not persisted`, error)
         return

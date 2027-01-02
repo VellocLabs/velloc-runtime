@@ -38,6 +38,8 @@ export function applyDiskOnlyRename(
   sessionId: string,
   title: string,
   now: number,
+  /** Asked before anything is written: false when a later rename took this one's place. */
+  isNewest: () => boolean = () => true,
 ): Promise<boolean> {
   return serializeDiskOnlyMeta(sessionId, async () => {
     const trimmed = title.trim()
@@ -51,7 +53,7 @@ export function applyDiskOnlyRename(
       (await backend.readSessionMeta(sessionId)) ??
       (await backend.migrateLegacySessionMeta?.(sessionId)) ??
       null
-    if (!existing) {
+    if (!existing || !isNewest()) {
       return false
     }
     if (takesTitle) {

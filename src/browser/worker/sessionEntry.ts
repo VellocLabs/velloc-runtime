@@ -73,6 +73,24 @@ export type SessionEntry = {
   runtimeGlobals?: OwnerRuntimeGlobals
 }
 
+/**
+ * Writes through the session's bound store. A write that a rebuild from the record cut short goes to the store
+ * that replaces it. Rejects when nothing was written.
+ */
+export async function writeThroughStore(
+  entry: SessionEntry,
+  write: (store: BrowserConversationStore) => Promise<unknown>,
+): Promise<void> {
+  const store = entry.conversationStore!
+  try {
+    await write(store)
+  } catch (error) {
+    await reopening(entry)
+    if (!entry.conversationStore || entry.conversationStore === store) throw error
+    await write(entry.conversationStore)
+  }
+}
+
 /** Settles once the session is not being built anew from its record; at once for any other. */
 export async function reopening(entry: SessionEntry | undefined): Promise<void> {
   if (entry?.isReopening && !entry.conversationStore) await entry.worker.waitForInit?.()

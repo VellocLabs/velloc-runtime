@@ -17,7 +17,7 @@ export function isRecordUnreadableError(error: unknown): error is RecordUnreadab
 }
 
 /**
- * Whether stored text that gave no entry is a damaged record: none of its lines is JSON. A single line that
+ * Whether stored text that gave no entry is a damaged record: none of its lines is a JSON object. A single line that
  * starts an object is a first write, under way or cut off, and not a lost conversation.
  */
 export function isDamagedRecord(text: string): boolean {
@@ -26,8 +26,8 @@ export function isDamagedRecord(text: string): boolean {
   if (lines.length === 1 && lines[0]!.startsWith('{')) return false
   return !lines.some(line => {
     try {
-      JSON.parse(line)
-      return true
+      const value: unknown = JSON.parse(line)
+      return typeof value === 'object' && value !== null
     } catch {
       return false
     }

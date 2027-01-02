@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   applyDiskOnlyMetadataPatch,
   applyDiskOnlyRename,
@@ -9,6 +9,15 @@ import {
 // keeps the other's field. (F-17)
 
 describe('disk-only meta writes', () => {
+  it('a rename that a later one replaced writes nothing', async () => {
+    const append = vi.fn()
+    const writeSessionMeta = vi.fn()
+    const backend = { append, writeSessionMeta, load: async () => null, readSessionMeta: async () => ({}) }
+    expect(await applyDiskOnlyRename(backend as never, 's', 'Older', 5, () => false)).toBe(false)
+    expect(append).not.toHaveBeenCalled()
+    expect(writeSessionMeta).not.toHaveBeenCalled()
+  })
+
   it('a rename and a pin racing on one session both land', async () => {
     let stored: SessionMetaFile = {
       schemaVersion: 1,

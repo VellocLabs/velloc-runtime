@@ -29,6 +29,11 @@ function answersSend(message: BrowserWorkerClientInboundMessage): boolean {
   }
 }
 
+/** The codes a failed runtime build reports. */
+function isFailedBuild(code: string | undefined): boolean {
+  return code === 'worker_init_failed' || code?.startsWith('plugin_template_') === true
+}
+
 /**
  * Applies one inbound worker message to its session client: state, waiters,
  * the parked-input tracker and the detail caches. Hot: every stream event
@@ -118,7 +123,7 @@ export async function handleWorkerMessage(
       client.state = {
         ...client.state,
         // The build that failed is made good by this one.
-        ...(client.state.lastError?.code === 'worker_init_failed' ? { lastError: null } : {}),
+        ...(isFailedBuild(client.state.lastError?.code) ? { lastError: null } : {}),
         status: message.payload.isBusy ? 'submitting' : 'ready',
         snapshot: message.payload,
         openFailed: false,

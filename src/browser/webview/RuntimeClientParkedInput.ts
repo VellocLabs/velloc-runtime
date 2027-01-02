@@ -80,7 +80,15 @@ export class RuntimeClientParkedInput {
    *  dropped first. */
   private readonly sentDrafts = new Map<string, { sentText: string; draft: InjectRestoreDraft }>()
 
+  /** This page's latest composer sends, newer ones than `turnStartSend` replaced included. */
+  private readonly recentSends = new Set<string>()
+
   noteTurnStartSend(promptUuid: string, draft?: InjectRestoreDraft): void {
+    this.recentSends.add(promptUuid)
+    for (const oldest of this.recentSends) {
+      if (this.recentSends.size <= SENT_DRAFT_LIMIT) break
+      this.recentSends.delete(oldest)
+    }
     this.turnStartSend = { promptUuid, stage: 'held', ...(draft ? { draft } : {}) }
   }
 
@@ -489,7 +497,10 @@ export class RuntimeClientParkedInput {
         // bubble (a next message the runtime started) drops the bubble, and
         // takes the text when it pressed Stop, as with the texts Stop drops.
         // The turns queued behind it come back with it, after it, in order.
-        const sent = this.turnStartSend?.promptUuid === promptUuid ? this.turnStartSend : null
+        const isLatestSend = this.turnStartSend?.promptUuid === promptUuid
+        const sent = isLatestSend
+          ? this.turnStartSend
+          : this.recentSends.has(promptUuid) ? { draft: this.sentDrafts.get(promptUuid)?.draft } : null
         const followingIds = new Set(following.map(turn => turn.promptUuid))
         const shownId = this.host.state.pendingPromptId
         const showsBubble = shownId != null && (shownId === promptUuid || followingIds.has(shownId))
@@ -499,7 +510,8 @@ export class RuntimeClientParkedInput {
         )
         const showsFollowing = keptBubbles.length !== bubbles.length
         if (!sent && !showsBubble && !showsFollowing) return
-        if (sent) this.turnStartSend = null
+        if (isLatestSend) this.turnStartSend = null
+        this.recentSends.delete(promptUuid)
         // A following turn is this page's send as it was typed only when its
         // text is the one it was sent with: a merged run of sends is not.
         const followingDrafts = following.map(turn => {

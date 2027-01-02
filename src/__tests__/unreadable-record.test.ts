@@ -7,6 +7,9 @@ import { BridgeFsConversationStorageBackend } from '../browser/storage/BridgeFsS
 import { runtimeErrorText } from '../browser/webview/runtimeErrorText'
 import { useThreadErrorBanner } from '../browser/webview/useThreadErrorBanner'
 import { clientIsInUse } from '../browser/webview/useMultiSessionClients'
+import { BrowserRuntimeClient } from '../browser/webview/BrowserRuntimeClient'
+import { AgentTurnExecutor } from '../browser/worker/AgentTurnExecutor'
+import { writeThroughStore } from '../browser/worker/sessionEntry'
 import { AgentRuntimeBoot } from '../browser/worker/AgentRuntimeBoot'
 import { SharedWorkerSessionManager } from '../browser/worker/SharedWorkerSessionManager'
 import { SessionInitOrchestrator } from '../browser/worker/SessionInitOrchestrator'
@@ -73,6 +76,7 @@ describe('a stored record', () => {
 
   it('with one good line is not damaged', () => {
     expect(isDamagedRecord(JUNK + LINE)).toBe(false)
+    expect(isDamagedRecord('no\n7\nnull\n')).toBe(true)
   })
 })
 
@@ -90,6 +94,10 @@ describe('the store of an unreadable record', () => {
     expect(isRecordUnreadableError((await settle(store.saveTranscriptRows([row] as never))).error)).toBe(true)
     await settle(store.storeUserTitle('a name'))
     await settle(store.storeAutoTitle('another'))
+    expect((await settle(store.canReadRecord())).value).toBe(false)
+    text = ''
+    expect((await settle(store.canReadRecord())).value).toBe(false)
+    text = JUNK
     expect((await settle(store.canReadRecord())).value).toBe(false)
     text = ''
     expect((await settle(store.canReadRecord())).value).toBe(false)
@@ -200,6 +208,47 @@ describe('a session with an unreadable record', () => {
   })
 })
 
+describe('the runtime', () => {
+  it('refuses a turn, and gives a typed prompt back with those queued behind it', async () => {
+    const emit = vi.fn()
+    const emitError = vi.fn()
+    const behind = { type: 'worker.submitMessage', payload: { prompt: 'second', promptUuid: 'p2' } }
+    const executor = new AgentTurnExecutor({
+      recordUnreadable: true, emit, emitError, waitForInit: async () => {},
+      get runtime() { throw new Error('the engine was reached') },
+      turns: { takeQueuedComposerTurns: () => [behind], isBusy: () => false, setPhase: () => {}, finishStopping: () => {}, endRetry: () => {}, isStopping: () => false },
+    } as never)
+    const submit = (payload: object, source?: 'user' | 'mailbox') =>
+      executor.executeSubmit({ type: 'worker.submitMessage', payload } as never, source)
+    expect(await submit({ prompt: 'first', promptUuid: 'p1' })).toMatchObject({ status: 'failed', code: 'record_unreadable' })
+    expect(emit).toHaveBeenCalledWith({
+      type: 'worker.promptReturned',
+      payload: { promptUuid: 'p1', text: 'first', following: [{ promptUuid: 'p2', text: 'second' }] },
+    })
+    expect(emitError).not.toHaveBeenCalled()
+    expect(await submit({ prompt: 'from a mod' })).toMatchObject({ code: 'record_unreadable' })
+    expect(emitError).toHaveBeenCalledTimes(1)
+    expect(await submit({ prompt: 'mail' }, 'mailbox')).toMatchObject({ code: 'record_unreadable' })
+    expect(emitError).toHaveBeenCalledTimes(1)
+  })
+
+  it('writes what a rebuild cut short into the store that replaces the old one', async () => {
+    const next = { name: 'new' }
+    const old = { name: 'old' }
+    const entry: Record<string, unknown> = { conversationStore: old }
+    entry.worker = { waitForInit: async () => { entry.conversationStore = next } }
+    const wrote: unknown[] = []
+    await writeThroughStore(entry as never, async store => {
+      if ((store as unknown) === old) {
+        Object.assign(entry, { isReopening: true, conversationStore: undefined })
+        throw new Error('Runtime scope was disposed.')
+      }
+      wrote.push(store)
+    })
+    expect(wrote).toEqual([next])
+  })
+})
+
 describe('building an unreadable session anew', () => {
   /** A boot whose build is `build`; the worker starts out with an unreadable record. */
   function rig(build: () => void) {
@@ -262,6 +311,48 @@ describe('building an unreadable session anew', () => {
 })
 
 describe('the thread', () => {
+  async function openClient() {
+    let listener: ((message: never) => void) | undefined
+    const client = new BrowserRuntimeClient({
+      createWorkerTransport: () => ({
+        postMessage: async () => {},
+        addMessageListener: (next: typeof listener) => { listener = next; return () => {} },
+      }) as never,
+      hostBridgeTransport: { request: async () => ({}) } as never,
+      initPayload: { cwd: '/workspace' },
+    })
+    void client.start().catch(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    const say = async (message: unknown) => {
+      listener?.(message as never)
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    return { client, say }
+  }
+
+  it('drops the error of a failed build once a build is ready, and no other', async () => {
+    for (const code of ['worker_init_failed', 'plugin_template_missing', 'other']) {
+      const { client, say } = await openClient()
+      await say({ type: 'worker.error', payload: { code, message: 'x' } })
+      expect(client.getState().lastError?.code).toBe(code)
+      await say({ type: 'worker.ready', payload: { sessionId: 's', initialized: true, isBusy: false, messageCount: 0, toolNames: [] } })
+      expect(client.getState().lastError?.code).toBe(code === 'other' ? 'other' : undefined)
+    }
+  })
+
+  it('takes back each prompt it sent, not only the last', async () => {
+    const { client, say } = await openClient()
+    client.parkedInput.noteTurnStartSend('p1')
+    client.parkedInput.noteTurnStartSend('p2')
+    await say({ type: 'worker.promptReturned', payload: { promptUuid: 'p1', text: 'first' } })
+    await say({ type: 'worker.promptReturned', payload: { promptUuid: 'p2', text: 'second' } })
+    await say({ type: 'worker.promptReturned', payload: { promptUuid: 'p3', text: 'of another window' } })
+    const restored = JSON.stringify(client.getState().injectRestore)
+    expect(restored).toContain('first')
+    expect(restored).toContain('second')
+    expect(restored).not.toContain('another')
+  })
+
   const t = ((key: string) => key) as never
   it('says it for as long as the snapshot does, and no longer', () => {
     const refused = { code: 'record_unreadable', message: 'no' }

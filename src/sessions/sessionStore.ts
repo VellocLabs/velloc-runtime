@@ -320,8 +320,8 @@ export class BrowserConversationStore implements ConversationStore {
   }
 
   /**
-   * Whether the record can be read now; one that is gone or empty counts from the second time on, since a
-   * file may be on its way back. What this store holds stays as it was loaded.
+   * Whether the record can be read now; one that is gone or empty counts from the second time in a row
+   * on, since a file may be on its way back. What this store holds stays as it was loaded.
    */
   async canReadRecord(): Promise<boolean> {
     try {
@@ -329,6 +329,7 @@ export class BrowserConversationStore implements ConversationStore {
       this.emptyRecordChecks += 1
       return this.emptyRecordChecks > 1
     } catch {
+      this.emptyRecordChecks = 0
       return false
     }
   }
