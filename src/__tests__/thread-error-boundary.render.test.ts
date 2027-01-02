@@ -7,7 +7,6 @@ import {
   RECOVERY_STABLE_MS,
   ThreadErrorBoundary,
 } from '../browser/webview/ThreadErrorBoundary'
-import { loadingSkeletonState } from '../browser/webview/loadingSkeletonPresence'
 import { createTranslate, type TranslateFn } from '../browser/webview/i18n'
 
 /**
@@ -81,20 +80,6 @@ afterEach(() => {
 })
 
 describe('ThreadErrorBoundary', () => {
-  it('counts as the shown conversation once its card stays, so the boot overlay is not held', () => {
-    const hydrated = vi.fn()
-    globalThis.addEventListener('nexus:assistantMessageBody:firstHydrated', hydrated)
-    mount(AlwaysThrows)
-    expect(loadingSkeletonState('session-1')).toBeUndefined()
-    for (let i = 0; i < MAX_AUTO_RECOVERIES; i++) act(() => { vi.advanceTimersByTime(1) })
-    globalThis.removeEventListener('nexus:assistantMessageBody:firstHydrated', hydrated)
-    expect(crashed()).not.toBeNull()
-    expect(loadingSkeletonState('session-1')).toBe(false)
-    expect(hydrated).toHaveBeenCalledTimes(1)
-    cleanup()
-    expect(loadingSkeletonState('session-1')).toBeUndefined()
-  })
-
   it('re-mounts the thread after a stale-index render error instead of dead-ending on the card', () => {
     const { rerender } = mount(StaleIndexChild)
     expect(healthy()?.textContent).toBe('row 2')

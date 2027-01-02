@@ -730,13 +730,14 @@ export function threadContentKey(
 }
 
 /**
- * Whether the session ended in an error before it had anything to show: nothing more will load,
- * and its error card is what the thread has to say.
+ * Whether the session ended in an error before its runtime was ready: it takes no input and no
+ * pane has anything to draw, and its error card is what the thread has to say. Its stored
+ * transcript may be on screen.
  */
 export function sessionOpenFailed(
   state: Pick<BrowserRuntimeClientState, 'status' | 'snapshot'>,
 ): boolean {
-  return state.status === 'error' && !state.snapshot?.initialized && !state.snapshot?.uiReady
+  return state.status === 'error' && !state.snapshot?.initialized
 }
 
 /**
@@ -827,8 +828,8 @@ export function transcriptWillHydrateAssistantBody(
 /**
  * Whether the host boot-welcome overlay can be dismissed: the DISMISS half of the loading
  * contract, consistent with `shouldShowLoadingSkeleton` (the SHOW half). Event-driven, no
- * timer: a session in error at once; else an attached session (idle or mid-turn) + snapshot; then, for a non-empty thread, `threadWelcomeUnmounted`
- * AND `bodyHydrated`.
+ * timer: a session in error at once; else an attached session (idle or mid-turn) + snapshot;
+ * then, for a non-empty thread, `threadWelcomeUnmounted` AND `bodyHydrated`.
  */
 export function shouldDismissBootWelcome(
   state: BrowserRuntimeClientState,

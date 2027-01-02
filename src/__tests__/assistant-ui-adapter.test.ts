@@ -9,6 +9,7 @@ import {
   extractTextFromAppendMessage,
   resolveProviderApiErrorRetryAction,
   shouldDismissBootWelcome,
+  sessionOpenFailed,
   shouldShowLoadingSkeleton,
   transcriptWillHydrateAssistantBody,
 } from '../browser/webview/assistantUiAdapter'
@@ -3761,6 +3762,15 @@ describe('shouldShowLoadingSkeleton', () => {
     lastError: null,
     pendingPrompt: null,
     pendingPromptId: null,
+  })
+
+  it('takes a session for not opened on an error before the runtime was ready, a stored transcript on screen or not', () => {
+    const failed = (snapshot: Parameters<typeof makeState>[0]) =>
+      sessionOpenFailed({ ...makeState(snapshot, transcriptOf(0)), status: 'error' })
+    expect(failed(null)).toBe(true)
+    expect(failed({ messageCount: 2, initialized: false, uiReady: true })).toBe(true)
+    expect(failed({ messageCount: 2, initialized: true })).toBe(false)
+    expect(sessionOpenFailed(makeState(null, transcriptOf(0)))).toBe(false)
   })
 
   it('shows for a pre-runtime snapshot (initialized false) so a mid-boot restored session never flashes empty', () => {
