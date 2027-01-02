@@ -2112,6 +2112,8 @@ export const fr: Messages = {
   'thread.topbarCommandUnknown': "L'extension ne propose pas la commande que cet élément exécute.",
   'thread.runtimeRequestInterrupted':
     'La connexion a été interrompue avant la confirmation de votre dernière action. Vérifiez si elle a pris effet, puis réessayez si nécessaire.',
+  'thread.recordUnreadable':
+    "Impossible de lire l'enregistrement de cette conversation. Pour ne rien écraser, la saisie est désactivée ici.",
   'thread.runtimeConnectionFailed':
     'La connexion au runtime de l’agent a échoué. Rechargez la fenêtre pour réessayer.',
 

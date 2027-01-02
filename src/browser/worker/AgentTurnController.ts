@@ -152,6 +152,8 @@ export type AgentTurnControllerOptions = {
    * bubbles / strip) and flushes at the idle boundary after the answer's turn.
    */
   isAwaitingUser?(): boolean
+  /** The session's stored record cannot be read: no turn may write into it. */
+  isRecordUnreadable?(): boolean
   /**
    * A slash command typed while a turn is in flight whose command declares
    * `immediate: true`: the worker runs it now,
@@ -571,6 +573,21 @@ export class AgentTurnController {
     this.pumpSubmits()
   }
 
+  /**
+   * Whether a turn waits for a record that cannot be read. One that a person sent, or that a caller waits
+   * for, is refused instead.
+   */
+  private static waitsForRecord(turn: QueuedTurn): boolean {
+    return turn.source !== 'user' && turn.completion === undefined
+  }
+
+  /** Puts a turn refused for its unreadable record back to wait for it; false when it is not one that waits. */
+  keepForRecord(turn: QueuedTurn): boolean {
+    if (this.disposed || !AgentTurnController.waitsForRecord(turn)) return false
+    this.queue.push(turn)
+    return true
+  }
+
   pumpSubmits(): void {
     if (this.disposed) return
     if (this.submitting || this.isBusy()) return
@@ -578,6 +595,7 @@ export class AgentTurnController {
     // Halted on the user: only the ANSWER (a tool-result submit) or a local slash command may start;
     // held turns run when the answer's turn settles. This is the single dispatch gate.
     const halted = this.isHaltedOnUser()
+    const recordUnreadable = this.options.isRecordUnreadable?.() ?? false
     // Highest priority (lowest number), FIFO within a priority via sequence.
     let bestIdx = -1
     for (let i = 0; i < this.queue.length; i++) {
@@ -585,6 +603,7 @@ export class AgentTurnController {
       if (halted && !AgentTurnController.admittedUnderHalt(a.message.payload.prompt)) {
         continue
       }
+      if (recordUnreadable && AgentTurnController.waitsForRecord(a)) continue
       const b = bestIdx === -1 ? undefined : this.queue[bestIdx]!
       if (
         !b ||

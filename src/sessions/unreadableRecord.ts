@@ -1,0 +1,61 @@
+/** A conversation's stored record that is there but cannot be read: the error, its judgement and the wait for it. */
+
+export const RECORD_UNREADABLE = 'record_unreadable'
+
+/** Contract: thrown by a backend's `load` for a record that is there and cannot be read, and by every append to it. */
+export class RecordUnreadableError extends Error {
+  readonly code = RECORD_UNREADABLE
+
+  constructor(sessionId: string, options?: { cause?: unknown }) {
+    super(`The record of session ${sessionId} cannot be read.`, options)
+    this.name = 'RecordUnreadableError'
+  }
+}
+
+export function isRecordUnreadableError(error: unknown): error is RecordUnreadableError {
+  return (error as { code?: unknown } | null)?.code === RECORD_UNREADABLE
+}
+
+/**
+ * Whether stored text that gave no entry is a damaged record: none of its lines is JSON. A single line that
+ * starts an object and has no end yet is a first write under way.
+ */
+export function isDamagedRecord(text: string): boolean {
+  const lines = text.split('\n').filter(line => line.trim().length > 0)
+  if (lines.length === 0) return false
+  if (lines.length === 1 && !text.includes('\n') && text.startsWith('{')) return false
+  return !lines.some(line => {
+    try {
+      JSON.parse(line)
+      return true
+    } catch {
+      return false
+    }
+  })
+}
+
+const RECHECK_MS = 5_000
+
+/** Calls `reopen` once `canRead` says yes and the session is idle; returns the call that stops waiting. */
+export function whenRecordReadable(watch: {
+  canRead(): Promise<boolean>
+  isBusy(): boolean
+  reopen(): void
+}): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let stopped = false
+  const wait = (): void => {
+    timer = setTimeout(() => void check(), RECHECK_MS)
+  }
+  const check = async (): Promise<void> => {
+    const readable = await watch.canRead().catch(() => false)
+    if (stopped) return
+    if (readable && !watch.isBusy()) watch.reopen()
+    else wait()
+  }
+  wait()
+  return () => {
+    stopped = true
+    if (timer !== null) clearTimeout(timer)
+  }
+}

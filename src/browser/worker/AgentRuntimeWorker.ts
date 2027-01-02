@@ -1,3 +1,4 @@
+import { RECORD_UNREADABLE } from '../../sessions/unreadableRecord'
 import type { BrowserLlmSelection } from '../bridge/browserBridgeProtocol'
 import { haltRecordsHaltOnUser } from '../../utils/sessionNeedsAnswer'
 import type { HookNotification } from '../../lifecycleHooks/sessionLifecycleHooks'
@@ -422,6 +423,7 @@ export class AgentRuntimeWorker {
             if (turn.completion) {
               turn.completion.resolve(result)
             }
+            if (result.status === 'failed' && result.code === RECORD_UNREADABLE) this.turns.keepForRecord(turn)
             // Settle ⇒ not busy (mirrors executeSubmit's finally, which the
             // escape-throw path above bypasses). Safe here: the pump is still
             // blocked by `submitting`, so no successor turn owns the phase yet.
@@ -468,6 +470,7 @@ export class AgentRuntimeWorker {
         this.emit({ type: 'worker.injectMessagesCleared', payload: { entries } })
       },
       isAwaitingUser: () => this.haltedOnUser(),
+      isRecordUnreadable: () => this.runtime?.conversationStore?.isRecordUnreadable?.() ?? false,
     })
   }
 

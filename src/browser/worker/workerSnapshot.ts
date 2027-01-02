@@ -41,6 +41,7 @@ export type ProvisionalBootSources = {
   usedSandboxProjectRoot: boolean
   hostMode: string | undefined
   messageCount: number
+  recordUnreadable?: boolean
   /** The model, mode, auto-compact and plan-approval fields a built runtime
    *  would report; absent until the display state resolves. */
   display?: SessionDisplayView
@@ -231,6 +232,8 @@ export function buildWorkerSnapshot(
   return {
     initialized: runtime !== null,
     ...(provisional ? { uiReady: true } : {}),
+    ...((runtime ? runtime.conversationStore?.isRecordUnreadable?.() : provisional?.recordUnreadable)
+      ? { recordUnreadable: true as const } : {}),
     sessionId: runtime ? runtime.engine.boundSessionId() : provisional?.sessionId,
     cwd: runtime ? runtime.options.cwd : provisional?.cwd,
     projectRoot: runtime

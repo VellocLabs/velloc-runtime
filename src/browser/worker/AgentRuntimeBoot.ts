@@ -1,5 +1,6 @@
 // The pure i18n core — no React, so importing it here does not drag React
 // into the SharedWorker's separate Rollup build.
+import { whenRecordReadable } from '../../sessions/unreadableRecord'
 import { primeEnCatalog } from '../webview/i18n/translate'
 import { createAgentRuntime } from '../runtime/createAgentRuntime'
 import type { AgentRuntimeState } from '../runtime/AgentRuntimeState'
@@ -514,6 +515,17 @@ export class AgentRuntimeBoot {
       messageCount: createdRuntime.engine.transcriptRows().length ?? 0,
     })
 
+    const store = createdRuntime.conversationStore
+    if (store?.isRecordUnreadable?.()) {
+      scope.disposeCallbacks.push(whenRecordReadable({
+        canRead: () => store.canReadRecord(),
+        isBusy: () => this.worker.isBusy(),
+        // Built anew from the record; the turns that waited for it run then.
+        reopen: () => void this.reinitialize({ ...payload, forceReinit: undefined })
+          .then(() => this.worker.turns.pumpSubmits()),
+      }))
+    }
+
     // File-snapshot crash recovery: a crash/kill mid-turn leaves that turn's
     // rows unfinalized; the disk was not touched since (the session was not
     // running), so finalizing lazily HERE is still correct. Cheap no-op for
@@ -834,6 +846,7 @@ export class AgentRuntimeBoot {
         usedSandboxProjectRoot: info.usedSandboxProjectRoot,
         hostMode: info.hostMode,
         messageCount: messages.length,
+        recordUnreadable: info.conversationStore?.isRecordUnreadable?.() === true,
         ...(display ? { display: display.view } : {}),
       },
       messages: earlyRows,

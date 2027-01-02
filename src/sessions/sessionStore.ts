@@ -1,3 +1,4 @@
+import { isRecordUnreadableError, RecordUnreadableError } from './unreadableRecord'
 import type { ConversationStore } from '../runtime/interfaces/ConversationStore'
 import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import type { Message } from '../runtime/RuntimeTypes'
@@ -219,6 +220,8 @@ export class BrowserConversationStore implements ConversationStore {
   private readonly restoredSessionId: boolean
   private isPhantomRestoredSession = false
   private metaUnreadableAtLoad = false
+  /** The record is there and could not be read: this store writes nothing into it. */
+  private recordUnreadable = false
   /** Creation time of a session that loaded with no meta and no transcript,
    *  folded into its metadata by the first persist. */
   private pendingCreatedAt: number | undefined
@@ -238,6 +241,7 @@ export class BrowserConversationStore implements ConversationStore {
 
   async saveTranscriptRows(messages: readonly Message[]): Promise<void> {
     await this.ensureLoaded()
+    if (this.recordUnreadable) throw new RecordUnreadableError(this.sessionId)
 
     let parentUuid = this.currentLeafUuid
     const appendedMessages: Message[] = []
@@ -306,6 +310,21 @@ export class BrowserConversationStore implements ConversationStore {
 
   getSessionId(): string {
     return this.sessionId
+  }
+
+  /** The stored record is there and could not be read when this store loaded it. */
+  isRecordUnreadable(): boolean {
+    return this.recordUnreadable
+  }
+
+  /** Whether the record can be read now. What this store holds stays as it was loaded. */
+  async canReadRecord(): Promise<boolean> {
+    try {
+      await this.storageBackend.load(this.sessionId)
+      return true
+    } catch {
+      return false
+    }
   }
 
   isEphemeral(): boolean {
@@ -610,10 +629,10 @@ export class BrowserConversationStore implements ConversationStore {
 
     const nextMetadata: BrowserSessionMetadata = {
       ...(this.currentMetadata ? cloneValue(this.currentMetadata) : {}),
-      ...deriveSessionMetadataFromMessages(
+      ...(this.recordUnreadable ? {} : deriveSessionMetadataFromMessages(
         this.recordedMessages,
         this.currentLeafUuid,
-      ),
+      )),
       ...cloneValue(rest),
     }
     delete nextMetadata.customTitle
@@ -650,7 +669,8 @@ export class BrowserConversationStore implements ConversationStore {
     this.currentCustomTitleAt = now
     this.currentUpdatedAt = now
     this.isPhantomRestoredSession = false
-    if (!this.persistenceDisabled) {
+    // The meta alone keeps a title the record cannot take.
+    if (!this.persistenceDisabled && !this.recordUnreadable) {
       await this.appendToTranscript({
         type: CUSTOM_TITLE_TYPE,
         sessionId: this.sessionId,
@@ -667,7 +687,7 @@ export class BrowserConversationStore implements ConversationStore {
       return
     }
     this.currentAiTitle = trimmed
-    if (!this.persistenceDisabled) {
+    if (!this.persistenceDisabled && !this.recordUnreadable) {
       await this.appendToTranscript({
         type: AI_TITLE_TYPE,
         sessionId: this.sessionId,
@@ -722,6 +742,7 @@ export class BrowserConversationStore implements ConversationStore {
 
     if (sessionId === this.sessionId) {
       this.hasLoadedStoredMessages = true
+      this.recordUnreadable = false
       this.storedMessages = []
       this.recordedMessages = []
       this.recordedMessageUuids.clear()
@@ -776,7 +797,11 @@ export class BrowserConversationStore implements ConversationStore {
 
     const appendEpoch = this.transcriptAppendEpoch
     const quietAtStart = this.transcriptAppendsInFlight === 0
-    const payload = await this.storageBackend.load(this.sessionId)
+    const payload = await this.storageBackend.load(this.sessionId).catch((error): BrowserConversationStoragePayload => {
+      if (!isRecordUnreadableError(error)) throw error
+      this.recordUnreadable = true
+      return null
+    })
     // Seeds the search-jump line map from this same read so the first
     // lookup after open does not read the transcript again.
     if (!this.transcriptLines) {
@@ -799,6 +824,8 @@ export class BrowserConversationStore implements ConversationStore {
     } catch {
       metaUnreadable = true
     }
+    // Without the record nothing tells what a missing meta held.
+    if (this.recordUnreadable && !meta) metaUnreadable = true
     this.metaUnreadableAtLoad = metaUnreadable
 
     this.storedMessages = normalized.messages
@@ -810,10 +837,9 @@ export class BrowserConversationStore implements ConversationStore {
     this.hasLoadedStoredMessages = true
 
     if (meta) {
-      const { meta: reconciled, changed } = reconcileMetaWithLog(
-        meta,
-        normalized,
-      )
+      const { meta: reconciled, changed } = this.recordUnreadable
+        ? { meta, changed: false }
+        : reconcileMetaWithLog(meta, normalized)
       this.adoptSessionMeta(reconciled)
       this.isPhantomRestoredSession = false
       if (changed) {

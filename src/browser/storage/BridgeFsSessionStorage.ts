@@ -1,3 +1,4 @@
+import { isDamagedRecord, isRecordUnreadableError, RecordUnreadableError } from '../../sessions/unreadableRecord'
 import type {
   BrowserBridgeAction,
   BrowserBridgeCapability,
@@ -209,6 +210,9 @@ function parseSkillEventsFile(parsed: unknown): SkillInvocationEvent[] | null {
   return out
 }
 
+/** Waits before a record that could not be read is tried again. */
+const RECORD_RETRY_DELAYS_MS = [250, 1_000]
+
 /** One queued `meta.json` write. `meta` is REPLACED while the job has not
  *  started (latest wins); `promise` is the landing promise every caller
  *  folded into the job receives. */
@@ -252,6 +256,8 @@ export class BridgeFsConversationStorageBackend
    * relocated session keeps writing through its new dir's backend.
    */
   private readonly deletedSessions = new Set<string>()
+  /** Sessions whose record could not be read last time; nothing is appended to it. */
+  private readonly unreadableRecords = new Set<string>()
   /** Sessions whose `skill-events.json` read FAILED (not: was missing) and has
    *  not succeeded since — see `loadSkillEvents`. */
   private readonly skillEventsUnread = new Set<string>()
@@ -302,6 +308,9 @@ export class BridgeFsConversationStorageBackend
     if (this.deletedSessions.has(sessionId)) {
       return
     }
+    if (this.unreadableRecords.has(sessionId)) {
+      throw new RecordUnreadableError(sessionId)
+    }
     await this.ensureSessionDir(sessionId)
     const filePath = this.transcriptPath(sessionId)
     const line = JSON.stringify(entry)
@@ -311,7 +320,35 @@ export class BridgeFsConversationStorageBackend
     })
   }
 
+  /** Contract: null for a session with no record; throws `RecordUnreadableError` for one that cannot be read. */
   async load(
+    sessionId: string,
+  ): Promise<BrowserConversationStoragePayload> {
+    try {
+      const payload = await this.readRecord(sessionId)
+      this.unreadableRecords.delete(sessionId)
+      return payload
+    } catch (error) {
+      if (isRecordUnreadableError(error)) this.unreadableRecords.add(sessionId)
+      throw error
+    }
+  }
+
+  /** A record's bytes, or null when there is no file. A file that is busy is tried again. */
+  private async readRecordFile(sessionId: string, path: string): Promise<Uint8Array | null> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.send(createBridgeRoute('fs', 'readFile'), { path })
+      } catch (error) {
+        if (isMissingFileError(error)) return null
+        const delay = RECORD_RETRY_DELAYS_MS[attempt]
+        if (delay === undefined) throw new RecordUnreadableError(sessionId, { cause: error })
+        await new Promise(resolve => setTimeout(resolve, delay))
+      }
+    }
+  }
+
+  private async readRecord(
     sessionId: string,
   ): Promise<BrowserConversationStoragePayload> {
     const tracer = getSessionTracer()
@@ -319,20 +356,22 @@ export class BridgeFsConversationStorageBackend
       attrs: { sessionId },
     })
     const filePath = this.transcriptPath(sessionId)
-    let content: Uint8Array
+    let content: Uint8Array | null
     const readSpan = tracer.span('worker.fs.readFile', {
       traceId: loadSpan.traceId,
       parentSpanId: loadSpan.spanId,
       attrs: { path: filePath },
     })
     try {
-      content = await this.send(createBridgeRoute('fs', 'readFile'), {
-        path: filePath,
-      })
-      readSpan.end({ bytes: content.length })
-    } catch {
+      content = await this.readRecordFile(sessionId, filePath)
+    } catch (error) {
       readSpan.end({ ok: false })
       loadSpan.end({ ok: false, reason: 'readFile_failed' })
+      throw error
+    }
+    readSpan.end({ bytes: content?.length ?? 0 })
+    if (!content) {
+      loadSpan.end({ entries: 0 })
       return null
     }
 
@@ -394,6 +433,7 @@ export class BridgeFsConversationStorageBackend
 
     loadSpan.end({ entries: entries.length, shape: 'jsonl' })
     if (entries.length === 0) {
+      if (isDamagedRecord(decodedContent)) throw new RecordUnreadableError(sessionId)
       return null
     }
     // A whole file — newline-terminated — has `lines.length - 1` physical
@@ -1060,7 +1100,11 @@ export class BridgeFsConversationStorageBackend
       // fall through to the full load
     }
 
-    return deriveSessionMetaFromEntries(sessionId, await this.load(sessionId))
+    const payload = await this.load(sessionId).catch(error => {
+      if (isRecordUnreadableError(error)) return null
+      throw error
+    })
+    return deriveSessionMetaFromEntries(sessionId, payload)
   }
 
   /**

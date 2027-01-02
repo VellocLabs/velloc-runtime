@@ -1,3 +1,4 @@
+import { RECORD_UNREADABLE } from '../../sessions/unreadableRecord'
 import {
   submitCarriesToolResult,
   toolResultIdsInPrompt,
@@ -155,6 +156,12 @@ export class AgentTurnExecutor {
         code: 'worker_not_initialized',
         message: 'Worker has not been initialized.',
       }
+    }
+    if (this.worker.runtime.conversationStore?.isRecordUnreadable?.()) {
+      const refusal = 'The record of this session cannot be read, so nothing is written into it.'
+      if (source === 'user') this.worker.emitError(RECORD_UNREADABLE, refusal)
+      this.normalizeTurnEndPhase()
+      return { status: 'failed', code: RECORD_UNREADABLE, message: refusal }
     }
     // The turn controller marks the phase busy AT DEQUEUE, so
     // "phase is running" is true for our own turn and can't serve as the

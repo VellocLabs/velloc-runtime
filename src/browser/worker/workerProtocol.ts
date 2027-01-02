@@ -474,6 +474,8 @@ export type AgentRuntimeWorkerSnapshot = {
   approvalQueue?: PendingApproval[]
   /** This session's ask waits in its owner's queue (a teammate's, in its lead's) (F-13). */
   awaitingOwnerApproval?: true
+  /** The session's stored record is there and cannot be read: the session shows empty and takes no input. */
+  recordUnreadable?: true
   /**
    * User has accepted the Bypass-Permissions warning dialog. Once
    * true, switching into `bypassPermissions` no longer prompts. Sourced from

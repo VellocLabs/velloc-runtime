@@ -1,5 +1,6 @@
 // Sidecar edits for sessions with no live store: rename, metadata patch, AI title, activity.
 
+import { isRecordUnreadableError } from './unreadableRecord'
 import { CUSTOM_TITLE_TYPE } from '../runtime/VercelModelConstants'
 import type {
   BrowserSessionMetadata,
@@ -32,7 +33,7 @@ function serializeDiskOnlyMeta<T>(
 export function applyDiskOnlyRename(
   backend: Pick<
     BrowserConversationStorageBackend,
-    'append' | 'readSessionMeta' | 'writeSessionMeta' | 'migrateLegacySessionMeta'
+    'append' | 'load' | 'readSessionMeta' | 'writeSessionMeta' | 'migrateLegacySessionMeta'
   >,
   sessionId: string,
   title: string,
@@ -47,12 +48,19 @@ export function applyDiskOnlyRename(
     if (!existing) {
       return false
     }
-    await backend.append(sessionId, {
-      type: CUSTOM_TITLE_TYPE,
-      sessionId,
-      customTitle: trimmed,
-      updatedAt: now,
+    // The meta alone keeps a title the record cannot take.
+    const takesTitle = await backend.load(sessionId).then(() => true, error => {
+      if (isRecordUnreadableError(error)) return false
+      throw error
     })
+    if (takesTitle) {
+      await backend.append(sessionId, {
+        type: CUSTOM_TITLE_TYPE,
+        sessionId,
+        customTitle: trimmed,
+        updatedAt: now,
+      })
+    }
     const { customTitle: _previous, ...rest } = existing
     await backend.writeSessionMeta(sessionId, {
       ...rest,

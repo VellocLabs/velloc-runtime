@@ -2097,6 +2097,8 @@ export const ja: Messages = {
   'thread.topbarCommandUnknown': 'プラグインはこの項目が実行するコマンドを提供していません。',
   'thread.runtimeRequestInterrupted':
     '最後の操作が確認される前に接続が切れました。操作が反映されているか確認し、必要に応じてもう一度お試しください。',
+  'thread.recordUnreadable':
+    'この会話の記録を読み取れません。上書きを防ぐため、ここでの入力を停止しています。',
   'thread.runtimeConnectionFailed':
     'エージェントランタイムへの接続に失敗しました。ウィンドウを再読み込みして、もう一度お試しください。',
 

@@ -9,10 +9,12 @@ export type ThreadErrorBannerProps = {
   message: string
   /** Raw detail shown on hover. */
   detail: string | null
+  /** Stays for as long as its cause does: no dismiss button. */
+  isLasting?: boolean
 }
 
 /** The thread's error banner, in the same column as the messages and composer. */
-export function ThreadErrorBanner({ errorKey, message, detail }: ThreadErrorBannerProps) {
+export function ThreadErrorBanner({ errorKey, message, detail, isLasting = false }: ThreadErrorBannerProps) {
   const t = useT()
   const [dismissedKey, setDismissedKey] = useState<string | null>(null)
   if (dismissedKey === errorKey) return null
@@ -25,16 +27,18 @@ export function ThreadErrorBanner({ errorKey, message, detail }: ThreadErrorBann
         {...(detail !== null ? { title: detail } : {})}
       >
         <span className="min-w-0 flex-1 break-words">{message}</span>
-        <button
-          type="button"
-          data-testid="thread-error-dismiss"
-          aria-label={dismissLabel}
-          title={dismissLabel}
-          className="shrink-0 rounded p-0.5 text-destructive/70 hover:bg-destructive/15 hover:text-destructive"
-          onClick={() => setDismissedKey(errorKey)}
-        >
-          <XIcon className="size-4" />
-        </button>
+        {!isLasting && (
+          <button
+            type="button"
+            data-testid="thread-error-dismiss"
+            aria-label={dismissLabel}
+            title={dismissLabel}
+            className="shrink-0 rounded p-0.5 text-destructive/70 hover:bg-destructive/15 hover:text-destructive"
+            onClick={() => setDismissedKey(errorKey)}
+          >
+            <XIcon className="size-4" />
+          </button>
+        )}
       </div>
     </div>
   )

@@ -1,0 +1,166 @@
+/**
+ * A record that is there and cannot be read: the session says so, nothing is written into it, and it opens by
+ * itself once it can be read. A missing, empty or half-written record is an ordinary new conversation.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BridgeFsConversationStorageBackend } from '../browser/storage/BridgeFsSessionStorage'
+import { runtimeErrorText } from '../browser/webview/runtimeErrorText'
+import { useThreadErrorBanner } from '../browser/webview/useThreadErrorBanner'
+import { AgentTurnController, type QueuedTurn } from '../browser/worker/AgentTurnController'
+import { applyDiskOnlyRename } from '../sessions/diskOnlySessionMeta'
+import { BrowserConversationStore } from '../sessions/sessionStore'
+import { isDamagedRecord, isRecordUnreadableError, whenRecordReadable } from '../sessions/unreadableRecord'
+
+const LINE = JSON.stringify({ type: 'user', uuid: 'u1', sessionId: 's', message: { role: 'user', content: 'first' } }) + '\n'
+const JUNK = '\u0001\u0002 no\nmore \u0003\n'
+
+beforeEach(() => void vi.useFakeTimers())
+afterEach(() => void vi.useRealTimers())
+
+/** A backend over one file: `read` is its text, or the failure of reading it. */
+function makeBackend(read: () => string) {
+  const appended: string[] = []
+  let reads = 0
+  const backend = new BridgeFsConversationStorageBackend({
+    basePath: '/p',
+    transport: {
+      request: async ({ route, payload }: { route: { action: string }; payload: { path: string; data?: Uint8Array } }) => {
+        if (route.action === 'appendFile') appended.push(new TextDecoder().decode(payload.data))
+        if (route.action !== 'readFile') return { ok: true, result: undefined }
+        if (!payload.path.endsWith('transcript.jsonl')) throw new Error('ENOENT: no such file or directory')
+        reads++
+        return { ok: true, result: new TextEncoder().encode(read()) }
+      },
+    } as never,
+  })
+  return { backend, appended, reads: () => reads }
+}
+
+async function settle<T>(work: Promise<T>): Promise<{ value?: T; error?: unknown }> {
+  const result = work.then(value => ({ value }), (error: unknown) => ({ error }))
+  await vi.runAllTimersAsync()
+  return result
+}
+
+describe('a stored record', () => {
+  it('is unreadable when it is there and cannot be opened or holds no JSON, and then takes no append', async () => {
+    for (const read of [() => { throw new Error('Failed to read file (access denied)') }, () => JUNK, () => '\0\0\0\0']) {
+      const { backend, appended } = makeBackend(read)
+      expect(isRecordUnreadableError((await settle(backend.load('s'))).error)).toBe(true)
+      expect(isRecordUnreadableError((await settle(backend.append('s', { type: 'user' } as never))).error)).toBe(true)
+      expect(appended).toEqual([])
+    }
+  })
+
+  it('is an empty conversation when it is missing, empty, still being written or of other lines', async () => {
+    for (const read of [() => { throw new Error('ENOENT: no such file or directory') }, () => '', '\n', '{"type":"us', '{"type":"later"}\n']) {
+      const { backend, appended } = makeBackend(typeof read === 'string' ? () => read : read)
+      expect(await settle(backend.load('s'))).toEqual({ value: null })
+      await settle(backend.append('s', { type: 'user' } as never))
+      expect(appended).toHaveLength(1)
+    }
+  })
+
+  it('that is busy for a moment is read again before it counts as unreadable', async () => {
+    let busy = 2
+    const { backend, reads } = makeBackend(() => { if (busy-- > 0) throw new Error('Failed to read file (in use)'); return LINE })
+    expect((await settle(backend.load('s'))).value).toHaveLength(1)
+    expect(reads()).toBe(3)
+  })
+
+  it('with one good line is not damaged', () => {
+    expect(isDamagedRecord(JUNK + LINE)).toBe(false)
+  })
+})
+
+describe('the store of an unreadable record', () => {
+  it('opens empty, writes no row or title into it, and knows when it can be read', async () => {
+    let text = JUNK
+    const { backend, appended } = makeBackend(() => text)
+    const store = new BrowserConversationStore({
+      sessionId: 's', restoredSessionId: true, storageBackend: backend,
+      runtimeConfig: { now: () => 1, createTimestamp: () => '2027-01-01T00:00:00.000Z', getEnv: () => undefined } as never,
+    })
+    expect((await settle(store.getRecordedMessages() as Promise<unknown>)).value).toEqual([])
+    expect(store.isRecordUnreadable()).toBe(true)
+    const row = { type: 'user', uuid: 'n', message: { role: 'user', content: 'new' } }
+    expect(isRecordUnreadableError((await settle(store.saveTranscriptRows([row] as never))).error)).toBe(true)
+    await settle(store.storeUserTitle('a name'))
+    await settle(store.storeAutoTitle('another'))
+    expect((await settle(store.canReadRecord())).value).toBe(false)
+    text = LINE
+    expect((await settle(store.canReadRecord())).value).toBe(true)
+    // What it holds is not the record's: it still writes nothing.
+    expect((await settle(store.saveTranscriptRows([row] as never))).error).toBeDefined()
+    expect(appended).toEqual([])
+  })
+
+  it('keeps a new name of a session that is not open out of the record', async () => {
+    const { backend, appended } = makeBackend(() => JUNK)
+    const written: unknown[] = []
+    const renamed = applyDiskOnlyRename({
+      append: backend.append.bind(backend), load: backend.load.bind(backend),
+      readSessionMeta: async () => ({ sessionId: 's', updatedAt: 1, metadata: {} }) as never,
+      writeSessionMeta: async (_id, meta) => void written.push(meta),
+    }, 's', 'a name', 2)
+    expect((await settle(renamed)).value).toBe(true)
+    expect(written).toMatchObject([{ customTitle: 'a name' }])
+    expect(appended).toEqual([])
+  })
+})
+
+describe('turns of a session with an unreadable record', () => {
+  it('that a person or a caller waits for are let through to be refused; the others wait for the record', () => {
+    let unreadable = true
+    const ran: QueuedTurn[] = []
+    const turns = new AgentTurnController({
+      onStateChanged: () => {}, onPendingMessageChanged: () => {}, onPendingMessageCleared: () => {},
+      onTurnReady: turn => void ran.push(turn),
+      isRecordUnreadable: () => unreadable,
+    })
+    const message = (prompt: string) => ({ type: 'worker.submitMessage', payload: { prompt } }) as never
+    turns.enqueueExternalTurn(message('mail'), 'mailbox')
+    expect(ran).toHaveLength(0)
+    turns.submitUserMessage(message('typed'))
+    expect(ran.map(turn => turn.source)).toEqual(['user'])
+    expect(turns.keepForRecord(ran[0]!)).toBe(false)
+    turns.markStreamEnd()
+    turns.markExecutionFinished()
+    expect(ran).toHaveLength(1)
+    unreadable = false
+    turns.pumpSubmits()
+    expect(ran.map(turn => turn.source)).toEqual(['user', 'mailbox'])
+    expect(turns.keepForRecord(ran[1]!)).toBe(true)
+  })
+
+  it('open anew once, when the record can be read and no turn runs', async () => {
+    let readable = false
+    let busy = true
+    const reopen = vi.fn()
+    const stop = whenRecordReadable({ canRead: async () => readable, isBusy: () => busy, reopen })
+    await vi.advanceTimersByTimeAsync(11_000)
+    readable = true
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(reopen).not.toHaveBeenCalled()
+    busy = false
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(reopen).toHaveBeenCalledTimes(1)
+    stop()
+
+    const never = vi.fn()
+    whenRecordReadable({ canRead: async () => true, isBusy: () => false, reopen: never })()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(never).not.toHaveBeenCalled()
+  })
+})
+
+describe('the thread', () => {
+  const t = ((key: string) => key) as never
+  it('says it for as long as the snapshot does, and no longer', () => {
+    const refused = { code: 'record_unreadable', message: 'no' }
+    expect(useThreadErrorBanner({ state: { snapshot: { recordUnreadable: true }, lastError: refused } as never, t }))
+      .toMatchObject({ errorMessage: 'thread.recordUnreadable', isErrorLasting: true })
+    expect(useThreadErrorBanner({ state: { snapshot: {}, lastError: refused } as never, t }).errorMessage).toBeNull()
+    expect(runtimeErrorText({ code: 'other', message: 'x' }, t)?.text).toBe('other: x')
+  })
+})
