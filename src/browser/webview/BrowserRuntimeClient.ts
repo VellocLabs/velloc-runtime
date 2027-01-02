@@ -167,6 +167,8 @@ export class BrowserRuntimeClient {
   private cancelReadOnlyLoad: (() => void) | null = null
   /** Ends the wait of each submit held until the session opens (`waitForOpen`). */
   private readonly heldSubmitStops = new Set<() => void>()
+  /** Transcript reads that failed since the last one that was answered. */
+  failedTranscriptReads = 0
   private messagesWaiters: Array<(messages: Message[]) => void> = []
   readonly parkedInput: RuntimeClientParkedInput
   private readonly fileRequests: RuntimeClientFileRequests
@@ -1173,6 +1175,7 @@ export class BrowserRuntimeClient {
     await this.transport?.dispose?.()
     this.transport = null
     this.lastKnownOrdinal = 0
+    this.failedTranscriptReads = 0
     this.catchUpPullPending = false
     this.detailRequests?.releaseWaiters()
     this.parkedInput.forgetTurnStartSend()

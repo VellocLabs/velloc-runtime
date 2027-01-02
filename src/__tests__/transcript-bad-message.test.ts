@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { normalizeConversationState } from '../sessions/conversationNormalization'
-import { hasReadableContent } from '../sessions/sessionRecords'
+import { readableRow } from '../sessions/sessionRecords'
 import { hydrateMessageToolPayloads, sanitizeMessageForUi } from '../utils/toolCallDetails'
 import { SessionFrameRouter } from '../browser/worker/SessionFrameRouter'
 import {
@@ -24,8 +24,7 @@ const bad = [
   row({ type: 'user', uuid: 'b1', message: null }),
   row({ type: 'user', uuid: 'b2' }),
   row({ type: 'assistant', uuid: 'b3', message: { role: 'assistant', content: { no: 1 } } }),
-  row({ type: 'assistant', uuid: 'b4', message: { role: 'assistant', content: 'text' } }),
-  row({ type: 'assistant', uuid: 'b5', message: { role: 'assistant', content: [null, { type: 'tool-call' }] } }),
+  row({ type: 'assistant', uuid: 'b5', message: { role: 'assistant', content: [null, 7] } }),
   row({ type: 'user', uuid: 'b6', message: { role: 'user', content: [7] } }),
 ]
 
@@ -51,9 +50,15 @@ describe('stored messages of a wrong shape', () => {
     expect(load(bad).activeMessages).toEqual([])
   })
 
-  it('are not those with a part of an unknown kind', () => {
-    expect(hasReadableContent(row({ type: 'assistant', message: { content: [{ type: 'later', text: 'kept' }] } }))).toBe(true)
-    expect(hasReadableContent(row({ type: 'system', subtype: 'informational' }))).toBe(true)
+  it('keep whatever in them can be read', () => {
+    const question = { type: 'text', text: 'my question' }
+    expect(readableRow(row({ type: 'user', uuid: 'x', message: { role: 'user', content: [7, question, null] } })))
+      .toEqual({ type: 'user', uuid: 'x', message: { role: 'user', content: [question] } })
+    expect(readableRow(row({ type: 'assistant', message: { role: 'assistant', content: 'bare' } })))
+      .toEqual({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'bare' }] } })
+    for (const whole of [...good, row({ type: 'assistant', message: { content: [{ type: 'later' }] } }), row({ type: 'system' })]) {
+      expect(readableRow(whole)).toBe(whole)
+    }
   })
 
   it('take no other row with them when only the page finds them bad', () => {
@@ -83,7 +88,7 @@ describe('a transcript that cannot be read', () => {
     ])
   })
 
-  it('shows its error instead of the loading view, is not asked for again at once, and clears when one arrives', async () => {
+  it('shows its error instead of the loading view, is asked for a limited number of times, and clears when one arrives', async () => {
     let listener: ((message: never) => void) | undefined
     const reads: string[] = []
     const client = new BrowserRuntimeClient({
@@ -105,19 +110,28 @@ describe('a transcript that cannot be read', () => {
     expect(shouldShowLoadingSkeleton(client.getState(), 0)).toBe(true)
     expect(shouldDismissBootWelcome(client.getState(), gates)).toBe(false)
 
+    const failed = { type: 'worker.error', payload: { code: 'transcript_read_failed', message: 'broken' } }
     const before = reads.length
-    await say({ type: 'worker.error', payload: { code: 'transcript_read_failed', message: 'broken' } })
-    expect(client.getState()).toMatchObject({ status: 'ready', transcriptReadFailed: true, lastError: { message: 'broken' } })
+    await say(failed)
+    await say(failed)
+    expect(reads).toHaveLength(before + 2)
+    expect(client.getState().transcriptReadFailed).toBeFalsy()
+    await say(failed)
+    expect(reads).toHaveLength(before + 2)
+    expect(client.getState()).toMatchObject({ status: 'error', transcriptReadFailed: true, lastError: { message: 'broken' } })
     expect(shouldShowLoadingSkeleton(client.getState(), 0)).toBe(false)
     expect(shouldDismissBootWelcome(client.getState(), gates)).toBe(true)
-    expect(reads).toHaveLength(before)
+
+    // The rows another window asked for do not stand for the whole conversation.
+    await say({ type: 'worker.messages', payload: { messages: good, sinceOrdinal: 5 } })
+    expect(client.getState()).toMatchObject({ transcriptReadFailed: true, transcriptMessages: [] })
+    expect(reads.slice(before)).toEqual(Array(3).fill('worker.getMessages'))
 
     await say({ type: 'worker.messages', payload: { messages: good } })
-    expect(client.getState()).toMatchObject({ transcriptReadFailed: false, lastError: null })
+    expect(client.getState()).toMatchObject({ status: 'ready', transcriptReadFailed: false, lastError: null })
     expect(client.getState().transcriptMessages).toHaveLength(2)
-
     await say({ type: 'worker.error', payload: { code: 'worker_submit_failed', message: 'the turn failed' } })
-    await say({ type: 'worker.error', payload: { code: 'transcript_read_failed', message: 'broken' } })
+    for (let i = 0; i < 3; i++) await say(failed)
     expect(client.getState().lastError?.message).toBe('the turn failed')
     await client.dispose()
   })

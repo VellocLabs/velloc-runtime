@@ -369,17 +369,28 @@ export function looksLikeRow(value: unknown): value is Message {
 }
 
 /**
- * Whether a stored row's content has the shape its readers rely on: text (user rows only) or a list of
- * parts, each a string or an object. Parts of an unknown kind pass; rows of other types always do.
+ * A stored row with the content shape its readers rely on: text (user rows only) or a list of parts, each
+ * a string or an object. Returns the row itself when it has it; a copy when an assistant's text stands
+ * bare or some parts are neither; null when nothing in it can be read. Parts of an unknown kind stay, and
+ * rows of other types are returned as they are.
  */
-export function hasReadableContent(row: Message): boolean {
-  if (row.type !== MSG_TYPE_USER && row.type !== MSG_TYPE_ASSISTANT) return true
-  const content = (row as { message?: { content?: unknown } | null }).message?.content
-  if (typeof content === 'string') return row.type === MSG_TYPE_USER
-  return (
-    Array.isArray(content) &&
-    content.every(part => typeof part === 'string' || (typeof part === 'object' && part !== null))
-  )
+export function readableRow<Row extends Message>(row: Row): Row | null {
+  if (row.type !== MSG_TYPE_USER && row.type !== MSG_TYPE_ASSISTANT) return row
+  const message = (row as { message?: { content?: unknown } | null }).message
+  const content = message?.content
+  if (typeof content === 'string') {
+    return row.type === MSG_TYPE_USER
+      ? row
+      : { ...row, message: { ...message, content: [{ type: 'text', text: content }] } }
+  }
+  if (!Array.isArray(content)) return null
+  const parts = content.filter(part => typeof part === 'string' || (typeof part === 'object' && part !== null))
+  if (parts.length === content.length) return row
+  return parts.length === 0 ? null : { ...row, message: { ...message, content: parts } }
+}
+
+export function readableRows<Row extends Message>(rows: readonly Row[]): Row[] {
+  return rows.flatMap(row => readableRow(row) ?? [])
 }
 
 export function isMessageLike(value: unknown): value is Message {

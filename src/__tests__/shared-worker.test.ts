@@ -607,7 +607,7 @@ describe('SharedWorkerSessionManager', () => {
       const ensured: Array<string | null> = []
       coordinator.ensureStorage = async path => {
         ensured.push(path)
-        seedTranscriptStorage(async () => [{ type: 'user', uuid: 'u1' }])
+        seedTranscriptStorage(async () => [{ type: 'user', uuid: 'u1', message: { role: 'user', content: 'hi' } }])
       }
       ;(manager as unknown as { hostEnvironment: unknown }).hostEnvironment = {
         sessionStoragePath: '/home/.velloc',
@@ -623,8 +623,8 @@ describe('SharedWorkerSessionManager', () => {
 
     it('accepts a bare message array', async () => {
       seedTranscriptStorage(async () => [
-        { type: 'user', uuid: 'u1' },
-        { type: 'assistant', uuid: 'a1' },
+        { type: 'user', uuid: 'u1', message: { role: 'user', content: 'hi' } },
+        { type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [] } },
       ])
       const port = createMockPort()
       requestTranscript(port)
@@ -635,7 +635,7 @@ describe('SharedWorkerSessionManager', () => {
     })
 
     it('accepts a { messages: [] } record payload', async () => {
-      seedTranscriptStorage(async () => ({ messages: [{ type: 'user', uuid: 'u1' }] }))
+      seedTranscriptStorage(async () => ({ messages: [{ type: 'user', uuid: 'u1', message: { role: 'user', content: 'hi' } }] }))
       const port = createMockPort()
       requestTranscript(port)
       await new Promise(r => setTimeout(r, 10))
@@ -644,7 +644,7 @@ describe('SharedWorkerSessionManager', () => {
 
     it('filters out non-message entries', async () => {
       seedTranscriptStorage(async () => [
-        { type: 'user', uuid: 'u1' },
+        { type: 'user', uuid: 'u1', message: { role: 'user', content: 'hi' } },
         { noType: true },
         null,
         'a string',
@@ -652,7 +652,7 @@ describe('SharedWorkerSessionManager', () => {
       const port = createMockPort()
       requestTranscript(port)
       await new Promise(r => setTimeout(r, 10))
-      expect(lastTranscript(port)?.messages).toEqual([{ type: 'user', uuid: 'u1' }])
+      expect(lastTranscript(port)?.messages).toEqual([{ type: 'user', uuid: 'u1', message: { role: 'user', content: 'hi' } }])
     })
 
     // The storage load KEEPS the title records and the legacy meta line (the
@@ -661,8 +661,8 @@ describe('SharedWorkerSessionManager', () => {
     // `ai-title` came up as an assistant bubble of raw JSON.
     it('drops the title records and the legacy session meta line', async () => {
       seedTranscriptStorage(async () => [
-        { type: 'user', uuid: 'u1', transcriptLine: 0 },
-        { type: 'assistant', uuid: 'a1', transcriptLine: 1 },
+        { type: 'user', uuid: 'u1', message: { role: 'user', content: 'hi' }, transcriptLine: 0 },
+        { type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [] }, transcriptLine: 1 },
         {
           type: 'ai-title',
           sessionId: 'shutdown-child',
@@ -690,13 +690,13 @@ describe('SharedWorkerSessionManager', () => {
       const payload = lastTranscript(port)
       expect(payload?.error).toBeUndefined()
       expect(payload?.messages).toEqual([
-        { type: 'user', uuid: 'u1', transcriptLine: 0 },
-        { type: 'assistant', uuid: 'a1', transcriptLine: 1 },
+        { type: 'user', uuid: 'u1', message: { role: 'user', content: 'hi' }, transcriptLine: 0 },
+        { type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [] }, transcriptLine: 1 },
       ])
     })
 
     it('establishes the session routing BEFORE reading the transcript', async () => {
-      seedTranscriptStorage(async () => [{ type: 'user', uuid: 'u1' }])
+      seedTranscriptStorage(async () => [{ type: 'user', uuid: 'u1', message: { role: 'user', content: 'hi' } }])
       const port = createMockPort()
       requestTranscript(port)
       await new Promise(r => setTimeout(r, 10))
