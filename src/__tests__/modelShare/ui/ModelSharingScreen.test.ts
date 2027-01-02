@@ -1115,10 +1115,32 @@ describe('the shares', () => {
     await press('model-sharing-edit-save')
     expect(changes(conn)).toEqual([['changeShare', {
       id: 's1', label: 'Friends', models: [LARGE], places: 4, tier: 'regular', dailyAllowance: 3 * DOLLAR,
-      totalLimit: 50 * DOLLAR, effortCapped: true, windowLimit: 0, spotCount: 2, asks: [],
+      totalLimit: 50 * DOLLAR, effortCapped: true, windowLimit: 0, spotCount: 2, asks: [], approval: false,
     }]])
     await waitFor(() => expect(screen.queryByTestId('model-sharing-edit-dialog')).toBeNull())
   })
+})
+
+it('turns approval on for a link that is there already', async () => {
+  const { conn } = await open({ shares: [share()] }, list(model()))
+  await fromMenu('s1', 'edit')
+  expect(screen.getByTestId('model-sharing-approval').getAttribute('aria-checked')).toBe('false')
+  await press('model-sharing-approval')
+  await press('model-sharing-edit-save')
+  expect(changes(conn)).toEqual([['changeShare', expect.objectContaining({ id: 's1', approval: true })]])
+})
+
+it('approves who waits at once, and asks before it turns them down', async () => {
+  const { conn } = await open({ roster: [person({ awaiting: true }), person({ id: 'p2', name: 'Kim' })] })
+  expect(screen.getByTestId('model-sharing-person-p1-state').textContent).toBe('Waiting for your approval')
+  expect(screen.queryByTestId('model-sharing-person-p2-approve')).toBeNull()
+  await press('model-sharing-person-p1-decline')
+  expect(changes(conn)).toEqual([])
+  expect(screen.getByTestId('model-sharing-remove-dialog').textContent).toContain('Decline Dana?')
+  expect(screen.getByTestId('model-sharing-remove-dialog').textContent).not.toContain('reply in progress')
+  await press('model-sharing-remove-dialog-confirm')
+  await press('model-sharing-person-p1-approve')
+  expect(changes(conn)).toEqual([['removePerson', { id: 'p1' }], ['changePerson', { id: 'p1', approved: true }]])
 })
 
 it('says that a link someone removed may know changes when places are added, and only then', async () => {

@@ -60,6 +60,8 @@ export type PersonView = {
   share: string
   standing: PersonStanding
   paused: boolean
+  /** They joined and wait for the sharer's approval. */
+  awaiting: boolean
   /** A reply is in progress, or ended a moment ago and another one can follow. */
   using: boolean
   /** How their computer is connected to this one now; null: it is not. */
@@ -94,6 +96,8 @@ export type ShareView = Pick<ShareInvite, 'id' | 'label' | 'places' | 'used' | '
     /** What each of its people has for a day, or to begin with when `period` is `none`. */
     dailyAllowance: number
     period: BalanceTerms['period']
+    /** Whoever joins waits for the sharer's approval. */
+    approval: boolean
     link: LinkStanding
     /** The name of someone stopped or removed who may know the link, which is why more places give it a new one; null: there is none. */
     linkKnownTo: string | null
@@ -116,6 +120,8 @@ export type SharerAttention =
   | { kind: 'relay' }
   | { kind: 'limit'; id: string; label: string }
   | { kind: 'provider'; id: string; label: string }
+  /** People who wait for approval; `name`: the first of them. */
+  | { kind: 'waiting'; people: number; name: string }
 
 /** The person's Full name in the profile, which is the name invites say. */
 export type ProfileName = { read(): Promise<string>; write(fullName: string): Promise<void> }
@@ -225,6 +231,7 @@ export function sharerView(input: SharerViewInput): SharerView {
       ownName: ownName === name ? null : ownName,
       isNew: rows.some(({ isNew }) => isNew),
       paused: paused || isAllPaused(rows),
+      awaiting: leading.awaiting === true && !(lead.standing in OVER),
       dailyAllowance: hadOn(state, leading, nowMs),
       extraToday: addedOn(leading, nowMs),
       usedToday: units(today(personKeyOf(leading))),
@@ -249,6 +256,7 @@ export function sharerView(input: SharerViewInput): SharerView {
     return [{
       id, label, places, used, tier, dailyAllowance: start, period: rules.balance.period, sharingEnds, useBy, asks, effortCapped, windowLimit, totalLimit, spotCount,
       paused,
+      approval: rules.space.approval,
       people: peopleIn(state, id, now),
       link: used >= places ? 'full' : isOpen(invite, now) ? 'open' : 'lapsed',
       linkKnownTo: linkKnownTo(state, invite)?.name ?? null,
@@ -268,6 +276,8 @@ export function sharerView(input: SharerViewInput): SharerView {
       if (reached && !paused && !ended) attention.push({ kind: 'limit', id, label })
     }
     for (const provider of input.refusing) attention.push({ kind: 'provider', ...provider })
+    const waiting = roster.filter(({ awaiting }) => awaiting)
+    if (waiting.length > 0) attention.push({ kind: 'waiting', people: waiting.length, name: waiting[0]!.name })
   }
 
   const busyComputers = state.credentials.filter(({ id }) => busy.has(id))

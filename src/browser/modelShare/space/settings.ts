@@ -87,7 +87,7 @@ export function readSpaceTerms(raw: unknown): SpaceTerms | null {
   return { version, epoch, ledgerPeriod, name, whoShares, rosterSeenBy, ledgerSeenBy, forwarding, join, approval } as SpaceTerms
 }
 
-/** What holds in every space of one sharer and the people they invited. */
+/** What a space of one sharer and the people they invited begins with; of these only `approval` and the balance's `period` can be another. */
 export const INVITE_SPACE = {
   whoShares: 'creator',
   rosterSeenBy: 'sharers',

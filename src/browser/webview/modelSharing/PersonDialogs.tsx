@@ -15,15 +15,15 @@ type DialogProps = { conn: ModelSharingConnection; onClose: () => void }
 export function RemoveDialog({ person, share, conn, onClose }: DialogProps & { person: PersonView; share: ShareView | undefined }) {
   const t = useT()
   // As it was when the dialog opened: removing someone changes both.
-  const [{ name, hasLeft, relinked }] = useState({ name: person.name, hasLeft: person.standing === 'left' || person.standing === 'revoked', relinked: share && share.link !== 'lapsed' ? share.label : null })
+  const [{ name, awaiting, hasLeft, relinked }] = useState({ name: person.name, awaiting: person.awaiting, hasLeft: person.standing === 'left' || person.standing === 'revoked', relinked: share && share.link !== 'lapsed' ? share.label : null })
   return (
     <ConfirmDialog
-      title={t('modelSharing.remove.title', { name })}
+      title={t(awaiting ? 'modelSharing.approval.declineTitle' : 'modelSharing.remove.title', { name })}
       body={[
-        ...(hasLeft ? [] : [t('modelSharing.remove.body', { name })]),
+        ...(hasLeft ? [] : [t(awaiting ? 'modelSharing.approval.declineBody' : 'modelSharing.remove.body', { name })]),
         ...(relinked !== null ? [t(hasLeft ? 'modelSharing.shares.newAddress' : 'modelSharing.remove.newLink', { link: relinked, name })] : []),
       ]}
-      confirm={t('modelSharing.shares.deleteConfirm')}
+      confirm={t(awaiting ? 'modelSharing.approval.decline' : 'modelSharing.shares.deleteConfirm')}
       action="removePerson"
       id={person.id}
       conn={conn}

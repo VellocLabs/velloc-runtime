@@ -132,7 +132,9 @@ export class ShareStore {
       if (!this.unsaved || this.closed) return
       this.unsaved = false
       try {
-        const text = JSON.stringify({ version: SHARE_FILE_VERSION, billsEnforced: BILLS_ENFORCED, ...this.current }, null, 2)
+        // Security: a version that does not know `awaiting` must not serve who waits, so they are paused there.
+        const credentials = this.current.credentials.map(one => (one.awaiting ? { ...one, paused: true } : one))
+        const text = JSON.stringify({ version: SHARE_FILE_VERSION, billsEnforced: BILLS_ENFORCED, ...this.current, credentials }, null, 2)
         await this.files.write(new TextEncoder().encode(`${text}\n`))
       } catch (error) {
         this.unsaved = true

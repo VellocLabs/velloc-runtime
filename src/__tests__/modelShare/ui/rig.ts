@@ -25,14 +25,14 @@ export const person = (patch: Partial<PersonView> = {}): PersonView => {
   return { ...one, computers: patch.computers ?? [computer({ id, info, infoTakenBack, standing, using, way, lastUsedAt, endedAt, invite })] }
 }
 const personAlone = (patch: Partial<PersonView>): PersonView => ({
-  id: 'p1', user: 'u1', computers: [], name: 'Dana', nameTyped: false, ownName: null, info: { system: null, country: null, ip: null }, infoTakenBack: false, billLost: false, sameComputer: [], isNew: false, share: 's1', standing: 'active', paused: false, using: false, way: null,
+  id: 'p1', user: 'u1', computers: [], name: 'Dana', nameTyped: false, ownName: null, info: { system: null, country: null, ip: null }, infoTakenBack: false, billLost: false, sameComputer: [], isNew: false, share: 's1', standing: 'active', paused: false, awaiting: false, using: false, way: null,
   dailyAllowance: 3 * DOLLAR, ownAllowance: null, extraToday: 0, budget: null, total: 0, usedToday: 0, speed: null, lastUsedAt: 0, joinedAt: NOW - 2 * DAY,
   endedAt: 0, invite: null, ...patch,
 })
 
 export const share = (patch: Partial<ShareView> = {}): ShareView => ({
   id: 's1', label: 'Friends', places: 3, used: 1, total: 0, tier: 'regular', dailyAllowance: 3 * DOLLAR, period: 'day',
-  sharingEnds: NOW + 30 * DAY, useBy: NOW + 5 * DAY, asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 50 * DOLLAR, spotCount: 8, paused: false,
+  sharingEnds: NOW + 30 * DAY, useBy: NOW + 5 * DAY, asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 50 * DOLLAR, spotCount: 8, paused: false, approval: false,
   link: 'open', linkKnownTo: null, people: 3, ended: false, limitReached: false, spent: { used: 0, since: 0 }, usable: 1,
   models: [{ providerId: 'acme', modelId: 'acme-large-2031', highestTier: null }], ...patch,
 })

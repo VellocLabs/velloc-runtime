@@ -47,6 +47,7 @@ export const usedOf = ({ budget, usedToday }: Pick<PersonView, 'budget' | 'usedT
 function tagOf(person: PersonView, share: ShareView, now: number, locale: string, t: TranslateFn): { text: string; tone: keyof typeof TAGS } {
   const { standing } = person
   if (isOver(person)) return { text: overText(person, share, now, locale, t), tone: 'quiet' }
+  if (person.awaiting) return { text: t('modelSharing.approval.waiting'), tone: 'warning' }
   if (person.paused) return { text: t('modelSharing.people.statusPaused'), tone: 'stopped' }
   if (standing === 'invited') return { text: t('modelSharing.people.statusNotUsed'), tone: 'quiet' }
   if (standing === 'lapsed') return { text: t('modelSharing.people.statusNotUsedInTime'), tone: 'quiet' }
@@ -77,7 +78,7 @@ export function PeopleHeader() {
   )
 }
 
-export function PersonRow({ person, share, now, conn, note, menu, onEdit }: {
+export function PersonRow({ person, share, now, conn, note, menu, onEdit, onApprove, onDecline }: {
   person: PersonView
   share: ShareView
   now: number
@@ -86,6 +87,9 @@ export function PersonRow({ person, share, now, conn, note, menu, onEdit }: {
   note: ReactNode
   menu: ReactNode
   onEdit: () => void
+  /** For somebody who waits for approval. */
+  onApprove: () => void
+  onDecline: () => void
 }) {
   const t = useT()
   const locale = useLocale()
@@ -133,6 +137,16 @@ export function PersonRow({ person, share, now, conn, note, menu, onEdit }: {
           </div>
           {about ? <div className="truncate text-muted-foreground text-xs" title={about} data-testid={`${testId}-about`}>{about}</div> : null}
           {notice ? <div className="text-warning text-xs" data-testid={`${testId}-line`}>{notice}</div> : null}
+          {person.awaiting ? (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <Button size="xs" aria-label={t('modelSharing.approval.approveAria', { name })} onClick={onApprove} data-testid={`${testId}-approve`}>
+                {t('modelSharing.approval.approve')}
+              </Button>
+              <Button variant="outline" size="xs" aria-label={t('modelSharing.approval.declineAria', { name })} onClick={onDecline} data-testid={`${testId}-decline`}>
+                {t('modelSharing.approval.decline')}
+              </Button>
+            </div>
+          ) : null}
         </div>
         <div className="col-start-1 min-w-0 @[640px]:col-start-auto">
           <div aria-hidden className="text-sm tabular-nums">{t(budget ? 'modelSharing.budget.usedShort' : 'modelSharing.people.todayShort', today)}</div>

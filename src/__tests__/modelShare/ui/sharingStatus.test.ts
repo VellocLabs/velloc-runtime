@@ -27,6 +27,13 @@ describe('the status line', () => {
     expect(status({ shares: [share({ paused: true }), share({ id: 's2' })] }).kind).toBe('idle')
   })
 
+  it('names one who waits for approval and counts several, after what stops everyone', () => {
+    const one = { kind: 'waiting' as const, people: 1, name: 'Kim' }
+    expect(status({ attention: [one] })).toMatchObject({ kind: 'waiting', tone: 'warning', text: 'Kim is waiting for your approval.' })
+    expect(status({ attention: [{ ...one, people: 2 }] }).text).toBe('2 people are waiting for your approval.')
+    expect(status({ attention: [LIMIT, one] }).kind).toBe('limit')
+  })
+
   it('says first what stands in the way of sharing at all', () => {
     expect(status({}, { phase: 'failed', problem: 'state_unreadable', sharing: null })).toMatchObject({ kind: 'problem', tone: 'error', spoken: 'problem:state_unreadable' })
   })
@@ -65,5 +72,8 @@ describe('the button in the top bar', () => {
     expect(look({ using: SERVING })).toEqual({ text: 'Dana is using Acme Large now.', badge: { kind: 'using', count: 1 } })
     expect(look({ attention: [LIMIT], using: SERVING })).toMatchObject({ badge: { kind: 'attention', count: 1 } })
     expect(look({ attention: [RELAY, LIMIT, REFUSES] })).toMatchObject({ text: 'Needs attention: 3', badge: { kind: 'attention', count: 3 } })
+    const waiting = { kind: 'waiting' as const, people: 3, name: 'Kim' }
+    expect(look({ attention: [waiting] })).toEqual({ text: '3 people are waiting for your approval.', badge: { kind: 'attention', count: 3 } })
+    expect(look({ attention: [LIMIT, waiting] })).toEqual({ text: 'Needs attention: 4', badge: { kind: 'attention', count: 4 } })
   })
 })

@@ -153,9 +153,10 @@ export function SharedGroup({
           label: t(person.budget ? 'modelSharing.budget.addAmount' : 'modelSharing.people.addAmountToday', { amount: money(dollars * UNITS_PER_DOLLAR, locale) }),
           run: () => void addMore(person, dollars * UNITS_PER_DOLLAR),
         })),
-        paused
+        // Who waits can use nothing as it is.
+        ...(person.awaiting ? [] : [paused
           ? { id: 'resume', label: t('modelSharing.people.resume'), run: () => void change(id, { paused: false }) }
-          : { id: 'pause', label: t('modelSharing.people.pause'), run: () => void pausePerson(person, share) },
+          : { id: 'pause', label: t('modelSharing.people.pause'), run: () => void pausePerson(person, share) }]),
       ]),
       {
         id: 'remove',
@@ -190,6 +191,8 @@ export function SharedGroup({
             note={<CopyNote ok={resultAt(person.id)} />}
             menu={menuOf(person, share)}
             onEdit={() => setAsking({ kind: 'edit', person })}
+            onApprove={() => void change(person.id, { approved: true })}
+            onDecline={() => setAsking({ kind: 'remove', person })}
           />
         ))}
       </div>

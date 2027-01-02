@@ -61,7 +61,7 @@ type Kind = 'string' | 'number' | 'boolean'
 const DRAFT_KINDS = {
   label: 'string', places: 'number', tier: 'string', dailyAllowance: 'number', sharingEnds: 'number',
   effortCapped: 'boolean', windowLimit: 'number', totalLimit: 'number', spotCount: 'number',
-} as const satisfies Record<Exclude<keyof ShareDraft, 'asks'>, Kind>
+} as const satisfies Record<Exclude<keyof ShareDraft, 'asks' | 'approval'>, Kind>
 const TIERS: readonly unknown[] = ['light', 'regular', 'generous', 'custom'] satisfies ShareTier[]
 
 function readModels(value: unknown): ModelChoice[] {
@@ -75,16 +75,16 @@ function readModels(value: unknown): ModelChoice[] {
   })
 }
 
-/** What a share is made with, beside `also`; with `whole` nothing but `asks`, which is then nothing, may be missing. */
+/** What a share is made with, beside `also`; with `whole` nothing but `asks`, which is then nothing, and `approval` may be missing. */
 function readShare(payload: unknown, also: 'id' | 'sharerName', whole: boolean) {
-  const { models, asks: wanted, ...given } = fields(payload, [also, 'models', 'asks', ...Object.keys(DRAFT_KINDS)])
+  const { models, asks: wanted, approval, ...given } = fields(payload, [also, 'models', 'asks', 'approval', ...Object.keys(DRAFT_KINDS)])
   const kinds = Object.entries({ [also]: 'string', ...DRAFT_KINDS })
   const wellFormed = kinds.every(([key, kind]) => typeof given[key] === kind || (!whole && key !== also && given[key] === undefined)) &&
     (given.tier === undefined || TIERS.includes(given.tier)) && !(whole && models === undefined)
   const asks = wanted === undefined ? (whole ? [] : undefined) : readAsks(wanted)
-  if (!wellFormed || asks === null) throw wireError('bad_payload', 'not a share')
+  if (!wellFormed || asks === null || (approval !== undefined && typeof approval !== 'boolean')) throw wireError('bad_payload', 'not a share')
   const { [also]: about, ...draft } = given
-  return { about: about as string, draft: { ...draft, ...(asks ? { asks } : {}) } as Partial<ShareDraft>, models: models === undefined ? null : readModels(models) }
+  return { about: about as string, draft: { ...draft, ...(asks ? { asks } : {}), ...(approval !== undefined ? { approval } : {}) } as Partial<ShareDraft>, models: models === undefined ? null : readModels(models) }
 }
 
 /** Longer than any invite with its sentence. */
@@ -131,7 +131,7 @@ function readId(payload: unknown, more: Record<string, Kind> = {}): Dict & { id:
   return read as Dict & { id: string }
 }
 
-const EDIT_KINDS = { name: 'string', allowance: 'number', extraToday: 'number', added: 'number', paused: 'boolean' } as const satisfies Record<keyof PersonEdit, Kind>
+const EDIT_KINDS = { name: 'string', allowance: 'number', extraToday: 'number', added: 'number', paused: 'boolean', approved: 'boolean' } as const satisfies Record<keyof PersonEdit, Kind>
 
 function readPersonEdit(payload: unknown): { id: string; edit: PersonEdit } {
   const { id, ...edit } = fields(payload, ['id', ...Object.keys(EDIT_KINDS)])
