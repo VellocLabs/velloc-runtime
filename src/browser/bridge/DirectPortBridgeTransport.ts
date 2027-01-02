@@ -1,6 +1,7 @@
 import {
   formatBridgeRoute,
 } from './browserBridgeProtocol'
+import { isPortIndependent, isRepeatableRead } from './movableCalls'
 import { traceLine } from '../../utils/debugLog'
 import type {
   BridgeEventEnvelope,
@@ -138,6 +139,8 @@ export const __test_only_directPortRoutePolicy = DIRECT_PORT_ROUTE_POLICY
 type AwaitedReply = {
   resolve: (response: BrowserBridgeResponse<any, any>) => void
   route: BrowserBridgeRoute
+  /** Kept only where it may be sent again on another port. */
+  repeatable: BrowserBridgeRequest | null
   policy: DirectPortRoutePolicy
   timer: ReturnType<typeof setTimeout> | null
   /** Its result is a handle the host drops with this port's connection. */
@@ -506,6 +509,25 @@ function postBinaryMessage(port: MessagePort, bytes: Uint8Array): void {
   }, 0)
 }
 
+function failureOf({ id, route }: BrowserBridgeRequest, why: unknown): BrowserBridgeResponse {
+  return {
+    id,
+    route,
+    ok: false,
+    error: { code: 'transport_disposed', message: why instanceof Error ? why.message : String(why) },
+  }
+}
+
+/** A call that is not sent yet. */
+type HeldCall = {
+  request: BrowserBridgeRequest
+  resolve: (response: BrowserBridgeResponse<any, any>) => void
+}
+
+function passOn({ request, resolve }: HeldCall, next: BrowserBridgeTransport): void {
+  void next.request(request).then(resolve, error => resolve(failureOf(request, error)))
+}
+
 export class DirectPortBridgeTransport implements BrowserBridgeTransport {
   private readonly port: MessagePort
   private readonly requestTimeoutMs: number
@@ -517,6 +539,9 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
   private disposed = false
   /** Takes no new calls; disposes itself once the pending ones settle. */
   private retired = false
+  /** File and database calls made while the host is asked whether it still serves this port: not sent yet. Null: it is not asked. */
+  private held: HeldCall[] | null = null
+  private asked = 0
 
   constructor(options: DirectPortBridgeTransportOptions) {
     this.port = options.port
@@ -553,7 +578,41 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
         },
       } as BrowserBridgeResponse<C, A>
     }
+    const { held } = this
+    if (held && isPortIndependent(request as BrowserBridgeRequest)) {
+      return new Promise(resolve => {
+        held.push({ request: request as BrowserBridgeRequest, resolve: resolve as HeldCall['resolve'] })
+      })
+    }
+    return this.send(request)
+  }
 
+  get isOver(): boolean {
+    return this.disposed
+  }
+
+  /**
+   * Contract: asks the host something small. Resolves with whatever it answers, or when the port is
+   * over. Calls made meanwhile that any port can serve are sent after the answer; without one they
+   * are still unsent, so `endInFavourOf` may send them elsewhere.
+   */
+  async askHost(): Promise<void> {
+    if (this.disposed) return
+    this.held ??= []
+    this.asked += 1
+    const route = { namespace: 'nexus', capability: 'fs', action: 'exists' } as const
+    await this.send({ id: `host-port-${this.asked}`, route, payload: { path: '.' } }).catch(() => {})
+    const held = this.held ?? []
+    this.held = null
+    for (const { request, resolve } of held) void this.send(request).then(resolve, error => resolve(failureOf(request, error)))
+  }
+
+  private async send<
+    C extends BrowserBridgeCapability,
+    A extends BrowserBridgeAction<C>,
+  >(
+    request: BrowserBridgeRequest<C, A>,
+  ): Promise<BrowserBridgeResponse<C, A>> {
     // Replies are matched by id: a second request under a pending id would
     // take over the first one's reply and leave the first to time out.
     if (this.pending.has(request.id)) {
@@ -601,6 +660,7 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
       this.pending.set(request.id, {
         resolve: resolve as (response: BrowserBridgeResponse<any, any>) => void,
         route: request.route,
+        repeatable: isRepeatableRead(request as BrowserBridgeRequest) ? (request as BrowserBridgeRequest) : null,
         policy,
         timer,
         connectionBound: isConnectionBoundOpener(request.route, request.payload),
@@ -649,14 +709,15 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
    * `transport_disposed`; calls already sent keep their reply, timeout and events here, and the
    * port is disposed when the last one settles. If the port has closed, before or after, what is
    * still pending fails with `transport_disposed`. A pending connection-bound opener fails with
-   * `transport_disposed` at once: its handle would die when this port closes. Nothing is re-sent
-   * elsewhere: the host may already have run it.
+   * `transport_disposed` at once: its handle would die when this port closes. Nothing that was sent
+   * is sent again on `next`: the host may already have run it. What is held, unsent, goes there.
    */
-  retire(): void {
+  retire(next?: BrowserBridgeTransport): void {
     if (this.disposed || this.retired) {
       return
     }
     this.retired = true
+    if (next) this.passHeld(next)
     for (const [id, entry] of this.pending) {
       if (!entry.connectionBound) {
         continue
@@ -676,6 +737,31 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
       })
     }
     this.disposeIfDrained()
+  }
+
+  /**
+   * Contract: the host answers nothing more on this port. Pending reads, which change nothing, and
+   * calls that were never sent go to `next`, the older reads first. Any other call may have run: it
+   * fails with `transport_disposed` and is never sent again. Without `next` all of them fail.
+   */
+  endInFavourOf(next: BrowserBridgeTransport | null): void {
+    if (this.disposed) {
+      return
+    }
+    if (next) {
+      for (const [id, { repeatable, resolve, timer }] of Array.from(this.pending)) {
+        if (!repeatable) continue
+        if (timer) clearTimeout(timer)
+        this.pending.delete(id)
+        passOn({ request: repeatable, resolve }, next)
+      }
+      this.passHeld(next)
+    }
+    this.dispose()
+  }
+
+  private passHeld(next: BrowserBridgeTransport): void {
+    for (const call of this.held?.splice(0) ?? []) passOn(call, next)
   }
 
   private disposeIfDrained(): void {
@@ -711,6 +797,9 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
       })
     }
     this.pending.clear()
+    for (const { request, resolve } of this.held?.splice(0) ?? []) {
+      resolve(failureOf(request, 'DirectPortBridgeTransport was disposed before the request was sent'))
+    }
     this.eventListeners.clear()
     this.port.close()
   }

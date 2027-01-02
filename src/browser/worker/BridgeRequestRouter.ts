@@ -9,6 +9,7 @@ import type {
 } from './workerProtocol'
 import { NEXUS_DIRECT_BRIDGE_CAPABILITIES, isRuntimeOnlyRequest } from '../bridge/directBridgeCapabilities'
 import { isRenderCacheAppActiveEvent } from '../../renderCache/runtimeRenderCache'
+import { watchHostPort } from './hostPortWatch'
 
 type BridgeRequestWorker = {
   receiveFrame(message: AgentWorkerInboundMessage): Promise<void>
@@ -67,6 +68,8 @@ export interface BridgeRequestRouterHost {
   onDirectTransportChanged(
     transport: DirectPortBridgeTransport | null,
   ): void
+  /** The host stopped serving the live port; a spare one takes over next. */
+  onHostPortDead?(): void
   /**
    * Whether any session runs a turn now or waits on the person mid-turn; a runtime host page's port
    * that arrives then waits until this is false.
@@ -106,6 +109,7 @@ export class BridgeRequestRouter {
   private holdRecheck: ReturnType<typeof setInterval> | null = null
   private readonly holdPageOf = new WeakMap<MessagePort, (held: boolean) => void>()
   private unsubscribeBroadcastEvents: (() => void) | null = null
+  private readonly transportOf = new WeakMap<MessagePort, DirectPortBridgeTransport>()
   private readonly sessionEventForwarders = new Map<
     DirectPortBridgeTransport,
     Map<string, SessionEventForwarder>
@@ -260,8 +264,6 @@ export class BridgeRequestRouter {
     this.pendingRuntimeHostPort = null
     if (pending && pending !== port) pending.close()
     this.stopPendingRecheck()
-    this.standbyWindowPort?.close()
-    this.standbyWindowPort = null
     this.liveWindowPort = null
     this.runtimeHostPort = port
     if (typeof port.addEventListener === 'function') {
@@ -279,14 +281,32 @@ export class BridgeRequestRouter {
     this.attachTransport(port)
   }
 
-  /** The window page that sent `port` is gone, which the port itself may never report. */
-  windowPortGone(port: MessagePort): void {
+  /**
+   * Contract: the page that sent `port` is gone, which the port itself may never report. A window's
+   * live port is given up at once. The runtime host page's is used on while the host answers on it,
+   * which bridges the time until a page loaded in its place sends a new one, and is given up when
+   * the host falls silent. So is a replaced port with calls still pending.
+   */
+  pagePortGone(port: MessagePort): void {
     if (this.standbyWindowPort === port) {
       this.standbyWindowPort = null
       port.close()
       return
     }
+    if (this.pendingRuntimeHostPort === port) {
+      this.pendingRuntimeHostPort = null
+      this.stopPendingRecheck()
+      port.close()
+      return
+    }
+    const transport = this.transportOf.get(port)
     this.liveWindowPortClosed(port)
+    if (transport) void watchHostPort(transport, () => this.hostPortSilent(port, transport))
+  }
+
+  private hostPortSilent(port: MessagePort, transport: DirectPortBridgeTransport): void {
+    if (this.runtimeHostPort === port) this.runtimeHostPortClosed(port)
+    else transport.endInFavourOf(this.directTransport)
   }
 
   /**
@@ -314,23 +334,29 @@ export class BridgeRequestRouter {
     this.runtimeHostPort = null
     const standby = this.standbyWindowPort
     this.standbyWindowPort = null
-    // The closed port can no longer answer: fail its pending calls now.
-    this.unsubscribeBroadcastEvents?.()
-    this.unsubscribeBroadcastEvents = null
-    this.directTransport?.dispose()
+    // The closed port can no longer answer: end its pending calls now.
+    const ended = this.directTransport
     if (standby) {
+      this.host.onHostPortDead?.()
+      // Ended below, not retired: its older reads go before the calls it holds.
+      this.directTransport = null
       this.attachWindowPort(standby)
+      ended?.endInFavourOf(this.directTransport)
       return
     }
+    this.unsubscribeBroadcastEvents?.()
+    this.unsubscribeBroadcastEvents = null
+    ended?.dispose()
     this.directTransport = null
     this.host.onDirectTransportChanged(null)
   }
 
   private attachTransport(port: MessagePort): void {
     this.unsubscribeBroadcastEvents?.()
-    this.directTransport?.retire()
     const transport = new DirectPortBridgeTransport({ port })
+    this.directTransport?.retire(transport)
     this.directTransport = transport
+    this.transportOf.set(port, transport)
     this.unsubscribeBroadcastEvents = transport.subscribeEvents(event => {
       // (`shell.onExit` is no longer consumed: the background-shell registry
       // moved into the worker and polls its persistent children.)
