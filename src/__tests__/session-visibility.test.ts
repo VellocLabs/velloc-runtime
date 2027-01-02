@@ -3,6 +3,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   hiddenSessionIds,
+  isSessionOfCurrentInstall,
   isSessionTypeOffered,
   pickVisibleSession,
   withoutHidden,
@@ -69,6 +70,18 @@ describe('isSessionTypeOffered', () => {
       __setTemplateChannelForTest(channel)
       expect(isSessionTypeOffered('removed_local_type'), channel).toBe(false)
     }
+  })
+})
+
+describe('isSessionOfCurrentInstall', () => {
+  it('is false only when another install offers the type now', () => {
+    const now = contributing('acme:review')
+    const owned = (templateOwner?: string) => ({ templateType: 'acme:review', templateOwner })
+    expect(isSessionOfCurrentInstall(owned('acme@mkt'), now)).toBe(true)
+    expect(isSessionOfCurrentInstall(owned('acme@inline'), now)).toBe(false)
+    expect(isSessionOfCurrentInstall(owned(), now)).toBe(true)
+    expect(isSessionOfCurrentInstall(owned('acme@inline'), contributing())).toBe(true)
+    expect(isSessionOfCurrentInstall(owned('acme@inline'), null)).toBe(true)
   })
 })
 

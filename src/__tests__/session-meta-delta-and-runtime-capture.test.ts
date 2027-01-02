@@ -8,6 +8,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { SessionSummaryRepository } from '../browser/worker/SessionSummaryRepository'
+import { SharedWorkerSessionManager } from '../browser/worker/SharedWorkerSessionManager'
 import { WorkerEventRouter } from '../browser/worker/WorkerEventRouter'
 import { AgentPermissionCoordinator } from '../browser/worker/AgentPermissionCoordinator'
 import { AgentRuntimeRecovery } from '../browser/worker/AgentRuntimeRecovery'
@@ -186,5 +187,20 @@ describe('runtime TOCTOU capture in permission/recovery', () => {
     // allowed to fail (missing file) — that path clears the marker, which is
     // fine — the assertion is only that nothing throws.
     await expect(inFlight).resolves.toBeUndefined()
+  })
+})
+
+describe('a session getting ready', () => {
+  it("re-reads a plugin type's summary, whose owner the first build recorded, and no other's nor a background run's", () => {
+    const refreshFsSummary = vi.fn(async () => {})
+    const session = (templateType?: string, background?: boolean) => ({ templateType, background, worker: {} })
+    const manager = {
+      sessions: new Map([['app', session('pay:board')], ['code', session('code')], ['plain', session()], ['run', session('pay:board', true)]]),
+      summaryRepo: { refreshFsSummary },
+    }
+    for (const id of ['app', 'code', 'plain', 'run', 'gone']) {
+      SharedWorkerSessionManager.prototype.captureRuntimeGlobalsOnReady.call(manager as never, id)
+    }
+    expect(refreshFsSummary.mock.calls).toEqual([['app']])
   })
 })

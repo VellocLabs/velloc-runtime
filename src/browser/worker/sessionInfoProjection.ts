@@ -79,14 +79,15 @@ export function projectSessionInfo(args: {
     live && live.customTitle !== undefined ? live.customTitle !== null : fs?.renamed === true
   // messageCount: prefer the live runtime snapshot (it's the
   // authoritative count for an open session) and fall back to the
-  // fs summary for sessions we know only by their persisted file.
+  // fs summary for sessions we know only by their persisted file, or
+  // whose runtime has not loaded them (not yet, or its open was refused).
   // Composer drafts do NOT bump this — that's the whole point of
   // the field as a "is this session empty" signal.
   const liveMessageCount = entry?.snapshot.messageCount
-  const messageCount =
-    typeof liveMessageCount === 'number'
-      ? liveMessageCount
-      : fs?.messageCount
+  const isLoaded = entry?.snapshot.initialized === true || entry?.snapshot.uiReady === true
+  const messageCount = isLoaded
+    ? liveMessageCount ?? fs?.messageCount
+    : fs?.messageCount ?? liveMessageCount
 
   return {
     sessionId,
@@ -94,6 +95,7 @@ export function projectSessionInfo(args: {
     ...(title ? { title } : {}),
     ...(customTitle ? { customTitle } : {}),
     ...(templateType ? { templateType } : {}),
+    ...(fs?.templateOwner ? { templateOwner: fs.templateOwner } : {}),
     ...(projectRoot ? { projectRoot } : {}),
     ...(spawnerSessionId ? { spawnerSessionId } : {}),
     ...(teammateName ? { teammateName } : {}),

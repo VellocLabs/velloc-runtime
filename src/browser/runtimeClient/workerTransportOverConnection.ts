@@ -296,8 +296,10 @@ export function createWorkerTransportOverConnection(
       report(error)
       // A closed connection refuses every request the same way; the session
       // hears it once. Reporting each one re-arms the same loop from `closed`.
+      // The open is always reported: nothing repeats it, and it says the session has none.
+      const isOpen = route === 'session.open'
       if (conn.state.status === 'closed') {
-        if (closedReported) return
+        if (closedReported && !isOpen) return
         closedReported = true
       }
       const forbidden = isRuntimeRequestError(error) && error.code === 'forbidden_scope'
@@ -306,6 +308,7 @@ export function createWorkerTransportOverConnection(
         payload: {
           code: forbidden ? forbiddenCode : dropped ? REQUEST_INTERRUPTED : 'runtime_request_failed',
           message: error instanceof Error ? error.message : String(error),
+          ...(isOpen ? { isOpen } : {}),
         },
       })
     })

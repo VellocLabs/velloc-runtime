@@ -142,6 +142,8 @@ export type BrowserSessionSummary = {
   previewText: string
   customTitle?: string
   templateType?: string
+  /** The install a plugin type's session belongs to (F-25). */
+  templateOwner?: string
   projectRoot?: string
   projectDir?: string
   spawnerSessionId?: string

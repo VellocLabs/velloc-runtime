@@ -7,6 +7,7 @@
 
 import type { OpenSidePane } from '../openSidePane'
 import { sessionActivityTime, sessionTimeBucket } from '../sessionTimeBucket'
+import { isSessionOfCurrentInstall } from '../sessionVisibility'
 import { isSideChatUnderParent } from '../sideChat'
 import { isAppRunSessionId } from '../../../mods/app/appAgentRun'
 
@@ -14,6 +15,7 @@ import { isAppRunSessionId } from '../../../mods/app/appAgentRun'
 export type AppSessionEntry = {
   sessionId: string
   templateType?: string
+  templateOwner?: string
   updatedAt: number
   lastComposerEditAt?: number
   messageCount?: number
@@ -26,12 +28,13 @@ export type AppSessionEntry = {
 
 const NONE: ReadonlySet<string> = new Set()
 
-/** The newest session of app `type` used on `now`'s local day, never an agent run's; undefined when there is none. */
+/** The newest session of app `type` used on `now`'s local day, never an agent run's nor one of another install of its plugin; undefined when there is none. */
 export function pickAppSession<T extends AppSessionEntry>(entries: readonly T[], type: string, now: number): T | undefined {
   let best: T | undefined
   let bestAt = -Infinity
   for (const entry of entries) {
     if (entry.templateType !== type || entry.archived || entry.spawnerSessionId || isSideChatUnderParent(entry) || isAppRunSessionId(entry.sessionId)) continue
+    if (!isSessionOfCurrentInstall(entry)) continue
     const at = sessionActivityTime(entry.updatedAt, entry.lastComposerEditAt)
     if (at > 0 && sessionTimeBucket(at, now) === 'sidebar.timeToday' && at > bestAt) {
       best = entry

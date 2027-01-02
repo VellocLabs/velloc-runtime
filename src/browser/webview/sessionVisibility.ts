@@ -36,6 +36,19 @@ export function isSessionTypeOffered(
 }
 
 /**
+ * False when another install of the plugin than the one the session belongs to offers its type now: the
+ * runtime refuses to open it. True while the session's owner, or what is offered, is not known.
+ */
+export function isSessionOfCurrentInstall(
+  entry: { templateType?: string; templateOwner?: string },
+  contributions: ModContributionsState | null = getContributionsSnapshot(),
+): boolean {
+  if (entry.templateOwner === undefined) return true
+  const offered = contributions?.templates.find(template => template.type === entry.templateType)
+  return offered === undefined || offered.owner === entry.templateOwner
+}
+
+/**
  * The ids this channel hides: sessions of an unlisted type, plus teammates of a hidden lead. A teammate
  * is judged by its lead, or by its own type when the lead is not in `entries`.
  */

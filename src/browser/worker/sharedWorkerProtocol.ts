@@ -270,6 +270,8 @@ export type SessionCard = {
   lineageKind?: SessionLineageKind
   /** This session's short name within its family. (F-36) */
   familyName?: string
+  /** The install a plugin type's session belongs to. (F-25) */
+  templateOwner?: string
   /** Had a parent and was taken out from under it. (F-36) */
   detached?: boolean
   /** Another session is starting this one: registered, no first turn yet. (F-36) */

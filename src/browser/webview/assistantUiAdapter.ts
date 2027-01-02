@@ -39,7 +39,7 @@ import {
 } from './assistantUiAdapterLines'
 import { createLiveAssistantMessages } from './assistantUiAdapterLive'
 import { lastDerivation } from './rowDerivation'
-import { sessionIsAttached } from './loadingSkeletonPresence'
+import { sessionHasOpened } from './loadingSkeletonPresence'
 export {
   PROVIDER_API_ERROR_RESUME_PROMPT,
   type ProviderApiErrorRetryAction,
@@ -730,6 +730,17 @@ export function threadContentKey(
 }
 
 /**
+ * Whether the open ended in an error before the runtime was ready: the session takes no input and no
+ * pane has anything to draw, and its error card is what the thread has to say. Its stored
+ * transcript may be on screen.
+ */
+export function sessionOpenFailed(
+  state: Pick<BrowserRuntimeClientState, 'openFailed'>,
+): boolean {
+  return state.openFailed === true
+}
+
+/**
  * Whether the loading skeleton (`ThreadWelcome`) may render; ANDed with `thread.isEmpty`.
  * False once the transcript is fully delivered, even if it converts to nothing.
  *
@@ -745,6 +756,8 @@ export function shouldShowLoadingSkeleton(
   if (state.transcriptOnly) {
     return false
   }
+  // The skeleton would cover the card that says why the session did not open.
+  if (sessionOpenFailed(state)) return false
   // Snapshot not yet arrived — still booting the session.
   if (state.snapshot == null) {
     return true
@@ -814,9 +827,9 @@ export function transcriptWillHydrateAssistantBody(
 
 /**
  * Whether the host boot-welcome overlay can be dismissed: the DISMISS half of the loading
- * contract, consistent with `shouldShowLoadingSkeleton` (the SHOW half). Event-driven, no
- * timer: an attached session (idle or mid-turn) + snapshot; then, for a non-empty thread, `threadWelcomeUnmounted`
- * AND `bodyHydrated`.
+ * contract, consistent with `shouldShowLoadingSkeleton` (the SHOW half). Event-driven; the limit
+ * of the wait is the caller's (`useGuestReadySignal`). True at once for a session that could not
+ * open; else it needs a session that has opened (idle, mid-turn or in error) + snapshot; then, for a non-empty thread, `threadWelcomeUnmounted` AND `bodyHydrated`.
  */
 export function shouldDismissBootWelcome(
   state: BrowserRuntimeClientState,
@@ -825,8 +838,10 @@ export function shouldDismissBootWelcome(
   // A SETTLED transcript-only view dismisses immediately, before the status check (a failed
   // read leaves `status: 'error'`); the SHOW half is false for it too.
   if (state.transcriptOnly) return true
-  // A turn in flight is no reason to hold: the session is attached and usable.
-  if (!sessionIsAttached(state.status)) return false
+  // A failed open is an outcome: the rest of the app must stay in reach.
+  if (sessionOpenFailed(state)) return true
+  // A turn in flight or a failed request is no reason to hold: the session is open and usable.
+  if (!sessionHasOpened(state)) return false
   if (state.snapshot == null) return false
   // Never dismiss on the bare pre-runtime snapshot (neither `initialized` nor `uiReady`); a
   // provisional `uiReady` snapshot is dismissal-worthy, the render gates still apply.

@@ -143,6 +143,7 @@ import {
 } from './nexusSettingsBridge'
 import { useSessionManager } from './useSessionManager'
 import { useMultiSessionClients } from './useMultiSessionClients'
+import { sessionOpenFailed } from './assistantUiAdapter'
 import { useGuestReadySignal } from './useGuestReadySignal'
 import { revealSettled } from './revealSettle'
 import { isScrollRestorePending, subscribeScrollRestore } from './scrollMemory'
@@ -517,6 +518,7 @@ export function MultiSessionShell({
   const {
     activeSessionId,
     sessions,
+    isListRead,
     openNewSession,
     getSessionTemplateType,
     getSessionProjectRoot,
@@ -984,6 +986,7 @@ export function MultiSessionShell({
     bodyHydrated,
     activeSessionId,
     sessions,
+    runtimeConnected: isListRead,
     frameSettled: !scrollRestorePending && revealSettled({
       activeSessionId,
       sessions,
@@ -1102,7 +1105,7 @@ export function MultiSessionShell({
   } = useShellPaneLayout({
     activeSessionId, getSessionTemplateType, sessions, sidebarCollapsed, presentRightPanel,
     sessionAreaWidth, sidebarWidth, sessionTabCounts, sessionTabLists, browserPictures,
-    pictureTabs, settingsSection,
+    pictureTabs, settingsSection, activeOpenFailed: sessionOpenFailed(activeState),
   })
   const {
     handleOpenApp, handleAppSignIn, appPressPort,

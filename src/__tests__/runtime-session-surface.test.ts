@@ -1028,6 +1028,22 @@ describe('createWorkerTransportOverConnection (the BrowserRuntimeClient seam)', 
     connection.close()
   })
 
+  it('marks the refusal of the open itself, also on a connection whose closing was already reported', async () => {
+    const rig = makeRig()
+    const connection = await connect(rig)
+    const transport = createWorkerTransportOverConnection(connection, 's1')
+    const errors: unknown[] = []
+    transport.addMessageListener(m => { if (m.type === 'worker.error') errors.push(m.payload) })
+    connection.close()
+    transport.postMessage({ type: 'worker.interrupt' } as never)
+    await until(() => errors.length === 1, 'the first refusal')
+    expect(errors[0]).not.toHaveProperty('isOpen')
+    transport.postMessage({ type: 'worker.init', payload: { sessionId: 's1' } as never })
+    await until(() => errors.length === 2, 'the refused open')
+    expect(errors[1]).toMatchObject({ isOpen: true })
+    transport.dispose?.()
+  })
+
   it('BrowserRuntimeClient on an observe connection settles as a read-only transcript view instead of waiting for a snapshot', async () => {
     const rig = makeRig()
     const connection = await connect(rig, 'observe')

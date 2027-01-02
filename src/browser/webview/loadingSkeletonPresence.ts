@@ -66,16 +66,28 @@ export function sessionIsAttached(status: string): boolean {
   return status === 'ready' || status === 'submitting'
 }
 
+/** Whether a session has opened: attached, or in error over a snapshot of an opening or open runtime. */
+export function sessionHasOpened(session: {
+  status: string
+  snapshot: { initialized?: boolean; uiReady?: boolean } | null
+}): boolean {
+  return (
+    sessionIsAttached(session.status) ||
+    (session.status === 'error' &&
+      (session.snapshot?.initialized === true || session.snapshot?.uiReady === true))
+  )
+}
+
 /**
  * Whether the shown session's conversation is on screen in place of its loading skeleton:
- * the session is attached with a non-empty snapshot and its threads report no skeleton.
+ * the session has opened with a non-empty snapshot and its threads report no skeleton.
  */
 export function conversationReplacedSkeleton(
-  session: { status: string; snapshot: { messageCount: number } | null },
+  session: { status: string; snapshot: { messageCount: number; initialized?: boolean; uiReady?: boolean } | null },
   skeletonShown: boolean | undefined,
 ): boolean {
   return (
-    sessionIsAttached(session.status) &&
+    sessionHasOpened(session) &&
     session.snapshot != null &&
     session.snapshot.messageCount > 0 &&
     skeletonShown === false

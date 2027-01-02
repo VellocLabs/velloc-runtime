@@ -11,8 +11,9 @@ import {
   sessionListed,
 } from '../browser/webview/revealSettle'
 import { LAYOUT_QUIET_MS, useConversationLayoutQuiet } from '../browser/webview/conversationLayoutQuiet'
+import { useConversationShown } from '../browser/webview/useConversationShown'
 import { registerLoadingSkeleton } from '../browser/webview/loadingSkeletonPresence'
-import { useGuestReadySignal, type GuestReadySignalInput } from '../browser/webview/useGuestReadySignal'
+import { SESSION_WAIT_LIMIT_MS, useGuestReadySignal, type GuestReadySignalInput } from '../browser/webview/useGuestReadySignal'
 import { afterFrameDrawn, FRAME_DRAWN_CAP_MS } from '../browser/webview/afterFrameDrawn'
 
 const catalog = (enabled = true): BrowserLlmCatalog => ({
@@ -94,6 +95,7 @@ describe('useGuestReadySignal and the frame', () => {
     bodyHydrated: true,
     activeSessionId: 's1',
     sessions: [] as LocalSessionEntry[],
+    runtimeConnected: true,
     frameSettled: false,
     ...overrides,
   })
@@ -133,6 +135,69 @@ describe('useGuestReadySignal and the frame', () => {
     act(() => { vi.advanceTimersByTime(REVEAL_SETTLE_CAP_MS) })
     drawFrame()
     expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
+  })
+
+  describe('the limit of the wait for the shown session', () => {
+    const opening = { ...shownState, snapshot: null, status: 'initializing' } as unknown as BrowserRuntimeClientState
+    beforeEach(() => vi.spyOn(console, 'warn').mockImplementation(() => {}))
+    afterEach(() => vi.restoreAllMocks())
+    const mount = (overrides: Partial<GuestReadySignalInput>) => {
+      const onGuestFullyReady = vi.fn()
+      const { rerender } = renderHook(props => useGuestReadySignal(props), {
+        initialProps: input({ onGuestFullyReady, activeState: opening, ...overrides }),
+      })
+      return { onGuestFullyReady, rerender: (next: Partial<GuestReadySignalInput>) => rerender(input({ onGuestFullyReady, ...next })) }
+    }
+
+    it('signals at it for a session that never attaches, counted from the connection, and says so once', () => {
+      const { onGuestFullyReady, rerender } = mount({ runtimeConnected: false })
+      act(() => { vi.advanceTimersByTime(SESSION_WAIT_LIMIT_MS * 3) })
+      expect(onGuestFullyReady).not.toHaveBeenCalled()
+      rerender({ activeState: opening })
+      act(() => { vi.advanceTimersByTime(SESSION_WAIT_LIMIT_MS - 1) })
+      expect(onGuestFullyReady).not.toHaveBeenCalled()
+      act(() => { vi.advanceTimersByTime(1) })
+      drawFrame()
+      expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
+      expect(console.warn).toHaveBeenCalledTimes(1)
+    })
+
+    it('counts from the error of a session whose connection never brought the list', () => {
+      const { onGuestFullyReady } = mount({ runtimeConnected: false, activeState: { ...opening, status: 'error' } })
+      act(() => { vi.advanceTimersByTime(SESSION_WAIT_LIMIT_MS) })
+      drawFrame()
+      expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves a session that attaches before it alone', () => {
+      const { onGuestFullyReady, rerender } = mount({})
+      act(() => { vi.advanceTimersByTime(SESSION_WAIT_LIMIT_MS - 10) })
+      rerender({ frameSettled: true })
+      act(() => { vi.advanceTimersByTime(SESSION_WAIT_LIMIT_MS) })
+      drawFrame()
+      expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
+      expect(console.warn).not.toHaveBeenCalled()
+    })
+
+    it('marks a session that comes after it', () => {
+      const { onGuestFullyReady, rerender } = mount({})
+      act(() => { vi.advanceTimersByTime(SESSION_WAIT_LIMIT_MS) })
+      drawFrame()
+      const seam = () => (globalThis as { __NEXUS_E2E_BOOT_DISMISS__?: Record<string, unknown> }).__NEXUS_E2E_BOOT_DISMISS__
+      expect(seam()).toMatchObject({ sessionWaitOver: true })
+      expect(seam()?.sessionCameLate).toBeUndefined()
+      rerender({})
+      expect(seam()?.sessionCameLate).toBe(true)
+      expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
+    })
+
+    it('is not waited for when the session could not open', () => {
+      const { onGuestFullyReady } = mount({ activeState: { ...opening, status: 'error', openFailed: true }, frameSettled: true })
+      act(() => { vi.advanceTimersByTime(REVEAL_SETTLE_CAP_MS) })
+      drawFrame()
+      expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
+      expect(console.warn).not.toHaveBeenCalled()
+    })
   })
 
   it('waits while the shown session is back on its loading page', () => {
@@ -286,6 +351,7 @@ describe('useGuestReadySignal and the drawn frame', () => {
         bodyHydrated: true,
         activeSessionId: 's1',
         sessions: [] as LocalSessionEntry[],
+        runtimeConnected: true,
         frameSettled: true,
         onGuestFullyReady,
       },
@@ -316,6 +382,7 @@ describe('useGuestReadySignal and the drawn frame', () => {
         bodyHydrated: true,
         activeSessionId: 's1',
         sessions: [] as LocalSessionEntry[],
+        runtimeConnected: true,
         frameSettled: true,
         onGuestFullyReady,
       },
@@ -381,5 +448,20 @@ describe('useConversationLayoutQuiet', () => {
     const { result } = renderHook(() => useConversationLayoutQuiet(false, 's1'))
     act(() => { vi.advanceTimersByTime(LAYOUT_QUIET_MS * 4) })
     expect(result.current).toBe(false)
+  })
+})
+
+describe('a conversation shown while another request has failed', () => {
+  it.each([
+    ['open', { initialized: true }, true],
+    ['still connecting its servers', { initialized: false, uiReady: true }, true],
+    ['without a runtime', { initialized: false }, false],
+  ])('%s', (_name, runtime, expected) => {
+    const thread = registerLoadingSkeleton('failed-request')
+    const { result } = renderHook(() =>
+      useConversationShown({ status: 'error', snapshot: { messageCount: 2, ...runtime } }, 'failed-request'))
+    act(() => thread.report(false))
+    expect(result.current).toBe(expected)
+    act(() => thread.release())
   })
 })

@@ -186,6 +186,7 @@ import {
   wireFamilyLeaves,
   createFamily,
 } from './sessionManagerFamilyWiring'
+import { isPluginTemplateId } from '../../mods/ui/uiManifest'
 import type { SessionEntry } from './sessionEntry'
 
 const TOOL_DETAIL_CACHE_MAX = 64
@@ -1944,6 +1945,8 @@ export class SharedWorkerSessionManager {
     const readySession = this.sessions.get(sessionId)
     if (readySession) {
       readySession.runtimeGlobals = readySession.worker.getRuntimeGlobals?.()
+      // The first build records which install a plugin type's session belongs to; the list names it (F-25).
+      if (!readySession.background && isPluginTemplateId(readySession.templateType)) void this.summaryRepo.refreshFsSummary(sessionId)
     }
   }
 

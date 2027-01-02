@@ -69,6 +69,19 @@ describe('the session an app\'s icon lands on', () => {
     expect(pickAppSession(sessions, 'pay:board', NOW)).toBeUndefined()
   })
 
+  it('never one of another install of its plugin than the one offering the app now', () => {
+    setModContributions({
+      ...EMPTY_MOD_CONTRIBUTIONS,
+      templates: [{ type: 'pay:board', plugin: 'pay', owner: 'pay@shop', title: 'Board', launcher: 'hidden' }],
+    })
+    const sessions = [
+      entry('mine', { updatedAt: at(7, 6), templateOwner: 'pay@shop' }),
+      entry('old-install', { updatedAt: at(7, 8), templateOwner: 'pay@inline' }),
+    ]
+    expect(pickAppSession(sessions, 'pay:board', NOW)?.sessionId).toBe('mine')
+    expect(pickAppSession(sessions.slice(1), 'pay:board', NOW)).toBeUndefined()
+  })
+
   it('not a side chat under the app session, though it carries the app\'s type and is newer', () => {
     const sessions = [
       entry('app', { updatedAt: at(7, 7) }),

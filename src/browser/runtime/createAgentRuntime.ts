@@ -451,7 +451,8 @@ export async function createBrowserRuntime(
     const { checkTemplateOwner } = await import('../../mods/ui/pluginTemplateSession')
     const recorded = (await conversationStore.getSessionMetadata())?.templateOwner
     checkTemplateOwner(templateType, recorded, pluginTemplateOwner)
-    if (recorded === undefined) await conversationStore.updateSessionMetadata({ templateOwner: pluginTemplateOwner })
+    // With its type, in one write: a session stored with an owner alone would come back untyped.
+    if (recorded === undefined) await conversationStore.updateSessionMetadata({ templateType, templateOwner: pluginTemplateOwner })
   }
 
   // File-snapshot recorder (`fileSnapshots: true` templates) in the session dir; one writer per
