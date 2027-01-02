@@ -17,7 +17,8 @@
  * after the last, only the entries that go through that bridge are dropped.
  *
  * A reader (`readRequestLog`) follows the host's current port and outlives its
- * replacement.
+ * replacement. Reads through one port, also ones that begin together, share one
+ * open, so the tables are made or brought up to date once for all of them.
  *
  * The file is opened on first use. A file under its earlier name is renamed
  * before any open, its rollback journal first; when both names exist the
@@ -222,8 +223,12 @@ async function openReader(port: CurrentHostPort): Promise<RequestLogStore> {
     const via = livePort(port)
     const home = await homeDir(via)
     await fileNamed(via, home)
-    reader = new RequestLogStore({ dbPath: requestLogPath(home), transport: () => livePort(port) })
-    readers.set(port, reader)
+    // Reads that began together all get here; the first one's open serves them all.
+    reader = readers.get(port)
+    if (!reader) {
+      reader = new RequestLogStore({ dbPath: requestLogPath(home), transport: () => livePort(port) })
+      readers.set(port, reader)
+    }
   }
   await reader.ensureSchema()
   return reader

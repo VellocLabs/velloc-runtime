@@ -963,6 +963,27 @@ describe('request log reader', () => {
     expect(closed.request).not.toHaveBeenCalled()
     expect(await readRequestLog(port, async opened => opened)).toBe(log)
   })
+
+  it('opens the file once for reads that begin together', async () => {
+    const reader = makeBridge()
+    const port = () => reader.transport
+    const logs = await Promise.all(Array.from({ length: 13 }, () => readRequestLog(port, async opened => opened)))
+    expect(new Set(logs).size).toBe(1)
+    const batchesOfThirteen = reader.requests.filter(r => r.action === 'batch').length
+    const alone = makeBridge()
+    await readRequestLog(() => alone.transport, async () => true)
+    expect(batchesOfThirteen).toBe(alone.requests.filter(r => r.action === 'batch').length)
+  })
+
+  it('opens the file again after reads that began together all failed to open it', async () => {
+    let failing = true
+    const reader = makeBridge({ failBatches: () => failing })
+    const port = () => reader.transport
+    const reads = await Promise.allSettled([1, 2, 3].map(() => readRequestLog(port, async () => true)))
+    expect(reads.map(read => read.status)).toEqual(['rejected', 'rejected', 'rejected'])
+    failing = false
+    expect(await readRequestLog(port, async () => true)).toBe(true)
+  })
 })
 
 describe('request log writer and a closed bridge', () => {
