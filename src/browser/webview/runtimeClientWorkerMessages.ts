@@ -117,6 +117,8 @@ export async function handleWorkerMessage(
       // for an in-flight turn after an LRU eviction + switch-back.
       client.state = {
         ...client.state,
+        // The build that failed is made good by this one.
+        ...(client.state.lastError?.code === 'worker_init_failed' ? { lastError: null } : {}),
         status: message.payload.isBusy ? 'submitting' : 'ready',
         snapshot: message.payload,
         openFailed: false,

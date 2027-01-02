@@ -283,6 +283,7 @@ export class AgentRuntimeBoot {
     payload: AgentRuntimeWorkerInitPayload,
     everyMs?: number,
   ): void {
+    this.stopWatchingRecord()
     this.stopWatchingRecord = whenRecordReadable({
       canRead,
       isBusy: () => this.worker.isBusy(),

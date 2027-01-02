@@ -62,6 +62,9 @@ export type SessionListMutationsDeps = {
 export class SessionListMutations {
   constructor(private readonly deps: SessionListMutationsDeps) {}
 
+  /** Each session's newest rename; an older one still under way gives way to it. */
+  private readonly renames = new Map<string, object>()
+
   /** The tail of the `session.delete` queue: deletes run one at a time, in arrival order. */
   private sessionDeleteQueue: Promise<void> = Promise.resolve()
   private get sessions() {
@@ -502,6 +505,9 @@ export class SessionListMutations {
   ): Promise<void> {
     const trimmed = title.trim()
     const entry = this.sessions.get(sessionId)
+    const rename = {}
+    this.renames.set(sessionId, rename)
+    const isNewest = (): boolean => this.renames.get(sessionId) === rename
 
     // A manual rename supersedes any in-flight auto-title generation: tell the
     // live worker to abort its fast-model title call so it doesn't land and
@@ -543,10 +549,12 @@ export class SessionListMutations {
           sessionId,
           trimmed,
           Date.now(),
+          isNewest,
         )
       } catch {
         // best-effort
       }
+      if (!isNewest()) return
       if (!persisted) {
         // Nothing on disk describes this session (or it could not be read):
         // there is nothing to rename. Do not paint the overlay with a title
