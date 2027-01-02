@@ -535,4 +535,12 @@ describe('BackgroundShellHostBridge — the primitives under the registry', () =
     }))
     await expect(bridge.listPersistent()).resolves.toMatchObject({ ok: false, terminal: true })
   })
+
+  it('a list that ended with its port is asked again: the shell may still run', async () => {
+    const { bridge } = bridgeWith(() => ({
+      ok: false,
+      error: { code: 'transport_disposed', message: 'the port is gone' },
+    }))
+    await expect(bridge.listPersistent()).resolves.toMatchObject({ ok: false, terminal: false })
+  })
 })

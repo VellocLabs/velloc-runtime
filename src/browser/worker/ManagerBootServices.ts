@@ -206,9 +206,14 @@ export class ManagerBootServices {
     this.installShellSandbox()
   }
 
-  /** The host port went away: the streams it carried died with it. */
-  onDirectTransportDetached(): void {
+  /** The host serves the port no more: the streams it carried died with it. */
+  onHostPortDead(): void {
     this.terminals.hostGone()
+  }
+
+  /** The host port went away, and there is no other. */
+  onDirectTransportDetached(): void {
+    this.onHostPortDead()
     // Lets go of the closed port.
     this.followLinksAndKey()
   }

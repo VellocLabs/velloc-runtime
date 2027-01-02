@@ -301,14 +301,18 @@ describe('the runtime host page owns the host bridge port', () => {
     expect(changed).toHaveBeenLastCalledWith(null)
   })
 
-  it("the runtime host page's port drops a window port held on standby", () => {
-    const { router, port } = setup()
+  it("a window port held on standby stays for the next runtime host page's port", () => {
+    const { router, changed, port } = setup()
     router.setHostPort(port(), { fromRuntimeHost: true })
     const standby = port()
     const standbyClose = vi.spyOn(standby, 'close')
     router.setHostPort(standby)
-    router.setHostPort(port(), { fromRuntimeHost: true })
-    expect(standbyClose).toHaveBeenCalledTimes(1)
+    const next = port()
+    router.setHostPort(next, { fromRuntimeHost: true })
+    expect(standbyClose).not.toHaveBeenCalled()
+    next.dispatchEvent(new Event('close'))
+    expect(router.getDirectTransport()).not.toBeNull()
+    expect(changed).toHaveBeenCalledTimes(3)
   })
 
   it("the runtime host page's port replaces a window's, whichever came first", () => {
