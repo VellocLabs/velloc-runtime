@@ -154,6 +154,14 @@ describe('a browser tool while the user has the tab', () => {
     await shot
   })
 
+  it('an ask nobody could take is not the user keeping the tab', async () => {
+    const t = setup()
+    const shot = t.call('BrowserScreenshot')
+    await settle()
+    await t.coordinator.resolveConfirm({ approvalCallId: 'call-1', behavior: 'reject', feedback: 'no one can answer' })
+    expect(await shot).toContain('actor_error_23')
+  })
+
   it('stopping the turn leaves the tab with the user', async () => {
     const t = setup()
     const shot = t.call('BrowserScreenshot')

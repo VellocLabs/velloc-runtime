@@ -15,7 +15,6 @@ const OBSERVING_TOOLS: ReadonlySet<string> = new Set([
   'BrowserScreenshot',
   'BrowserReadPage',
   'BrowserFindText',
-  'BrowserReadElement',
 ])
 
 export const TAB_KEPT_RESULT =
@@ -61,7 +60,7 @@ function turnKeyOf(context: ToolCallContext): string {
   return `${turn.seq}:${turn.uuid ?? ''}`
 }
 
-/** Resolves with an allow once the tab is no longer the user's; with null when `stop` aborts or the host cannot say. */
+/** Resolves with an allow once the tab is no longer the user's; with null when `stop` aborts. */
 async function givenBackOnTheTab(
   control: () => Promise<BrowserTaskControlResult>,
   stop: AbortSignal,
@@ -80,7 +79,7 @@ async function givenBackOnTheTab(
     try {
       if (!(await control()).held) return { behavior: 'allow', decidedBy: 'host' }
     } catch {
-      return null
+      // Looked at again next time.
     }
   }
   return null
@@ -99,15 +98,18 @@ export async function runWithTabHandBack(call: TabHandBackCall): Promise<TabHand
   const { context } = call
   for (;;) {
     const raw = await call.run()
-    if (!refusedAsPaused(call.dataOf(raw))) return { raw }
-
     const sessionId = context.options.sessionId || undefined
+    const key = sessionId ?? ''
+    if (!refusedAsPaused(call.dataOf(raw))) {
+      keptInTurn.delete(key)
+      return { raw }
+    }
+
     const taskControl = context.platformCapabilities.browser?.taskControl
     const ask = context.requestToolUseConfirm
     if (!ask || !taskControl || !hostServesPrimitive('browser.taskControl')) return { raw }
     if (context.readAppState().permissionRules.suppressAsks) return { raw }
 
-    const key = sessionId ?? ''
     const turn = turnKeyOf(context)
     if (keptInTurn.get(key) === turn) return { text: TAB_KEPT_RESULT }
 
@@ -146,6 +148,8 @@ async function askForTab(
       { decided: givenBackOnTheTab(() => control(false), closed.signal) },
     )
     if (resolution.behavior === 'allow' && resolution.decidedBy !== 'host' && (await control(true)).held) return 'abort'
+    // The card takes no words: a refusal with some came from where nobody could be asked.
+    if (resolution.behavior === 'reject' && resolution.feedback) return 'abort'
     return resolution.behavior
   } finally {
     closed.abort()
