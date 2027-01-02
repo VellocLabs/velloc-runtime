@@ -1036,6 +1036,8 @@ export type AgentWorkerOutboundMessage =
       payload: {
         code: string
         message: string
+        /** The failed request was the session's own open. */
+        isOpen?: boolean
       }
     }
 

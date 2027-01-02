@@ -183,6 +183,8 @@ export type SessionManagerOptions = {
 export type SessionManagerState = {
   activeSessionId: string
   sessions: LocalSessionEntry[]
+  /** The runtime has answered with its session list since this page opened. */
+  isListRead: boolean
   /**
    * Mint (or reuse) a session. `projectRoot` binds it to a real project folder
    * at creation — the path the sidebar's Projects node launches through, which

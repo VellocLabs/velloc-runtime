@@ -570,11 +570,16 @@ export function pruneUnrestorable(
 
 /**
  * The record as drawn for a session that could not open: no app view, which has nothing to draw, and
- * no pane over the chat, which says why. Applied on read, so the record is stored this way only once
- * the person changes the layout there.
+ * no pane over the chat, which says why. Never stored: `withUndrawnKept` puts both back on a write.
  */
 export function paneRecordWhenNotOpened(record: SessionPaneRecord): SessionPaneRecord {
   return setMaximized(closePane(record, 'a2ui'), null)
+}
+
+/** `next`, derived from `stored` as `paneRecordWhenNotOpened` draws it, with what that leaves out put back. */
+export function withUndrawnKept(stored: SessionPaneRecord, next: SessionPaneRecord): SessionPaneRecord {
+  const kept = hasPane(stored.layout, 'a2ui') ? openPane(next, 'a2ui', {}) : next
+  return kept.maximized === null ? setMaximized(kept, stored.maximized) : kept
 }
 
 /**

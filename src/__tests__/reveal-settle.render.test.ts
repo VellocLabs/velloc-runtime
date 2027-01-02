@@ -11,6 +11,7 @@ import {
   sessionListed,
 } from '../browser/webview/revealSettle'
 import { LAYOUT_QUIET_MS, useConversationLayoutQuiet } from '../browser/webview/conversationLayoutQuiet'
+import { useConversationShown } from '../browser/webview/useConversationShown'
 import { registerLoadingSkeleton } from '../browser/webview/loadingSkeletonPresence'
 import { SESSION_WAIT_LIMIT_MS, useGuestReadySignal, type GuestReadySignalInput } from '../browser/webview/useGuestReadySignal'
 import { afterFrameDrawn, FRAME_DRAWN_CAP_MS } from '../browser/webview/afterFrameDrawn'
@@ -159,6 +160,13 @@ describe('useGuestReadySignal and the frame', () => {
       drawFrame()
       expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
       expect(console.warn).toHaveBeenCalledTimes(1)
+    })
+
+    it('counts from the error of a session whose connection never brought the list', () => {
+      const { onGuestFullyReady } = mount({ runtimeConnected: false, activeState: { ...opening, status: 'error' } })
+      act(() => { vi.advanceTimersByTime(SESSION_WAIT_LIMIT_MS) })
+      drawFrame()
+      expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
     })
 
     it('leaves a session that attaches before it alone', () => {
@@ -343,6 +351,7 @@ describe('useGuestReadySignal and the drawn frame', () => {
         bodyHydrated: true,
         activeSessionId: 's1',
         sessions: [] as LocalSessionEntry[],
+        runtimeConnected: true,
         frameSettled: true,
         onGuestFullyReady,
       },
@@ -373,6 +382,7 @@ describe('useGuestReadySignal and the drawn frame', () => {
         bodyHydrated: true,
         activeSessionId: 's1',
         sessions: [] as LocalSessionEntry[],
+        runtimeConnected: true,
         frameSettled: true,
         onGuestFullyReady,
       },
@@ -438,5 +448,20 @@ describe('useConversationLayoutQuiet', () => {
     const { result } = renderHook(() => useConversationLayoutQuiet(false, 's1'))
     act(() => { vi.advanceTimersByTime(LAYOUT_QUIET_MS * 4) })
     expect(result.current).toBe(false)
+  })
+})
+
+describe('a conversation shown while another request has failed', () => {
+  it.each([
+    ['open', { initialized: true }, true],
+    ['still connecting its servers', { initialized: false, uiReady: true }, true],
+    ['without a runtime', { initialized: false }, false],
+  ])('%s', (_name, runtime, expected) => {
+    const thread = registerLoadingSkeleton('failed-request')
+    const { result } = renderHook(() =>
+      useConversationShown({ status: 'error', snapshot: { messageCount: 2, ...runtime } }, 'failed-request'))
+    act(() => thread.report(false))
+    expect(result.current).toBe(expected)
+    act(() => thread.release())
   })
 })

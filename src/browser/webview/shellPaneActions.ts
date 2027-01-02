@@ -18,6 +18,7 @@ import {
   pruneUnrestorable,
   keepOnlyPanes,
   paneRecordWhenNotOpened,
+  withUndrawnKept,
   resetPaneLayout,
   setMaximized,
   type FilesPaneState,
@@ -98,6 +99,8 @@ export function createShellUpdatePaneRecord(
   rowWidthForRef: RefObject<(layout: PaneLayout) => number | null>,
   presentRightPanel: ActionDispatch<[event: RightPanelPresenceEvent]>,
   sessionLayoutsStore: SessionLayoutsStore,
+  /** The shown session, when it could not open. */
+  notOpenedSessionRef: RefObject<string | null>,
 ) {
   return (fn: (prev: SessionPaneRecord) => SessionPaneRecord, sessionId = activeSessionIdRef.current) => {
     if (!sessionId) return
@@ -114,7 +117,8 @@ export function createShellUpdatePaneRecord(
     if (panesIn(prev.layout).length > 0 && panesIn(next.layout).length === 0) {
       presentRightPanel({ type: 'close' })
     }
-    sessionLayoutsStore.put(sessionId, next)
+    const isNotOpened = notOpenedSessionRef.current === sessionId
+    sessionLayoutsStore.put(sessionId, isNotOpened ? withUndrawnKept(sessionLayoutsStore.get(sessionId), next) : next)
   }
 }
 export function createShellFocusPane(

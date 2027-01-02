@@ -39,7 +39,7 @@ import {
 } from './assistantUiAdapterLines'
 import { createLiveAssistantMessages } from './assistantUiAdapterLive'
 import { lastDerivation } from './rowDerivation'
-import { sessionIsAttached } from './loadingSkeletonPresence'
+import { sessionHasOpened } from './loadingSkeletonPresence'
 export {
   PROVIDER_API_ERROR_RESUME_PROMPT,
   type ProviderApiErrorRetryAction,
@@ -828,8 +828,8 @@ export function transcriptWillHydrateAssistantBody(
 /**
  * Whether the host boot-welcome overlay can be dismissed: the DISMISS half of the loading
  * contract, consistent with `shouldShowLoadingSkeleton` (the SHOW half). Event-driven; the limit
- * of the wait is the caller's (`useGuestReadySignal`): a session that could not open at once; else an attached session (idle or mid-turn) + snapshot;
- * then, for a non-empty thread, `threadWelcomeUnmounted` AND `bodyHydrated`.
+ * of the wait is the caller's (`useGuestReadySignal`). True at once for a session that could not
+ * open; else it needs a session that has opened (idle, mid-turn or in error) + snapshot; then, for a non-empty thread, `threadWelcomeUnmounted` AND `bodyHydrated`.
  */
 export function shouldDismissBootWelcome(
   state: BrowserRuntimeClientState,
@@ -840,9 +840,8 @@ export function shouldDismissBootWelcome(
   if (state.transcriptOnly) return true
   // A failed open is an outcome: the rest of the app must stay in reach.
   if (sessionOpenFailed(state)) return true
-  // A turn in flight is no reason to hold: the session is attached and usable.
-  const openWithError = state.status === 'error' && state.snapshot?.initialized === true
-  if (!sessionIsAttached(state.status) && !openWithError) return false
+  // A turn in flight or a failed request is no reason to hold: the session is open and usable.
+  if (!sessionHasOpened(state)) return false
   if (state.snapshot == null) return false
   // Never dismiss on the bare pre-runtime snapshot (neither `initialized` nor `uiReady`); a
   // provisional `uiReady` snapshot is dismissal-worthy, the render gates still apply.

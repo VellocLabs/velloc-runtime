@@ -504,13 +504,19 @@ describe('BrowserRuntimeClient', () => {
       listener?.(message as AgentWorkerOutboundMessage)
       await new Promise(resolve => setTimeout(resolve, 0))
     }
-    // Another request's error does not end the open.
+    // A refused open is a failed open whatever its code; another request's error is not.
+    await say({ type: 'worker.error', payload: { code: 'runtime_request_failed', message: 'x', isOpen: true } })
+    expect(client.getState().openFailed).toBe(true)
+    await say({ type: 'worker.uiReady', payload: { ...bare, uiReady: true, isBusy: true } })
+    expect(client.getState().openFailed).toBe(false)
     await say({ type: 'worker.error', payload: { code: 'runtime_request_failed', message: 'x' } })
     expect(client.getState().openFailed).toBeFalsy()
     await say({ type: 'worker.error', payload: { code: 'plugin_template_owner', message: 'refused' } })
     expect(client.getState()).toMatchObject({ status: 'error', openFailed: true })
-    await say({ type: 'worker.state', payload: bare })
-    expect(client.getState()).toMatchObject({ status: 'error', openFailed: true, lastError: { code: 'plugin_template_owner' } })
+    await say({ type: 'worker.state', payload: { ...bare, isBusy: false } })
+    expect(client.getState()).toMatchObject({
+      status: 'error', openFailed: true, lastError: { code: 'plugin_template_owner' }, snapshot: { uiReady: true, isBusy: false },
+    })
     await say({ type: 'worker.ready', payload: createSnapshot() })
     expect(client.getState()).toMatchObject({ status: 'ready', openFailed: false })
   })

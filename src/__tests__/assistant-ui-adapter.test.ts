@@ -4040,6 +4040,8 @@ describe('shouldDismissBootWelcome', () => {
     const open = makeState({messageCount: 5}, transcriptOf(5), 'error')
     expect(shouldDismissBootWelcome(open, notPainted)).toBe(false)
     expect(shouldDismissBootWelcome(open, painted)).toBe(true)
+    const connecting = makeState({messageCount: 5, initialized: false, uiReady: true}, transcriptOf(5), 'error')
+    expect(shouldDismissBootWelcome(connecting, painted)).toBe(true)
   })
 
   it('dismisses an all-internal transcript via the bodyHydrated signal', () => {

@@ -178,8 +178,15 @@ export async function handleWorkerMessage(
         client.interruptRequested = false
       }
       // A session that did not open still answers with its bare state, which is no sign of an open.
+      // Only whether a turn runs is taken from it.
       if (client.state.openFailed && !message.payload.initialized && !message.payload.uiReady) {
+        const { isBusy, isStopping } = message.payload
+        const { snapshot } = client.state
         client.resolveStateWaiters(message.payload)
+        if (snapshot && (snapshot.isBusy !== isBusy || snapshot.isStopping !== isStopping)) {
+          client.state = { ...client.state, snapshot: { ...snapshot, isBusy, isStopping } }
+          client.emitState()
+        }
         return
       }
       client.state = {
@@ -375,7 +382,7 @@ export async function handleWorkerMessage(
         status: 'error',
         lastError: message.payload,
         openFailed: client.state.openFailed ||
-          (endsOpen(message.payload?.code) && !client.state.snapshot?.initialized),
+          ((message.payload?.isOpen === true || endsOpen(message.payload?.code)) && !client.state.snapshot?.initialized),
         // Preserve pendingPrompt + liveEvents: the failed turn's partial
         // content (user message, streamed assistant text, tool calls) must
         // stay visible alongside the error banner. Clearing them here made

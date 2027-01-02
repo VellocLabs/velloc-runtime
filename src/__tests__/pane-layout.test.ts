@@ -11,6 +11,7 @@ import {
   browserToggleAction,
   closePane,
   paneRecordWhenNotOpened,
+  withUndrawnKept,
   defaultPaneLayout,
   dropModsPane,
   clearBrowserDismissal,
@@ -295,6 +296,17 @@ describe('paneRecordWhenNotOpened', () => {
     expect(drawn.maximized).toBeNull()
     expect(record.maximized).toBe('a2ui')
     expect(paneRecordWhenNotOpened(setMaximized(record, 'files')).maximized).toBeNull()
+  })
+
+  it('a change made on the drawn record keeps the stored app view, its place and its expansion', () => {
+    const stored = setMaximized(openPane(openPane(defaultSessionPaneRecord(), 'a2ui', {}), 'files', {}), 'a2ui')
+    const next = withUndrawnKept(stored, openPane(paneRecordWhenNotOpened(stored), 'browser', {}))
+    expect(hasPane(next.layout, 'browser')).toBe(true)
+    expect(findSlot(next.layout, 'a2ui')?.index).toBe(findSlot(stored.layout, 'a2ui')?.index)
+    expect(next.maximized).toBe('a2ui')
+    const closed = withUndrawnKept(setMaximized(stored, 'files'), closePane(paneRecordWhenNotOpened(stored), 'files'))
+    expect(panesIn(closed.layout)).toEqual(['a2ui'])
+    expect(closed.maximized).toBeNull()
   })
 })
 

@@ -30,7 +30,7 @@ export type GuestReadySignalInput = {
 
 // Contract: calls `onGuestFullyReady` at most once per mount, after the shown session's content has
 // painted and the frame has settled, or `REVEAL_SETTLE_CAP_MS` after the content without it,
-// or `SESSION_WAIT_LIMIT_MS` after `runtimeConnected` whatever the session's state;
+// or `SESSION_WAIT_LIMIT_MS` after `runtimeConnected` or the session's error, whatever the session's state;
 // then once `afterFrameDrawn` ends its wait: a frame holding that content is drawn, its cap passes,
 // or the page is hidden.
 export function useGuestReadySignal({
@@ -58,7 +58,9 @@ export function useGuestReadySignal({
     bodyHydrated,
   })
   const [sessionWaitOver, setSessionWaitOver] = useState(false)
-  const waitingForSession = runtimeConnected && !sessionShown && !sessionWaitOver
+  // A connection lost before its first list leaves only the session's error to count from.
+  const waitingForSession =
+    (runtimeConnected || activeState.status === 'error') && !sessionShown && !sessionWaitOver
   useEffect(() => {
     if (!waitingForSession || guestReadyFiredRef.current) return
     const timer = setTimeout(() => setSessionWaitOver(true), SESSION_WAIT_LIMIT_MS)

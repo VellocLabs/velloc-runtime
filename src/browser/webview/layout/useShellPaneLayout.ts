@@ -146,7 +146,7 @@ export function useShellPaneLayout({
   // the same write (never `paneWeightByKind`). The side region closing (its
   // last pane gone) is reported to the presence reducer.
   const updatePaneRecord = useMemo(
-    () => createShellUpdatePaneRecord(activeSessionIdRef, readPaneRecord, rowWidthForRef, presentRightPanel, sessionLayoutsStore),
+    () => createShellUpdatePaneRecord(activeSessionIdRef, readPaneRecord, rowWidthForRef, presentRightPanel, sessionLayoutsStore, notOpenedSessionRef),
     [sessionLayoutsStore, readPaneRecord],
   )
   const focusPane = useMemo(

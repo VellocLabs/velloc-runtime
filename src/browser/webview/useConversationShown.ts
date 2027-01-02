@@ -12,7 +12,7 @@ import {
  * the snapshot or the transcript reached the page first.
  */
 export function useConversationShown(
-  session: { status: string; snapshot: { messageCount: number } | null },
+  session: { status: string; snapshot: { messageCount: number; initialized?: boolean; uiReady?: boolean } | null },
   sessionId: string,
 ): boolean {
   const skeletonShown = useSyncExternalStore(subscribeLoadingSkeleton, () =>
