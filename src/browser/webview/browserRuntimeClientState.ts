@@ -9,12 +9,20 @@ import type { SessionChangeFigures } from '../../utils/sessionChangeDigest'
  *  next-message strip). See `worker.submitMessage` `delivery`. */
 export type SubmitDelivery = 'inject' | 'next'
 
+/** Whether a `worker.error` code says that the session did not open. */
+export function endsOpen(code: string | undefined): boolean {
+  return code === 'worker_init_failed' || code === 'worker_manager_init_failed' || code === 'plugin_app_seed' ||
+    code === 'runtime_connection_failed' || code?.startsWith('plugin_template_') === true
+}
+
 export type BrowserRuntimeClientState = {
   status: 'idle' | 'initializing' | 'ready' | 'submitting' | 'error'
   snapshot: AgentRuntimeWorkerSnapshot | null
   transcriptMessages: Message[]
   liveEvents: StreamRecord[]
   lastError: { code: string; message: string } | null
+  /** The open ended in an error (`endsOpen`) before the runtime was ready; until a new start or a snapshot of an opening session. */
+  openFailed?: boolean
   /**
    * A TRANSCRIPT-ONLY view (`startReadOnly`) whose load has settled, with the transcript or
    * `transcript_read_failed`. The loading gates read `snapshot != null`, and a read-only

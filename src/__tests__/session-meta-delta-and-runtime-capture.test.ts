@@ -191,14 +191,14 @@ describe('runtime TOCTOU capture in permission/recovery', () => {
 })
 
 describe('a session getting ready', () => {
-  it("re-reads a plugin type's summary, whose owner the first build recorded, and no other's", () => {
+  it("re-reads a plugin type's summary, whose owner the first build recorded, and no other's nor a background run's", () => {
     const refreshFsSummary = vi.fn(async () => {})
-    const session = (templateType?: string) => ({ templateType, worker: {} })
+    const session = (templateType?: string, background?: boolean) => ({ templateType, background, worker: {} })
     const manager = {
-      sessions: new Map([['app', session('pay:board')], ['code', session('code')], ['plain', session()]]),
+      sessions: new Map([['app', session('pay:board')], ['code', session('code')], ['plain', session()], ['run', session('pay:board', true)]]),
       summaryRepo: { refreshFsSummary },
     }
-    for (const id of ['app', 'code', 'plain', 'gone']) {
+    for (const id of ['app', 'code', 'plain', 'run', 'gone']) {
       SharedWorkerSessionManager.prototype.captureRuntimeGlobalsOnReady.call(manager as never, id)
     }
     expect(refreshFsSummary.mock.calls).toEqual([['app']])

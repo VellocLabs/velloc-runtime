@@ -60,6 +60,8 @@ export function useShellPaneLayout({
   )
   const activeSessionIdRef = useRef(activeSessionId)
   activeSessionIdRef.current = activeSessionId
+  const notOpenedSessionRef = useRef<string | null>(null)
+  notOpenedSessionRef.current = activeOpenFailed ? activeSessionId : null
   const settingsOpenRef = useRef(false)
   settingsOpenRef.current = settingsSection !== null
 
@@ -91,7 +93,7 @@ export function useShellPaneLayout({
   // while no mod has a pane open; each slot stays, so the pane returns in
   // place). Every decision reads this same pruned record.
   const readPaneRecord = useMemo(
-    () => createShellReadPaneRecord(sessionLayoutsStore, sessionTabCountsRef, modPaneCountsRef, getSessionTemplateType),
+    () => createShellReadPaneRecord(sessionLayoutsStore, sessionTabCountsRef, modPaneCountsRef, getSessionTemplateType, notOpenedSessionRef),
     [sessionLayoutsStore, getSessionTemplateType],
   )
   // CLI sessions (F-34) by id: the CLI each runs and its catalog type.

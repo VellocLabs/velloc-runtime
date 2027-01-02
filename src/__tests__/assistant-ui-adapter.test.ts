@@ -9,7 +9,6 @@ import {
   extractTextFromAppendMessage,
   resolveProviderApiErrorRetryAction,
   shouldDismissBootWelcome,
-  sessionOpenFailed,
   shouldShowLoadingSkeleton,
   transcriptWillHydrateAssistantBody,
 } from '../browser/webview/assistantUiAdapter'
@@ -3764,15 +3763,6 @@ describe('shouldShowLoadingSkeleton', () => {
     pendingPromptId: null,
   })
 
-  it('takes a session for not opened on an error before the runtime was ready, a stored transcript on screen or not', () => {
-    const failed = (snapshot: Parameters<typeof makeState>[0]) =>
-      sessionOpenFailed({ ...makeState(snapshot, transcriptOf(0)), status: 'error' })
-    expect(failed(null)).toBe(true)
-    expect(failed({ messageCount: 2, initialized: false, uiReady: true })).toBe(true)
-    expect(failed({ messageCount: 2, initialized: true })).toBe(false)
-    expect(sessionOpenFailed(makeState(null, transcriptOf(0)))).toBe(false)
-  })
-
   it('shows for a pre-runtime snapshot (initialized false) so a mid-boot restored session never flashes empty', () => {
     // The worker can emit a transient snapshot with the runtime not yet built
     // (initialized false, messageCount 0). Without this the messageCount<=0
@@ -3793,12 +3783,13 @@ describe('shouldShowLoadingSkeleton', () => {
   })
 
   it('hides once the session failed to open, so its error card is not covered', () => {
-    const failed = (snapshot: Parameters<typeof makeState>[0]) =>
-      shouldShowLoadingSkeleton({...makeState(snapshot, transcriptOf(0)), status: 'error'}, 0)
-    expect(failed(null)).toBe(false)
-    expect(failed({messageCount: 0, initialized: false})).toBe(false)
-    // An open session whose turn failed keeps its own loading rule.
-    expect(failed({messageCount: 3})).toBe(true)
+    const shows = (openFailed: boolean, snapshot: Parameters<typeof makeState>[0]) =>
+      shouldShowLoadingSkeleton({...makeState(snapshot, transcriptOf(0)), status: 'error', openFailed}, 0)
+    expect(shows(true, null)).toBe(false)
+    expect(shows(true, {messageCount: 3, initialized: false, uiReady: true})).toBe(false)
+    // Another request's error while the session still opens, and an open session whose turn failed.
+    expect(shows(false, null)).toBe(true)
+    expect(shows(false, {messageCount: 3})).toBe(true)
   })
 
   it('hides for an empty new thread (messageCount === 0)', () => {
@@ -4039,12 +4030,16 @@ describe('shouldDismissBootWelcome', () => {
     ).toBe(true)
   })
 
-  it('dismisses for a session in error, whether or not it got a snapshot', () => {
-    // A session that cannot open (its plugin install is gone) is one broken session, not a broken app.
-    expect(shouldDismissBootWelcome(makeState(null, transcriptOf(0), 'error'), notPainted)).toBe(true)
-    expect(
-      shouldDismissBootWelcome(makeState({messageCount: 5}, transcriptOf(5), 'error'), notPainted),
-    ).toBe(true)
+  it('dismisses at once for a session that could not open', () => {
+    const failed = {...makeState(null, transcriptOf(0), 'error'), openFailed: true}
+    expect(shouldDismissBootWelcome(failed, notPainted)).toBe(true)
+  })
+
+  it('on another error holds an opening session, and lets an open one go once painted', () => {
+    expect(shouldDismissBootWelcome(makeState(null, transcriptOf(0), 'error'), painted)).toBe(false)
+    const open = makeState({messageCount: 5}, transcriptOf(5), 'error')
+    expect(shouldDismissBootWelcome(open, notPainted)).toBe(false)
+    expect(shouldDismissBootWelcome(open, painted)).toBe(true)
   })
 
   it('dismisses an all-internal transcript via the bodyHydrated signal', () => {

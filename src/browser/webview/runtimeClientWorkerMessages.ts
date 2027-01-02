@@ -6,6 +6,7 @@ import {
 } from '../../utils/sessionTrace'
 import { isTraceLogUrlFlagEnabled } from '../../utils/traceLogGate'
 import type { BrowserRuntimeClient } from './BrowserRuntimeClient'
+import { endsOpen } from './browserRuntimeClientState'
 import type { BrowserWorkerClientInboundMessage } from './sharedWorkerTransport'
 import { routeWorkerDebugLog } from './workerDebugLog'
 
@@ -59,6 +60,7 @@ export async function handleWorkerMessage(
         ...client.state,
         status: message.payload.isBusy ? 'submitting' : 'ready',
         snapshot: message.payload,
+        openFailed: false,
       }
       // start()/reinit callers unblock here — the session is renderable
       // and a submit is safe (it parks worker-side until the engine
@@ -115,6 +117,7 @@ export async function handleWorkerMessage(
         ...client.state,
         status: message.payload.isBusy ? 'submitting' : 'ready',
         snapshot: message.payload,
+        openFailed: false,
       }
       client.resolveReadyWaiters(message.payload)
       client.emitState()
@@ -174,8 +177,14 @@ export async function handleWorkerMessage(
       if (!message.payload.isBusy && !message.payload.isStopping) {
         client.interruptRequested = false
       }
+      // A session that did not open still answers with its bare state, which is no sign of an open.
+      if (client.state.openFailed && !message.payload.initialized && !message.payload.uiReady) {
+        client.resolveStateWaiters(message.payload)
+        return
+      }
       client.state = {
         ...client.state,
+        openFailed: false,
         snapshot: message.payload,
         status: message.payload.isBusy ? 'submitting' : 'ready',
         ...client.parkedInput.restoreParkedInputFromSnapshot(message.payload),
@@ -365,6 +374,8 @@ export async function handleWorkerMessage(
         ...client.state,
         status: 'error',
         lastError: message.payload,
+        openFailed: client.state.openFailed ||
+          (endsOpen(message.payload?.code) && !client.state.snapshot?.initialized),
         // Preserve pendingPrompt + liveEvents: the failed turn's partial
         // content (user message, streamed assistant text, tool calls) must
         // stay visible alongside the error banner. Clearing them here made

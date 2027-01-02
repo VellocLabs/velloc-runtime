@@ -1946,7 +1946,7 @@ export class SharedWorkerSessionManager {
     if (readySession) {
       readySession.runtimeGlobals = readySession.worker.getRuntimeGlobals?.()
       // The first build records which install a plugin type's session belongs to; the list names it (F-25).
-      if (isPluginTemplateId(readySession.templateType)) void this.summaryRepo.refreshFsSummary(sessionId)
+      if (!readySession.background && isPluginTemplateId(readySession.templateType)) void this.summaryRepo.refreshFsSummary(sessionId)
     }
   }
 

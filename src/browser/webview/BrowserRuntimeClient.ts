@@ -42,6 +42,7 @@ import { RuntimeClientFileRequests } from './RuntimeClientFileRequests'
 import { RuntimeClientTurnDiffHistory } from './RuntimeClientTurnDiffHistory'
 import type { RuntimeClientDetailRequests } from './RuntimeClientDetailRequests'
 import { handleWorkerMessage } from './runtimeClientWorkerMessages'
+import { endsOpen } from './browserRuntimeClientState'
 import { placeSettled } from './pendingSessionPlace'
 
 export {
@@ -107,12 +108,6 @@ export const RESUME_INTERRUPTED_TOOLS_PROMPT =
  * so a burst of deltas lands as one update instead of one per delta (F-22).
  */
 export const STREAM_EMIT_INTERVAL_MS = 50
-
-/** Whether a `worker.error` code says that the session did not open. */
-function endsOpen(code: string | undefined): boolean {
-  return code === 'worker_init_failed' || code === 'worker_manager_init_failed' ||
-    code === 'runtime_connection_failed' || code?.startsWith('plugin_template_') === true
-}
 
 export class BrowserRuntimeClient {
   private readonly createWorkerTransport: () => BrowserWorkerClientTransport
@@ -264,6 +259,7 @@ export class BrowserRuntimeClient {
       status: 'initializing',
       snapshot: null,
       lastError: null,
+      openFailed: false,
       // A LIVE start is not a settled read-only view. Clearing it here matters
       // for the restart-after-read-only order (`dispose` → `start`) as much as
       // for the first start.
@@ -1009,6 +1005,7 @@ export class BrowserRuntimeClient {
       status: 'initializing',
       snapshot: null,
       lastError: null,
+      openFailed: false,
     }
     this.emitState()
     // A re-init the runtime refuses is answered by an error alone, with no snapshot to follow.

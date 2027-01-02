@@ -570,7 +570,8 @@ export function pruneUnrestorable(
 
 /**
  * The record as drawn for a session that could not open: no app view, which has nothing to draw, and
- * no pane over the chat, which says why. The stored record is not changed.
+ * no pane over the chat, which says why. Applied on read, so the record is stored this way only once
+ * the person changes the layout there.
  */
 export function paneRecordWhenNotOpened(record: SessionPaneRecord): SessionPaneRecord {
   return setMaximized(closePane(record, 'a2ui'), null)

@@ -577,6 +577,7 @@ export function useSessionManager(
 
   const mergeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const firstRemoteListAppliedRef = useRef(false)
+  const [isListRead, setIsListRead] = useState(false)
 
   const isListCompleteRef = useRef<boolean | undefined>(undefined)
   const [isListComplete, setIsListComplete] = useState<boolean | undefined>(undefined)
@@ -946,6 +947,7 @@ export function useSessionManager(
       // a page that is not visible fires up to a second late.
       if (!firstRemoteListAppliedRef.current) {
         firstRemoteListAppliedRef.current = true
+        setIsListRead(true)
         commitMergedSessions()
         return
       }
@@ -974,6 +976,7 @@ export function useSessionManager(
   return {
     activeSessionId,
     sessions,
+    isListRead,
     openNewSession,
     getSessionTemplateType,
     getSessionProjectRoot,

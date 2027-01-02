@@ -9,19 +9,28 @@ import { shouldDismissBootWelcome } from './assistantUiAdapter'
 import { REVEAL_SETTLE_CAP_MS } from './revealSettle'
 import { getBootDiagnosticTraceId, installSessionTracer } from '../../utils/sessionTrace'
 
+/**
+ * How long the ready signal waits for the shown session once the page is connected to the runtime.
+ * After it the app opens, and the session's own place shows its loading or error view.
+ */
+export const SESSION_WAIT_LIMIT_MS = 25_000
+
 export type GuestReadySignalInput = {
   activeState: BrowserRuntimeClientState
   threadWelcomeUnmounted: boolean
   bodyHydrated: boolean
   activeSessionId: string
   sessions: readonly LocalSessionEntry[]
+  /** The runtime has answered with its session list: only the shown session is still missing. */
+  runtimeConnected: boolean
   /** The frame has its first values (`revealSettled`). */
   frameSettled: boolean
   onGuestFullyReady?: () => void
 }
 
 // Contract: calls `onGuestFullyReady` at most once per mount, after the shown session's content has
-// painted and the frame has settled, or `REVEAL_SETTLE_CAP_MS` after the content without it;
+// painted and the frame has settled, or `REVEAL_SETTLE_CAP_MS` after the content without it,
+// or `SESSION_WAIT_LIMIT_MS` after `runtimeConnected` whatever the session's state;
 // then once `afterFrameDrawn` ends its wait: a frame holding that content is drawn, its cap passes,
 // or the page is hidden.
 export function useGuestReadySignal({
@@ -30,6 +39,7 @@ export function useGuestReadySignal({
   bodyHydrated,
   activeSessionId,
   sessions,
+  runtimeConnected,
   frameSettled,
   onGuestFullyReady,
 }: GuestReadySignalInput): void {
@@ -42,12 +52,19 @@ export function useGuestReadySignal({
   const cancelFrameWaitRef = useRef<(() => void) | null>(null)
   useEffect(() => () => cancelFrameWaitRef.current?.(), [])
   const [settleWaitOver, setSettleWaitOver] = useState(false)
-  // The status / snapshot preconditions belong to `shouldDismissBootWelcome` alone: the content
-  // gate is event-driven, with no wall-clock cap. Only the wait for the frame after it is capped.
-  const contentShown = shouldDismissBootWelcome(activeState, {
+  // The status / snapshot preconditions belong to `shouldDismissBootWelcome` alone.
+  const sessionShown = shouldDismissBootWelcome(activeState, {
     threadWelcomeUnmounted,
     bodyHydrated,
   })
+  const [sessionWaitOver, setSessionWaitOver] = useState(false)
+  const waitingForSession = runtimeConnected && !sessionShown && !sessionWaitOver
+  useEffect(() => {
+    if (!waitingForSession || guestReadyFiredRef.current) return
+    const timer = setTimeout(() => setSessionWaitOver(true), SESSION_WAIT_LIMIT_MS)
+    return () => clearTimeout(timer)
+  }, [waitingForSession])
+  const contentShown = sessionShown || sessionWaitOver
   // A conversation back on its loading page after it first showed is not content to hand over
   // to: the capped wait below also waits for that page to go.
   const skeletonNow = useSyncExternalStore(subscribeLoadingSkeleton, () =>
@@ -56,7 +73,8 @@ export function useGuestReadySignal({
   // The conversation lays out and scrolls into place after its first message paints.
   const layoutQuiet = useConversationLayoutQuiet(contentShown && skeletonNow !== true, activeSessionId)
   const waitingForFrame =
-    contentShown && !(frameSettled && layoutQuiet && skeletonNow !== true) && !settleWaitOver
+    contentShown && !sessionWaitOver &&
+    !(frameSettled && layoutQuiet && skeletonNow !== true) && !settleWaitOver
   useEffect(() => {
     if (!waitingForFrame || guestReadyFiredRef.current) return
     const timer = setTimeout(() => setSettleWaitOver(true), REVEAL_SETTLE_CAP_MS)
@@ -67,6 +85,9 @@ export function useGuestReadySignal({
     if (!contentShown || waitingForFrame) return
 
     guestReadyFiredRef.current = true
+    if (sessionWaitOver) {
+      console.warn(`[boot] opened without the shown session after ${SESSION_WAIT_LIMIT_MS} ms: ${activeSessionId} is ${activeState.status}`)
+    }
     if (typeof window !== 'undefined') signalFirstScreen(window)
     // E2e seam (a one-shot global write): record the active session's state at the instant
     // the host boot splash is dismissed, read after the boot completes.
@@ -84,6 +105,7 @@ export function useGuestReadySignal({
       bodyHydrated,
       frameSettled,
       layoutQuiet,
+      sessionWaitOver,
     }
     // Boot instrumentation: absolute marks from earlier layers (C++ and JS) combined into
     // per-transition sub-deltas in one trace event.
@@ -268,6 +290,12 @@ export function useGuestReadySignal({
     contentShown,
     waitingForFrame,
     frameSettled,
+    sessionWaitOver,
     onGuestFullyReady,
   ])
+  // E2e seam: the session the page opened without has come, so a test may act on it.
+  useEffect(() => {
+    const seam = (globalThis as { __NEXUS_E2E_BOOT_DISMISS__?: Record<string, unknown> }).__NEXUS_E2E_BOOT_DISMISS__
+    if (sessionWaitOver && sessionShown && seam) seam.sessionCameLate = true
+  }, [sessionWaitOver, sessionShown])
 }

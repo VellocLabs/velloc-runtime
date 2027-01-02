@@ -17,6 +17,7 @@ import {
   paneToggleAction,
   pruneUnrestorable,
   keepOnlyPanes,
+  paneRecordWhenNotOpened,
   resetPaneLayout,
   setMaximized,
   type FilesPaneState,
@@ -79,13 +80,16 @@ export function createShellReadPaneRecord(
   sessionTabCountsRef: RefObject<ReadonlyMap<string, { nexus: number; total: number; }>>,
   modPaneCountsRef: RefObject<Map<string, number>>,
   getSessionTemplateType: (sessionId: string) => string | undefined,
+  /** The shown session, when it could not open. */
+  notOpenedSessionRef: RefObject<string | null>,
 ) {
   return (sessionId: string) => {
     const record = pruneUnrestorable(sessionLayoutsStore.get(sessionId), {
       browserTabs: sessionTabCountsRef.current.get(sessionId)?.nexus ?? 0,
       modPanes: modPaneCountsRef.current.get(sessionId),
     })
-    return cliOfTemplateType(getSessionTemplateType(sessionId)) ? keepOnlyPanes(record, CLI_SESSION_PANES) : record
+    const offered = cliOfTemplateType(getSessionTemplateType(sessionId)) ? keepOnlyPanes(record, CLI_SESSION_PANES) : record
+    return notOpenedSessionRef.current === sessionId ? paneRecordWhenNotOpened(offered) : offered
   }
 }
 export function createShellUpdatePaneRecord(

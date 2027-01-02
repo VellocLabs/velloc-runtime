@@ -730,14 +730,14 @@ export function threadContentKey(
 }
 
 /**
- * Whether the session ended in an error before its runtime was ready: it takes no input and no
+ * Whether the open ended in an error before the runtime was ready: the session takes no input and no
  * pane has anything to draw, and its error card is what the thread has to say. Its stored
  * transcript may be on screen.
  */
 export function sessionOpenFailed(
-  state: Pick<BrowserRuntimeClientState, 'status' | 'snapshot'>,
+  state: Pick<BrowserRuntimeClientState, 'openFailed'>,
 ): boolean {
-  return state.status === 'error' && !state.snapshot?.initialized
+  return state.openFailed === true
 }
 
 /**
@@ -827,8 +827,8 @@ export function transcriptWillHydrateAssistantBody(
 
 /**
  * Whether the host boot-welcome overlay can be dismissed: the DISMISS half of the loading
- * contract, consistent with `shouldShowLoadingSkeleton` (the SHOW half). Event-driven, no
- * timer: a session in error at once; else an attached session (idle or mid-turn) + snapshot;
+ * contract, consistent with `shouldShowLoadingSkeleton` (the SHOW half). Event-driven; the limit
+ * of the wait is the caller's (`useGuestReadySignal`): a session that could not open at once; else an attached session (idle or mid-turn) + snapshot;
  * then, for a non-empty thread, `threadWelcomeUnmounted` AND `bodyHydrated`.
  */
 export function shouldDismissBootWelcome(
@@ -838,10 +838,11 @@ export function shouldDismissBootWelcome(
   // A SETTLED transcript-only view dismisses immediately, before the status check (a failed
   // read leaves `status: 'error'`); the SHOW half is false for it too.
   if (state.transcriptOnly) return true
-  // An error is an outcome: the rest of the app must stay in reach of a session that cannot open.
-  if (state.status === 'error') return true
+  // A failed open is an outcome: the rest of the app must stay in reach.
+  if (sessionOpenFailed(state)) return true
   // A turn in flight is no reason to hold: the session is attached and usable.
-  if (!sessionIsAttached(state.status)) return false
+  const openWithError = state.status === 'error' && state.snapshot?.initialized === true
+  if (!sessionIsAttached(state.status) && !openWithError) return false
   if (state.snapshot == null) return false
   // Never dismiss on the bare pre-runtime snapshot (neither `initialized` nor `uiReady`); a
   // provisional `uiReady` snapshot is dismissal-worthy, the render gates still apply.

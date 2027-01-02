@@ -487,6 +487,34 @@ describe('BrowserRuntimeClient', () => {
     expect(client.getState().pendingPromptId).toBeNull()
   })
 
+  it('keeps a failed open failed when the session answers with its bare state, until one opens', async () => {
+    const bare = { ...createSnapshot(), initialized: false }
+    let listener: ((message: AgentWorkerOutboundMessage) => void) | undefined
+    const client = new BrowserRuntimeClient({
+      createWorkerTransport: () => ({
+        postMessage: async () => {},
+        addMessageListener: next => { listener = next as typeof listener; return () => {} },
+      }) as BrowserWorkerClientTransport,
+      hostBridgeTransport: { request: async () => ({}) } as never,
+      initPayload: { cwd: '/workspace' },
+    })
+    void client.start().catch(() => {})
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const say = async (message: unknown) => {
+      listener?.(message as AgentWorkerOutboundMessage)
+      await new Promise(resolve => setTimeout(resolve, 0))
+    }
+    // Another request's error does not end the open.
+    await say({ type: 'worker.error', payload: { code: 'runtime_request_failed', message: 'x' } })
+    expect(client.getState().openFailed).toBeFalsy()
+    await say({ type: 'worker.error', payload: { code: 'plugin_template_owner', message: 'refused' } })
+    expect(client.getState()).toMatchObject({ status: 'error', openFailed: true })
+    await say({ type: 'worker.state', payload: bare })
+    expect(client.getState()).toMatchObject({ status: 'error', openFailed: true, lastError: { code: 'plugin_template_owner' } })
+    await say({ type: 'worker.ready', payload: createSnapshot() })
+    expect(client.getState()).toMatchObject({ status: 'ready', openFailed: false })
+  })
+
   it('reconciles the transcript after worker.error so an errored turn does not leave the thread empty', async () => {
     // Regression guard for the "model switch after a submit error wedges the
     // conversation in the loading skeleton" bug. The worker.error handler

@@ -518,6 +518,7 @@ export function MultiSessionShell({
   const {
     activeSessionId,
     sessions,
+    isListRead,
     openNewSession,
     getSessionTemplateType,
     getSessionProjectRoot,
@@ -985,6 +986,7 @@ export function MultiSessionShell({
     bodyHydrated,
     activeSessionId,
     sessions,
+    runtimeConnected: isListRead,
     frameSettled: !scrollRestorePending && revealSettled({
       activeSessionId,
       sessions,
