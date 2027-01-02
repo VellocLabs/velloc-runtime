@@ -85,9 +85,12 @@ export function projectSessionInfo(args: {
   // the field as a "is this session empty" signal.
   const liveMessageCount = entry?.snapshot.messageCount
   const isLoaded = entry?.snapshot.initialized === true || entry?.snapshot.uiReady === true
-  const messageCount = isLoaded
-    ? liveMessageCount ?? fs?.messageCount
-    : fs?.messageCount ?? liveMessageCount
+  const messageCount = entry?.snapshot.recordUnreadable
+    // It holds something, though nobody can say how much: never an empty session.
+    ? Math.max(fs?.messageCount ?? 0, 1)
+    : isLoaded
+      ? liveMessageCount ?? fs?.messageCount
+      : fs?.messageCount ?? liveMessageCount
 
   return {
     sessionId,

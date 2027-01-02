@@ -2,7 +2,7 @@
 
 export const RECORD_UNREADABLE = 'record_unreadable'
 
-/** Contract: thrown by a backend's `load` for a record that is there and cannot be read, and by every append to it. */
+/** Contract: thrown by a backend's `load` for a record that is there and cannot be read, and by a store asked to write into it. */
 export class RecordUnreadableError extends Error {
   readonly code = RECORD_UNREADABLE
 
@@ -18,12 +18,12 @@ export function isRecordUnreadableError(error: unknown): error is RecordUnreadab
 
 /**
  * Whether stored text that gave no entry is a damaged record: none of its lines is JSON. A single line that
- * starts an object and has no end yet is a first write under way.
+ * starts an object is a first write, under way or cut off, and not a lost conversation.
  */
 export function isDamagedRecord(text: string): boolean {
   const lines = text.split('\n').filter(line => line.trim().length > 0)
   if (lines.length === 0) return false
-  if (lines.length === 1 && !text.includes('\n') && text.startsWith('{')) return false
+  if (lines.length === 1 && lines[0]!.startsWith('{')) return false
   return !lines.some(line => {
     try {
       JSON.parse(line)

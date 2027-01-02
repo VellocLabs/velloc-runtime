@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BridgeFsConversationStorageBackend } from '../browser/storage/BridgeFsSessionStorage'
 import { runtimeErrorText } from '../browser/webview/runtimeErrorText'
 import { useThreadErrorBanner } from '../browser/webview/useThreadErrorBanner'
+import { clientIsInUse } from '../browser/webview/useMultiSessionClients'
+import { SessionInitOrchestrator } from '../browser/worker/SessionInitOrchestrator'
+import { snapshotTakesNoTurn } from '../utils/sessionNeedsAnswer'
 import { AgentTurnController, type QueuedTurn } from '../browser/worker/AgentTurnController'
 import { applyDiskOnlyRename } from '../sessions/diskOnlySessionMeta'
 import { BrowserConversationStore } from '../sessions/sessionStore'
@@ -43,17 +46,15 @@ async function settle<T>(work: Promise<T>): Promise<{ value?: T; error?: unknown
 }
 
 describe('a stored record', () => {
-  it('is unreadable when it is there and cannot be opened or holds no JSON, and then takes no append', async () => {
+  it('is unreadable when it is there and cannot be opened or holds no JSON', async () => {
     for (const read of [() => { throw new Error('Failed to read file (access denied)') }, () => JUNK, () => '\0\0\0\0']) {
-      const { backend, appended } = makeBackend(read)
+      const { backend } = makeBackend(read)
       expect(isRecordUnreadableError((await settle(backend.load('s'))).error)).toBe(true)
-      expect(isRecordUnreadableError((await settle(backend.append('s', { type: 'user' } as never))).error)).toBe(true)
-      expect(appended).toEqual([])
     }
   })
 
   it('is an empty conversation when it is missing, empty, still being written or of other lines', async () => {
-    for (const read of [() => { throw new Error('ENOENT: no such file or directory') }, () => '', '\n', '{"type":"us', '{"type":"later"}\n']) {
+    for (const read of [() => { throw new Error('ENOENT: no such file or directory') }, () => '', '\n', '{"type":"us', '{"type":"us{"type":"user"}\n', '{"type":"later"}\n']) {
       const { backend, appended } = makeBackend(typeof read === 'string' ? () => read : read)
       expect(await settle(backend.load('s'))).toEqual({ value: null })
       await settle(backend.append('s', { type: 'user' } as never))
@@ -93,6 +94,21 @@ describe('the store of an unreadable record', () => {
     // What it holds is not the record's: it still writes nothing.
     expect((await settle(store.saveTranscriptRows([row] as never))).error).toBeDefined()
     expect(appended).toEqual([])
+  })
+
+  it('of an open conversation goes on saving when a later read fails', async () => {
+    let text: string | null = LINE
+    const { backend, appended } = makeBackend(() => { if (text === null) throw new Error('Failed to read file (in use)'); return text })
+    const store = new BrowserConversationStore({
+      sessionId: 's', storageBackend: backend,
+      runtimeConfig: { now: () => 1, createTimestamp: () => '2027-01-01T00:00:00.000Z', getEnv: () => undefined } as never,
+    })
+    await settle(store.getRecordedMessages() as Promise<unknown>)
+    text = null
+    expect((await settle(store.canReadRecord())).value).toBe(false)
+    await settle(store.saveTranscriptRows([{ type: 'user', uuid: 'n', message: { role: 'user', content: 'new' } }] as never))
+    expect(store.isRecordUnreadable()).toBe(false)
+    expect(appended).toHaveLength(1)
   })
 
   it('keeps a new name of a session that is not open out of the record', async () => {
@@ -151,6 +167,31 @@ describe('turns of a session with an unreadable record', () => {
     whenRecordReadable({ canRead: async () => true, isBusy: () => false, reopen: never })()
     await vi.advanceTimersByTimeAsync(20_000)
     expect(never).not.toHaveBeenCalled()
+  })
+})
+
+describe('a session with an unreadable record', () => {
+  const snapshot = { isBusy: false, messageCount: 0, recordUnreadable: true } as never
+
+  it('takes no turn from outside and counts as used', () => {
+    expect(snapshotTakesNoTurn(snapshot)).toBe(true)
+    expect(snapshotTakesNoTurn({ isBusy: false, messageCount: 0 } as never)).toBe(false)
+    expect(clientIsInUse({ snapshot, status: 'ready' } as never)).toBe(true)
+  })
+
+  it('is not bound to another folder, which would remove the record', async () => {
+    const posted: { payload: { code: string } }[] = []
+    const reinitialize = vi.fn()
+    const live = { ports: new Set(), worker: { getSnapshot: () => snapshot, isBusy: () => false, reinitialize } }
+    const started = (SessionInitOrchestrator.prototype as unknown as {
+      startForceReinit(...args: unknown[]): boolean
+    }).startForceReinit.call(
+      { host: { getEntry: () => live, trace: () => {}, announceSessionStatus: () => {} } },
+      { postMessage: (message: never) => posted.push(message) }, 's', {}, undefined, () => {},
+    )
+    expect(started).toBe(true)
+    expect(reinitialize).not.toHaveBeenCalled()
+    expect(posted.map(message => message.payload.code)).toEqual(['worker_reinit_not_allowed'])
   })
 })
 

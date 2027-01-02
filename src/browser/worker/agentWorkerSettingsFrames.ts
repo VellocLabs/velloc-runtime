@@ -76,6 +76,7 @@ export async function onApplyRuntimeSettings(
   await this.runWithRuntime(
     runtime => {
       const config = message.payload.config
+      this.latestRuntimeSettings = { ...this.latestRuntimeSettings, ...config }
       // Generic: forward the whole config dict to the engine, which
       // applies the keys it recognizes (maxTurns, …).
       runtime.engine.applyRuntimeSettings(config)

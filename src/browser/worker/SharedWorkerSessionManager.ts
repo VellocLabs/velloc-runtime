@@ -7,7 +7,7 @@ import {
   type RunJsTaskFinish,
   type RunJsTaskStart,
 } from '../../backgroundTasks/sideTaskSink'
-import { snapshotNeedsAnswer, snapshotWaitingFor } from '../../utils/sessionNeedsAnswer'
+import { snapshotNeedsAnswer, snapshotTakesNoTurn, snapshotWaitingFor } from '../../utils/sessionNeedsAnswer'
 import { SessionBundleWriter } from './SessionBundleWriter'
 import { SessionFrameRouter } from './SessionFrameRouter'
 import { SUBMIT_PRIORITY } from './submitPriority'
@@ -468,7 +468,7 @@ export class SharedWorkerSessionManager {
     const { sessionId, routine } = params[0]
     const session = this.sessions.get(sessionId)
     if (!session) return 'session_gone'
-    if (snapshotNeedsAnswer(session.worker.getSnapshot())) return 'busy_ask'
+    if (snapshotTakesNoTurn(session.worker.getSnapshot())) return 'busy_ask'
     // A session the user just halted (Stop → `TaskDeliveryQueue.isSuppressed`,
     // lifted by the next genuine submit) must not be revived by a routine
     // fire — the rule sub-agent results and team mail already follow
@@ -505,7 +505,7 @@ export class SharedWorkerSessionManager {
     const session = this.sessions.get(sessionId)
     if (!session) return 'session_gone'
     if (session.worker.isBusy()) return 'busy'
-    if (snapshotNeedsAnswer(session.worker.getSnapshot())) return 'busy'
+    if (snapshotTakesNoTurn(session.worker.getSnapshot())) return 'busy'
     // Mirrors `deliverRoutineToSession`: a Stop-suppressed session is not
     // free for a fire either.
     if (this.taskDelivery.isSuppressed(sessionId)) return 'busy'
@@ -740,10 +740,25 @@ export class SharedWorkerSessionManager {
     await this.metaRecords.writeEnvironment(owner, projectRoot, next && { ...next, cwd: projectRoot }, started)
   }
 
+  noteReopened(sessionId: string, isReady: boolean): void {
+    const entry = this.sessions.get(sessionId)
+    if (!entry) return
+    // The next open builds it again.
+    if (!isReady) {
+      entry.initFailed = true
+      return
+    }
+    this.maybeFlushTaskResults(sessionId)
+    this.teams.maybeDrainLeadInbox(sessionId)
+    this.family.maybeDrain(sessionId)
+  }
+
   /** Whether an open session holds messages; undefined for a session that is not open. */
   sessionHasMessages(sessionId: string): boolean | undefined {
     const worker = this.sessions.get(sessionId)?.worker
-    return worker ? worker.isBusy() || worker.getSnapshot().messageCount > 0 : undefined
+    if (!worker) return undefined
+    const { messageCount, recordUnreadable } = worker.getSnapshot()
+    return worker.isBusy() || messageCount > 0 || recordUnreadable === true
   }
 
   /** The environment the engine sessions were started with; the host publishes one for all of them. */

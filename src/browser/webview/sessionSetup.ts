@@ -146,7 +146,7 @@ export function useSessionSetup({
   }, [])
 
   const sessionId = isClosed ? null : setupSession(snapshot, threadSessionId)
-  const started = (snapshot?.messageCount ?? 0) > 0
+  const started = (snapshot?.messageCount ?? 0) > 0 || snapshot?.recordUnreadable === true
   const templateType = sessions?.find(session => session.sessionId === sessionId)?.templateType
   const standing = useMemo(
     () => (sessionId && snapshot ? modelStanding(snapshot, canAdoptDefault) : null),

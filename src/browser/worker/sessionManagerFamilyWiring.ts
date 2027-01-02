@@ -1,5 +1,5 @@
 // Teammates, child sessions, proposals, chapters and the session family of the session manager.
-import { snapshotNeedsAnswer } from '../../utils/sessionNeedsAnswer'
+import { snapshotNeedsAnswer, snapshotTakesNoTurn } from '../../utils/sessionNeedsAnswer'
 import { SUBMIT_PRIORITY } from './submitPriority'
 import {
   setParentSelectionGetter,
@@ -96,7 +96,7 @@ export function createTeams(manager: SharedWorkerSessionManager): TeamCoordinato
     sessionNeedsAnswer: sessionId => {
       const session = manager.sessions.get(sessionId)
       return session
-        ? snapshotNeedsAnswer(session.worker.getSnapshot())
+        ? snapshotTakesNoTurn(session.worker.getSnapshot())
         : false
     },
     isDeliverySuppressed: sessionId => manager.taskDelivery.isSuppressed(sessionId),
@@ -268,6 +268,8 @@ export function createFamily(manager: SharedWorkerSessionManager): SessionFamily
       const session = manager.sessions.get(sessionId)
       return session ? snapshotNeedsAnswer(session.worker.getSnapshot()) : false
     },
+    isRecordUnreadable: sessionId =>
+      manager.sessions.get(sessionId)?.worker.getSnapshot().recordUnreadable === true,
     isDeliverySuppressed: sessionId => manager.taskDelivery.isSuppressed(sessionId),
     hasLiveWork: sessionId => manager.archiveSettler.hasLiveWorkFor(sessionId),
     hasQueuedInput: sessionId =>

@@ -7,7 +7,7 @@ import {
 import { setSideTaskSink, type ForkTaskStart } from '../../backgroundTasks/sideTaskSink'
 import { mintTaskHandle } from '../../backgroundTasks/taskId'
 import { SUBAGENT_TASK_FILE_NAME } from './subAgentTaskFile'
-import { snapshotNeedsAnswer } from '../../utils/sessionNeedsAnswer'
+import { snapshotTakesNoTurn } from '../../utils/sessionNeedsAnswer'
 import { ToolDetailLoader } from './ToolDetailLoader'
 import { SUBMIT_PRIORITY } from './submitPriority'
 import { recordedForkPrompt } from '../../utils/sidechainTranscripts'
@@ -97,7 +97,7 @@ export function createTaskDelivery(manager: SharedWorkerSessionManager): TaskDel
       needsAnswer: (sessionId) => {
         const session = manager.sessions.get(sessionId)
         if (!session) return false
-        return snapshotNeedsAnswer(session.worker.getSnapshot())
+        return snapshotTakesNoTurn(session.worker.getSnapshot())
       },
     },
     formatBatch: (results) => formatTaskNotifications(results),

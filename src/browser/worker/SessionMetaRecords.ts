@@ -1,4 +1,4 @@
-import { snapshotNeedsAnswer } from '../../utils/sessionNeedsAnswer'
+import { snapshotTakesNoTurn } from '../../utils/sessionNeedsAnswer'
 import { type BrowserSessionMetadata, applyDiskOnlyMetadataPatch } from '../../sessions/sessionStore'
 import { lineageInputFromRelationFields, type SessionLineageInput } from '../../sessions/sessionLineage'
 import { sanitizeChildReportText } from '../../sessions/childReports'
@@ -235,7 +235,7 @@ export class SessionMetaRecords {
         if (!entry) return 'not_live'
         if (entry.worker.isBusy()) return 'busy'
         if (this.deps.taskDelivery.isSuppressed(sessionId)) return 'stopped'
-        if (snapshotNeedsAnswer(entry.worker.getSnapshot())) return 'needs_answer'
+        if (snapshotTakesNoTurn(entry.worker.getSnapshot())) return 'needs_answer'
         if (this.deps.deletingSessions.has(sessionId)) return 'deleting'
         if (this.deps.getTeams().hasQueuedFrames(sessionId)) return 'queued'
         return null

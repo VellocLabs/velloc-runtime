@@ -100,6 +100,8 @@ export interface AgentRuntimeBootHost {
   projectRepositoryUrl: string | undefined
   projectBranches: string[] | undefined
   transcriptRewrittenInTurn: boolean
+  /** The settings applied since the runtime was built, over those of its init. */
+  readonly latestRuntimeSettings: Record<string, unknown> | undefined
   emitError(code: string, message: string): void
   getSnapshot(): AgentRuntimeWorkerSnapshot
   isBusy(): boolean
@@ -136,7 +138,7 @@ export class AgentRuntimeBoot {
     // is null), so the check would incorrectly pass.
     if (payload.forceReinit && this.worker.runtime) {
       const snapshot = this.worker.getSnapshot()
-      if (snapshot.isBusy || snapshot.messageCount > 0) {
+      if (snapshot.isBusy || snapshot.messageCount > 0 || snapshot.recordUnreadable) {
         this.worker.emitError(
           'worker_reinit_not_allowed',
           'A runtime can only be rebound while the session is idle and empty.',
@@ -521,8 +523,16 @@ export class AgentRuntimeBoot {
         canRead: () => store.canReadRecord(),
         isBusy: () => this.worker.isBusy(),
         // Built anew from the record; the turns that waited for it run then.
-        reopen: () => void this.reinitialize({ ...payload, forceReinit: undefined })
-          .then(() => this.worker.turns.pumpSubmits()),
+        reopen: () => void this.reinitialize({
+          ...payload,
+          forceReinit: undefined,
+          runtimeSettings: { ...payload.runtimeSettings, ...this.worker.latestRuntimeSettings },
+        }).then(result => {
+          if (result.status === 'ready') this.worker.turns.pumpSubmits()
+          if (result.status === 'ready' || result.status === 'failed') {
+            this.worker.host?.noteReopened?.(store.getSessionId(), result.status === 'ready')
+          }
+        }),
       }))
     }
 

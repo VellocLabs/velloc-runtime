@@ -93,6 +93,8 @@ export const IDLE_PAYLOAD_RELEASE_MS = 5 * 60_000
 export interface AgentRuntimeWorkerHost {
   /** The trace gates last published to the runtime; null before any publish. */
   getPublishedTraceGates?(): TraceGates | null
+  /** A session whose record can be read again was built anew, or failed to be. */
+  noteReopened?(sessionId: string, isReady: boolean): void
   /** Report a boot-progress stage for the boot-welcome overlay. */
   broadcastBootStage(stage: string, sessionId: string): void
   /** Bind a freshly-created runtime's conversation store to its session.
@@ -188,6 +190,7 @@ export class AgentRuntimeWorker {
    * mid-build replay `worker.uiReady` + `worker.messages`.
    */
   private provisionalBoot: ProvisionalBootState | null = null
+  latestRuntimeSettings: Record<string, unknown> | undefined
   /** SINGLE runtime source: the runtime always belongs to the
    *  current scope. Deriving it kills the old dual `this.runtime` field —
    *  the two could disagree across dispose/install races, and every "null
@@ -331,6 +334,7 @@ export class AgentRuntimeWorker {
       get generation() { return worker.generation },
       set generation(v) { worker.generation = v },
       get provisionalBoot() { return worker.provisionalBoot },
+      get latestRuntimeSettings() { return worker.latestRuntimeSettings },
       set provisionalBoot(v) { worker.provisionalBoot = v },
       get initPromise() { return worker.initPromise },
       set initPromise(v) { worker.initPromise = v },

@@ -487,7 +487,7 @@ export type MultiSessionClientsResult = {
 export function clientIsInUse(state: BrowserRuntimeClientState): boolean {
   const snapshot = state.snapshot
   if (snapshot?.isBusy === true) return true
-  if ((snapshot?.messageCount ?? 0) > 0) return true
+  if ((snapshot?.messageCount ?? 0) > 0 || snapshot?.recordUnreadable) return true
   return state.status === 'submitting'
 }
 

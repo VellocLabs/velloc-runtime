@@ -123,9 +123,17 @@ export class AgentTurnExecutor {
     source: import('./AgentTurnController').QueuedTurn['source'],
     plugin: import('../../mods/promptNouns').PluginPromptTurn | undefined,
   ): void {
+    if (this.worker.turns.isStopping()) this.returnPrompt(message, source, plugin)
+  }
+
+  /** Gives a prompt the person typed, and the composer turns behind it, back to the page; false for any other. */
+  private returnPrompt(
+    message: Extract<AgentWorkerInboundMessage, { type: 'worker.submitMessage' }>,
+    source: import('./AgentTurnController').QueuedTurn['source'],
+    plugin: import('../../mods/promptNouns').PluginPromptTurn | undefined,
+  ): boolean {
     const { promptUuid, isMeta, routineFireId } = message.payload
-    if (source !== 'user' || plugin || isMeta || routineFireId || !promptUuid) return
-    if (!this.worker.turns.isStopping()) return
+    if (source !== 'user' || plugin || isMeta || routineFireId || !promptUuid) return false
     const following = this.worker.turns.takeQueuedComposerTurns().map(queued => ({
       promptUuid: queued.payload.promptUuid!,
       text: returnedText(queued),
@@ -138,6 +146,7 @@ export class AgentTurnExecutor {
         ...(following.length > 0 ? { following } : {}),
       },
     })
+    return true
   }
 
   async executeSubmit(
@@ -159,7 +168,7 @@ export class AgentTurnExecutor {
     }
     if (this.worker.runtime.conversationStore?.isRecordUnreadable?.()) {
       const refusal = 'The record of this session cannot be read, so nothing is written into it.'
-      if (source === 'user') this.worker.emitError(RECORD_UNREADABLE, refusal)
+      if (!this.returnPrompt(message, source, plugin) && source === 'user') this.worker.emitError(RECORD_UNREADABLE, refusal)
       this.normalizeTurnEndPhase()
       return { status: 'failed', code: RECORD_UNREADABLE, message: refusal }
     }

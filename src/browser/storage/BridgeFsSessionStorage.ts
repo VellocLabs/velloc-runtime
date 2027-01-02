@@ -256,8 +256,6 @@ export class BridgeFsConversationStorageBackend
    * relocated session keeps writing through its new dir's backend.
    */
   private readonly deletedSessions = new Set<string>()
-  /** Sessions whose record could not be read last time; nothing is appended to it. */
-  private readonly unreadableRecords = new Set<string>()
   /** Sessions whose `skill-events.json` read FAILED (not: was missing) and has
    *  not succeeded since — see `loadSkillEvents`. */
   private readonly skillEventsUnread = new Set<string>()
@@ -308,9 +306,6 @@ export class BridgeFsConversationStorageBackend
     if (this.deletedSessions.has(sessionId)) {
       return
     }
-    if (this.unreadableRecords.has(sessionId)) {
-      throw new RecordUnreadableError(sessionId)
-    }
     await this.ensureSessionDir(sessionId)
     const filePath = this.transcriptPath(sessionId)
     const line = JSON.stringify(entry)
@@ -318,20 +313,6 @@ export class BridgeFsConversationStorageBackend
       path: filePath,
       data: TEXT_ENCODER.encode(line + '\n'),
     })
-  }
-
-  /** Contract: null for a session with no record; throws `RecordUnreadableError` for one that cannot be read. */
-  async load(
-    sessionId: string,
-  ): Promise<BrowserConversationStoragePayload> {
-    try {
-      const payload = await this.readRecord(sessionId)
-      this.unreadableRecords.delete(sessionId)
-      return payload
-    } catch (error) {
-      if (isRecordUnreadableError(error)) this.unreadableRecords.add(sessionId)
-      throw error
-    }
   }
 
   /** A record's bytes, or null when there is no file. A file that is busy is tried again. */
@@ -348,7 +329,8 @@ export class BridgeFsConversationStorageBackend
     }
   }
 
-  private async readRecord(
+  /** Contract: null for a session with no record; throws `RecordUnreadableError` for one that cannot be read. */
+  async load(
     sessionId: string,
   ): Promise<BrowserConversationStoragePayload> {
     const tracer = getSessionTracer()
