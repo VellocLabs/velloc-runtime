@@ -458,7 +458,11 @@ export class SessionFamilyCoordinator implements SessionDirectory {
     if (this.host.needsAnswer(target)) {
       return { ok: false, code: 'waiting_user', reason: 'the session is waiting on the user (a question or permission card); that is the user\'s to answer, not the model\'s to stop.' }
     }
-    if (!this.host.isLive(target) || !this.host.isBusy(target)) return { ok: true, result: 'idle' }
+    if (!this.host.isLive(target) || !this.host.isBusy(target)) {
+      // Turns may wait for its record; they end too.
+      if (this.host.isRecordUnreadable?.(target)) this.host.interrupt(target, callerSessionId)
+      return { ok: true, result: 'idle' }
+    }
     this.host.interrupt(target, callerSessionId)
     return { ok: true, result: 'interrupted' }
   }
@@ -550,6 +554,7 @@ export class SessionFamilyCoordinator implements SessionDirectory {
     })
     if (!decision.ok) return decision
     if (!decision.changed) return { ok: true, changed: false }
+    if (this.host.isRecordUnreadable?.(target)) await this.host.stopForArchive(target)
     await this.host.patchMeta(target, { archived: true, archivedAt: Date.now() })
     return { ok: true, changed: true }
   }

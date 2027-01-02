@@ -518,6 +518,8 @@ export class SessionListMutations {
     const rename = {}
     this.renames.set(sessionId, rename)
     const isNewest = (): boolean => this.renames.get(sessionId) === rename
+    // This name supersedes a stashed one.
+    if (entry) entry.pendingRename = undefined
 
     // A manual rename supersedes any in-flight auto-title generation: tell the
     // live worker to abort its fast-model title call so it doesn't land and
@@ -570,7 +572,11 @@ export class SessionListMutations {
         // best-effort
       }
       if (!isNewest()) return
-      if (!persisted) {
+      const waiting = this.sessions.get(sessionId)
+      // A session whose rebuild failed takes the name at its next one.
+      const isKept = waiting?.isReopening !== undefined && !waiting.conversationStore
+      if (isKept) waiting.pendingRename = persisted ? undefined : trimmed
+      if (!persisted && !isKept) {
         // Nothing on disk describes this session (or it could not be read):
         // there is nothing to rename. Do not paint the overlay with a title
         // that has no durable counterpart — the row keeps its real title.
@@ -664,10 +670,10 @@ export class SessionListMutations {
     const pin = {}
     this.pins.set(sessionId, pin)
     const isNewest = (): boolean => this.pins.get(sessionId) === pin
+    // This choice supersedes a pre-bind stash, so a bind still in flight
+    // does not write the older value after it.
+    if (entry) entry.pendingPinned = undefined
     if (entry?.conversationStore) {
-      // This choice supersedes a pre-bind stash, so a bind still in flight
-      // does not write the older value after it.
-      entry.pendingPinned = undefined
       try {
         await writeThroughStore(entry, async store => { if (isNewest()) await store.updateSessionMetadata({ pinned }) })
       } catch (error) {
@@ -694,7 +700,10 @@ export class SessionListMutations {
         // best-effort
       }
       if (!isNewest()) return
-      if (!persisted) {
+      const waiting = this.sessions.get(sessionId)
+      const isKept = waiting?.isReopening !== undefined && !waiting.conversationStore
+      if (isKept) waiting.pendingPinned = persisted ? undefined : pinned
+      if (!persisted && !isKept) {
         console.warn(
           `[SharedWorkerSessionManager] pin of ${sessionId} not persisted: ` +
             'no meta.json or transcript found for it',

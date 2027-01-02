@@ -11,6 +11,7 @@ import { BrowserRuntimeClient } from '../browser/webview/BrowserRuntimeClient'
 import { onInterrupt } from '../browser/worker/agentWorkerInterrupt'
 import { AgentTurnExecutor } from '../browser/worker/AgentTurnExecutor'
 import { writeThroughStore } from '../browser/worker/sessionEntry'
+import { SessionListMutations } from '../browser/worker/SessionListMutations'
 import { AgentRuntimeBoot } from '../browser/worker/AgentRuntimeBoot'
 import { SharedWorkerSessionManager } from '../browser/worker/SharedWorkerSessionManager'
 import { SessionInitOrchestrator } from '../browser/worker/SessionInitOrchestrator'
@@ -322,6 +323,32 @@ describe('building an unreadable session anew', () => {
     manager.noteReopen('s', 'failed')
     expect(flushPendingRename).toHaveBeenCalledTimes(1)
     expect(manager.awaitsStoreBind(entry as never)).toBe(false)
+  })
+
+  it('of two names given while disk fails keeps the newer for the next store', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const entry: Record<string, unknown> = {
+      isReopening: false, pendingRename: 'older', pendingPinned: false, worker: { receiveFrame: async () => {} },
+    }
+    let isDown = true
+    const meta = new Map()
+    const storage = {
+      load: async () => null, append: async () => {},
+      readSessionMeta: async () => { if (isDown) throw new Error('down'); return { metadata: {} } },
+      writeSessionMeta: async () => {},
+    }
+    const list = new SessionListMutations({
+      sessions: new Map([['s', entry]]), deletingSessions: new Set(), getSessionMeta: () => meta, awaitsStoreBind: () => false, buildSessionInfo: () => undefined, getSubscribersFor: () => [],
+      getStorage: () => storage, summaryRepo: { ensureSessionRouting: async () => {}, refreshFsSummary: async () => {} },
+    } as never)
+    await list.handleSessionRename({} as never, 's', 'newer')
+    await list.handleSessionPin({} as never, 's', true)
+    expect(entry).toMatchObject({ pendingRename: 'newer', pendingPinned: true })
+    isDown = false
+    await list.handleSessionRename({} as never, 's', 'newest')
+    await list.handleSessionPin({} as never, 's', false)
+    expect(entry.pendingRename).toBeUndefined()
+    expect(entry.pendingPinned).toBeUndefined()
   })
 
   it('keeps a write to the session for the new store', async () => {
