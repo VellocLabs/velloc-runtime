@@ -2,8 +2,28 @@
 
 import type { AgentRuntimeWorker } from './AgentRuntimeWorker'
 import type { AgentWorkerInboundMessage } from './workerProtocol'
+import type { Message } from '../../runtime/RuntimeTypes'
 import { sanitizeMessageForUi } from '../../utils/toolCallDetails'
 import { withTranscriptLines } from './transcriptLineStamp'
+
+/** Waits before a failed read is tried again; after the last one its error is the answer. */
+const READ_RETRY_DELAYS_MS = [250, 1_000]
+
+/** The display rows from `from` on, with their transcript lines. */
+async function readRows(worker: AgentRuntimeWorker, from: number): Promise<Message[]> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await withTranscriptLines(
+        worker.displayTranscriptRows().slice(from).map(sanitizeMessageForUi),
+        worker.displayConversationStore(),
+      )
+    } catch (error) {
+      const delay = READ_RETRY_DELAYS_MS[attempt]
+      if (delay === undefined) throw error
+      await new Promise(resolve => setTimeout(resolve, delay))
+    }
+  }
+}
 
 /** `worker.getMessages`. */
 export async function onGetMessages(
@@ -14,10 +34,7 @@ export async function onGetMessages(
   this.emit({
     type: 'worker.messages',
     payload: {
-      messages: await withTranscriptLines(
-        this.displayTranscriptRows().map(sanitizeMessageForUi),
-        this.displayConversationStore(),
-      ),
+      messages: await readRows(this, 0),
     },
   })
   // Bring the change history up to date AFTER the (boot-critical)
@@ -33,14 +50,10 @@ export async function onGetMessagesSince(
   message: Extract<AgentWorkerInboundMessage, { type: 'worker.getMessagesSince' }>,
 ): Promise<void> {
   await this.waitForDisplay()
-  const allMessages = this.displayTranscriptRows()
   const sinceOrdinal = message.payload.sinceOrdinal
   // Stamped like the full read above: a delta row without its
   // transcript line is one a search jump cannot land on.
-  const deltaMessages = await withTranscriptLines(
-    allMessages.slice(sinceOrdinal).map(sanitizeMessageForUi),
-    this.displayConversationStore(),
-  )
+  const deltaMessages = await readRows(this, sinceOrdinal)
   this.emit({
     type: 'worker.messages',
     payload: {

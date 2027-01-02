@@ -11,18 +11,6 @@ import { endsOpen } from './browserRuntimeClientState'
 import type { BrowserWorkerClientInboundMessage } from './sharedWorkerTransport'
 import { routeWorkerDebugLog } from './workerDebugLog'
 
-/** How many transcript reads in a row may fail before the page shows the error. */
-const TRANSCRIPT_READ_ATTEMPTS = 3
-
-/**
- * Reads the transcript unless a read is under way or has failed for good: the answers go to every client
- * of the session, and two of them must not keep each other reading.
- */
-function readOnce(client: BrowserRuntimeClient): void {
-  if (client.isReadingTranscript() || client.state.transcriptReadError) return
-  void client.requestMessages()
-}
-
 /** Whether `message` shows that the runtime has acted on the page's last send. */
 function answersSend(message: BrowserWorkerClientInboundMessage): boolean {
   switch (message.type) {
@@ -153,6 +141,7 @@ export async function handleWorkerMessage(
       return
 
     case 'worker.streamGap': {
+      client.isRefetchDue = true
       // A stream with a hole cannot be rebuilt (a missing
       // `content_block_start` misplaces every later delta), so the current
       // turn's partial events go. Events before `liveEventsTurnStart` belong
@@ -220,10 +209,10 @@ export async function handleWorkerMessage(
         sinceOrdinal !== undefined && sinceOrdinal > 0
       // Rows past a gap are not the conversation: another client's read, answered to all.
       if (isDelta && sinceOrdinal > client.state.transcriptMessages.length) {
-        readOnce(client)
+        if (!client.isReadingTranscript()) void client.requestMessages()
         return
       }
-      client.failedTranscriptReads = 0
+      client.isRefetchDue = false
       if (client.state.transcriptReadError) {
         const isReadError = client.state.lastError?.code === TRANSCRIPT_READ_FAILED
         client.state = {
@@ -408,16 +397,9 @@ export async function handleWorkerMessage(
       }
       // Only the read failed: a turn in flight goes on.
       if (message.payload?.code === TRANSCRIPT_READ_FAILED) {
-        // Another client's read, answered to all, or one the connection asked for.
-        if (!client.isReadingTranscript()) {
-          readOnce(client)
-          return
-        }
-        client.failedTranscriptReads += 1
-        if (client.failedTranscriptReads < TRANSCRIPT_READ_ATTEMPTS) {
-          void client.requestMessages()
-          return
-        }
+        // Another client's read, answered to all.
+        if (!client.isReadingTranscript() && !client.isRefetchDue) return
+        client.isRefetchDue = false
         const { status, lastError, snapshot } = client.state
         client.state = {
           ...client.state,

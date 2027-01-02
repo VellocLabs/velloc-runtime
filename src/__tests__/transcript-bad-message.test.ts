@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { normalizeConversationState } from '../sessions/conversationNormalization'
 import { readableRow } from '../sessions/sessionRecords'
 import { hydrateMessageToolPayloads, sanitizeMessageForUi } from '../utils/toolCallDetails'
+import { onGetMessages } from '../browser/worker/agentWorkerTranscriptReads'
 import { SessionFrameRouter } from '../browser/worker/SessionFrameRouter'
 import {
   convertTranscriptToThreadMessages,
@@ -88,7 +89,33 @@ describe('a transcript that cannot be read', () => {
     ])
   })
 
-  it('shows its error instead of the loading view, is asked for a limited number of times, and clears when one arrives', async () => {
+  it('is tried again before its error is the answer', async () => {
+    vi.useFakeTimers()
+    try {
+      const emitted: { payload: { messages: unknown[] } }[] = []
+      let failures = 2
+      const worker = {
+        waitForDisplay: async () => {},
+        displayTranscriptRows: () => { if (failures-- > 0) throw new Error('busy'); return good },
+        displayConversationStore: () => undefined,
+        emit: (message: never) => emitted.push(message),
+        scopeTranscript: { refreshTurnDiffHistory: async () => {} },
+      }
+      const read = onGetMessages.call(worker as never)
+      await vi.runAllTimersAsync()
+      await read
+      expect(emitted[0]?.payload.messages).toHaveLength(2)
+
+      failures = 3
+      const failing = expect(onGetMessages.call(worker as never)).rejects.toThrow('busy')
+      await vi.runAllTimersAsync()
+      await failing
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows its error instead of the loading view, is not asked for again at once, and clears when one arrives', async () => {
     let listener: ((message: never) => void) | undefined
     const reads: string[] = []
     const client = new BrowserRuntimeClient({
@@ -113,19 +140,15 @@ describe('a transcript that cannot be read', () => {
     const failed = { type: 'worker.error', payload: { code: 'transcript_read_failed', message: 'broken' } }
     const before = reads.length
     await say(failed)
-    await say(failed)
-    expect(reads).toHaveLength(before + 2)
-    expect(client.getState().transcriptReadError).toBeFalsy()
-    await say(failed)
-    expect(reads).toHaveLength(before + 2)
+    expect(reads).toHaveLength(before)
     expect(client.getState()).toMatchObject({ status: 'error', transcriptReadError: { message: 'broken' }, lastError: { message: 'broken' } })
     expect(shouldShowLoadingSkeleton(client.getState(), 0)).toBe(false)
     expect(shouldDismissBootWelcome(client.getState(), gates)).toBe(true)
 
-    // The rows another window asked for do not stand for the whole conversation.
+    // The rows another window asked for do not stand for the whole conversation, but show that it can be read.
     await say({ type: 'worker.messages', payload: { messages: good, sinceOrdinal: 5 } })
     expect(client.getState()).toMatchObject({ transcriptReadError: { message: 'broken' }, transcriptMessages: [] })
-    expect(reads.slice(before)).toEqual(Array(2).fill('worker.getMessages'))
+    expect(reads.slice(before)).toEqual(['worker.getMessages'])
 
     // Sending on does not hide that the conversation is missing.
     void client.submitMessage('next').catch(() => {})
@@ -136,15 +159,18 @@ describe('a transcript that cannot be read', () => {
     expect(client.getState()).toMatchObject({ transcriptReadError: null, lastError: null })
     expect(client.getState().transcriptMessages).toHaveLength(2)
 
-    // Every window hears of a failed read; one that asked for none reads for itself and goes on.
+    // Every window hears of a failed read; it is nothing to one that asked for none, unless its connection did.
     const asked = reads.length
     await say(failed)
-    expect(reads).toHaveLength(asked + 1)
     expect(client.getState()).toMatchObject({ transcriptReadError: null, lastError: null })
-    await say({ type: 'worker.messages', payload: { messages: [], sinceOrdinal: 2 } })
+    await say({ type: 'worker.streamGap' })
+    await say(failed)
+    expect(client.getState()).toMatchObject({ transcriptReadError: { message: 'broken' } })
+    expect(reads).toHaveLength(asked)
+    await say({ type: 'worker.messages', payload: { messages: good } })
 
     await say({ type: 'worker.error', payload: { code: 'worker_submit_failed', message: 'the turn failed' } })
-    for (let i = 0; i < 3; i++) await say(failed)
+    await say(failed)
     expect(client.getState().lastError?.message).toBe('the turn failed')
     // The next send drops the turn's error and keeps the transcript's.
     void client.submitMessage('again').catch(() => {})
