@@ -12,7 +12,7 @@ const button = (slot: string) => document.querySelector(`[data-slot="${slot}"]`)
 describe('the card shown while the user has the browser tab', () => {
   it('offers to hand the tab back or keep it, and nothing that reads as a permission', () => {
     const resolve = vi.fn()
-    const pending = { toolCallId: 'tc', request: { toolName: 'BrowserScreenshot', reason: 'tabHandBack' as const } }
+    const pending = { toolCallId: 'tc', request: { toolName: 'BrowserScreenshot', suggestedRule: 'BrowserScreenshot', reason: 'tabHandBack' as const } }
     render(
       createElement(
         PermissionAskContext.Provider,
@@ -33,7 +33,7 @@ describe('the card shown while the user has the browser tab', () => {
 
   it('"Not yet" answers deny', () => {
     const resolve = vi.fn()
-    const pending = { toolCallId: 'tc', request: { toolName: 'BrowserClick', reason: 'tabHandBack' as const } }
+    const pending = { toolCallId: 'tc', request: { toolName: 'BrowserClick', suggestedRule: 'BrowserClick', reason: 'tabHandBack' as const } }
     render(createElement(PermissionAskContext.Provider, { value: { pending, resolve } }, createElement(PermissionAskFooterControl)))
     button('permission-deny').click()
     expect(resolve).toHaveBeenCalledWith('deny')

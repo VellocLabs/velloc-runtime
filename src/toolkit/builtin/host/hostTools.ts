@@ -25,6 +25,7 @@ import { SHELL_TOOL_ID } from '../../../prompting/processToolNames'
 import { shellToolSelfVerdict } from '../../../permissions/shellDirectoryGuard'
 import { isHostedToolReadOnly } from '../../../permissions/hostedToolReadOnly'
 import { normalizePathKey } from '../../../utils/paths'
+import type { PendingApproval } from '../../../runtime/RuntimeTypes'
 import { runWithTabHandBack } from './tabHandBack'
 import {
   HOST_DISPLAY_COMMAND,
@@ -587,7 +588,7 @@ function buildHostTool(
             toolName: definition.name,
             input: input as Record<string, unknown>,
             toolCallId: invocation?.toolCallId ?? crypto.randomUUID(),
-            assistantMessage: parentMessage,
+            assistantMessage: parentMessage as PendingApproval['assistantMessage'],
             context,
             run: () => startOnHost(undefined),
             dataOf: unwrapData,
