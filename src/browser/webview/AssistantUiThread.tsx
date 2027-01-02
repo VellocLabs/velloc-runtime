@@ -976,7 +976,9 @@ function InteractiveAssistantUiThread({
                     state.snapshot?.isBusy === true
                   }
                 >
-                <SnapshotNeedsAnswerProvider value={snapshotNeedsAnswer(state.snapshot) || !!onUnarchive}>
+                <SnapshotNeedsAnswerProvider
+                  value={snapshotNeedsAnswer(state.snapshot) || !!onUnarchive || state.snapshot?.recordUnreadable === true}
+                >
                 <ArchivedSessionProvider value={onUnarchive ? { onUnarchive } : null}>
                 <UnreadSettingsProvider value={state.snapshot?.unreadSettings ?? NO_UNREAD_SETTINGS}>
                 <AwaitingOwnerApprovalProvider value={state.snapshot?.awaitingOwnerApproval === true}>

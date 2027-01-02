@@ -80,15 +80,18 @@ export class RuntimeClientParkedInput {
    *  dropped first. */
   private readonly sentDrafts = new Map<string, { sentText: string; draft: InjectRestoreDraft }>()
 
-  /** This page's latest composer sends, newer ones than `turnStartSend` replaced included. */
+  /** This page's latest composer sends, those parked behind a turn included. */
   private readonly recentSends = new Set<string>()
 
-  noteTurnStartSend(promptUuid: string, draft?: InjectRestoreDraft): void {
+  noteComposerSend(promptUuid: string): void {
     this.recentSends.add(promptUuid)
     for (const oldest of this.recentSends) {
       if (this.recentSends.size <= SENT_DRAFT_LIMIT) break
       this.recentSends.delete(oldest)
     }
+  }
+
+  noteTurnStartSend(promptUuid: string, draft?: InjectRestoreDraft): void {
     this.turnStartSend = { promptUuid, stage: 'held', ...(draft ? { draft } : {}) }
   }
 

@@ -594,6 +594,7 @@ export class BrowserRuntimeClient {
     if (showOptimisticBubble && options.pendingPromptId !== null) {
       this.parkedInput.noteTurnStartSend(options.pendingPromptId, options.restoreDraft)
     }
+    if (options.promptUuid !== undefined && !options.isMeta) this.parkedInput.noteComposerSend(options.promptUuid)
     if (showInjectBubble && options.restoreDraft) {
       this.parkedInput.injectDrafts.set(options.promptUuid!, options.restoreDraft)
     }

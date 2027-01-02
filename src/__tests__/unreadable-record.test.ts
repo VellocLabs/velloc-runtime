@@ -356,8 +356,8 @@ describe('the thread', () => {
 
   it('takes back each prompt it sent, not only the last', async () => {
     const { client, say } = await openClient()
-    client.parkedInput.noteTurnStartSend('p1')
-    client.parkedInput.noteTurnStartSend('p2')
+    client.parkedInput.noteComposerSend('p1')
+    client.parkedInput.noteComposerSend('p2')
     await say({ type: 'worker.promptReturned', payload: { promptUuid: 'p1', text: 'first' } })
     await say({ type: 'worker.promptReturned', payload: { promptUuid: 'p2', text: 'second' } })
     await say({ type: 'worker.promptReturned', payload: { promptUuid: 'p3', text: 'of another window' } })

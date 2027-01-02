@@ -148,6 +148,7 @@ describe('the person archive in the runtime', () => {
       return {
         worker: {
           isBusy: () => busy,
+          getSnapshot: () => ({}),
           receiveFrame: async (frame: { type: string }) => {
             frames.get(id)!.push(frame.type)
           },
