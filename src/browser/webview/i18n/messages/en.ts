@@ -1436,6 +1436,8 @@ export const en = {
   'composerEffort.triggerAria': 'Effort: {name}',
   'composerEffort.stopRecommendedAria': '{name} (recommended)',
   'composerEffort.teammateLocked': 'A teammate keeps the effort it was started with. It can\'t be changed here.',
+  'composerEffort.firstToken': 'First token {seconds} s',
+  'composerEffort.speed': 'First token {seconds} s · {rate} tokens/s',
   'composerEffort.viaRoute': 'Served through the route {route}',
   'composerEffort.tier.none': 'None',
   'composerEffort.tier.minimal': 'Minimal',

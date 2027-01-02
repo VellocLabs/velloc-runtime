@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { attachModelSpeedStore } from '../browser/webview/modelSpeedStore'
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -389,6 +390,26 @@ describe('ComposerEffortPicker — a router selection (F-27)', () => {
     fireEvent.click(screen.getByTestId('composer-effort-trigger'))
     fireEvent.click(screen.getByTestId('composer-effort-stop-max'))
     expect(onSelect).toHaveBeenLastCalledWith({ providerId: 'mod.router', modelId: 'route-1', thinkingTier: 'max' })
+  })
+
+  it('adds the speed of the route as a whole to what the name says', async () => {
+    const payload = { 'mod.router\nroute-1': { firstTokenMs: 1450, tokensPerSecond: 133 }, 'vendor-x\nwide-1': { firstTokenMs: 250 } }
+    const connection = {
+      subscribe: (_topic: string, handler: (event: { payload: unknown }) => void) => {
+        handler({ payload })
+        return () => {}
+      },
+      request: async () => null,
+    }
+    attachModelSpeedStore(async () => connection as never)
+    await Promise.resolve()
+    await Promise.resolve()
+    mountEffort({ catalog: routed, selection: onRoute, routeMember: { provider: 'vendor-x', model: wide.id } })
+    expect(screen.getByTestId('composer-effort-model').getAttribute('title')).toBe(
+      'Served through the route Free pool\nFirst token 1.5 s · 133 tokens/s',
+    )
+    // The page's table outlives the test: leave it empty.
+    attachModelSpeedStore(async () => ({ subscribe: (_topic: string, handler: (event: { payload: unknown }) => void) => (handler({ payload: {} }), () => {}), request: async () => null }) as never)
   })
 
   it('names the route itself before a routed reply', () => {

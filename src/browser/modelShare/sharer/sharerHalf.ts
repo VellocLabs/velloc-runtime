@@ -4,6 +4,8 @@
  * starts its hub and keeps the connection to the relay. Without a relay nobody
  * can connect, and everything else about it can still be seen and changed.
  */
+import { resolveModelId } from '../../../config/nexusModelConfig/modelEntryResolution'
+import { modelSpeedOf, onModelSpeeds, refreshModelSpeeds } from '../../../models/usage/modelSpeedService'
 import type { RuntimeContext } from '../../runtimeHub/types'
 import { accountName } from '../../account/accountProtocol'
 import { createBridgeRoute, type BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
@@ -250,6 +252,14 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     store,
     runtimeVersion: deps.runtimeVersion,
     models,
+    speeds: {
+      // The log names a followed model line by the model it ran.
+      of: (providerId, modelId) => modelSpeedOf(providerId, resolveModelId(providerId, modelId)),
+      refresh: async () => {
+        if (hostPort()) await refreshModelSpeeds(() => hostPort()!)
+      },
+      onChange: onModelSpeeds,
+    },
     send,
     record: (row, via) => recordRequest(row, via),
     history,

@@ -9,6 +9,7 @@
  * sharer refuses after the proof is closed with `CLOSE_SHARE_REFUSED` and a
  * `ShareRefusal` as the reason.
  */
+import type { ModelSpeed } from '../../models/usage/modelSpeed'
 import { base64UrlDecode } from './base64url'
 import { isBillId, readAll, readSlip, type BillStatement, type Slip } from './bill/bill'
 import type { ModelPrice } from './bill/price'
@@ -241,6 +242,8 @@ export type ModelShareOfferRow = {
   billed: ModelPrice | null
   /** US dollars per million tokens; only when the price in effect is the list price. */
   price?: { input: number; output: number; cacheRead: number }
+  /** How fast it has answered on the sharer's computer. */
+  speed?: ModelSpeed
 }
 
 /** A person's own balance in the sharer's space, as its items say; amounts in hundredths of a US cent. */

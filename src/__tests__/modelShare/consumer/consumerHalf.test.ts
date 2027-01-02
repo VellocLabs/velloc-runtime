@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
+import { modelSpeedOf, putSharedModelSpeeds } from '../../../models/usage/modelSpeedService'
 import { __setUiChannelForTest } from '../../../branding/updateChannels'
 import type { BrowserBridgeTransport } from '../../../browser/bridge/browserBridgeProtocol'
 import { forgetHostFactsForTesting, rememberHostFacts } from '../../../browser/bridge/hostFacts'
@@ -273,6 +274,15 @@ describe('a shared provider in the runtime', () => {
     half = await start()
     expect(row(id)).toMatchObject({ models: [{ id: MODEL_ROW }] })
     expect(sharer.relay.urls).toHaveLength(connections)
+  })
+
+  it('takes the sharer\u2019s speed figures out with the models when the half stops', async () => {
+    const id = await add()
+    putSharedModelSpeeds(id, { [MODEL_ROW]: { firstTokenMs: 1450 } })
+    expect(modelSpeedOf(id, MODEL_ROW)).toEqual({ firstTokenMs: 1450 })
+    await half.dispose()
+    expect(modelSpeedOf(id, MODEL_ROW)).toBeUndefined()
+    half = await start()
   })
 
   it('belongs to the key its place was taken with', async () => {

@@ -22,7 +22,7 @@ type UsageProps = Partial<
   Pick<TokenUsageContextValue, 'planUsage' | 'onPlanUsageOpen' | 'providerId' | 'modelFree'>
 >
 
-function element(props: UsageProps, isForeground = true) {
+function element(props: UsageProps, isForeground = true, title?: string) {
   return createElement(
     TooltipProvider,
     null,
@@ -34,7 +34,7 @@ function element(props: UsageProps, isForeground = true) {
         isStreaming: false,
         ...props,
       },
-      children: createElement(ComposerProviderUsage, { label: 'Model X', isForeground }),
+      children: createElement(ComposerProviderUsage, { label: 'Model X', isForeground, title }),
     }),
   )
 }
@@ -264,6 +264,16 @@ describe('composer provider usage', () => {
     expect(tooltip.textContent).not.toContain('Weekly')
     expect(tooltip.textContent).not.toContain('Monthly')
     expect(tooltipLine(tooltip, 'composer-money-tooltip-line')).toBeUndefined()
+  })
+
+  it('puts the model line into the usage tooltip, and no second tooltip on the name', () => {
+    render(element({ planUsage: { windows: [{ kind: 'five_hour', usedPercent: 32 }] } } as UsageProps, true, 'First token 1.5 s'))
+    const tooltip = hoverSummary(screen.getByTestId('composer-provider-usage'))
+    expect(tooltipLine(tooltip, 'composer-model-tooltip-line')).toBe('First token 1.5 s')
+    expect(screen.getByTestId('composer-effort-model').getAttribute('title')).toBeNull()
+    cleanup()
+    render(element({}, true, 'First token 1.5 s'))
+    expect(screen.getByTestId('composer-effort-model').getAttribute('title')).toBe('First token 1.5 s')
   })
 
   it('shows only the 5-hour window when another window is more used', () => {

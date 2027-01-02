@@ -12,6 +12,7 @@
  * is for their connection alone, and nothing else of the runtime. Who a connection belongs to is what its channel
  * proved, never what its `hello` says.
  */
+import type { ModelSpeed } from '../../../models/usage/modelSpeed'
 import { CapabilityRegistry } from '../../runtimeHub/CapabilityRegistry'
 import { ConnectionHub, type ConnectionHandle } from '../../runtimeHub/ConnectionHub'
 import { TopicBroker } from '../../runtimeHub/TopicBroker'
@@ -119,6 +120,13 @@ export type SharingHubDeps = {
   /** What the relay should know of the knock values; called when it changed. */
   onKnocks?(hashes: KnockHashes): void
   models: ModelSource
+  /** How fast the shared models answer here; absent: consumers are told nothing of it. */
+  speeds?: {
+    of(providerId: string, modelId: string): ModelSpeed | undefined
+    /** Reads them again when due. */
+    refresh(): Promise<void>
+    onChange(listener: () => void): () => void
+  }
   /** Where model requests go and are recorded. */
   send: ShareRequestPorts['send']
   record: ShareRequestPorts['record']
@@ -211,18 +219,21 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   let rereading: ReturnType<typeof setTimeout> | undefined
   let knocksSent: string | null = null
   let disposed = false
+  const stopSpeeds = deps.speeds?.onChange(() => publishOffers())
   const replies = new Map<string, RunningReply>()
   const lastModels = new Map<string, string>()
   const refusing = new Map<string, RefusingProvider>()
   const changed = (): void => {
     if (!disposed) deps.onChanged?.()
   }
-  const view = createSharedModelView(() => store.state, deps.models)
+  const view = createSharedModelView(() => store.state, deps.models, model => deps.speeds?.of(model.providerId, model.modelId))
   /** A read found something else than before, and those connected have not been told. */
   let untold = false
   /** `at`: when it was over. */
   let lastRead: { at: number; done: Promise<void> } | null = null
   const readModels = (): Promise<void> => {
+    // Not waited for: figures that arrive later are told of by `onChange`.
+    void deps.speeds?.refresh()
     const read = { at: Infinity, done: view.refresh().then(isNew => void (untold ||= isNew)) }
     lastRead = read
     const over = (): void => void (read.at = nowMs())
@@ -547,6 +558,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     settleLegs()
     settleSpots()
     requests.peopleChanged()
+    void deps.speeds?.refresh()
     publishOffers()
     spaces.tell()
     publishKnocks().catch(error => log(`[modelShare] hashing knock values failed: ${String(error)}`))
@@ -819,6 +831,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     dispose() {
       if (disposed) return store.flush()
       disposed = true
+      stopSpeeds?.()
       clearTimeout(deadline)
       clearTimeout(rereading)
       forgetProviders()

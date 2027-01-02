@@ -1390,6 +1390,8 @@ export const zh: Messages = {
   'composerEffort.triggerAria': '思考强度：{name}',
   'composerEffort.stopRecommendedAria': '{name}（推荐）',
   'composerEffort.teammateLocked': '队友沿用创建时的思考强度，无法在此更改。',
+  'composerEffort.firstToken': '首字 {seconds} 秒',
+  'composerEffort.speed': '首字 {seconds} 秒 · {rate} token/秒',
   'composerEffort.viaRoute': '经由路由 {route} 提供',
   'composerEffort.tier.none': '无',
   'composerEffort.tier.minimal': '最低',

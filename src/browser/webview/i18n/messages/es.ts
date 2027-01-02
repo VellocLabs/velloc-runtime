@@ -1402,6 +1402,8 @@ export const es: Messages = {
   'composerEffort.triggerAria': 'Esfuerzo: {name}',
   'composerEffort.stopRecommendedAria': '{name} (recomendado)',
   'composerEffort.teammateLocked': 'Un compañero conserva el esfuerzo con el que se creó. No se puede cambiar aquí.',
+  'composerEffort.firstToken': 'Primer token en {seconds} s',
+  'composerEffort.speed': 'Primer token en {seconds} s · {rate} tokens/s',
   'composerEffort.viaRoute': 'Servido a través de la ruta {route}',
   'composerEffort.tier.none': 'Ninguno',
   'composerEffort.tier.minimal': 'Mínimo',

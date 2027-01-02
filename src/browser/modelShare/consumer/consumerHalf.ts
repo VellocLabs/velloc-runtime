@@ -9,6 +9,7 @@
  * those of another key. Stopping it takes the providers out of the lists again and
  * deletes nothing.
  */
+import { putSharedModelSpeeds } from '../../../models/usage/modelSpeedService'
 import { currentUiChannel } from '../../../branding/updateChannels'
 import { reapplyProviderCatalog } from '../../../config/customProviderRegistry'
 import type { ProviderDefinition } from '../../../config/nexusModelConfig/providerDefinition'
@@ -211,6 +212,7 @@ export async function startConsumerHalf(
   }
 
   const takeOut = (id: string): void => {
+    putSharedModelSpeeds(id, null)
     definitions.delete(id)
     listed.delete(id)
     shownUsage.delete(id)
@@ -281,6 +283,9 @@ export async function startConsumerHalf(
       listed.set(id, text)
       setSharedProviderListing(id, models)
       relisted.push(id)
+    }
+    for (const { id, offer } of records) {
+      putSharedModelSpeeds(id, Object.fromEntries((offer?.models ?? []).flatMap(({ row, speed }) => (speed ? [[row, speed]] : []))))
     }
     for (const record of records) {
       const usage = usageOf(record, nameOf(record))

@@ -123,6 +123,13 @@ describe('an offer', () => {
     expect(JSON.stringify(read)).not.toMatch(/evil|apiKey/)
   })
 
+  it('keeps the sharer\u2019s figures for the speed of a model, and drops only those when they are odd', () => {
+    const speedOf = (speed: unknown) => readOffer({ ...offer, models: [{ ...row, speed }] })!.models[0]!.speed
+    expect(speedOf({ firstTokenMs: 1450, tokensPerSecond: 133, note: 'x' })).toEqual({ firstTokenMs: 1450, tokensPerSecond: 133 })
+    expect(speedOf({ firstTokenMs: 1450, tokensPerSecond: -1 })).toEqual({ firstTokenMs: 1450 })
+    for (const odd of [undefined, 'x', { tokensPerSecond: 3 }, { firstTokenMs: Number.NaN }]) expect(speedOf(odd)).toBeUndefined()
+  })
+
   it('keeps the prices of longer prompts, and leaves out a model where they are none', () => {
     const rate = { above: 100, input: 3, output: 5, cacheRead: 0.3 }
     const offered = (longer: unknown) => readOffer({ ...offer, models: [{ ...row, billed: { ...row.billed, longer } }] })!.models[0]?.billed

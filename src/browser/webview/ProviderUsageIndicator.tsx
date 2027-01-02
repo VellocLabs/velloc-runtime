@@ -128,6 +128,9 @@ export function ComposerProviderUsage({
     )
     .join(' · ')
 
+  // One tooltip: with a summary to show, `title` goes into it.
+  const summary = quotaLines.length > 0 || Boolean(moneyLine)
+
   const triggerLabel =
     fiveHour
       ? t('tokenUsage.providerUsageFiveHourUsed', {
@@ -161,7 +164,7 @@ export function ComposerProviderUsage({
               <span
                 className={LABEL_CLASS}
                 data-testid="composer-effort-model"
-                title={title}
+                title={summary ? undefined : title}
               >
                 {label}
               </span>
@@ -176,7 +179,7 @@ export function ComposerProviderUsage({
             </button>
           </PopoverTrigger>
         </TooltipTrigger>
-        {!open && (quotaLines.length > 0 || moneyLine) && (
+        {!open && summary && (
           <TooltipContent
             side="bottom"
             align="end"
@@ -207,6 +210,14 @@ export function ComposerProviderUsage({
                 data-testid="composer-money-tooltip-line"
               >
                 {moneyLine}
+              </div>
+            )}
+            {title && (
+              <div
+                className="mt-1.5 whitespace-pre-line tabular-nums text-tooltip-muted-foreground"
+                data-testid="composer-model-tooltip-line"
+              >
+                {title}
               </div>
             )}
           </TooltipContent>

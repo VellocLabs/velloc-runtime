@@ -124,6 +124,16 @@ describe('what a consumer sees of a model', () => {
     expect(view.offer(value.rules!)).toEqual([])
   })
 
+  it('says how fast a model answers here, and that it changed', async () => {
+    const { state, value } = shared(await freshState())
+    let speed: { firstTokenMs: number; tokensPerSecond: number } | undefined
+    const view = createSharedModelView(() => state, sourceOf(facts()), () => speed)
+    await view.refresh()
+    expect(view.offer(value.rules!)[0]).not.toHaveProperty('speed')
+    speed = { firstTokenMs: 1450, tokensPerSecond: 133 }
+    expect(view.offer(value.rules!)[0]!.speed).toEqual(speed)
+  })
+
   it('keeps what a later read found when an earlier one ends after it', async () => {
     const one = shared(await freshState())
     const two = shared(one.state, {}, [sharedModel({ row: 'two', modelId: 'acme-small' })])

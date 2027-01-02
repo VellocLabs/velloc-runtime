@@ -1402,6 +1402,8 @@ export const fr: Messages = {
   'composerEffort.triggerAria': 'Effort : {name}',
   'composerEffort.stopRecommendedAria': '{name} (recommandé)',
   'composerEffort.teammateLocked': 'Un coéquipier conserve l’effort avec lequel il a été créé. Il ne peut pas être modifié ici.',
+  'composerEffort.firstToken': 'Premier jeton en {seconds} s',
+  'composerEffort.speed': 'Premier jeton en {seconds} s · {rate} jetons/s',
   'composerEffort.viaRoute': 'Servi via la route {route}',
   'composerEffort.tier.none': 'Aucun',
   'composerEffort.tier.minimal': 'Minimal',

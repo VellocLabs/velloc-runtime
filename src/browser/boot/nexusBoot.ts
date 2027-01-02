@@ -60,6 +60,7 @@ import { attachWorkspaceStore } from '../webview/workspaceStore'
 import { attachProviderLoginStore } from '../webview/providerLoginStore'
 import { attachProviderKeyRequestStore } from '../webview/providerKeyRequestStore'
 import { attachProviderUsageStore } from '../webview/providerUsageStore'
+import { attachModelSpeedStore } from '../webview/modelSpeedStore'
 import { attachProviderStatusStore } from '../webview/providerStatusStore'
 import { showHostNotification } from '../webview/nexusBridgeActions'
 import { notificationIsForPanel, type RuntimeNotification } from '../runtimeProtocol'
@@ -894,6 +895,7 @@ async function prepareNexusBoot(
   // Provider usage / credit balance for the composer: the runtime's table,
   // mirrored the same way.
   if (!options.createWorkerTransport) attachProviderUsageStore(getRuntimeConnection)
+  if (!options.createWorkerTransport) attachModelSpeedStore(getRuntimeConnection)
   // Provider sign-in (the dialog is the runtime's published state): likewise.
   if (!options.createWorkerTransport) attachProviderLoginStore(getRuntimeConnection)
   // A key a router's settings app asks for: the dialog is the runtime's published state too.
