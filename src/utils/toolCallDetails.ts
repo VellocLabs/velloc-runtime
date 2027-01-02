@@ -337,8 +337,8 @@ export function getToolCallDetailsFromMessage(
 
   if (isAssistantMessage(message)) {
     const assistantMessage = message as ModelReplyRow
-    const content = assistantMessage.message.content
-    for (const part of content) {
+    const content: unknown = assistantMessage.message?.content
+    for (const part of Array.isArray(content) ? content : []) {
       const record = asRecord(part)
       if (!record) {
         continue

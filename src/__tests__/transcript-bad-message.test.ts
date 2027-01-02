@@ -172,6 +172,10 @@ describe('a transcript that cannot be read', () => {
     await say({ type: 'worker.messages', payload: { messages: good } })
     expect(client.getState()).toMatchObject({ status: 'submitting', lastError: null })
     expect(client.getState().transcriptMessages).toHaveLength(2)
+
+    await say({ type: 'worker.error', payload: { code: 'worker_submit_failed', message: 'the turn failed' } })
+    await say(failed)
+    expect(client.getState()).toMatchObject({ status: 'error', lastError: { message: 'the turn failed' } })
     await client.dispose()
   })
 })

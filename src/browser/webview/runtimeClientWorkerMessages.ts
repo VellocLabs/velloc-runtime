@@ -206,12 +206,12 @@ export async function handleWorkerMessage(
       const sinceOrdinal = message.payload.sinceOrdinal
       const isDelta =
         sinceOrdinal !== undefined && sinceOrdinal > 0
+      // Rows past what this window holds answer another one's read: this one reads for itself.
+      if (isDelta && sinceOrdinal > client.state.transcriptMessages.length) {
+        void client.requestMessages()
+        return
+      }
       if (transcriptReadFailed(client.state)) {
-        // Another window's rows past what this one holds: the transcript can be read again.
-        if (isDelta && sinceOrdinal > client.state.transcriptMessages.length) {
-          void client.requestMessages()
-          return
-        }
         const settled = client.state.snapshot?.isBusy ? 'submitting' as const : 'ready' as const
         const status = client.state.status === 'error' ? settled : client.state.status
         client.state = { ...client.state, status, lastError: null }
@@ -395,7 +395,9 @@ export async function handleWorkerMessage(
         status: message.payload?.code === TRANSCRIPT_READ_FAILED
           && (client.state.status === 'submitting' || client.state.status === 'initializing')
           ? client.state.status : 'error',
-        lastError: message.payload,
+        // A failed turn's own error stays the one shown.
+        lastError: message.payload?.code === TRANSCRIPT_READ_FAILED && client.state.status === 'error'
+          ? client.state.lastError ?? message.payload : message.payload,
         openFailed: client.state.openFailed ||
           ((message.payload?.isOpen === true || endsOpen(message.payload?.code)) && !client.state.snapshot?.initialized),
         // Preserve pendingPrompt + liveEvents: the failed turn's partial
@@ -408,7 +410,7 @@ export async function handleWorkerMessage(
       }
       client.emitState()
       // A failed read was tried again by the runtime already.
-      if (transcriptReadFailed(client.state)) return
+      if (message.payload?.code === TRANSCRIPT_READ_FAILED) return
       // Reconcile the transcript after a failed turn too: the engine may already hold the user
       // message, and an empty thread with messageCount > 0 would wedge the loading skeleton.
       void client.requestMessages()
