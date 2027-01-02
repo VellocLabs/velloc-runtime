@@ -118,6 +118,7 @@ export function ShareDialog({
   const [ends, setEnds] = useState<string>(share && !extend ? 'keep' : '30')
   const [effortCapped, setEffortCapped] = useState(share?.effortCapped ?? true)
   const [windowLimit, setWindowLimit] = useState(share?.windowLimit ?? WINDOW_LIMIT_DEFAULT)
+  const [approval, setApproval] = useState(share?.approval ?? false)
   const [asks, setAsks] = useState<readonly ShareAsk[]>(share?.asks ?? ['system', 'country'])
   const [atOnce, setAtOnce] = useState(share?.spotCount ?? PEOPLE_LIMIT_MAX)
   const [from, setFrom, leaveFrom] = useNameDraft(useProposedName(), sharing.sharerName)
@@ -155,7 +156,7 @@ export function ShareDialog({
     const sharingEnds = endOfDay(Number(ends))
     const tier: ShareTier = NAMED_TIERS.find(name => name === allowance.pick) ?? 'custom'
     const rules = {
-      label, models, places, tier, dailyAllowance, totalLimit, effortCapped, windowLimit, asks,
+      label, models, places, tier, dailyAllowance, totalLimit, effortCapped, windowLimit, asks, approval,
       // Picked as everyone, it follows the number of people later on.
       spotCount: spotCount === places ? PEOPLE_LIMIT_MAX : spotCount,
       ...(ends === 'keep' ? {} : { sharingEnds }),
@@ -216,6 +217,19 @@ export function ShareDialog({
               </span>
             ) : null}
           </Segments>
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="font-semibold text-sm">{t('modelSharing.approval.label')}</span>
+              <p id="model-sharing-approval-about" className="text-muted-foreground text-xs">{t(share ? 'modelSharing.approval.editHint' : 'modelSharing.approval.hint')}</p>
+            </div>
+            <Switch
+              checked={approval}
+              onCheckedChange={setApproval}
+              aria-label={t('modelSharing.approval.label')}
+              aria-describedby="model-sharing-approval-about"
+              data-testid="model-sharing-approval"
+            />
+          </div>
           <AmountSegments
             label={t(isBudget ? 'modelSharing.budget.label' : 'modelSharing.invite.allowanceLabel')}
             customLabel={t(isBudget ? 'modelSharing.budget.customLabel' : 'modelSharing.limits.customLabel')}

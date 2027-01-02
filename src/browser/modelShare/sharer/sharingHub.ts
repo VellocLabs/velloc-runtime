@@ -270,8 +270,8 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       sharerName: store.state.sharerName,
       tier: hadOf(account) === credential.start * MICROS_PER_UNIT ? credential.tier : 'custom',
       sharingEnds: credential.sharingEnds,
-      // The computer, the person, their share, or its total limit reached: which of them it is stays here.
-      paused: credential.paused || credential.computerPaused || credential.billLost || !share || share.paused || limitReached(share),
+      // The computer, the person, their share, its total limit reached, or no approval yet: which of them it is stays here.
+      paused: credential.awaiting === true || credential.paused || credential.computerPaused || credential.billLost || !share || share.paused || limitReached(share),
       direct: store.state.direct && standing === 'usable',
       userKnown: credential.user !== null,
       ...(resumeSeconds > 0 ? { resumeSeconds } : {}),

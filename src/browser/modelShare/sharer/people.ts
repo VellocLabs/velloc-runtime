@@ -52,9 +52,9 @@ export const shareOf = (state: ShareState, id: string): ShareRules | null =>
 /** What a credential may do now. Ended comes before expired, and both before the two that keep a connection. */
 export type Standing = 'usable' | Extract<ShareRefusal, 'paused' | 'revoked' | 'expired'>
 
-/** Paused by itself, with its person or with the whole share. */
+/** Paused by itself, with its person or with the whole share, or not approved yet. */
 const isHeld = (state: ShareState, credential: ShareCredential): boolean =>
-  credential.paused || credential.computerPaused || credential.billLost || shareOf(state, credential.share)?.paused !== false
+  credential.awaiting === true || credential.paused || credential.computerPaused || credential.billLost || shareOf(state, credential.share)?.paused !== false
 
 export function standingOf(state: ShareState, credential: ShareCredential, now: number): Standing {
   if (hasEnded(credential)) return 'revoked'
@@ -101,7 +101,7 @@ function withCredential(state: ShareState, id: string, patch: Partial<ShareCrede
 const OFF_LIST: Partial<ShareCredential> = { hidden: true, isNew: false, info: NO_SHARE_INFO, speeds: [] }
 
 /** What a person has of their own is written to all their computers alike. */
-function withPerson(state: ShareState, person: string, patch: Partial<Pick<ShareCredential, 'name' | 'nameTyped' | 'ownStart' | 'added' | 'paused'>>): ShareState {
+function withPerson(state: ShareState, person: string, patch: Partial<Pick<ShareCredential, 'name' | 'nameTyped' | 'ownStart' | 'added' | 'paused' | 'awaiting'>>): ShareState {
   return { ...state, credentials: state.credentials.map(credential => (credential.person === person ? { ...credential, ...patch } : credential)) }
 }
 
@@ -132,6 +132,8 @@ export type ShareDraft = {
   dailyAllowance: number
   /** 0 means no end date. */
   sharingEnds: number
+  /** Whoever joins from now on waits for the sharer's approval; absent: nobody does. */
+  approval?: boolean
 } & Pick<ShareRules, 'asks' | 'effortCapped' | 'windowLimit' | 'totalLimit' | 'spotCount'>
 
 const isEndDate = (value: number, now: number): boolean =>
@@ -178,7 +180,7 @@ export function createShare(
     used: 0,
     cancelled: false,
     forCredential: null,
-    rules: { models, asks, effortCapped, windowLimit, totalLimit, spotCount, balance: termsFor(draft.period ?? 'day'), space: inviteTerms(), paused: false, spent: 0, since: 0 },
+    rules: { models, asks, effortCapped, windowLimit, totalLimit, spotCount, balance: termsFor(draft.period ?? 'day'), space: { ...inviteTerms(), approval: draft.approval === true }, paused: false, spent: 0, since: 0 },
   }
   return { ok: true, state: { ...state, invites: [...state.invites, share] }, value: share }
 }
@@ -205,6 +207,7 @@ export type ShareEdit = Partial<ShareDraft> & { models?: readonly SharedModel[] 
  * Holds for everyone of the share from their next request, and brings back
  * those whose end date had passed when the new one is later. What is asked for
  * holds for who joins from now on; what is asked for no more is deleted.
+ * Approval too is for who joins from now on: who is in stays in, and who waits goes on waiting.
  *
  * Security: places added while somebody may still know the link who is not to
  * come back by it (`linkKnownTo`) come with a new one.
@@ -229,7 +232,7 @@ export function changeShare(state: ShareState, ctx: ShareContext, id: string, ed
           ...share,
           ...(relink ? freshLink(ctx, ends) : { useBy: sharingEnds === undefined ? share.useBy : useByOf(share.createdAt, ends) }),
           label, places, tier, start, sharingEnds: ends,
-          rules: { ...share.rules, models, asks, effortCapped, windowLimit, totalLimit, spotCount },
+          rules: { ...share.rules, models, asks, effortCapped, windowLimit, totalLimit, spotCount, space: { ...share.rules.space, approval: edit.approval ?? share.rules.space.approval } },
         }
       }
       if (!mine.some(credential => credential.id === invite.forCredential)) return invite
@@ -314,8 +317,8 @@ export function replaceDevice(state: ShareState, ctx: ShareContext, credentialId
       deviceKey: null, knock: null, computerPaused: false, ...withoutBill(credential), ...withPastKey(credential), replacedLink: share.knock,
     }),
     credential.person,
-    // Of a person with others in use, a new link for one says nothing about their pause.
-    { paused: credential.paused && otherComputersOf(state, credential).some(other => isCurrent(state, other, ctx.now)) },
+    // Of a person with others in use, a new link for one says nothing about their pause or approval.
+    otherComputersOf(state, credential).some(other => isCurrent(state, other, ctx.now)) ? {} : { paused: false, awaiting: undefined },
   )
   const next = { ...cleared, invites: [...cleared.invites, invite] }
   const isOneMore = !isCurrent(state, credential, ctx.now) && !hasRoomForComputer(state, otherComputersOf(state, credential), ctx.now)
@@ -468,6 +471,8 @@ function identified(state: ShareState, ctx: ShareContext, credentialId: string, 
     ownStart: own.length === 0 ? null : Math.min(...own),
     added: added === 0 ? null : { day: countedDay(state, nowMs), amount: added },
     paused: credential.paused || others[0]!.paused || isAllPaused(others),
+    // The account is proven, so an approval of either is one of this person.
+    awaiting: (credential.awaiting && others[0]!.awaiting) || undefined,
   })
   const merged = withMergedDay(joined, personKeyOf(credential), personKeyOf(others[0]!))
   const freed = withFreedPlace(merged, ctx, credential.share)
@@ -495,6 +500,9 @@ function withMergedDay(state: ShareState, from: string, to: string): ShareState 
  * one that cannot join them (`canJoin`) is refused, also with places left.
  * Who comes by an invite for one person's computer is that person, whatever
  * account they show, if theirs is known.
+ *
+ * Security: where the share wants approval, somebody new takes a place and may
+ * use nothing until they have it. A further computer is as its person is.
  */
 export function redeemPlace(
   state: ShareState,
@@ -581,6 +589,7 @@ export function redeemPlace(
     status: 'active',
     paused: false,
     computerPaused: false,
+    ...((first ? first.awaiting : rulesOf(state, invite)?.space.approval) ? { awaiting: true } : {}),
     sharingEnds: invite.sharingEnds,
     joinedAt: ctx.now,
     lastUsedAt: 0,
@@ -668,6 +677,8 @@ export type PersonEdit = {
   added?: number
   /** Stopped, they are refused until they are let back in; their place stays theirs, and the link they know changes. */
   paused?: boolean
+  /** Only true: who waits may use the models from now on. To turn somebody down is to remove them. */
+  approved?: boolean
 }
 
 /** `person`: the id their computers name them by. All of it or nothing. Holds from their next request, on every computer. */
@@ -675,8 +686,9 @@ export function changePerson(state: ShareState, ctx: ShareContext, person: strin
   const listed = computersOf(state, person).filter(({ hidden }) => !hidden)
   const [credential] = listed
   if (!credential) return refused('not_found')
-  const { name, allowance, extraToday, added, paused } = edit
-  if (listed.every(hasEnded) && (allowance !== undefined || added !== undefined || extraToday !== undefined || paused !== undefined)) return refused('wrong_state')
+  const { name, allowance, extraToday, added, paused, approved } = edit
+  if (approved === false) return refused('bad_value')
+  if (listed.every(hasEnded) && (allowance !== undefined || added !== undefined || extraToday !== undefined || paused !== undefined || approved)) return refused('wrong_state')
   if (name !== undefined && !isDisplayText(name, SHARE_NAME_MAX)) return refused('bad_value')
   if (allowance !== undefined && allowance !== null && !isAllowance(allowance)) return refused('bad_value')
   if (extraToday !== undefined && !isAllowance(extraToday)) return refused('bad_value')
@@ -694,6 +706,7 @@ export function changePerson(state: ShareState, ctx: ShareContext, person: strin
     ...(allowance !== undefined ? { ownStart: allowance } : {}),
     ...(extraToday !== undefined ? { added: extraToday === 0 ? null : { day: countedDay(state, ctx.now * 1000), amount: extraToday } } : {}),
     ...(paused !== undefined ? { paused } : {}),
+    ...(approved ? { awaiting: undefined } : {}),
   }))
 }
 

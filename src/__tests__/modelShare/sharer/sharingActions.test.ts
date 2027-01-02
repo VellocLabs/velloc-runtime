@@ -65,6 +65,24 @@ it('tells the name given with a new share, and none that was refused', async () 
   expect(onName.mock.calls).toEqual([['Sam Lee']])
 })
 
+it('takes approval with a new share and with a change, and only as yes or no', async () => {
+  const { inviteId: id } = await share({ approval: true })
+  const wanted = () => state.invites[0]!.rules!.space.approval
+  expect(wanted()).toBe(true)
+  expect(await act('changeShare', { id, label: 'Kim' })).toEqual({ ok: true })
+  expect(wanted()).toBe(true)
+  await act('changeShare', { id, approval: false })
+  expect(wanted()).toBe(false)
+  await expect(act('changeShare', { id, approval: 'yes' })).rejects.toThrow()
+})
+
+it('lets in somebody who waits', async () => {
+  const id = await join({ approval: true })
+  expect(person(id).awaiting).toBe(true)
+  expect(await act('changePerson', { id, approved: true })).toEqual({ ok: true })
+  expect(person(id).awaiting).toBeUndefined()
+})
+
 describe('acting on a person', () => {
   it('stops, lets on and deletes one computer', async () => {
     const id = await join()

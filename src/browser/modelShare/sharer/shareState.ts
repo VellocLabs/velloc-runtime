@@ -79,6 +79,8 @@ export type ShareCredential = {
   paused: boolean
   /** Only this computer is, of a person with several. */
   computerPaused: boolean
+  /** They joined while the share wanted the sharer's approval and do not have it yet; the same on all their computers. */
+  awaiting?: boolean
   /** 0 means no end date. */
   sharingEnds: number
   joinedAt: number
@@ -258,6 +260,7 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
     added: readAdded(raw.added),
     budget: isId(raw.budget) ? raw.budget : null,
     ...(pastKeys ? { pastKeys } : {}),
+    ...(raw.awaiting ? { awaiting: true } : {}),
     ...(Array.isArray(raw.speeds) ? { speeds: readSpeeds(raw.speeds) } : {}),
     total: isInt(raw.total, 0, COST_MAX) ? raw.total : null,
     hidden: raw.hidden === true && ended,

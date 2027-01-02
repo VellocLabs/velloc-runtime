@@ -8,7 +8,7 @@ import type { MessageKey } from '../i18n/messages/en'
 import type { TranslateFn } from '../i18n/translate'
 
 export type SharingStatusKind =
-  | 'problem' | 'off' | 'failed' | 'starting' | 'relay' | 'limit' | 'provider' | 'serving' | 'noShares' | 'allPaused' | 'idle'
+  | 'problem' | 'off' | 'failed' | 'starting' | 'relay' | 'limit' | 'provider' | 'waiting' | 'serving' | 'noShares' | 'allPaused' | 'idle'
 
 export type SharingStatus = {
   kind: SharingStatusKind
@@ -22,7 +22,7 @@ export type SharingStatus = {
 
 const TONES: Record<SharingStatusKind, SharingStatus['tone']> = {
   problem: 'error', off: 'quiet', failed: 'error', starting: 'quiet', relay: 'error', limit: 'warning',
-  provider: 'on', serving: 'on', noShares: 'on', allPaused: 'quiet', idle: 'on',
+  provider: 'on', waiting: 'warning', serving: 'on', noShares: 'on', allPaused: 'quiet', idle: 'on',
 }
 
 const PROBLEM_TEXTS: Record<SharingProblem, MessageKey> = {
@@ -50,6 +50,11 @@ export function sharingStatus(state: ModelSharingState, t: TranslateFn): Sharing
   if (limit) return { ...said('limit', t('modelSharing.shares.limitReached', { name: limit.label }), limit.id), share: limit.id }
   const [provider] = of('provider')
   if (provider) return said('provider', t('modelSharing.upstreamProblem', { name: provider.label }), provider.id)
+  const [waiting] = of('waiting')
+  if (waiting) {
+    const { people: count, name } = waiting
+    return said('waiting', count === 1 ? t('modelSharing.approval.waitingOne', { name }) : t('modelSharing.approval.waitingMany', { count }), count === 1 ? name : String(count))
+  }
   if (sharing.relay === 'connecting' || sharing.relay === 'off') return said('starting', t('modelSharing.statusStarting'))
   const { people, only } = sharing.using
   if (only) {

@@ -190,6 +190,8 @@ export function SharedGroup({
             note={<CopyNote ok={resultAt(person.id)} />}
             menu={menuOf(person, share)}
             onEdit={() => setAsking({ kind: 'edit', person })}
+            onApprove={() => void change(person.id, { approved: true })}
+            onDecline={() => setAsking({ kind: 'remove', person })}
           />
         ))}
       </div>
