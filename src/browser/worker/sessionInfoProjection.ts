@@ -94,6 +94,7 @@ export function projectSessionInfo(args: {
     ...(title ? { title } : {}),
     ...(customTitle ? { customTitle } : {}),
     ...(templateType ? { templateType } : {}),
+    ...(fs?.templateOwner ? { templateOwner: fs.templateOwner } : {}),
     ...(projectRoot ? { projectRoot } : {}),
     ...(spawnerSessionId ? { spawnerSessionId } : {}),
     ...(teammateName ? { teammateName } : {}),

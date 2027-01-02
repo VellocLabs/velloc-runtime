@@ -27,6 +27,11 @@ describe('projectSessionInfo — start state', () => {
     expect(card?.startFailed).toBeUndefined()
   })
 
+  it('names the install a plugin session belongs to', () => {
+    const fs = buildSessionSummaryFromMetadata('c', 1, { templateType: 'pay:board', templateOwner: 'pay@inline' })!
+    expect(projectSessionInfo({ sessionId: 'c', entry: undefined, live: undefined, fs })).toMatchObject({ templateOwner: 'pay@inline' })
+  })
+
   it('shows a failed start with the live reason, and drops starting', () => {
     const fs = buildSessionSummaryFromMetadata('c', 1, {})!
     const card = projectSessionInfo({

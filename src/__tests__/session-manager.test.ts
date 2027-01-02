@@ -12,6 +12,8 @@ import {
   formatWindowTitle,
   resolveActiveSessionWindowTitle,
 } from '../browser/webview/windowTitle'
+import { clearModContributions, setModContributions } from '../browser/webview/mods/modContributionsView'
+import { EMPTY_MOD_CONTRIBUTIONS } from '../browser/runtimeProtocol/modContributions'
 import { buildTurnEndNotification } from '../notifications/turnEndNotification'
 
 function localEntry(
@@ -35,6 +37,7 @@ function localEntry(
     ...(partial.projectRoot !== undefined
       ? { projectRoot: partial.projectRoot }
       : {}),
+    ...(partial.archived ? { archived: true } : {}),
     ...(partial.spawnerSessionId !== undefined
       ? { spawnerSessionId: partial.spawnerSessionId }
       : {}),
@@ -784,6 +787,29 @@ describe('findReusableEmptySession', () => {
       undefined,
     )
     expect(found).toBeUndefined()
+  })
+})
+
+describe('findReusableEmptySession — sessions that are not to come back', () => {
+  afterEach(() => clearModContributions())
+
+  it('never reuses an archived one', () => {
+    const archived = localEntry({ sessionId: 'put-away', templateType: 'code', archived: true })
+    expect(findReusableEmptySession([archived], 'code', undefined, 'other')).toBeUndefined()
+    expect(findReusableEmptySession([{ ...archived, projectRoot: '/repo' }], 'code', '/repo', 'other')).toBeUndefined()
+    const kept = localEntry({ sessionId: 'kept', templateType: 'code' })
+    expect(findReusableEmptySession([archived, kept], 'code', undefined, 'other')?.sessionId).toBe('kept')
+  })
+
+  it('never reuses one of another install of its plugin, as the list names it', () => {
+    setModContributions({
+      ...EMPTY_MOD_CONTRIBUTIONS,
+      templates: [{ type: 'pay:board', plugin: 'pay', owner: 'pay@shop', title: 'Board', launcher: 'hidden' }],
+    })
+    const listed = (templateOwner: string) =>
+      mergeSessions([{ sessionId: 's', templateType: 'pay:board', templateOwner, messageCount: 0 }], new Map())
+    expect(findReusableEmptySession(listed('pay@inline'), 'pay:board', undefined, 'other')).toBeUndefined()
+    expect(findReusableEmptySession(listed('pay@shop'), 'pay:board', undefined, 'other')?.sessionId).toBe('s')
   })
 })
 

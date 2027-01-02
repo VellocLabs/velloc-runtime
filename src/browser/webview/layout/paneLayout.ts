@@ -569,6 +569,14 @@ export function pruneUnrestorable(
 }
 
 /**
+ * The record as drawn for a session that could not open: no app view, which has nothing to draw, and
+ * no pane over the chat, which says why. The stored record is not changed.
+ */
+export function paneRecordWhenNotOpened(record: SessionPaneRecord): SessionPaneRecord {
+  return setMaximized(closePane(record, 'a2ui'), null)
+}
+
+/**
  * The record without its Plugins pane (its slot kept), for a session whose
  * mods have no pane left; every other pane as stored. The same reference
  * when the layout holds no Plugins pane.

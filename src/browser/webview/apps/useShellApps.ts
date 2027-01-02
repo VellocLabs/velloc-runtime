@@ -1,7 +1,5 @@
 import { useRef, useMemo } from 'react'
 import { createOpenApp } from './appLaunch'
-import { sessionOpenFailed } from '../assistantUiAdapter'
-import type { BrowserRuntimeClientState } from '../BrowserRuntimeClient'
 import { useMcpAuthLatest, type AppSignInContext, createAppSignIn } from '../mcpAuthView'
 import { type AppPressContext, createAppPressPort } from './appPress'
 import type { useSessionManager, LocalSessionEntry } from '../useSessionManager'
@@ -18,26 +16,17 @@ export interface ShellAppsInputs {
   focusSession: ReturnType<typeof useSessionManager>['focusSession']
   openNewSession: ReturnType<typeof useSessionManager>['openNewSession']
   openSidePane: OpenSidePane
-  sessionStates: ReadonlyMap<string, BrowserRuntimeClientState>
 }
 
 /** Apps' topbar presses (F-40): opening an app's session and pane, its background module's press, and signing in its MCP servers (F-10). */
 export function useShellApps({
   runtimeConnection, t, runtimeCapabilities, sessions, focusSession, openNewSession, openSidePane,
-  sessionStates,
 }: ShellAppsInputs) {
   // An app's topbar icon (F-40): today's session of the app, or a new one, its pane covering the chat.
   const appSessionsRef = useRef(sessions)
   appSessionsRef.current = sessions
-  const sessionStatesRef = useRef(sessionStates)
-  sessionStatesRef.current = sessionStates
   const handleOpenApp = useMemo(
-    () => createOpenApp(appSessionsRef, focusSession, openNewSession, openSidePane, {
-      openFailed: sessionId => {
-        const state = sessionStatesRef.current.get(sessionId)
-        return state !== undefined && sessionOpenFailed(state)
-      },
-    }),
+    () => createOpenApp(appSessionsRef, focusSession, openNewSession, openSidePane),
     [focusSession, openNewSession, openSidePane],
   )
   // At an app's press, its MCP servers that wait on a sign-in get one (F-10).

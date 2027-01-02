@@ -10,6 +10,7 @@ import {
   CHAT_WEIGHT,
   browserToggleAction,
   closePane,
+  paneRecordWhenNotOpened,
   defaultPaneLayout,
   dropModsPane,
   clearBrowserDismissal,
@@ -282,6 +283,18 @@ describe('the session record', () => {
     // Reopened, it returns to its slot.
     const back = openPane(pruned, 'mods', { mods: 5 })
     expect(findSlot(back.layout, 'mods')).toEqual({ groupId: 'root', index: 1, axis: 'row', weight: 1 })
+  })
+})
+
+describe('paneRecordWhenNotOpened', () => {
+  it('drops the app view and any expanded pane, and keeps the others', () => {
+    let record = openPane(openPane(defaultSessionPaneRecord(), 'files', {}), 'a2ui', {})
+    record = setMaximized(record, 'a2ui')
+    const drawn = paneRecordWhenNotOpened(record)
+    expect(panesIn(drawn.layout)).toEqual(['files'])
+    expect(drawn.maximized).toBeNull()
+    expect(record.maximized).toBe('a2ui')
+    expect(paneRecordWhenNotOpened(setMaximized(record, 'files')).maximized).toBeNull()
   })
 })
 

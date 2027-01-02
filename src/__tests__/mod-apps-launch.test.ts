@@ -69,6 +69,19 @@ describe('the session an app\'s icon lands on', () => {
     expect(pickAppSession(sessions, 'pay:board', NOW)).toBeUndefined()
   })
 
+  it('never one of another install of its plugin than the one offering the app now', () => {
+    setModContributions({
+      ...EMPTY_MOD_CONTRIBUTIONS,
+      templates: [{ type: 'pay:board', plugin: 'pay', owner: 'pay@shop', title: 'Board', launcher: 'hidden' }],
+    })
+    const sessions = [
+      entry('mine', { updatedAt: at(7, 6), templateOwner: 'pay@shop' }),
+      entry('old-install', { updatedAt: at(7, 8), templateOwner: 'pay@inline' }),
+    ]
+    expect(pickAppSession(sessions, 'pay:board', NOW)?.sessionId).toBe('mine')
+    expect(pickAppSession(sessions.slice(1), 'pay:board', NOW)).toBeUndefined()
+  })
+
   it('not a side chat under the app session, though it carries the app\'s type and is newer', () => {
     const sessions = [
       entry('app', { updatedAt: at(7, 7) }),
@@ -131,7 +144,7 @@ describe('an app press', () => {
     expect(record.maximized).toBe('a2ui')
   })
 
-  function rig(sessions: AppSessionEntry[], failed: string[] = []) {
+  function rig(sessions: AppSessionEntry[]) {
     const records = new Map<string, ReturnType<typeof defaultSessionPaneRecord>>()
     const focusSession = vi.fn()
     const openNewSession = vi.fn(() => 'new-session')
@@ -149,10 +162,7 @@ describe('an app press', () => {
       presence,
       vi.fn(),
     )
-    const open = createOpenApp({ current: sessions }, focusSession, openNewSession, openSidePane, {
-      now: () => NOW,
-      openFailed: id => failed.includes(id),
-    })
+    const open = createOpenApp({ current: sessions }, focusSession, openNewSession, openSidePane, () => NOW)
     return { open, records, focusSession, openNewSession, focusedPane, presence }
   }
 
@@ -173,16 +183,6 @@ describe('an app press', () => {
     expect(openNewSession).toHaveBeenCalledWith('pay:board')
     expect(focusSession).not.toHaveBeenCalled()
     expect(records.get('new-session')?.maximized).toBe('a2ui')
-  })
-
-  it("passes by today's session when it could not open, and never reuses an empty one in its place", () => {
-    const earlier = entry('earlier', { updatedAt: at(7, 7) })
-    const broken = entry('broken', { updatedAt: at(7, 9), messageCount: 0 })
-    expect(rig([earlier, broken], ['broken']).open('pay:board')).toBe('earlier')
-    const { open, focusSession, openNewSession } = rig([broken], ['broken'])
-    expect(open('pay:board')).toBe('new-session')
-    expect(openNewSession).toHaveBeenCalledWith('pay:board', undefined, { alwaysNew: true })
-    expect(focusSession).not.toHaveBeenCalled()
   })
 })
 

@@ -13,7 +13,7 @@ import { useModCellWidth } from '@/components/assistant-ui/mod-render'
 import { SIDEBAR_RAIL_WIDTH_PX } from './layoutConstants'
 import { DOCK_FLOOR_CELLS } from './modsPane'
 import { cliOfTemplateType } from '../../../prompting/templateCatalog'
-import { pruneUnrestorable, keepOnlyPanes, panesIn, type SidePaneKind, type PaneLayout } from './paneLayout'
+import { pruneUnrestorable, keepOnlyPanes, paneRecordWhenNotOpened, panesIn, type SidePaneKind, type PaneLayout } from './paneLayout'
 import { createShellOpenSidePane } from '../openSidePane'
 import { requestPaneFlash } from '../panes/paneFlash'
 import type { useSessionManager, LocalSessionEntry } from '../useSessionManager'
@@ -36,7 +36,7 @@ export interface ShellPaneLayoutInputs {
   browserPictures: boolean
   pictureTabs: ReadonlyMap<string, number>
   settingsSection: SettingsSectionId | null
-  /** The active session could not open: no pane is drawn over the chat, which says why. */
+  /** The active session could not open: its chat, which says why, is drawn uncovered and without the app view. */
   activeOpenFailed: boolean
 }
 
@@ -116,11 +116,12 @@ export function useShellPaneLayout({
       ...(modPanesDocked ? {} : { modPanes: 0 }),
     })
     // A CLI session draws only the panes it offers, whatever its record holds.
-    return activeCli ? keepOnlyPanes(record, CLI_SESSION_PANES) : record
-  }, [activeCli, storedPaneRecord, activeNexusTabCount, sessionLayoutsStore, modPanesDocked])
+    const offered = activeCli ? keepOnlyPanes(record, CLI_SESSION_PANES) : record
+    return activeOpenFailed ? paneRecordWhenNotOpened(offered) : offered
+  }, [activeOpenFailed, activeCli, storedPaneRecord, activeNexusTabCount, sessionLayoutsStore, modPanesDocked])
   const paneLayout = activePaneRecord.layout
   const openPanes = useMemo(() => panesIn(paneLayout), [paneLayout])
-  const paneMaximized = activeOpenFailed ? null : activePaneRecord.maximized
+  const paneMaximized = activePaneRecord.maximized
   const sideVisible = openPanes.length > 0
   const rightPanelDiffTarget = activePaneUi.diffTarget
   const rightPanelSkillTarget = activePaneUi.skillTarget

@@ -7,6 +7,7 @@
 
 import type { OpenSidePane } from '../openSidePane'
 import { sessionActivityTime, sessionTimeBucket } from '../sessionTimeBucket'
+import { isSessionOfCurrentInstall } from '../sessionVisibility'
 import { isSideChatUnderParent } from '../sideChat'
 import { isAppRunSessionId } from '../../../mods/app/appAgentRun'
 
@@ -14,6 +15,7 @@ import { isAppRunSessionId } from '../../../mods/app/appAgentRun'
 export type AppSessionEntry = {
   sessionId: string
   templateType?: string
+  templateOwner?: string
   updatedAt: number
   lastComposerEditAt?: number
   messageCount?: number
@@ -26,12 +28,13 @@ export type AppSessionEntry = {
 
 const NONE: ReadonlySet<string> = new Set()
 
-/** The newest session of app `type` used on `now`'s local day, never an agent run's; undefined when there is none. */
+/** The newest session of app `type` used on `now`'s local day, never an agent run's nor one of another install of its plugin; undefined when there is none. */
 export function pickAppSession<T extends AppSessionEntry>(entries: readonly T[], type: string, now: number): T | undefined {
   let best: T | undefined
   let bestAt = -Infinity
   for (const entry of entries) {
     if (entry.templateType !== type || entry.archived || entry.spawnerSessionId || isSideChatUnderParent(entry) || isAppRunSessionId(entry.sessionId)) continue
+    if (!isSessionOfCurrentInstall(entry)) continue
     const at = sessionActivityTime(entry.updatedAt, entry.lastComposerEditAt)
     if (at > 0 && sessionTimeBucket(at, now) === 'sidebar.timeToday' && at > bestAt) {
       best = entry
@@ -77,27 +80,19 @@ export function unlistedAppSessionSet(key: string): ReadonlySet<string> {
 export function createOpenApp<T extends AppSessionEntry>(
   sessions: { readonly current: readonly T[] },
   focusSession: (sessionId: string) => void,
-  /** Opens a session of `type` (an empty one of that type may be reused, unless `alwaysNew`); its id. */
-  openNewSession: (type: string, projectRoot?: string, options?: { alwaysNew?: boolean }) => string,
+  /** Opens a session of `type` (an empty one of that type may be reused); its id. */
+  openNewSession: (type: string) => string,
   openSidePane: OpenSidePane,
-  { now = Date.now, openFailed = () => false }: {
-    now?: () => number
-    /** Whether the session is known to be unable to open; a press passes it by. */
-    openFailed?: (sessionId: string) => boolean
-  } = {},
+  now: () => number = Date.now,
 ): (type: string) => string {
   return type => {
-    const ofType = sessions.current.filter(entry => entry.templateType === type)
-    const openable = ofType.filter(entry => !openFailed(entry.sessionId))
-    const today = pickAppSession(openable, type, now())
+    const today = pickAppSession(sessions.current, type, now())
     let sessionId: string
     if (today) {
       sessionId = today.sessionId
       focusSession(sessionId)
     } else {
-      // An empty session that cannot open must not be the one reused.
-      const passedBy = openable.length < ofType.length
-      sessionId = passedBy ? openNewSession(type, undefined, { alwaysNew: true }) : openNewSession(type)
+      sessionId = openNewSession(type)
     }
     openSidePane('a2ui', { sessionId, maximized: true, foreground: true })
     return sessionId

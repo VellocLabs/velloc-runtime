@@ -323,6 +323,7 @@ export function buildSessionSummaryFromMetadata(
     previewText: previewText || label,
     ...(customTitle !== undefined ? { customTitle } : {}),
     ...(templateType !== undefined ? { templateType } : {}),
+    ...(typeof metadata?.templateOwner === 'string' ? { templateOwner: metadata.templateOwner } : {}),
     ...(projectRoot !== undefined ? { projectRoot } : {}),
     ...(spawnerSessionId !== undefined ? { spawnerSessionId } : {}),
     ...(teammateName !== undefined ? { teammateName } : {}),

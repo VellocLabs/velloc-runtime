@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { noteSessionListRead } from './firstSessions'
 import { sessionActivityTime } from './sessionTimeBucket'
-import { hiddenSessionIds, pickNeighborSession } from './sessionVisibility'
+import { hiddenSessionIds, isSessionOfCurrentInstall, pickNeighborSession } from './sessionVisibility'
 import { cliOfTemplateType, defaultNewSessionType } from '../../prompting/templateCatalog'
 import { randomUuid } from '../../utils/randomUuid'
 import type { ForkRetarget } from '../worker/sharedWorkerProtocol'
@@ -50,6 +50,8 @@ export type LocalSessionEntry = {
    * boot default. Set at creation; not yet persisted across reloads.
    */
   templateType?: string
+  /** The install a plugin type's session belongs to (F-25); the runtime's word. */
+  templateOwner?: string
   /**
    * The lead session that spawned this one. Present ⇒ a teammate (child)
    * session: hidden from the sidebar, listed in its lead's tab strip.
@@ -104,6 +106,7 @@ export type RemoteSessionSummary = {
   title?: string
   customTitle?: string
   templateType?: string
+  templateOwner?: string
   projectRoot?: string
   spawnerSessionId?: string
   teammateName?: string
@@ -276,6 +279,7 @@ function entryFromSummary(
   return {
     ...base,
     title: summary.title ?? base.title,
+    ...(summary.templateOwner ? { templateOwner: summary.templateOwner } : {}),
     ...(summary.customTitle ? { customTitle: summary.customTitle } : {}),
     ...(summary.spawnerSessionId
       ? { spawnerSessionId: summary.spawnerSessionId }
@@ -318,7 +322,7 @@ export const normalizeTemplateType = normalizeStringArg
 /**
  * An empty thread (`messageCount === 0`) `openNewSession` may hand back instead of minting a new one.
  * Never reused: another `templateType`, a `customTitle`, or the active session (pass the id from
- * `activeSessionIdRef`), nor any CLI session. A project launch reuses only an empty bound to that folder; a plain launch prefers
+ * `activeSessionIdRef`), an archived one, one of another install of its plugin (F-25), nor any CLI session. A project launch reuses only an empty bound to that folder; a plain launch prefers
  * an unbound empty but falls back to a bound one.
  */
 export function findReusableEmptySession(
@@ -334,6 +338,8 @@ export function findReusableEmptySession(
     entry.messageCount === 0 &&
     entry.templateType === templateType &&
     !entry.customTitle &&
+    !entry.archived &&
+    isSessionOfCurrentInstall(entry) &&
     entry.sessionId !== activeSessionId &&
     // A teammate is never reuse fodder for a launcher click: it belongs to
     // its lead, is not in the sidebar the user clicked from, and reusing it
@@ -429,6 +435,7 @@ export function mergeSessions(
       title: customTitle ?? derivedTitle,
       ...(customTitle !== undefined ? { customTitle } : {}),
       ...(templateType ? { templateType } : {}),
+      ...(summary.templateOwner ? { templateOwner: summary.templateOwner } : {}),
       ...((local?.projectRoot ?? summary.projectRoot)
         ? { projectRoot: local?.projectRoot ?? summary.projectRoot }
         : {}),

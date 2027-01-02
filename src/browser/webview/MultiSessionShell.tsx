@@ -1109,7 +1109,7 @@ export function MultiSessionShell({
     handleOpenApp, handleAppSignIn, appPressPort,
   } = useShellApps({
     runtimeConnection, t, runtimeCapabilities, sessions, focusSession: openSessionFromList, openNewSession,
-    openSidePane, sessionStates,
+    openSidePane,
   })
   openSideChatPaneForRef.current = (parentId: string) => openSidePane('sidechat', { sessionId: parentId })
   const {
