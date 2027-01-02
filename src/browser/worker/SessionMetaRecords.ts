@@ -96,6 +96,8 @@ export class SessionMetaRecords {
     if (!(await applyDiskOnlyMetadataPatch(storage, sessionId, { chapterMarks }))) {
       throw new Error(`no stored session ${sessionId}`)
     }
+    // An older list that disk refused must not follow this one.
+    if (entry) entry.pendingChapterMarks = undefined
     // A runtime that opened during the write loaded the sidecar without this
     // list; hand it over so its own next save keeps it.
     const opened = this.deps.sessions.get(sessionId)
