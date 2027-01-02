@@ -76,10 +76,11 @@ export type SharingButtonLook = {
 
 export function sharingButtonLook(state: ModelSharingState | null, t: TranslateFn): SharingButtonLook | null {
   if (!state?.on) return null
-  const attention = state.sharing?.attention.length ?? 0
+  const items = state.sharing?.attention ?? []
+  const attention = items.reduce((sum, item) => sum + (item.kind === 'waiting' ? item.people : 1), 0)
   const people = state.sharing?.using.people ?? 0
   return {
-    text: attention > 1 ? t('topbar.modelSharing.attention', { count: attention }) : sharingStatus(state, t).text,
+    text: items.length > 1 ? t('topbar.modelSharing.attention', { count: attention }) : sharingStatus(state, t).text,
     badge: attention > 0 ? { kind: 'attention', count: attention } : people > 0 ? { kind: 'using', count: people } : null,
   }
 }

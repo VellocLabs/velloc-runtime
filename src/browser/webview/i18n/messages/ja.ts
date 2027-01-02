@@ -4483,6 +4483,8 @@ export const ja: Messages = {
   'modelSharing.approval.approveAria': '{name} を承認',
   'modelSharing.approval.decline': '拒否',
   'modelSharing.approval.declineAria': '{name} を拒否',
+  'modelSharing.approval.declineTitle': '{name} を拒否しますか？',
+  'modelSharing.approval.declineBody': '{name} はあなたのモデルを使えず、リストから削除されます。',
   'modelSharing.approval.editHint': '今後参加する人は、あなたが承認するまでモデルを使えず、共有が一時停止中と表示されます。すでに参加している人には影響しません。',
   'modelSharing.approval.hint': 'このリンクで参加した人は、あなたが承認するまでモデルを使えません。それまで相手には、共有が一時停止中と表示されます。',
   'modelSharing.approval.label': '新しい参加者を承認制にする',

@@ -72,5 +72,8 @@ describe('the button in the top bar', () => {
     expect(look({ using: SERVING })).toEqual({ text: 'Dana is using Acme Large now.', badge: { kind: 'using', count: 1 } })
     expect(look({ attention: [LIMIT], using: SERVING })).toMatchObject({ badge: { kind: 'attention', count: 1 } })
     expect(look({ attention: [RELAY, LIMIT, REFUSES] })).toMatchObject({ text: 'Needs attention: 3', badge: { kind: 'attention', count: 3 } })
+    const waiting = { kind: 'waiting' as const, people: 3, name: 'Kim' }
+    expect(look({ attention: [waiting] })).toEqual({ text: '3 people are waiting for your approval.', badge: { kind: 'attention', count: 3 } })
+    expect(look({ attention: [LIMIT, waiting] })).toEqual({ text: 'Needs attention: 4', badge: { kind: 'attention', count: 4 } })
   })
 })

@@ -1136,6 +1136,8 @@ it('approves who waits at once, and asks before it turns them down', async () =>
   expect(screen.queryByTestId('model-sharing-person-p2-approve')).toBeNull()
   await press('model-sharing-person-p1-decline')
   expect(changes(conn)).toEqual([])
+  expect(screen.getByTestId('model-sharing-remove-dialog').textContent).toContain('Decline Dana?')
+  expect(screen.getByTestId('model-sharing-remove-dialog').textContent).not.toContain('reply in progress')
   await press('model-sharing-remove-dialog-confirm')
   await press('model-sharing-person-p1-approve')
   expect(changes(conn)).toEqual([['removePerson', { id: 'p1' }], ['changePerson', { id: 'p1', approved: true }]])

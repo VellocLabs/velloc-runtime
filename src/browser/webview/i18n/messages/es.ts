@@ -4557,6 +4557,8 @@ export const es: Messages = {
   'modelSharing.approval.approveAria': 'Aprobar a {name}',
   'modelSharing.approval.decline': 'Rechazar',
   'modelSharing.approval.declineAria': 'Rechazar a {name}',
+  'modelSharing.approval.declineTitle': '¿Rechazar a {name}?',
+  'modelSharing.approval.declineBody': '{name} no podrá usar sus modelos y se quitará de la lista.',
   'modelSharing.approval.editHint': 'Quien se una a partir de ahora tiene que esperar a que usted lo apruebe y verá que su uso compartido está en pausa. No afecta a quienes ya se han unido.',
   'modelSharing.approval.hint': 'Quien se una con este enlace tiene que esperar a que usted lo apruebe. Hasta entonces, verá que su uso compartido está en pausa.',
   'modelSharing.approval.label': 'Aprobar a las personas nuevas',

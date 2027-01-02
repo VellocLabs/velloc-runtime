@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { changePerson, changeShare, identify, knocksOf, redeemPlace, replaceDevice, standingOf } from '../../../browser/modelShare/sharer/people'
+import { changePerson, changeShare, identify, knocksOf, leave, redeemPlace, replaceDevice, standingOf } from '../../../browser/modelShare/sharer/people'
 import { readShareState, type ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { sharerView } from '../../../browser/modelShare/sharer/sharerView'
 import { NOW, at, deviceKeyText, freshState, must, shared } from './fixtures'
@@ -70,6 +70,30 @@ describe('a share that wants approval', () => {
     const unknown = join(approve(first.state, first.id), made.value.id, 3)
     expect(standing(unknown.state, unknown.id)).toBe('paused')
     expect(standing(identify(unknown.state, at(NOW), unknown.id, 'mia'), unknown.id)).toBe('usable')
+  })
+
+  it('has who left wait when they come back, whenever they left and on whatever computer', () => {
+    const made = shared(empty, { places: 3 })
+    const first = join(made.state, made.value.id, 1, 'mia')
+    const gone = leave(first.state, NOW, first.id)
+    const on = must(changeShare(gone, at(NOW), made.value.id, { approval: true })).state
+    const back = join(on, made.value.id, 1, 'mia')
+    expect(back.id).toBe(first.id)
+    expect(standing(back.state, back.id)).toBe('paused')
+    expect(standing(approve(back.state, back.id), back.id)).toBe('usable')
+    const other = join(on, made.value.id, 2, 'mia')
+    expect(standing(other.state, other.id)).toBe('paused')
+    const unknown = join(on, made.value.id, 3)
+    expect(standing(identify(unknown.state, at(NOW), unknown.id, 'mia'), unknown.id)).toBe('paused')
+
+    const waited = must(changeShare(leave(back.state, NOW, back.id), at(NOW), made.value.id, { approval: false })).state
+    expect(standing(join(waited, made.value.id, 1, 'mia').state, first.id)).toBe('paused')
+  })
+
+  it('lets in with an approval who was paused while they waited', () => {
+    const made = shared(empty, { approval: true })
+    const { state, id } = join(made.state, made.value.id, 1)
+    expect(standing(approve(must(changePerson(state, at(NOW), id, { paused: true })).state, id), id)).toBe('usable')
   })
 
   it('lets in who comes by a new invite the sharer made for them', () => {

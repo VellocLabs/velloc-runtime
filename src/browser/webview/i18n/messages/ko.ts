@@ -4471,6 +4471,8 @@ export const ko: Messages = {
   'modelSharing.approval.approveAria': '{name} 승인',
   'modelSharing.approval.decline': '거절',
   'modelSharing.approval.declineAria': '{name} 거절',
+  'modelSharing.approval.declineTitle': '{name}님을 거절할까요?',
+  'modelSharing.approval.declineBody': '{name}님은 내 모델을 사용할 수 없으며 목록에서 제거됩니다.',
   'modelSharing.approval.editHint': '앞으로 참여하는 사람은 내가 승인할 때까지 모델을 사용할 수 없으며, 공유가 일시 중지된 것으로 표시됩니다. 이미 참여한 사람에게는 영향이 없습니다.',
   'modelSharing.approval.hint': '이 링크로 참여한 사람은 내가 승인할 때까지 모델을 사용할 수 없습니다. 그때까지 상대방에게는 공유가 일시 중지된 것으로 표시됩니다.',
   'modelSharing.approval.label': '새 참여자 승인',

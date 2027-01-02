@@ -4622,6 +4622,8 @@ export const en = {
   'modelSharing.approval.approveAria': 'Approve {name}',
   'modelSharing.approval.decline': 'Decline',
   'modelSharing.approval.declineAria': 'Decline {name}',
+  'modelSharing.approval.declineTitle': 'Decline {name}?',
+  'modelSharing.approval.declineBody': '{name} can\'t use your models and is taken off the list.',
   'modelSharing.approval.editHint': 'Anyone who joins from now on has to wait until you approve them, and is told that your sharing is paused. People who have already joined aren\'t affected.',
   'modelSharing.approval.hint': 'Anyone who joins with this link has to wait until you approve them. Until then, they\'re told that your sharing is paused.',
   'modelSharing.approval.label': 'Approve new people',

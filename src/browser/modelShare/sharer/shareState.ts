@@ -246,7 +246,8 @@ export function readCredential(raw: unknown, isBillKept = true): ShareCredential
   if (ended !== endedAt > 0) return null
   return {
     id, person, user, computerPaused: raw.computerPaused === true,
-    kind: 'invite', inviteId, joinedBy, share, name, tier, start, ownStart, status: known, paused, sharingEnds, joinedAt, endedAt,
+    // Who waits is written as paused too (`shareStore.ts`).
+    kind: 'invite', inviteId, joinedBy, share, name, tier, start, ownStart, status: known, paused: paused && !raw.awaiting, sharingEnds, joinedAt, endedAt,
     knownLink: isId(raw.knownLink) ? raw.knownLink : null,
     replacedLink: isId(raw.replacedLink) ? raw.replacedLink : null,
     // What the list shows and no access depends on; absent in a file written before there was a list.

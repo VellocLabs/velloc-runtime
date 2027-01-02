@@ -4582,6 +4582,8 @@ export const fr: Messages = {
   'modelSharing.approval.approveAria': 'Approuver {name}',
   'modelSharing.approval.decline': 'Refuser',
   'modelSharing.approval.declineAria': 'Refuser {name}',
+  'modelSharing.approval.declineTitle': 'Refuser {name} ?',
+  'modelSharing.approval.declineBody': '{name} ne peut pas utiliser vos modèles et sera retiré de la liste.',
   'modelSharing.approval.editHint': 'Toute personne qui rejoint à partir de maintenant doit attendre votre approbation et voit que votre partage est en pause. Les personnes déjà présentes ne sont pas concernées.',
   'modelSharing.approval.hint': 'Toute personne qui rejoint avec ce lien doit attendre votre approbation. D’ici là, elle voit que votre partage est en pause.',
   'modelSharing.approval.label': 'Approuver les nouvelles personnes',

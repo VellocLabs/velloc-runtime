@@ -53,7 +53,7 @@ export const shareOf = (state: ShareState, id: string): ShareRules | null =>
 export type Standing = 'usable' | Extract<ShareRefusal, 'paused' | 'revoked' | 'expired'>
 
 /** Paused by itself, with its person or with the whole share, or not approved yet. */
-const isHeld = (state: ShareState, credential: ShareCredential): boolean =>
+export const isHeld = (state: ShareState, credential: ShareCredential): boolean =>
   credential.awaiting === true || credential.paused || credential.computerPaused || credential.billLost || shareOf(state, credential.share)?.paused !== false
 
 export function standingOf(state: ShareState, credential: ShareCredential, now: number): Standing {
@@ -472,7 +472,7 @@ function identified(state: ShareState, ctx: ShareContext, credentialId: string, 
     added: added === 0 ? null : { day: countedDay(state, nowMs), amount: added },
     paused: credential.paused || others[0]!.paused || isAllPaused(others),
     // The account is proven, so an approval of either is one of this person.
-    awaiting: (credential.awaiting && others[0]!.awaiting) || undefined,
+    awaiting: (credential.awaiting && !others.some(other => !hasEnded(other) && !other.awaiting)) || undefined,
   })
   const merged = withMergedDay(joined, personKeyOf(credential), personKeyOf(others[0]!))
   const freed = withFreedPlace(merged, ctx, credential.share)
@@ -485,6 +485,12 @@ function withMergedDay(state: ShareState, from: string, to: string): ShareState 
   if (!spending || !Object.hasOwn(spending.people, from)) return state
   const { [from]: cost = 0, ...people } = spending.people
   return { ...state, spending: { ...spending, people: { ...people, [to]: (Object.hasOwn(people, to) ? people[to]! : 0) + cost } } }
+}
+
+/** Whether who joins the share with `rules` has to wait for approval. `theirs`: the computers they have or had in it. */
+function hasToWait(rules: ShareRules | null, theirs: readonly ShareCredential[]): boolean {
+  const current = theirs.find(credential => !hasEnded(credential))
+  return current ? current.awaiting === true : rules?.space.approval === true || theirs.some(({ awaiting }) => awaiting)
 }
 
 /**
@@ -501,8 +507,9 @@ function withMergedDay(state: ShareState, from: string, to: string): ShareState 
  * Who comes by an invite for one person's computer is that person, whatever
  * account they show, if theirs is known.
  *
- * Security: where the share wants approval, somebody new takes a place and may
- * use nothing until they have it. A further computer is as its person is.
+ * Security: where the share wants approval, somebody new, or who had left,
+ * takes a place and may use nothing until they have it. A further computer of
+ * somebody who is in the share is as they are.
  */
 export function redeemPlace(
   state: ShareState,
@@ -543,7 +550,7 @@ export function redeemPlace(
   }
   if (own) {
     if (!hasRoomForComputer(state, otherComputersOf(state, own), ctx.now)) return refuse('no_places_left')
-    const next = withCredential(state, own.id, { ...device, ownName: request.name ?? own.ownName, status: 'active', endedAt: 0, isNew: true })
+    const next = withCredential(state, own.id, { ...device, ownName: request.name ?? own.ownName, status: 'active', endedAt: 0, isNew: true, awaiting: hasToWait(rulesOf(state, invite), computersOf(state, own.person)) || undefined })
     const back = taken(next, own.id)
     // The share may be full without them by now, unless they are somebody who is in it.
     return withinLimit(state, back.state, own.share, ctx.now) ? back : refuse('no_places_left')
@@ -589,7 +596,7 @@ export function redeemPlace(
     status: 'active',
     paused: false,
     computerPaused: false,
-    ...((first ? first.awaiting : rulesOf(state, invite)?.space.approval) ? { awaiting: true } : {}),
+    ...(hasToWait(rulesOf(state, invite), account) ? { awaiting: true } : {}),
     sharingEnds: invite.sharingEnds,
     joinedAt: ctx.now,
     lastUsedAt: 0,
@@ -677,7 +684,7 @@ export type PersonEdit = {
   added?: number
   /** Stopped, they are refused until they are let back in; their place stays theirs, and the link they know changes. */
   paused?: boolean
-  /** Only true: who waits may use the models from now on. To turn somebody down is to remove them. */
+  /** Only true: who waits may use the models from now on, paused before or not. To turn somebody down is to remove them. */
   approved?: boolean
 }
 
@@ -686,7 +693,7 @@ export function changePerson(state: ShareState, ctx: ShareContext, person: strin
   const listed = computersOf(state, person).filter(({ hidden }) => !hidden)
   const [credential] = listed
   if (!credential) return refused('not_found')
-  const { name, allowance, extraToday, added, paused, approved } = edit
+  const { name, allowance, extraToday, added, approved, paused = approved ? false : undefined } = edit
   if (approved === false) return refused('bad_value')
   if (listed.every(hasEnded) && (allowance !== undefined || added !== undefined || extraToday !== undefined || paused !== undefined || approved)) return refused('wrong_state')
   if (name !== undefined && !isDisplayText(name, SHARE_NAME_MAX)) return refused('bad_value')

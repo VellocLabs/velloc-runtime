@@ -934,6 +934,19 @@ describe('a model request over a connection', () => {
     expect(provider.calls[1]!.cancelled).toBe(true)
   })
 
+  it('serves nothing to who waits for approval, and keeps them as paused for a version that knows no approval', async () => {
+    const { row } = LARGE
+    const person = await join({ approval: true })
+    expect((storedJson(files) as { credentials: unknown[] }).credentials).toMatchObject([{ awaiting: true, paused: true }])
+    const client = await ready(person)
+    await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
+    await until(() => expect(lastOffer(client).paused).toBe(true))
+    expect(await client.request('modelShare.streamStart', ask(row))).toMatchObject({ result: { ok: false, refusal: 'paused' } })
+    await hub.change((state, ctx) => changePerson(state, ctx, person.id, { approved: true }))
+    await until(() => expect(lastOffer(client).paused).toBe(false))
+    expect(await client.request('modelShare.streamStart', ask(row))).toMatchObject({ result: { ok: true } })
+  })
+
   it('shows everyone of a share as paused, without saying why, when it is paused or its total limit is reached', async () => {
     const { row } = LARGE
     const [one, two] = [await join(), await join()]

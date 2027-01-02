@@ -57,6 +57,7 @@ import {
   renewInfo,
   identify,
   leave,
+  isHeld,
   nextDeadline,
   redeemPlace,
   shareOf,
@@ -271,7 +272,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       tier: hadOf(account) === credential.start * MICROS_PER_UNIT ? credential.tier : 'custom',
       sharingEnds: credential.sharingEnds,
       // The computer, the person, their share, its total limit reached, or no approval yet: which of them it is stays here.
-      paused: credential.awaiting === true || credential.paused || credential.computerPaused || credential.billLost || !share || share.paused || limitReached(share),
+      paused: isHeld(store.state, credential) || !share || limitReached(share),
       direct: store.state.direct && standing === 'usable',
       userKnown: credential.user !== null,
       ...(resumeSeconds > 0 ? { resumeSeconds } : {}),

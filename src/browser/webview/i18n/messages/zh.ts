@@ -4422,6 +4422,8 @@ export const zh: Messages = {
   'modelSharing.approval.approveAria': '批准 {name}',
   'modelSharing.approval.decline': '拒绝',
   'modelSharing.approval.declineAria': '拒绝 {name}',
+  'modelSharing.approval.declineTitle': '拒绝 {name}？',
+  'modelSharing.approval.declineBody': '{name} 将无法使用你的模型，并会从列表中移除。',
   'modelSharing.approval.editHint': '之后加入的人，要等你批准后才能使用模型，在此之前会看到你的共享已暂停。已加入的人不受影响。',
   'modelSharing.approval.hint': '通过此链接加入的人，要等你批准后才能使用模型。在此之前，对方会看到你的共享已暂停。',
   'modelSharing.approval.label': '新人需要你批准',
