@@ -43,8 +43,7 @@ function errorMessage(err: unknown): string {
 /** A list failure that will not heal by asking again. */
 function isTerminalListError(err: unknown): boolean {
   if (isNativePrimitiveUnsupported(err)) return true
-  return err instanceof NativePrimitiveError &&
-    (err.code === 'SHELL_UNAVAILABLE' || err.code === 'transport_disposed')
+  return err instanceof NativePrimitiveError && err.code === 'SHELL_UNAVAILABLE'
 }
 
 /** fs.stat's "no such file" — the guest keys on the ENOENT text (nexus_fs_host.cc). */

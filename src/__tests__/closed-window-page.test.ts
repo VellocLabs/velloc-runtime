@@ -260,7 +260,7 @@ describe('the host port of a page that is gone', () => {
     router.setHostPort(windowPort)
     router.setHostPort(hostPort, { fromRuntimeHost: true })
     expect(attached).toEqual([windowPort])
-    router.windowPortGone(windowPort)
+    router.pagePortGone(windowPort)
     expect(attached).toEqual([windowPort, hostPort])
     turn = false
   })
