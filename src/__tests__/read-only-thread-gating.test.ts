@@ -119,7 +119,7 @@ describe('AssistantUiThread read-only gating (shutdown tab)', () => {
   it('holds the composer of an archived session and hands the notice its Unarchive (F-36)', () => {
     expect(THREAD).toMatch(/snapshotBlocksComposerInput\(state\.snapshot\)\s*\|\|\s*!!onUnarchive/)
     // Send, Continue and Compact read the needs-answer gate, not the input one: the hold must reach it too.
-    expect(THREAD).toMatch(/SnapshotNeedsAnswerProvider value=\{snapshotNeedsAnswer\(state\.snapshot\)\s*\|\|\s*!!onUnarchive\}/)
+    expect(THREAD).toMatch(/SnapshotNeedsAnswerProvider\s+value=\{snapshotNeedsAnswer\(state\.snapshot\)\s*\|\|\s*!!onUnarchive\b/)
     expect(MESSAGE_ACTIONS).toContain('onRewindToMessage: readOnly || archived ? undefined : onRewindToMessage')
     expect(MESSAGE_ACTIONS).toContain('onRetryProviderApiError: readOnly || archived ? undefined : handleRetryProviderApiError')
     expect(THREAD).toContain('submitActionMessage={onUnarchive ? undefined : sendActionMessage}')
@@ -127,6 +127,11 @@ describe('AssistantUiThread read-only gating (shutdown tab)', () => {
     expect(interactivePropsBlock()).toContain('onUnarchive={readOnly ? undefined : onUnarchive}')
     const SHELL = readFileSync(join(SRC, 'browser', 'webview', 'shellSessionThread.tsx'), 'utf8')
     expect(SHELL).toMatch(/\?\.archived\s*\?\s*\(\) => handleArchiveThread\(sessionId, false\)\s*:\s*undefined/)
+  })
+
+  it('holds input and send of a session whose record cannot be read', () => {
+    expect(THREAD).toMatch(/SnapshotNeedsAnswerProvider\s+value=\{[^}]*recordUnreadable === true\}/)
+    expect(THREAD).toMatch(/SnapshotBlocksComposerInputProvider\s+value=\{[^}]*recordUnreadable === true\s*\}/)
   })
 
   it('gates the provider-error retry handler behind readOnly', () => {
